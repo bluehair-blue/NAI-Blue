@@ -1,108 +1,145 @@
-// 세 초안이 함께 쓰는 조작 엔진이다. 생성은 흉내만 낸다(실제 NovelAI 호출 없음).
+// 초안들이 함께 쓰는 조작 엔진이다. 생성은 흉내만 낸다(실제 NovelAI 호출 없음).
+// 개체: 글로벌 베이스(모든 씬 앞에 붙는다), 프리셋(프롬프트 조각), 캐릭터, 씬(프리셋·캐릭터 연결 + 파라미터 값).
 (() => {
     const SAMPLERS = ['Euler Ancestral', 'Euler', 'DPM++ 2S Ancestral', 'DPM++ 2M', 'DPM++ 2M SDE', 'DPM++ SDE']
     const SIZES = ['832×1216 세로', '1216×832 가로', '1024×1024 정사각']
     const LISTS = { samplers: SAMPLERS, sizes: SIZES }
-    // 고정하고 프리셋에 담기는 단위. Seed와 장수는 화면에만 속한다.
+    // 파트마다 "공통(모든 씬)"과 "이 씬만"을 오간다.
     const PARTS = {
-        prompt: ['prompt'],
         settings: ['steps', 'guidance', 'sampler', 'rescale'],
-        uc: ['uc'],
-        chars: ['characters'],
         refs: ['precise', 'preciseStrength', 'vibe', 'vibeStrength', 'i2i', 'i2iStrength'],
         size: ['size'],
     }
-    const PART_NAMES = { prompt: '프롬프트', settings: '세팅', uc: 'UC', chars: '캐릭터', refs: '레퍼런스', size: '해상도' }
+    const PART_NAMES = { settings: '세팅', refs: '레퍼런스', size: '해상도' }
     const ACCESS = { KeyS: 'steps', KeyG: 'guidance', KeyA: 'sampler', KeyR: 'rescale' }
-    const STORE_KEY = 'nai-blue-draft-presets-v2'
-    const blank = () => ({
-        prompt: '', steps: 28, guidance: 5, sampler: SAMPLERS[0], rescale: 0, uc: '', characters: [],
+    const STORE_KEY = 'nai-blue-draft-scenes-v3'
+    const params = (patch = {}) => ({
+        steps: 28, guidance: 5, sampler: SAMPLERS[0], rescale: 0,
         precise: false, preciseStrength: 0.6, vibe: false, vibeStrength: 0.6, i2i: false, i2iStrength: 0.7,
-        size: SIZES[0], seed: '', count: 1,
+        size: SIZES[0], ...patch,
     })
-    const UC_BASE = 'lowres, bad anatomy, bad hands, text, watermark, jpeg artifacts'
-    const seedPreset = (folder, name, patch) => ({ id: `${folder}/${name}`, folder, name, parts: pickParts({ ...blank(), uc: UC_BASE, ...patch }) })
-    const DEFAULT_PRESETS = () => [
-        seedPreset('인물', '창가의 소녀', { prompt: '1girl, silver hair, long hair, blue eyes, white dress, sitting by window, morning light, reading book, very aesthetic, masterpiece', guidance: 5.5 }),
-        seedPreset('인물', '카페 두 사람', {
-            prompt: '2girls, cafe interior, warm lighting, table, cake, smile, looking at another, depth of field', size: SIZES[1], guidance: 6, rescale: 0.2,
-            characters: [{ prompt: 'girl, black hair, short hair, red scarf, school uniform', uc: 'long hair' }, { prompt: 'girl, blonde hair, twin tails, green eyes, apron', uc: 'hat' }],
-        }),
-        seedPreset('인물', '교복 소녀', { prompt: '1girl, solo, school rooftop, wind, cloudy sky, looking at viewer', characters: [{ prompt: 'girl, brown hair, ponytail, sailor uniform', uc: '' }] }),
-        seedPreset('인물', '검사', { prompt: '1boy, solo, battlefield, dynamic pose, dust, dramatic lighting', characters: [{ prompt: 'boy, white hair, armor, holding sword, scar on face', uc: 'helmet' }] }),
-        seedPreset('풍경', '절벽 등대', { prompt: 'no humans, lighthouse on cliff, sunset, wide shot, seagulls, calm sea', size: SIZES[2], sampler: SAMPLERS[3], steps: 23 }),
-        seedPreset('풍경', '비 오는 골목', { prompt: 'no humans, narrow alley, rain, neon signs, puddles, reflections, night', size: SIZES[0], vibe: true, vibeStrength: 0.45 }),
-        seedPreset('그림체', '수채화', { prompt: 'watercolor, soft edges, paper texture, pastel colors, very aesthetic', guidance: 4.5, rescale: 0.1 }),
-    ]
-    const sampleImage = (seed, preset) => ({ id: `sample-${seed}`, seed, state: { ...blank(), ...preset.parts, seed: String(seed) } })
+    const DEFAULT = () => ({
+        base: 'masterpiece, very aesthetic, absurdres',
+        uc: 'lowres, bad anatomy, bad hands, text, watermark, jpeg artifacts',
+        shared: params(), pins: ['settings', 'refs'], count: 1, seed: '', sceneId: 'scene-1',
+        presets: [
+            { id: 'p-water', folder: '그림체', name: '수채화', prompt: 'watercolor, soft edges, paper texture, pastel colors', uc: '' },
+            { id: 'p-cel', folder: '그림체', name: '셀화', prompt: 'anime coloring, cel shading, clean lineart', uc: '3d, realistic' },
+            { id: 'p-oil', folder: '그림체', name: '유화', prompt: 'oil painting, thick brush strokes, dramatic lighting', uc: '' },
+            { id: 'p-upper', folder: '구도', name: '상반신', prompt: 'upper body, looking at viewer', uc: '' },
+            { id: 'p-full', folder: '구도', name: '전신', prompt: 'full body, dynamic angle', uc: 'cropped' },
+        ],
+        characters: [
+            { id: 'c-silver', name: '은발 소녀', prompt: 'girl, silver hair, long hair, blue eyes, white dress', uc: 'hat' },
+            { id: 'c-black', name: '단발 소녀', prompt: 'girl, black hair, short hair, red scarf, school uniform', uc: 'long hair' },
+            { id: 'c-blonde', name: '트윈테일', prompt: 'girl, blonde hair, twin tails, green eyes, apron', uc: '' },
+            { id: 'c-knight', name: '백발 검사', prompt: 'boy, white hair, armor, holding sword, scar on face', uc: 'helmet' },
+        ],
+        scenes: [
+            { id: 'scene-1', name: '창가 독서', prompt: 'sitting by window, reading book, morning light', presetIds: ['p-water', 'p-upper'], characterIds: ['c-silver'], own: params() },
+            { id: 'scene-2', name: '카페', prompt: 'cafe interior, table, cake, warm lighting, smile', presetIds: ['p-cel', 'p-upper'], characterIds: ['c-black', 'c-blonde'], own: params({ size: SIZES[1] }) },
+            { id: 'scene-3', name: '옥상', prompt: 'school rooftop, wind, cloudy sky', presetIds: ['p-cel', 'p-full'], characterIds: ['c-black'], own: params() },
+            { id: 'scene-4', name: '전장', prompt: 'battlefield, dust, dynamic pose', presetIds: ['p-oil', 'p-full'], characterIds: ['c-knight'], own: params({ size: SIZES[1] }) },
+        ],
+    })
 
+    const settingsRow = `
+        <div class="settings">
+            <div class="field"><span>Steps <kbd>Alt+S</kbd></span><input data-field="steps" data-num data-min="1" data-max="50" data-inc="1" inputmode="decimal"></div>
+            <div class="field"><span>Guidance <kbd>Alt+G</kbd></span><input data-field="guidance" data-num data-min="0" data-max="10" data-inc="0.1" inputmode="decimal"></div>
+            <div class="field"><span>Sampler <kbd>Alt+A</kbd></span><button type="button" data-field="sampler" data-cycle="samplers"></button></div>
+            <div class="field"><span>Rescale <kbd>Alt+R</kbd></span><input data-field="rescale" data-num data-min="0" data-max="1" data-inc="0.02" inputmode="decimal"></div>
+        </div>`
     const BODIES = {
         prompt: `
-            <textarea data-field="prompt" rows="4" placeholder="베이스 프롬프트" spellcheck="false"></textarea>
-            <div class="settings">
-                <div class="field"><span>Steps <kbd>Alt+S</kbd></span><input data-field="steps" data-num data-min="1" data-max="50" data-inc="1" inputmode="decimal"></div>
-                <div class="field"><span>Guidance <kbd>Alt+G</kbd></span><input data-field="guidance" data-num data-min="0" data-max="10" data-inc="0.1" inputmode="decimal"></div>
-                <div class="field"><span>Sampler <kbd>Alt+A</kbd></span><button type="button" data-field="sampler" data-cycle="samplers"></button></div>
-                <div class="field"><span>Rescale <kbd>Alt+R</kbd></span><input data-field="rescale" data-num data-min="0" data-max="1" data-inc="0.02" inputmode="decimal"></div>
-            </div>`,
-        uc: '<textarea data-field="uc" rows="3" placeholder="UC" spellcheck="false"></textarea>',
+            <div class="field"><span>글로벌 베이스 <em class="scope">모든 씬</em></span><textarea data-field="base" rows="2" spellcheck="false"></textarea></div>
+            <div class="field"><span>프리셋 <kbd>Alt+B</kbd> <em class="scope">이 씬에 연결</em></span><div class="linked" data-linked="presets"></div></div>
+            <div class="field"><span>씬 프롬프트</span><textarea data-field="scene" data-primary rows="3" placeholder="이 씬에만 붙는 프롬프트" spellcheck="false"></textarea></div>
+            <div class="part-head"><span>세팅</span><em data-pin="settings"></em><kbd>Alt+L</kbd></div>
+            ${settingsRow}
+            <div class="field"><span>최종 프롬프트</span><p class="final" data-final="prompt"></p></div>`,
+        uc: `
+            <div class="field"><span>글로벌 UC <em class="scope">모든 씬</em></span><textarea data-field="uc" data-primary rows="3" spellcheck="false"></textarea></div>
+            <div class="field"><span>최종 UC</span><p class="final" data-final="uc"></p></div>`,
         chars: '<div class="chars" data-characters="CHARS"></div>',
         charuc: '<div class="chars" data-characters="uc"></div>',
-        refs: ['precise:Precise Reference', 'vibe:Vibe', 'i2i:i2i'].map(entry => {
+        refs: '<div class="part-head"><span>레퍼런스</span><em data-pin="refs"></em><kbd>Alt+L</kbd></div>' + ['precise:Precise Reference', 'vibe:Vibe', 'i2i:i2i'].map(entry => {
             const [key, name] = entry.split(':')
             return `<div class="ref"><button type="button" data-field="${key}" data-toggle>${name}</button>
                 <div class="field"><span>강도</span><input data-field="${key}Strength" data-num data-min="0" data-max="1" data-inc="0.05" inputmode="decimal"></div></div>`
         }).join(''),
         go: `
+            <div class="part-head"><span>해상도</span><em data-pin="size"></em><kbd>Alt+L</kbd></div>
             <div class="settings go">
                 <div class="field"><span>해상도</span><button type="button" data-field="size" data-cycle="sizes"></button></div>
                 <div class="field"><span>장수</span><input data-field="count" data-num data-min="1" data-max="50" data-inc="1" inputmode="numeric"></div>
                 <div class="field"><span>Seed</span><input data-field="seed" placeholder="무작위" inputmode="numeric" spellcheck="false"></div>
             </div>
-            <button type="button" class="primary" data-generate>생산 <kbd>Enter</kbd></button>`,
+            <button type="button" class="primary" data-generate>이 씬 생산 <kbd>Enter</kbd></button>`,
     }
-    const KEYS = [['Tab', '다음 칸'], ['Shift+Tab', '이전 칸'], ['Enter', '다음 단계'], ['Alt+숫자', '단계'], ['Alt+L', '고정'], ['Ctrl+S', '저장'], ['Ctrl+P', '프리셋'], ['Ctrl+O', '이미지'], ['Ctrl+Enter', '생산'], ['PgUp PgDn', '결과']]
+    const KEYS = [['Tab', '다음 칸'], ['Shift+Tab', '이전 칸'], ['Enter', '다음 단계'], ['Alt+숫자', '단계'], ['Alt+B', '연결 보드'], ['Ctrl+↑↓', '씬 바꾸기'], ['Alt+N', '새 씬'], ['Ctrl+S', '프리셋으로 저장'], ['Alt+L', '공통/이 씬만'], ['Ctrl+O', '이미지'], ['Ctrl+Enter', '생산'], ['PgUp PgDn', '결과']]
+    const BOARD_KEYS = [['1 2 3', '씬 고르기'], ['a b c', '프리셋 잇기'], ['A B C', '캐릭터 잇기'], ['Space', '생산 표시'], ['← → ↑ ↓', '옮기기'], ['Enter', '열기'], ['Ctrl+Enter', '표시한 씬 생산'], ['Esc', '편집으로']]
 
-    let state = blank()
+    let db = DEFAULT()
     let mode = 'pair'
-    let presets = []
-    let presetId = null
     let results = []
     let current = -1
     let hooks = {}
-    const pins = new Set()
+    const marks = new Set()
+    const board = { col: 1, index: [0, 0, 0] }
     const queue = { jobs: [], done: 0, total: 0, running: false }
     let overlay = null
 
     const $ = (selector, root = document) => root.querySelector(selector)
     const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
     const clone = value => JSON.parse(JSON.stringify(value))
+    const esc = text => String(text).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
     const decimals = el => (el.dataset.inc.split('.')[1] ?? '').length
     const cut = (text, length = 56) => {
         const flat = text.trim().replace(/\s+/g, ' ')
         return flat.length > length ? `${flat.slice(0, length)}…` : flat
     }
-    function pickParts(source) {
-        return Object.fromEntries(Object.values(PARTS).flat().map(key => [key, clone(source[key])]))
-    }
-    const partOf = name => name?.startsWith('char.') ? 'chars' : Object.keys(PARTS).find(part => PARTS[part].includes(name)) ?? null
-    const pinnedNames = () => Object.keys(PARTS).filter(part => pins.has(part)).map(part => PART_NAMES[part])
-    /** Copies every part that is not pinned; pinned parts keep what is on screen. */
-    const applyParts = (target, source) => {
-        for (const [part, keys] of Object.entries(PARTS)) if (!pins.has(part)) for (const key of keys) target[key] = clone(source[key])
-        return target
-    }
+    const uid = prefix => `${prefix}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`
+    const partOf = name => Object.keys(PARTS).find(part => PARTS[part].includes(name)) ?? null
+    const persist = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)) } catch { /* 저장소를 못 쓰면 이번 실행 동안만 유지한다 */ } }
+    const restore = () => { try { db = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') ?? DEFAULT() } catch { db = DEFAULT() } }
 
-    // ---- 값 읽고 쓰기 -------------------------------------------------------
+    // ---- 개체 읽기 ----------------------------------------------------------
+    const scene = () => db.scenes.find(entry => entry.id === db.sceneId) ?? db.scenes[0]
+    const presetList = () => {
+        const folders = [...new Set(db.presets.map(preset => preset.folder))]
+        return [...db.presets].sort((a, b) => folders.indexOf(a.folder) - folders.indexOf(b.folder))
+    }
+    const presetsOf = entry => entry.presetIds.map(id => db.presets.find(preset => preset.id === id)).filter(Boolean)
+    const charactersOf = entry => entry.characterIds.map(id => db.characters.find(character => character.id === id)).filter(Boolean)
+    const holder = (entry, name) => db.pins.includes(partOf(name)) ? db.shared : entry.own
+    const join = pieces => pieces.map(piece => piece.trim().replace(/,\s*$/, '')).filter(Boolean).join(', ')
+    /** One scene resolves to one fixed set of generation values; prompts are joined base → presets → scene. */
+    const resolve = entry => {
+        const linked = presetsOf(entry)
+        const values = Object.fromEntries(Object.values(PARTS).flat().map(name => [name, holder(entry, name)[name]]))
+        return {
+            sceneId: entry.id,
+            prompt: join([db.base, ...linked.map(preset => preset.prompt), entry.prompt]),
+            uc: join([db.uc, ...linked.map(preset => preset.uc)]),
+            characters: clone(charactersOf(entry)),
+            ...values,
+        }
+    }
     const read = name => {
         const [head, index, key] = name.split('.')
-        return head === 'char' ? state.characters[+index]?.[key] ?? '' : state[name]
+        if (head === 'char') return charactersOf(scene())[+index]?.[key] ?? ''
+        if (name === 'base' || name === 'uc' || name === 'count' || name === 'seed') return db[name]
+        if (name === 'scene') return scene().prompt
+        return holder(scene(), name)[name]
     }
     const write = (name, value) => {
         const [head, index, key] = name.split('.')
-        if (head !== 'char') { state[name] = value; return }
-        if (!state.characters[+index]) return
-        state.characters[+index][key] = value
+        if (head === 'char') { const character = charactersOf(scene())[+index]; if (character) character[key] = value }
+        else if (name === 'base' || name === 'uc' || name === 'count' || name === 'seed') db[name] = value
+        else if (name === 'scene') scene().prompt = value
+        else holder(scene(), name)[name] = value
+        persist()
     }
     const grow = el => {
         if (el.tagName !== 'TEXTAREA' || el.offsetParent === null) return
@@ -118,14 +155,16 @@
     }
 
     // ---- 캐릭터 줄 ----------------------------------------------------------
+    const characterCount = () => charactersOf(scene()).length
     const labelRow = row => {
         const index = +row.dataset.index
-        $('.char-no', row).textContent = index + 1
+        const character = charactersOf(scene())[index]
+        $('.char-no', row).textContent = character?.name ?? '새 캐릭터'
         const prompt = $('textarea[data-part="prompt"]', row)
         const uc = $('textarea[data-part="uc"]', row)
-        if (prompt) { prompt.dataset.field = `char.${index}.prompt`; prompt.placeholder = `캐릭터 ${index + 1}` }
-        if (uc) { uc.dataset.field = `char.${index}.uc`; uc.placeholder = `캐릭터 ${index + 1} UC` }
-        row.classList.toggle('ghost', index >= state.characters.length)
+        if (prompt) { prompt.dataset.field = `char.${index}.prompt`; prompt.placeholder = '캐릭터 프롬프트' }
+        if (uc) { uc.dataset.field = `char.${index}.uc`; uc.placeholder = '캐릭터 UC' }
+        row.classList.toggle('ghost', index >= characterCount())
     }
     const charRow = (index, parts) => {
         const row = document.createElement('div')
@@ -142,20 +181,27 @@
             box.replaceChildren()
             const kind = box.dataset.characters
             if (kind === 'uc') {
-                state.characters.forEach((_, index) => box.append(charRow(index, ['uc'])))
-                if (!state.characters.length) box.innerHTML = '<p class="none">캐릭터 없음</p>'
+                for (let index = 0; index < characterCount(); index++) box.append(charRow(index, ['uc']))
+                if (!characterCount()) box.innerHTML = '<p class="none">캐릭터 없음</p>'
                 continue
             }
             const parts = kind === 'pair' ? ['prompt', 'uc'] : ['prompt']
-            for (let index = 0; index <= state.characters.length; index++) box.append(charRow(index, parts))
+            for (let index = 0; index <= characterCount(); index++) box.append(charRow(index, parts))
         }
         $$('[data-characters] textarea').forEach(grow)
     }
+    const unlinkCharacter = id => {
+        scene().characterIds = scene().characterIds.filter(entry => entry !== id)
+        const character = db.characters.find(entry => entry.id === id)
+        // 내용 없이 만들어지기만 한 캐릭터는 라이브러리에도 남기지 않는다.
+        if (character && !character.prompt.trim() && !db.scenes.some(entry => entry.characterIds.includes(id))) db.characters = db.characters.filter(entry => entry.id !== id)
+    }
     const pruneCharacters = () => {
-        const kept = state.characters.filter(character => character.prompt.trim())
-        if (kept.length === state.characters.length) return
-        state.characters = kept
+        const empty = charactersOf(scene()).filter(character => !character.prompt.trim())
+        if (!empty.length) return
+        empty.forEach(character => unlinkCharacter(character.id))
         buildCharacters()
+        renderBoard()
     }
 
     // ---- 단계 ---------------------------------------------------------------
@@ -185,36 +231,40 @@
         setStep(step)
         const fields = stepFields(step)
         if (!fields.length) return false
-        focusField(edge === 'first' ? fields[0] : fields[fields.length - 1])
+        focusField(edge === 'first' ? fields.find(field => field.hasAttribute('data-primary')) ?? fields[0] : fields[fields.length - 1])
         return true
     }
     const moveStep = (from, direction, edge = 'first') => {
         const all = steps()
         for (let index = all.indexOf(from) + direction; index >= 0 && index < all.length; index += direction) {
-            if (all[index].dataset.step === 'charuc' && !state.characters.length) continue
+            if (all[index].dataset.step === 'charuc' && !characterCount()) continue
             if (enterStep(all[index], edge)) return true
         }
         return false
     }
     const forward = from => { if (!moveStep(from, 1)) generate() }
 
-    // ---- 요약, 고정, 프리셋 표시 --------------------------------------------
+    // ---- 늘 보이는 표시: 요약, 최종 프롬프트, 씬 줄 --------------------------
     const summaries = () => {
+        const entry = scene()
+        const value = name => holder(entry, name)[name]
         const refs = [['precise', 'Precise'], ['vibe', 'Vibe'], ['i2i', 'i2i']]
-            .filter(([key]) => state[key]).map(([key, name]) => `${name} ${Number(state[`${key}Strength`]).toFixed(2)}`)
-        const withUc = state.characters.filter(character => character.uc.trim()).length
+            .filter(([key]) => value(key)).map(([key, name]) => `${name} ${Number(value(`${key}Strength`)).toFixed(2)}`)
+        const characters = charactersOf(entry)
+        const names = presetsOf(entry).map(preset => preset.name)
         return {
-            prompt: cut(state.prompt),
-            settings: `${state.steps} · ${Number(state.guidance).toFixed(1)} · ${state.sampler} · ${Number(state.rescale).toFixed(2)}`,
-            uc: cut(state.uc),
-            chars: state.characters.length ? `${state.characters.length}명 · ${cut(state.characters[0].prompt, 30)}` : '',
-            charuc: withUc ? `${withUc}명` : '',
+            prompt: cut([...names.map(name => `[${name}]`), entry.prompt].join(' ')),
+            settings: `${value('steps')} · ${Number(value('guidance')).toFixed(1)} · ${value('sampler')} · ${Number(value('rescale')).toFixed(2)}`,
+            uc: cut(db.uc),
+            chars: characters.map(character => character.name).join(', '),
+            charuc: characters.filter(character => character.uc.trim()).length ? `${characters.filter(character => character.uc.trim()).length}명` : '',
             refs: refs.join(' · '),
-            go: `${state.size.split(' ')[0]} · ${state.count}장 · ${String(state.seed).trim() || '무작위'}`,
+            go: `${String(value('size')).split(' ')[0]} · ${db.count}장 · ${String(db.seed).trim() || '무작위'}`,
         }
     }
-    const currentPreset = () => presets.find(preset => preset.id === presetId) ?? null
     const refresh = () => {
+        const entry = scene()
+        const linked = presetsOf(entry)
         const text = summaries()
         for (const el of $$('[data-summary]')) {
             el.textContent = text[el.dataset.summary] || '—'
@@ -225,25 +275,42 @@
             el.toggleAttribute('data-filled', key !== 'go' && Boolean(text[key]))
         }
         for (const el of $$('[data-pin]')) {
-            const on = pins.has(el.dataset.pin)
+            const on = db.pins.includes(el.dataset.pin)
             el.toggleAttribute('data-on', on)
-            el.textContent = on ? `${el.dataset.label ?? ''} 고정`.trim() : ''
+            el.textContent = on ? '공통' : '이 씬만'
         }
-        for (const el of $$('[data-pins]')) {
-            el.innerHTML = Object.keys(PARTS).map(part => `<span ${pins.has(part) ? 'data-on' : ''}>${PART_NAMES[part]}</span>`).join('')
+        for (const el of $$('[data-linked="presets"]')) {
+            el.innerHTML = linked.length ? linked.map(preset => `<span>${esc(preset.folder)}/${esc(preset.name)}</span>`).join('') : '<span class="none">연결한 프리셋 없음</span>'
         }
-        for (const el of $$('[data-field]')) el.toggleAttribute('data-pinned', pins.has(partOf(el.dataset.field)))
-        const preset = currentPreset()
-        const dirty = Boolean(preset) && JSON.stringify(pickParts(state)) !== JSON.stringify(preset.parts)
-        for (const el of $$('[data-preset]')) {
-            el.textContent = preset ? `${preset.folder}/${preset.name}` : '새 프리셋'
-            el.toggleAttribute('data-dirty', dirty || !preset)
+        for (const el of $$('[data-final="prompt"]')) {
+            el.innerHTML = [
+                db.base.trim() && `<span class="seg base" title="글로벌 베이스">${esc(db.base.trim())}</span>`,
+                ...linked.filter(preset => preset.prompt.trim()).map(preset => `<span class="seg preset" title="프리셋 ${esc(preset.name)}"><b>${esc(preset.name)}</b>${esc(preset.prompt.trim())}</span>`),
+                entry.prompt.trim() && `<span class="seg scene" title="씬 프롬프트">${esc(entry.prompt.trim())}</span>`,
+            ].filter(Boolean).join('') || '<span class="none">비어 있음</span>'
+        }
+        for (const el of $$('[data-final="uc"]')) {
+            el.innerHTML = [
+                db.uc.trim() && `<span class="seg base" title="글로벌 UC">${esc(db.uc.trim())}</span>`,
+                ...linked.filter(preset => preset.uc.trim()).map(preset => `<span class="seg preset" title="프리셋 ${esc(preset.name)}"><b>${esc(preset.name)}</b>${esc(preset.uc.trim())}</span>`),
+            ].filter(Boolean).join('') || '<span class="none">비어 있음</span>'
+        }
+        for (const el of $$('[data-scene-name]')) el.textContent = entry.name
+        for (const el of $$('[data-scene-tabs]')) {
+            el.innerHTML = db.scenes.map((item, index) =>
+                `<button type="button" tabindex="-1" data-scene="${item.id}" ${item.id === entry.id ? 'data-current' : ''} ${marks.has(item.id) ? 'data-marked' : ''}><i>${index + 1}</i>${esc(item.name)}</button>`).join('')
+            $('[data-current]', el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }
+        for (const el of $$('[data-links]')) {
+            el.innerHTML = `<span class="links-label">프리셋</span>${linked.map(preset => `<span class="chip">${esc(preset.name)}</span>`).join('') || '<span class="none">없음</span>'}
+                <span class="links-label">캐릭터</span>${charactersOf(entry).map(character => `<span class="chip">${esc(character.name)}</span>`).join('') || '<span class="none">없음</span>'}`
         }
     }
     const syncAll = () => {
         buildCharacters()
         $$('[data-field]').filter(el => el.dataset.field && !el.dataset.part).forEach(paint)
         refresh()
+        renderBoard()
     }
     const toast = message => {
         const el = $('#toast') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast' }))
@@ -252,7 +319,130 @@
         clearTimeout(toast.timer)
         toast.timer = setTimeout(() => delete el.dataset.show, 2200)
     }
-    const keptNote = () => pinnedNames().length ? ` · 고정 유지: ${pinnedNames().join(', ')}` : ''
+    const selectScene = id => {
+        if (currentStep()?.dataset.step === 'chars') pruneCharacters()
+        db.sceneId = id
+        board.index[1] = Math.max(0, db.scenes.findIndex(entry => entry.id === id))
+        persist()
+        syncAll()
+    }
+
+    // ---- 연결 보드 ----------------------------------------------------------
+    const boardEl = () => $('[data-board]')
+    const boardLists = () => [presetList(), db.scenes, db.characters]
+    const boardFocused = () => boardEl()?.contains(document.activeElement) ?? false
+    const drawLines = () => {
+        const el = boardEl()
+        const svg = el && $('.board-lines', el)
+        if (!svg || el.offsetParent === null) return
+        const frame = el.getBoundingClientRect()
+        svg.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`)
+        const point = (item, side) => {
+            const rect = item.getBoundingClientRect()
+            return [side === 'left' ? rect.left - frame.left : rect.right - frame.left, rect.top - frame.top + rect.height / 2]
+        }
+        const item = (kind, id) => $(`.board-item[data-kind="${kind}"][data-id="${id}"]`, el)
+        const curve = (from, to, on) => {
+            const bend = (to[0] - from[0]) / 2
+            return `<path ${on ? 'data-on' : ''} d="M${from[0]} ${from[1]} C${from[0] + bend} ${from[1]} ${to[0] - bend} ${to[1]} ${to[0]} ${to[1]}"/>`
+        }
+        const paths = []
+        for (const entry of db.scenes) {
+            const node = item('scene', entry.id)
+            if (!node) continue
+            const on = entry.id === db.sceneId
+            for (const id of entry.presetIds) { const other = item('preset', id); if (other) paths.push([on, curve(point(other, 'right'), point(node, 'left'), on)]) }
+            for (const id of entry.characterIds) { const other = item('character', id); if (other) paths.push([on, curve(point(node, 'right'), point(other, 'left'), on)]) }
+        }
+        // 지금 씬의 선을 맨 위에 그린다.
+        svg.innerHTML = paths.sort((a, b) => a[0] - b[0]).map(pair => pair[1]).join('')
+    }
+    function renderBoard() {
+        const el = boardEl()
+        if (!el) return
+        const [presets, scenes, characters] = boardLists()
+        const entry = scene()
+        board.index = board.index.map((value, col) => Math.max(0, Math.min(boardLists()[col].length - 1, value)))
+        const focused = boardFocused()
+        const cursor = (col, index) => focused && board.col === col && board.index[col] === index ? 'data-cursor' : ''
+        let folder = null
+        const presetRows = presets.map((preset, index) => {
+            const head = preset.folder !== folder ? `<p class="board-folder">${esc(folder = preset.folder)}</p>` : ''
+            return `${head}<div class="board-item" data-kind="preset" data-id="${preset.id}" data-index="${index}" ${entry.presetIds.includes(preset.id) ? 'data-linked' : ''} ${cursor(0, index)}><kbd>${index < 26 ? String.fromCharCode(97 + index) : ''}</kbd><b>${esc(preset.name)}</b><span>${esc(cut(preset.prompt, 34))}</span></div>`
+        }).join('')
+        const sceneRows = scenes.map((item, index) =>
+            `<div class="board-item" data-kind="scene" data-id="${item.id}" data-index="${index}" ${item.id === entry.id ? 'data-current' : ''} ${marks.has(item.id) ? 'data-marked' : ''} ${cursor(1, index)}><kbd>${index < 9 ? index + 1 : ''}</kbd><b>${esc(item.name)}</b><span>${esc(cut(item.prompt, 30))}</span></div>`).join('')
+        const characterRows = characters.map((character, index) =>
+            `<div class="board-item" data-kind="character" data-id="${character.id}" data-index="${index}" ${entry.characterIds.includes(character.id) ? 'data-linked' : ''} ${cursor(2, index)}><kbd>${index < 26 ? String.fromCharCode(65 + index) : ''}</kbd><b>${esc(character.name)}</b><span>${esc(cut(character.prompt, 34))}</span></div>`).join('')
+        const scroll = $$('.board-col', el).map(col => col.scrollTop)
+        el.innerHTML = `
+            <div class="board-cols">
+                <div class="board-col"><h3>프리셋</h3>${presetRows}</div>
+                <div class="board-col"><h3>씬 <em>${marks.size ? `생산 표시 ${marks.size}` : ''}</em></h3>${sceneRows}</div>
+                <div class="board-col"><h3>캐릭터</h3>${characterRows}</div>
+            </div>
+            <svg class="board-lines" preserveAspectRatio="none"></svg>
+            <p class="board-keys">${BOARD_KEYS.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')}</p>`
+        $$('.board-col', el).forEach((col, index) => { col.scrollTop = scroll[index] ?? 0 })
+        $('[data-cursor]', el)?.scrollIntoView({ block: 'nearest' })
+        drawLines()
+    }
+    const toggleLink = (kind, id) => {
+        const entry = scene()
+        const key = kind === 'preset' ? 'presetIds' : 'characterIds'
+        entry[key] = entry[key].includes(id) ? entry[key].filter(item => item !== id) : [...entry[key], id]
+        persist()
+        syncAll()
+    }
+    const boardOverlay = () => $('[data-board-overlay]')
+    const focusBoard = () => {
+        boardOverlay()?.setAttribute('data-open', '')
+        board.col = 1
+        board.index[1] = Math.max(0, db.scenes.findIndex(entry => entry.id === db.sceneId))
+        boardEl().focus()
+        renderBoard()
+    }
+    const leaveBoard = () => {
+        boardOverlay()?.removeAttribute('data-open')
+        enterStep(currentStep() ?? steps()[0])
+        renderBoard()
+    }
+    const boardKey = event => {
+        const lists = boardLists()
+        const list = lists[board.col]
+        const item = list[board.index[board.col]]
+        const control = event.ctrlKey || event.metaKey
+        // 배지 글자를 치면 바로 잇는다: 숫자는 씬, 소문자는 프리셋, 대문자는 캐릭터.
+        if (!control && !event.altKey && /^Digit[1-9]$/.test(event.code)) {
+            const target = lists[1][+event.code.slice(5) - 1]
+            if (target) { board.col = 1; selectScene(target.id) }
+            return true
+        }
+        if (!control && !event.altKey && /^Key[A-Z]$/.test(event.code)) {
+            const col = event.shiftKey ? 2 : 0
+            const target = lists[col][event.code.charCodeAt(3) - 65]
+            if (target) { board.col = col; board.index[col] = lists[col].indexOf(target); toggleLink(col === 0 ? 'preset' : 'character', target.id) }
+            return true
+        }
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') board.col = Math.max(0, Math.min(2, board.col + (event.key === 'ArrowRight' ? 1 : -1)))
+        else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            board.index[board.col] = Math.max(0, Math.min(list.length - 1, board.index[board.col] + (event.key === 'ArrowDown' ? 1 : -1)))
+            if (board.col === 1) { selectScene(list[board.index[1]].id); return true }
+        } else if (event.key === ' ' && item) {
+            if (board.col === 1) { marks.has(item.id) ? marks.delete(item.id) : marks.add(item.id); refresh() }
+            else { toggleLink(board.col === 0 ? 'preset' : 'character', item.id); return true }
+        } else if (event.key === 'Enter' && control) {
+            produce(marks.size ? db.scenes.filter(entry => marks.has(entry.id)) : [scene()])
+        } else if (event.key === 'Enter' && item) {
+            if (board.col === 1) { leaveBoard(); return true }
+            openItemEditor(board.col === 0 ? 'preset' : 'character', item)
+            return true
+        } else if (event.key === 'F2' && item) { openItemEditor(['preset', 'scene', 'character'][board.col], item); return true }
+        else if (event.key === 'Escape') { leaveBoard(); return true }
+        else return false
+        renderBoard()
+        return true
+    }
 
     // ---- 결과와 생산 대기열 -------------------------------------------------
     const hash = text => [...text].reduce((value, char) => (Math.imul(value, 31) + char.charCodeAt(0)) | 0, 7)
@@ -268,8 +458,8 @@
         const hue = Math.round(190 + next() * 150)
         const blobs = Array.from({ length: 7 }, () =>
             `<circle cx="${Math.round(next() * width)}" cy="${Math.round(next() * height)}" r="${Math.round(120 + next() * 320)}" fill="hsl(${Math.round(hue + next() * 70 - 35)} ${Math.round(35 + next() * 35)}% ${Math.round(28 + next() * 40)}%)" opacity="${(0.35 + next() * 0.4).toFixed(2)}"/>`).join('')
-        const figures = Math.max(1, snapshot.characters.length)
-        const people = /no humans/.test(snapshot.prompt) ? '' : Array.from({ length: figures }, (_, index) => {
+        const figures = snapshot.characters.length
+        const people = Array.from({ length: figures }, (_, index) => {
             const x = Math.round(width * (index + 1) / (figures + 1))
             return `<g fill="hsl(${hue + 150 + index * 40} 30% 82%)" opacity=".82"><circle cx="${x}" cy="${Math.round(height * 0.38)}" r="${Math.round(width * 0.09)}"/><path d="M${x - width * 0.16} ${height} Q${x} ${height * 0.42} ${x + width * 0.16} ${height}Z"/></g>`
         }).join('')
@@ -283,7 +473,7 @@
         for (const box of $$('[data-result]')) {
             box.toggleAttribute('data-empty', !item)
             box.innerHTML = item
-                ? `<img src="${imageOf(item)}" alt=""><p class="meta">${metaOf(item)}</p>`
+                ? `<img src="${imageOf(item)}" alt=""><p class="meta">${esc(metaOf(item))}</p>`
                 : '<p class="none">아직 결과가 없어요</p>'
         }
         for (const box of $$('[data-history]')) {
@@ -295,7 +485,7 @@
             box.innerHTML = results.map((entry, index) =>
                 `<button type="button" tabindex="-1" class="round" data-pick="${index}" ${index === current ? 'data-current' : ''}>
                     <img src="${imageOf(entry)}" alt=""><span class="round-no">${results.length - index}</span>
-                    <span class="round-text">${cut(entry.state.prompt, 70) || '—'}</span><span class="meta">${metaOf(entry)}</span></button>`).join('')
+                    <span class="round-text">${esc(cut(entry.state.prompt, 70)) || '—'}</span><span class="meta">${esc(metaOf(entry))}</span></button>`).join('')
         }
         hooks.onResult?.(item)
     }
@@ -324,16 +514,11 @@
         paintProgress()
         setTimeout(() => {
             if (!queue.running) return
-            results.unshift({ id: `run-${Date.now()}-${queue.done}`, seed: job.seed, state: job.snapshot, label: job.label })
+            results.unshift({ id: uid('run'), seed: job.seed, state: job.snapshot, label: job.label })
             queue.done++
             showResult(0)
             runQueue()
         }, queue.total > 3 ? 600 : 1500)
-    }
-    const enqueue = jobs => {
-        queue.jobs.push(...jobs)
-        queue.total += jobs.length
-        if (!queue.running) runQueue(); else paintProgress()
     }
     const stopQueue = () => {
         if (!queue.running) return false
@@ -344,66 +529,32 @@
         toast(`멈췄어요 · ${made}장 만듦`)
         return true
     }
-    const jobsFor = (snapshot, label) => {
-        const typed = Number(String(state.seed).trim())
-        return Array.from({ length: state.count }, (_, index) => ({
-            snapshot: clone(snapshot), label,
+    const produce = scenes => {
+        const empty = scenes.find(entry => !resolve(entry).prompt)
+        if (empty) { toast(`'${empty.name}'의 프롬프트가 비어 있어요`); return }
+        const typed = Number(String(db.seed).trim())
+        const jobs = scenes.flatMap(entry => Array.from({ length: db.count }, (_, index) => ({
+            snapshot: resolve(entry), label: entry.name,
             seed: typed ? typed + index : Math.floor(Math.random() * 4294967295),
-        }))
+        })))
+        queue.jobs.push(...jobs)
+        queue.total += jobs.length
+        if (!queue.running) runQueue(); else paintProgress()
+        if (scenes.length > 1) toast(`${scenes.length}개 씬 × ${db.count}장 = ${jobs.length}장`)
     }
     const generate = () => {
-        if (!state.prompt.trim()) { toast('프롬프트가 비어 있어요'); focusField($('[data-field="prompt"]')); return }
         if (currentStep()?.dataset.step === 'chars') pruneCharacters()
-        enqueue(jobsFor(state))
-    }
-    /** Each chosen preset supplies its unpinned parts; pinned parts come from the screen. */
-    const produce = chosen => {
-        const jobs = chosen.flatMap(preset => jobsFor(applyParts(clone(state), preset.parts), preset.name))
-        enqueue(jobs)
-        toast(`${chosen.length}개 프리셋 × ${state.count}장 = ${jobs.length}장${keptNote()}`)
+        produce([scene()])
     }
 
-    // ---- 프리셋 저장소 ------------------------------------------------------
-    const persist = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(presets)) } catch { /* 저장소를 못 쓰면 이번 실행 동안만 유지한다 */ } }
-    const restore = () => {
-        try { presets = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') ?? DEFAULT_PRESETS() } catch { presets = DEFAULT_PRESETS() }
-    }
-    const loadPreset = preset => {
-        applyParts(state, preset.parts)
-        presetId = preset.id
-        syncAll()
-        enterStep(steps()[0])
-        toast(`불러옴 · ${preset.folder}/${preset.name}${keptNote()}`)
-    }
-    const savePreset = (folder, name) => {
-        const id = `${folder}/${name}`
-        const parts = pickParts(state)
-        const existing = presets.find(preset => preset.id === id)
-        if (existing) existing.parts = parts; else presets.push({ id, folder, name, parts })
-        presetId = id
-        persist()
-        refresh()
-        toast(`저장 · ${id}`)
-    }
-    const loadImage = item => {
-        applyParts(state, item.state)
-        state.seed = String(item.seed)
-        presetId = null
-        if (!results.includes(item)) results.unshift(item)
-        current = results.indexOf(item)
-        syncAll()
-        renderResults()
-        enterStep(steps()[0])
-        toast(`이미지 설정을 불러왔어요${keptNote()}`)
-    }
-
-    // ---- 겹쳐 뜨는 창: 이미지 고르개, 프리셋 고르개, 이름 입력 ---------------
+    // ---- 겹쳐 뜨는 창 -------------------------------------------------------
     const closeOverlay = () => {
         if (!overlay) return
         overlay.el.remove()
         const back = overlay.back
         overlay = null
         back?.focus()
+        renderBoard()
     }
     const mountOverlay = (className, html) => {
         const el = document.createElement('div')
@@ -415,116 +566,101 @@
         return el
     }
     const openImagePicker = () => {
-        const samples = presets.slice(0, 3).map((preset, index) => sampleImage([418203377, 90817245, 733001954][index], preset))
-        const items = [...results, ...samples]
+        if (!results.length) { toast('아직 만든 이미지가 없어요'); return }
         const el = mountOverlay('picker', `<div class="panel" tabindex="0"><p class="panel-title">이미지 불러오기</p><div class="picker-grid">${
-            items.map((item, index) => `<button type="button" tabindex="-1" data-index="${index}"><img src="${imageOf(item)}" alt=""><span>${cut(item.state.prompt, 46)}</span></button>`).join('')
-        }</div><p class="panel-foot"><span><kbd>← → ↑ ↓</kbd>고르기</span><span><kbd>Enter</kbd>불러오기</span><span><kbd>Esc</kbd>닫기</span></p></div>`)
+            results.map((item, index) => `<button type="button" tabindex="-1" data-index="${index}"><img src="${imageOf(item)}" alt=""><span>${esc(item.label ?? '')} · seed ${item.seed}</span></button>`).join('')
+        }</div><p class="panel-foot"><span><kbd>← → ↑ ↓</kbd>고르기</span><span><kbd>Enter</kbd>그 씬을 열고 Seed 채우기</span><span><kbd>Esc</kbd>닫기</span></p></div>`)
         let index = Math.max(0, current)
         const mark = () => $$('[data-index]', el).forEach((button, position) => {
             button.toggleAttribute('data-current', position === index)
             if (position === index) button.scrollIntoView({ block: 'nearest' })
         })
+        const load = item => {
+            closeOverlay()
+            db.seed = String(item.seed)
+            if (db.scenes.some(entry => entry.id === item.state.sceneId)) selectScene(item.state.sceneId)
+            else {
+                // 그 씬이 지워졌으면 합쳐진 프롬프트를 통째로 담은 새 씬으로 연다.
+                const entry = { id: uid('scene'), name: `불러온 ${item.label ?? '이미지'}`, prompt: item.state.prompt, presetIds: [], characterIds: [], own: params(Object.fromEntries(Object.values(PARTS).flat().map(name => [name, item.state[name]]))) }
+                db.scenes.push(entry)
+                selectScene(entry.id)
+            }
+            current = results.indexOf(item)
+            renderResults()
+            enterStep(steps()[0])
+            toast(`'${scene().name}' 씬을 열었어요 · Seed ${item.seed}`)
+        }
         const panel = $('.panel', el)
         panel.addEventListener('keydown', event => {
             event.stopPropagation()
             const columns = Math.max(1, Math.floor($('.picker-grid', el).clientWidth / 176))
             const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key]
-            if (step) index = Math.max(0, Math.min(items.length - 1, index + step))
-            else if (event.key === 'Enter') { closeOverlay(); loadImage(items[index]) }
+            if (step) index = Math.max(0, Math.min(results.length - 1, index + step))
+            else if (event.key === 'Enter') load(results[index])
             else if (event.key === 'Escape') closeOverlay()
             event.preventDefault()
             if (overlay) mark()
         })
-        el.addEventListener('click', event => {
-            const button = event.target.closest('[data-index]')
-            if (button) { closeOverlay(); loadImage(items[+button.dataset.index]) }
-        })
+        el.addEventListener('click', event => { const button = event.target.closest('[data-index]'); if (button) load(results[+button.dataset.index]) })
         mark()
         panel.focus()
     }
-    const openPresetFinder = () => {
-        const el = mountOverlay('finder', `<div class="panel">
-            <input class="finder-search" placeholder="프리셋 찾기" spellcheck="false">
-            <div class="finder-body"><div class="finder-folders"></div><div class="finder-list"></div></div>
-            <p class="finder-note"></p>
-            <p class="panel-foot"><span><kbd>↑ ↓</kbd>고르기</span><span><kbd>Tab</kbd>폴더</span><span><kbd>Enter</kbd>불러오기</span><span><kbd>Shift+↑↓</kbd>여러 개</span><span><kbd>Ctrl+A</kbd>전부</span><span><kbd>Ctrl+Enter</kbd>생산</span><span><kbd>Esc</kbd>닫기</span></p></div>`)
-        const view = { query: '', folder: null, index: 0, marks: new Set() }
-        const folders = () => [null, ...new Set(presets.map(preset => preset.folder))]
-        const visible = () => presets.filter(preset => (!view.folder || preset.folder === view.folder)
-            && preset.id.toLowerCase().includes(view.query.trim().toLowerCase()))
-        const render = () => {
-            const list = visible()
-            view.index = Math.max(0, Math.min(list.length - 1, view.index))
-            $('.finder-folders', el).innerHTML = folders().map(folder =>
-                `<span ${folder === view.folder ? 'data-current' : ''}>${folder ?? '전체'}<i>${presets.filter(preset => !folder || preset.folder === folder).length}</i></span>`).join('')
-            $('.finder-list', el).innerHTML = list.length ? list.map((preset, index) =>
-                `<div class="finder-row" data-index="${index}" ${index === view.index ? 'data-current' : ''} ${view.marks.has(preset.id) ? 'data-marked' : ''}>
-                    <b>${preset.folder}/${preset.name}</b><span>${cut(preset.parts.prompt, 60)}</span></div>`).join('') : '<p class="none">맞는 프리셋이 없어요</p>'
-            $('[data-current]', $('.finder-list', el))?.scrollIntoView({ block: 'nearest' })
-            const chosen = view.marks.size || (list.length ? 1 : 0)
-            $('.finder-note', el).textContent = `고정: ${pinnedNames().join(', ') || '없음'} · 생산하면 ${chosen}개 × ${state.count}장 = ${chosen * state.count}장`
+    /** Name plus, for presets and characters, the prompt and UC pieces. Enter moves down and saves on the last field. */
+    function openItemEditor(kind, item, onSave) {
+        const title = { preset: '프리셋', scene: '씬', character: '캐릭터' }[kind]
+        const el = mountOverlay('editor', `<div class="panel"><p class="panel-title">${title}</p>
+            <div class="field"><span>${kind === 'preset' ? '폴더/이름' : '이름'}</span><input class="finder-search" data-edit="name" spellcheck="false"></div>
+            ${kind === 'scene' ? '' : `<div class="field"><span>프롬프트</span><textarea data-edit="prompt" rows="2" spellcheck="false"></textarea></div>
+            <div class="field"><span>UC</span><textarea data-edit="uc" rows="2" spellcheck="false"></textarea></div>`}
+            <p class="panel-foot"><span><kbd>Enter</kbd>다음 칸 · 마지막에서 저장</span><span><kbd>Ctrl+Enter</kbd>저장</span><span><kbd>Esc</kbd>취소</span></p></div>`)
+        const fields = $$('[data-edit]', el)
+        const values = { name: kind === 'preset' ? `${item.folder}/${item.name}` : item.name, prompt: item.prompt ?? '', uc: item.uc ?? '' }
+        fields.forEach(field => { field.value = values[field.dataset.edit] })
+        const save = () => {
+            const name = fields[0].value.trim()
+            if (!name || (kind === 'preset' && !name.includes('/') && !item.folder)) return
+            if (kind === 'preset') {
+                const slash = name.indexOf('/')
+                item.folder = slash > 0 ? name.slice(0, slash).trim() : item.folder || '미분류'
+                item.name = (slash >= 0 ? name.slice(slash + 1) : name).trim() || item.name
+            } else item.name = name
+            for (const field of fields.slice(1)) item[field.dataset.edit] = field.value
+            onSave?.(item)
+            persist()
+            closeOverlay()
+            syncAll()
         }
-        const input = $('.finder-search', el)
-        input.addEventListener('input', () => { view.query = input.value; view.index = 0; render() })
-        input.addEventListener('keydown', event => {
-            event.stopPropagation()
-            if (event.isComposing || event.keyCode === 229) return
-            const list = visible()
-            const control = event.ctrlKey || event.metaKey
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault()
-                const preset = list[view.index]
-                if (event.shiftKey && preset) view.marks.has(preset.id) ? view.marks.delete(preset.id) : view.marks.add(preset.id)
-                view.index += event.key === 'ArrowDown' ? 1 : -1
-            } else if (event.key === 'Tab') {
-                event.preventDefault()
-                const all = folders()
-                view.folder = all[(all.indexOf(view.folder) + (event.shiftKey ? -1 : 1) + all.length) % all.length]
-                view.index = 0
-            } else if (control && event.code === 'KeyA') {
-                event.preventDefault()
-                const everyMarked = list.length > 0 && list.every(preset => view.marks.has(preset.id))
-                for (const preset of list) everyMarked ? view.marks.delete(preset.id) : view.marks.add(preset.id)
-            } else if (event.key === 'Enter') {
-                event.preventDefault()
-                if (!list.length) return
-                const chosen = view.marks.size ? presets.filter(preset => view.marks.has(preset.id)) : [list[view.index]]
-                closeOverlay()
-                if (control) produce(chosen); else loadPreset(list[view.index])
-                return
-            } else if (event.key === 'Escape') { closeOverlay(); return } else return
-            render()
-        })
-        el.addEventListener('click', event => {
-            const row = event.target.closest('.finder-row')
-            if (row) { const preset = visible()[+row.dataset.index]; closeOverlay(); loadPreset(preset) }
-        })
-        render()
-        input.focus()
-    }
-    const openNameBar = () => {
-        const preset = currentPreset()
-        const el = mountOverlay('namebar', `<div class="panel"><input class="finder-search" placeholder="폴더/이름" spellcheck="false">
-            <p class="panel-foot"><span><kbd>Enter</kbd>저장</span><span><kbd>Esc</kbd>취소</span></p></div>`)
-        const input = $('input', el)
-        input.value = `${preset?.folder ?? presets.at(-1)?.folder ?? '미분류'}/`
-        input.addEventListener('keydown', event => {
+        el.addEventListener('keydown', event => {
             event.stopPropagation()
             if (event.isComposing || event.keyCode === 229) return
             if (event.key === 'Escape') { closeOverlay(); return }
-            if (event.key !== 'Enter') return
+            if (event.key !== 'Enter' || event.shiftKey) return
             event.preventDefault()
-            const text = input.value.trim()
-            const slash = text.indexOf('/')
-            const folder = slash > 0 ? text.slice(0, slash).trim() : '미분류'
-            const name = (slash >= 0 ? text.slice(slash + 1) : text).trim()
-            if (!name) return
-            closeOverlay()
-            savePreset(folder, name)
+            const index = fields.indexOf(document.activeElement)
+            if (event.ctrlKey || event.metaKey || index === fields.length - 1) save(); else fields[index + 1].focus()
         })
-        input.focus()
-        input.setSelectionRange(input.value.length, input.value.length)
+        fields[0].focus()
+        fields[0].setSelectionRange(fields[0].value.length, fields[0].value.length)
+    }
+    const savePromptAsPreset = () => {
+        const text = scene().prompt.trim()
+        if (!text) { toast('씬 프롬프트 칸이 비어 있어요'); return }
+        const preset = { id: uid('p'), folder: db.presets.at(-1)?.folder ?? '미분류', name: '', prompt: text, uc: '' }
+        openItemEditor('preset', preset, saved => {
+            db.presets.push(saved)
+            scene().presetIds.push(saved.id)
+            // 같은 글이 두 번 붙지 않게 씬 프롬프트는 비운다.
+            scene().prompt = ''
+            toast(`프리셋 저장 · ${saved.folder}/${saved.name} · 이 씬에 연결`)
+        })
+    }
+    const newScene = () => {
+        const entry = { id: uid('scene'), name: `씬 ${db.scenes.length + 1}`, prompt: '', presetIds: [], characterIds: [], own: clone(scene().own) }
+        db.scenes.push(entry)
+        selectScene(entry.id)
+        boardOverlay()?.removeAttribute('data-open')
+        enterStep(steps()[0])
+        toast(`새 씬 · ${entry.name} · 보드에서 F2로 이름 바꾸기`)
     }
 
     // ---- 키 -----------------------------------------------------------------
@@ -544,6 +680,7 @@
     const onEnter = el => {
         const step = stepOf(el)
         if (el.hasAttribute('data-generate')) return generate()
+        if (el.dataset.field === 'base') return focusField($('[data-field="scene"]', step))
         const part = el.dataset.part
         if (!part) return forward(step)
         const row = el.closest('.char')
@@ -558,19 +695,29 @@
     const onBackspaceInEmptyCharacter = el => {
         const row = el.closest('.char')
         const index = +row.dataset.index
-        const box = row.parentElement
-        if (index < state.characters.length) { state.characters.splice(index, 1); buildCharacters() } else if (index === 0) return
-        const target = $(`[data-characters="${box.dataset.characters}"]`).children[Math.max(0, index - 1)]
+        const kind = row.parentElement.dataset.characters
+        const character = charactersOf(scene())[index]
+        if (character) { unlinkCharacter(character.id); persist(); buildCharacters(); renderBoard() } else if (index === 0) return
+        const target = $(`[data-characters="${kind}"]`).children[Math.max(0, index - 1)]
         const fields = $$('textarea', target).filter(field => !field.closest('.ghost') || field.dataset.part === 'prompt')
         focusField(fields[fields.length - 1])
         refresh()
     }
     const togglePin = field => {
         const part = partOf(field?.dataset.field)
-        if (!part) { toast('이 칸은 고정 대상이 아니에요'); return }
-        pins.has(part) ? pins.delete(part) : pins.add(part)
-        refresh()
-        toast(`${PART_NAMES[part]} ${pins.has(part) ? '고정' : '고정 해제'}`)
+        if (!part) { toast('세팅, 레퍼런스, 해상도 칸에서 누르세요'); return }
+        const entry = scene()
+        if (db.pins.includes(part)) {
+            // 공통 값을 이 씬의 값으로 내려받고 갈라진다.
+            for (const name of PARTS[part]) entry.own[name] = db.shared[name]
+            db.pins = db.pins.filter(item => item !== part)
+        } else {
+            for (const name of PARTS[part]) db.shared[name] = entry.own[name]
+            db.pins.push(part)
+        }
+        persist()
+        syncAll()
+        toast(`${PART_NAMES[part]} · ${db.pins.includes(part) ? '공통(모든 씬)' : '이 씬만'}`)
     }
     document.addEventListener('keydown', event => {
         if (overlay) return
@@ -578,13 +725,20 @@
         const el = document.activeElement
         const field = el?.matches?.('[data-field], [data-generate]') ? el : null
         const control = event.ctrlKey || event.metaKey
-        if (control && event.code === 'KeyO') { event.preventDefault(); openImagePicker(); return }
-        if (control && event.code === 'KeyP') { event.preventDefault(); openPresetFinder(); return }
-        if (control && event.code === 'KeyS') {
+        if (event.altKey && event.code === 'KeyB') { event.preventDefault(); if (boardFocused()) leaveBoard(); else focusBoard(); return }
+        if (event.altKey && event.code === 'KeyN') { event.preventDefault(); newScene(); return }
+        if (control && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !boardFocused()) {
             event.preventDefault()
-            const preset = currentPreset()
-            if (preset && !event.shiftKey) savePreset(preset.folder, preset.name); else openNameBar()
+            const index = db.scenes.findIndex(entry => entry.id === db.sceneId) + (event.key === 'ArrowDown' ? 1 : -1)
+            if (db.scenes[index]) selectScene(db.scenes[index].id)
             return
+        }
+        if (control && event.code === 'KeyO') { event.preventDefault(); openImagePicker(); return }
+        if (control && event.code === 'KeyS') { event.preventDefault(); savePromptAsPreset(); return }
+        if (boardFocused()) {
+            if (event.key === 'Escape' && stopQueue()) { event.preventDefault(); return }
+            if (boardKey(event)) event.preventDefault()
+            if (event.key !== 'PageUp' && event.key !== 'PageDown') return
         }
         if (event.key === 'Enter' && control) { event.preventDefault(); generate(); return }
         if (event.key === 'Escape' && stopQueue()) { event.preventDefault(); return }
@@ -637,11 +791,15 @@
         if (el.dataset.part) {
             const row = el.closest('.char')
             const index = +row.dataset.index
-            if (index === state.characters.length && el.dataset.part === 'prompt' && el.value.trim()) {
-                state.characters.push({ prompt: el.value, uc: '' })
-                row.classList.remove('ghost')
+            if (index === characterCount() && el.dataset.part === 'prompt' && el.value.trim()) {
+                const character = { id: uid('c'), name: `캐릭터 ${db.characters.length + 1}`, prompt: el.value, uc: '' }
+                db.characters.push(character)
+                scene().characterIds.push(character.id)
+                persist()
+                labelRow(row)
                 const parts = row.parentElement.dataset.characters === 'pair' ? ['prompt', 'uc'] : ['prompt']
                 row.parentElement.append(charRow(index + 1, parts))
+                renderBoard()
             } else write(el.dataset.field, el.value)
         } else if (el.hasAttribute('data-num')) {
             let value = Number(el.value)
@@ -656,6 +814,7 @@
     })
     document.addEventListener('focusout', event => {
         const el = event.target
+        if (el === boardEl()) { requestAnimationFrame(renderBoard); return }
         if (!el.matches?.('[data-num]')) return
         write(el.dataset.field, Math.max(Number(el.dataset.min), Math.min(Number(el.dataset.max), Number(read(el.dataset.field)) || 0)))
         paint(el)
@@ -669,6 +828,16 @@
     })
     document.addEventListener('click', event => {
         if (overlay) return
+        const tab = event.target.closest('[data-scene]')
+        if (tab) { selectScene(tab.dataset.scene); return }
+        const item = event.target.closest('.board-item')
+        if (item) {
+            board.col = ['preset', 'scene', 'character'].indexOf(item.dataset.kind)
+            board.index[board.col] = +item.dataset.index
+            boardEl().focus()
+            if (item.dataset.kind === 'scene') selectScene(item.dataset.id); else toggleLink(item.dataset.kind, item.dataset.id)
+            return
+        }
         const target = event.target.closest('[data-toggle], [data-cycle], [data-go], [data-generate], [data-pick]')
         if (!target) return
         if (target.hasAttribute('data-toggle')) { write(target.dataset.field, !read(target.dataset.field)); paint(target); refresh() }
@@ -677,13 +846,8 @@
         else if (target.hasAttribute('data-generate')) generate()
         else showResult(+target.dataset.pick)
     })
-    document.addEventListener('paste', event => {
-        const file = [...(event.clipboardData?.files ?? [])].find(entry => entry.type.startsWith('image/'))
-        if (!file) return
-        event.preventDefault()
-        // 초안이라 붙여넣은 이미지의 메타데이터는 읽지 않고 예시 값으로 채운다.
-        loadImage({ ...sampleImage(418203377, presets[0]), id: `paste-${Date.now()}`, img: URL.createObjectURL(file) })
-    })
+    window.addEventListener('resize', drawLines)
+    document.addEventListener('scroll', event => { if (event.target.classList?.contains('board-col')) drawLines() }, true)
 
     window.NaiDraft = {
         init(options = {}) {
@@ -695,6 +859,8 @@
                 if (body) body.innerHTML = BODIES[step.dataset.step].replace('CHARS', mode === 'pair' ? 'pair' : 'prompt')
             }
             for (const el of $$('[data-keys]')) el.innerHTML = KEYS.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')
+            const el = boardEl()
+            if (el) { el.tabIndex = 0; el.classList.add('board') }
             syncAll()
             renderResults()
             enterStep(steps()[0])

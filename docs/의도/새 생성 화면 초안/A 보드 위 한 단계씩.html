@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>초안 A · 보드 위, 한 단계씩</title>
+<link rel="stylesheet" href="공통.css">
+<style>
+  body { display: grid; grid-template-rows: minmax(250px, 34vh) auto minmax(0, 1fr) auto; }
+  .rail { display: grid; grid-template-columns: 150px repeat(6, minmax(0, 1fr)); gap: 2px; background: var(--canvas); border-top: 2px solid var(--background); }
+  .rail-scene { display: grid; gap: 2px; align-content: center; padding: 8px 16px; }
+  .rail-scene small { font-size: 11px; font-weight: 550; color: var(--muted-foreground); }
+  .rail-scene b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rail button { display: grid; gap: 2px; padding: 10px 16px 12px; text-align: left; min-width: 0; border-bottom: 2px solid transparent; }
+  .rail button b { display: flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 600; color: var(--muted-foreground); white-space: nowrap; }
+  .rail button b i { font: 500 12px/1 var(--mono); opacity: .7; }
+  .rail button span { font-size: 12px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rail button[data-filled] b { color: var(--foreground); }
+  .rail button[data-current] { background: var(--background); border-bottom-color: var(--primary); }
+  .rail button[data-current] b { color: var(--foreground); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 30%); min-height: 0; }
+  .stage { padding: 24px 40px; overflow: auto; }
+  [data-step] { display: none; max-width: 820px; }
+  [data-step][data-current] { display: block; }
+  .side { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 12px; padding: 16px; background: var(--canvas); min-height: 0; }
+  [data-result] { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; place-items: center; min-height: 0; }
+  [data-result][data-empty] { grid-template-rows: 1fr; }
+  [data-history] { display: flex; gap: 8px; overflow-x: auto; padding: 2px; }
+  [data-history] button { flex: 0 0 44px; height: 55px; }
+  footer { padding: 10px 16px; background: var(--canvas); }
+</style>
+</head>
+<body>
+<section data-board></section>
+<nav class="rail">
+  <div class="rail-scene"><small>지금 씬</small><b data-scene-name></b></div>
+  <button tabindex="-1" data-go="prompt"><b><i>1</i>프롬프트</b><span data-summary="prompt"></span></button>
+  <button tabindex="-1" data-go="uc"><b><i>2</i>UC</b><span data-summary="uc"></span></button>
+  <button tabindex="-1" data-go="chars"><b><i>3</i>캐릭터</b><span data-summary="chars"></span></button>
+  <button tabindex="-1" data-go="charuc"><b><i>4</i>캐릭터 UC</b><span data-summary="charuc"></span></button>
+  <button tabindex="-1" data-go="refs"><b><i>5</i>레퍼런스</b><span data-summary="refs"></span></button>
+  <button tabindex="-1" data-go="go"><b><i>6</i>생산</b><span data-summary="go"></span></button>
+</nav>
+<main>
+  <div class="stage">
+    <section data-step="prompt"><div data-body></div></section>
+    <section data-step="uc"><div data-body></div></section>
+    <section data-step="chars"><div data-body></div></section>
+    <section data-step="charuc"><div data-body></div></section>
+    <section data-step="refs"><div data-body></div></section>
+    <section data-step="go"><div data-body></div></section>
+  </div>
+  <aside class="side">
+    <div data-result></div>
+    <div data-history></div>
+  </aside>
+</main>
+<footer data-keys></footer>
+<script src="공통.js"></script>
+<script>NaiDraft.init({ mode: 'split' })</script>
+</body>
+</html>
