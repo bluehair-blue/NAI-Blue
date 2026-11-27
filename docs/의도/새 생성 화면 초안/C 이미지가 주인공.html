@@ -14,7 +14,8 @@
   [data-result][data-empty] { grid-template-rows: 1fr; }
   .dock { grid-column: 1 / -1; background: var(--background); padding: 0 20px 12px; max-height: 58vh; overflow: auto; }
   .dock-inner { max-width: 1040px; margin-inline: auto; }
-  .chips { display: flex; gap: 4px; padding: 10px 0; overflow-x: auto; }
+  .status { display: flex; gap: 24px; align-items: center; padding: 10px 0 0; }
+  .chips { display: flex; gap: 4px; padding: 8px 0 10px; overflow-x: auto; }
   .chips button { display: flex; gap: 8px; align-items: baseline; min-width: 0; max-width: 300px; padding: 8px 12px; border-radius: 4px; font-size: 14px; color: var(--muted-foreground); white-space: nowrap; }
   .chips i { font: 500 12px/1 var(--mono); opacity: .7; }
   .chips b { font-weight: 600; }
@@ -26,7 +27,7 @@
   [data-step] { display: none; }
   [data-step][data-current] { display: block; }
   [data-step="go"] [data-body] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: end; }
-  [data-step="go"] .settings { grid-template-columns: 260px 220px; margin-top: 0; }
+  [data-step="go"] .settings { margin-top: 0; }
   [data-step="go"] .primary { margin-top: 0; }
   footer { padding-top: 10px; }
 </style>
@@ -36,12 +37,13 @@
 <div class="stage"><div data-result></div></div>
 <div class="dock">
   <div class="dock-inner">
+    <div class="status"><span data-preset></span><span data-pins></span></div>
     <nav class="chips">
       <button tabindex="-1" data-go="prompt"><i>1</i><b>프롬프트</b><span data-summary="prompt"></span></button>
       <button tabindex="-1" data-go="uc"><i>2</i><b>UC</b><span data-summary="uc"></span></button>
       <button tabindex="-1" data-go="chars"><i>3</i><b>캐릭터</b><span data-summary="chars"></span></button>
       <button tabindex="-1" data-go="refs"><i>4</i><b>레퍼런스</b><span data-summary="refs"></span></button>
-      <button tabindex="-1" data-go="go"><i>5</i><b>생성</b><span data-summary="go"></span></button>
+      <button tabindex="-1" data-go="go"><i>5</i><b>생산</b><span data-summary="go"></span></button>
     </nav>
     <section data-step="prompt"><div data-body></div></section>
     <section data-step="uc"><div data-body></div></section>

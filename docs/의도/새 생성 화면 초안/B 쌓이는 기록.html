@@ -6,19 +6,21 @@
 <title>초안 B · 쌓이는 기록</title>
 <link rel="stylesheet" href="공통.css">
 <style>
-  body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 36%); grid-template-rows: minmax(0, 1fr) auto; }
-  .ledger { padding: 32px 40px; overflow: auto; }
+  body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 36%); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .bar { grid-column: 1 / -1; display: flex; gap: 24px; align-items: center; padding: 10px 40px; background: var(--canvas); }
+  .ledger { padding: 20px 40px 32px; overflow: auto; }
   .ledger-inner { max-width: 820px; }
   [data-step] { border-top: 1px solid color-mix(in oklch, var(--input) 40%, transparent); }
   [data-step]:first-child { border-top: 0; }
-  .line { display: grid; grid-template-columns: 24px 96px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; width: 100%; padding: 12px 0; text-align: left; }
+  .line { display: grid; grid-template-columns: 24px 96px minmax(0, 1fr) auto auto; gap: 12px; align-items: baseline; width: 100%; padding: 12px 0; text-align: left; }
   .line i { font: 500 12px/1 var(--mono); color: var(--muted-foreground); }
   .line b { font-size: 14px; font-weight: 600; color: var(--muted-foreground); }
   .line span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
   .line span[data-empty] { color: var(--muted-foreground); opacity: .6; }
   .line .meta { font-size: 12px; }
+  .line .pins { display: flex; gap: 4px; }
   [data-step][data-current] .line b { color: var(--primary); }
-  [data-step][data-current] .line span { visibility: hidden; }
+  [data-step][data-current] .line [data-summary] { visibility: hidden; }
   [data-body] { display: none; padding: 0 0 20px 36px; }
   [data-step][data-current] [data-body] { display: block; }
   .rounds-title { margin: 28px 0 8px; font-size: 12px; font-weight: 550; color: var(--muted-foreground); }
@@ -34,26 +36,27 @@
 </style>
 </head>
 <body>
+<header class="bar"><span data-preset></span><span data-pins></span></header>
 <div class="ledger">
   <div class="ledger-inner">
     <section data-step="prompt">
-      <button class="line" tabindex="-1" data-go="prompt"><i>1</i><b>프롬프트</b><span data-summary="prompt"></span><span class="meta" data-summary="settings"></span></button>
+      <button class="line" tabindex="-1" data-go="prompt"><i>1</i><b>프롬프트</b><span data-summary="prompt"></span><span class="meta" data-summary="settings"></span><span class="pins"><em data-pin="prompt"></em><em data-pin="settings" data-label="세팅"></em></span></button>
       <div data-body></div>
     </section>
     <section data-step="uc">
-      <button class="line" tabindex="-1" data-go="uc"><i>2</i><b>UC</b><span data-summary="uc"></span></button>
+      <button class="line" tabindex="-1" data-go="uc"><i>2</i><b>UC</b><span data-summary="uc"></span><span></span><span class="pins"><em data-pin="uc"></em></span></button>
       <div data-body></div>
     </section>
     <section data-step="chars">
-      <button class="line" tabindex="-1" data-go="chars"><i>3</i><b>캐릭터</b><span data-summary="chars"></span></button>
+      <button class="line" tabindex="-1" data-go="chars"><i>3</i><b>캐릭터</b><span data-summary="chars"></span><span></span><span class="pins"><em data-pin="chars"></em></span></button>
       <div data-body></div>
     </section>
     <section data-step="refs">
-      <button class="line" tabindex="-1" data-go="refs"><i>4</i><b>레퍼런스</b><span data-summary="refs"></span></button>
+      <button class="line" tabindex="-1" data-go="refs"><i>4</i><b>레퍼런스</b><span data-summary="refs"></span><span></span><span class="pins"><em data-pin="refs"></em></span></button>
       <div data-body></div>
     </section>
     <section data-step="go">
-      <button class="line" tabindex="-1" data-go="go"><i>5</i><b>생성</b><span data-summary="go"></span></button>
+      <button class="line" tabindex="-1" data-go="go"><i>5</i><b>생산</b><span data-summary="go"></span><span></span><span class="pins"><em data-pin="size" data-label="해상도"></em></span></button>
       <div data-body></div>
     </section>
     <p class="rounds-title">회차</p>
