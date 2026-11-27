@@ -109,7 +109,7 @@ npm run build
 npm run tauri build
 ```
 
-`npm run tauri build` はデスクトップアプリをビルドします。Android のビルドとリリース手順は [RELEASING.md](./RELEASING.md)、デザインの取り決めは [DESIGN.md](./DESIGN.md)、アーキテクチャの決定記録は [docs/README.md](./docs/README.md)（韓国語）にあります。このページのスクリーンショットは `npm run docs:screenshots` で再生成できます。
+`npm run tauri build` はデスクトップアプリをビルドします。Android のビルドとリリース手順は [RELEASING.md](./RELEASING.md)、デザインの取り決めは [DESIGN.md](./DESIGN.md)、アーキテクチャの決定記録は [docs/README.md](./docs/README.md)（韓国語）にあります。
 
 ## クレジットとライセンス
 

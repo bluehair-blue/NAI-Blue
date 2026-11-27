@@ -1,4 +1,4 @@
-/* Opt-in rows share geometry across pages, Guided steps and portalled dialogs.
+/* Opt-in rows share geometry across pages and portalled dialogs.
    Inputs retain their original state, validation and permission handlers. */
 .choice-row {
   display: flex;

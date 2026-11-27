@@ -7,8 +7,7 @@
 
 /* Tailwind typography tokens feed every text utility and the inherited body copy.
    A measured +2px lift keeps dense expert controls readable without forcing labels
-   to clip inside fixed window chrome. Guided headings and activity copy opt into
-   larger semantic sizes at their component boundary. */
+   to clip inside fixed window chrome. */
 @theme {
   --text-xs: 0.875rem;
   --text-xs--line-height: 1.25rem;
@@ -70,7 +69,6 @@
     --info: 0.520 0.160 250;
     --info-text: 0.470 0.145 250;
     --scrim: 0.100 0.010 262;
-    --welcome-ambient: 0.540 0.190 263.65;
     --radius: 0.75rem;
     --radius-control: 4px;
     --radius-panel: 0.875rem;
@@ -87,10 +85,6 @@
     --space-control: 0.75rem;
     --space-panel: 1.25rem;
     --space-section: 2rem;
-    --guided-content-max: 72rem;
-    --guided-question-max: 45rem;
-    --guided-review-max: 57.5rem;
-    --activity-rail-width: 22rem;
     --chart-1: 0.620 0.190 263.65;
     --chart-2: 0.620 0.130 165;
     --chart-3: 0.650 0.150 75;
@@ -128,7 +122,6 @@
     --info: 0.720 0.150 250;
     --info-text: 0.720 0.150 250;
     --scrim: 0.080 0.008 262;
-    --welcome-ambient: 0.600 0.170 263.65;
     --chart-1: 0.720 0.170 263.65;
     --chart-2: 0.720 0.140 165;
     --chart-3: 0.780 0.140 75;
@@ -209,113 +202,6 @@
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
   }
 
-  .guided-display {
-    font-size: clamp(2rem, 4vw, 3.5rem);
-    font-weight: 700;
-    line-height: 1.08;
-    letter-spacing: -0.035em;
-  }
-
-  .guided-welcome-ambient {
-    position: relative;
-    isolation: isolate;
-    overflow-x: hidden;
-    background:
-      radial-gradient(circle at 8% 12%, oklch(var(--welcome-ambient) / 0.16), transparent 34%),
-      radial-gradient(circle at 88% 82%, oklch(var(--primary) / 0.11), transparent 32%),
-      oklch(var(--canvas));
-  }
-
-  .guided-welcome-ambient::before,
-  .guided-welcome-ambient::after {
-    position: absolute;
-    z-index: -1;
-    pointer-events: none;
-    content: "";
-    will-change: background-position, opacity;
-  }
-
-  .guided-welcome-ambient::before {
-    inset: 0;
-    background:
-      radial-gradient(circle at 30% 34%, oklch(var(--welcome-ambient) / 0.36) 0%, transparent 28%),
-      radial-gradient(circle at 72% 62%, oklch(var(--primary) / 0.24) 0%, transparent 27%),
-      conic-gradient(from 215deg at 52% 48%, transparent 0 18%, oklch(var(--welcome-ambient) / 0.13) 34%, transparent 50% 73%, oklch(var(--primary) / 0.10) 86%, transparent);
-    background-size: 112% 112%, 116% 116%, 124% 124%;
-    animation: guided-ambient-orbit 17s cubic-bezier(0.45, 0, 0.25, 1) infinite alternate;
-  }
-
-  .guided-welcome-ambient::after {
-    inset: 0;
-    background:
-      linear-gradient(112deg, transparent 8%, oklch(var(--background) / 0.74) 46%, transparent 78%),
-      radial-gradient(ellipse at 50% 110%, oklch(var(--welcome-ambient) / 0.20), transparent 48%);
-    background-size: 112% 112%, 108% 108%;
-    opacity: 0.76;
-    animation: guided-ambient-breathe 9s ease-in-out infinite alternate;
-  }
-
-  .guided-choice-row {
-    position: relative;
-    isolation: isolate;
-    animation: guided-choice-reveal 420ms ease both;
-    transition:
-      transform 180ms cubic-bezier(0.2, 0, 0, 1),
-      color 180ms ease,
-      box-shadow 180ms ease;
-  }
-
-  .guided-choice-row::before {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    content: "";
-    background: linear-gradient(90deg, oklch(var(--primary) / 0.12), oklch(var(--primary) / 0.035) 58%, transparent 88%);
-    opacity: 0;
-    transform: scaleX(0.96);
-    transform-origin: left center;
-    transition: opacity 180ms ease, transform 180ms cubic-bezier(0.2, 0, 0, 1);
-  }
-
-  .guided-choice-row:nth-child(2) { animation-delay: 55ms; }
-  .guided-choice-row:nth-child(3) { animation-delay: 110ms; }
-  .guided-choice-row:nth-child(4) { animation-delay: 165ms; }
-  .guided-choice-row:nth-child(5) { animation-delay: 220ms; }
-
-  .guided-choice-row:hover,
-  .guided-choice-row:focus-visible {
-    transform: translate3d(0.4rem, -0.12rem, 0);
-    box-shadow: 0 1.25rem 2.5rem -2.25rem oklch(var(--primary) / 0.62);
-  }
-
-  .guided-choice-row:hover::before,
-  .guided-choice-row:focus-visible::before {
-    opacity: 1;
-    transform: scaleX(1);
-  }
-
-}
-
-@keyframes guided-ambient-orbit {
-  from {
-    background-position: 42% 46%, 58% 54%, 48% 52%;
-    opacity: 0.66;
-  }
-
-  to {
-    background-position: 52% 42%, 46% 60%, 56% 46%;
-    opacity: 1;
-  }
-}
-
-@keyframes guided-ambient-breathe {
-  from { background-position: 44% 50%, 50% 56%; opacity: 0.58; }
-  to { background-position: 56% 48%, 50% 48%; opacity: 0.9; }
-}
-
-@keyframes guided-choice-reveal {
-  from { opacity: 0; }
-  to { opacity: 1; }
 }
 
 /* Narrow Android and small-window layouts retain the same readable scale so text
@@ -397,10 +283,5 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-
-  .guided-welcome-ambient::before,
-  .guided-welcome-ambient::after {
-    animation: none !important;
   }
 }

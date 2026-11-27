@@ -12,7 +12,6 @@
     "dev:mobile": "vite --host 0.0.0.0",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "docs:screenshots": "node scripts/capture-readme-screenshots.mjs",
     "test:remote-runtime-removal": "node scripts/verify-remote-runtime-removal.mjs",
     "test:smart-tools": "node scripts/test-smart-tools-contract.mjs",
     "test:nai-core": "node scripts/verify-nai-core-phase.mjs",

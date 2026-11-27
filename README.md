@@ -109,7 +109,7 @@ npm run build
 npm run tauri build
 ```
 
-`npm run tauri build` produces the desktop app. Android builds and the release process are in [RELEASING.md](./RELEASING.md). The design contract is in [DESIGN.md](./DESIGN.md), and architecture decisions are indexed in [docs/README.md](./docs/README.md) (in Korean). `npm run docs:screenshots` regenerates the screenshots on this page.
+`npm run tauri build` produces the desktop app. Android builds and the release process are in [RELEASING.md](./RELEASING.md). The design contract is in [DESIGN.md](./DESIGN.md), and architecture decisions are indexed in [docs/README.md](./docs/README.md) (in Korean).
 
 ## Credits and license
 
