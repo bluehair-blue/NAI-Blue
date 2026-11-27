@@ -131,7 +131,6 @@ for (const requiredText of [
     'contents: write',
     'outputs/apk/universal/debug/app-universal-debug.apk',
     'android-release-policy.json',
-    'npm run test:responsive-layout',
     'playwright install --with-deps chromium',
     'verify_or_upload',
     'workflow_call:',

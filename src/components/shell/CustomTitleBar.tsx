@@ -1,13 +1,10 @@
 import { useState, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-import { PanelLeft, PanelRight, Minus, Square, X, Maximize2 } from 'lucide-react'
+import { Minus, Square, X, Maximize2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { closeApplicationWithFlush } from '@/lib/indexed-db'
 import { exitNativeApplication } from '@/platform/native-app'
 import { getNativeWindowController } from '@/platform/native-window'
 import { runtimeCapabilities } from '@/platform/capabilities'
-import { useLayoutStore } from '@/stores/layout-store'
-import { Tip } from '@/components/ui/tooltip'
 
 const TITLEBAR_INTERACTIVE_SELECTOR = [
     'button',
@@ -23,24 +20,12 @@ function isInteractiveTitlebarTarget(target: EventTarget | null) {
     return target instanceof Element && Boolean(target.closest(TITLEBAR_INTERACTIVE_SELECTOR))
 }
 
-interface CustomTitleBarProps {
-    /** Guided owns no workspace rails, so only native window controls remain. */
-    showWorkspaceToggles?: boolean
-}
-
-export function CustomTitleBar({ showWorkspaceToggles = true }: CustomTitleBarProps) {
-    const { t } = useTranslation()
+export function CustomTitleBar() {
     const [isMaximized, setIsMaximized] = useState(false)
     // Browser dev smoke tests run outside Tauri; native window APIs exist only in the Tauri webview.
     const appWindow = getNativeWindowController()
+    // Windows keeps the OS caption buttons, so this bar draws only where the window has none.
     const nativeCaption = runtimeCapabilities.platform === 'windows'
-
-    const {
-        leftSidebarVisible,
-        rightSidebarVisible,
-        toggleLeftSidebar,
-        toggleRightSidebar
-    } = useLayoutStore()
 
     useEffect(() => {
         if (!appWindow || nativeCaption) return
@@ -67,7 +52,7 @@ export function CustomTitleBar({ showWorkspaceToggles = true }: CustomTitleBarPr
         }
     }, [appWindow, nativeCaption])
 
-    if (!appWindow || (nativeCaption && !showWorkspaceToggles)) return null
+    if (!appWindow || nativeCaption) return null
 
     const handleMinimize = async () => {
         await appWindow.minimize()
@@ -120,47 +105,6 @@ export function CustomTitleBar({ showWorkspaceToggles = true }: CustomTitleBarPr
 
             {/* Controls */}
             <div className="flex h-full" data-titlebar-no-drag="true">
-                {showWorkspaceToggles && (
-                    <>
-                        <Tip content={t('layout.toggleLeftSidebar', 'Toggle Left Sidebar')} side="bottom">
-                            <button
-                                onClick={toggleLeftSidebar}
-                                className={cn(
-                                    "h-full w-10 flex items-center justify-center",
-                                    "text-muted-foreground hover:text-foreground hover:bg-muted/50",
-                                    "transition-colors",
-                                    !leftSidebarVisible && "text-muted-foreground/50"
-                                )}
-                                data-titlebar-no-drag="true"
-                                aria-label="Toggle Left Sidebar"
-                            >
-                                <PanelLeft className="h-4 w-4" />
-                            </button>
-                        </Tip>
-
-                        <Tip content={t('layout.toggleRightSidebar', 'Toggle Right Sidebar')} side="bottom">
-                            <button
-                                onClick={toggleRightSidebar}
-                                className={cn(
-                                    "h-full w-10 flex items-center justify-center",
-                                    "text-muted-foreground hover:text-foreground hover:bg-muted/50",
-                                    "transition-colors",
-                                    !rightSidebarVisible && "text-muted-foreground/50"
-                                )}
-                                data-titlebar-no-drag="true"
-                                aria-label="Toggle Right Sidebar"
-                            >
-                                <PanelRight className="h-4 w-4" />
-                            </button>
-                        </Tip>
-
-                        <div className="w-px h-4 my-auto bg-border/50 mx-1" />
-                    </>
-                )}
-
-                {/* Windows uses OS caption buttons so migration work cannot
-                    starve minimize/maximize input. Workspace toggles remain. */}
-                {!nativeCaption && <>
                 {/* Minimize */}
                 <button
                     onClick={handleMinimize}
@@ -202,7 +146,6 @@ export function CustomTitleBar({ showWorkspaceToggles = true }: CustomTitleBarPr
                 >
                     <X className="h-4 w-4" />
                 </button>
-                </>}
             </div>
         </div>
     )

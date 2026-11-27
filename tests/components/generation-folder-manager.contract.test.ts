@@ -27,11 +27,4 @@ describe('GenerationFolderManagerDialog authority contract', () => {
         expect(savedCallback).toBeGreaterThan(save)
         expect(success).toBeGreaterThan(save)
     })
-
-    it('embeds GenerationFolderForm directly inside the folder workbench settings sheet', () => {
-        const workbenchSource = readFileSync('src/pages/FolderWorkbench.tsx', 'utf8')
-
-        expect(workbenchSource).toContain('<GenerationFolderForm')
-        expect(workbenchSource).not.toContain('changeFolderSettings')
-    })
 })

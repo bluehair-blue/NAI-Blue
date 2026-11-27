@@ -78,8 +78,7 @@ export default [
         files: [
             'src/components/backup/StoreSnapshotRestoreDialog.tsx',
             'src/components/backup/RestoreDialog.tsx',
-            'src/components/layout/CustomTitleBar.tsx',
-            'src/components/layout/HistoryPanel.tsx',
+            'src/components/shell/CustomTitleBar.tsx',
             'src/lib/auto-backup.ts',
             'src/lib/store-snapshots.ts',
             'src/pages/AssetModuleStudio.tsx',

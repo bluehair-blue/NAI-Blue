@@ -6,7 +6,7 @@ import { createAgentAuthoringService } from '@/application/agent/agent-authoring
 import type { AgentAuthoringGrant, AgentAuthoringTarget } from '@/application/agent/agent-authoring-contract'
 import { linkSceneArtifact } from '@/application/scene/link-scene-artifact'
 import type { JsonObject } from '@/domain/composition/types'
-import type { GenerationFolderDocument, GenerationFolder } from '@/domain/generation-folders'
+import type { GenerationFolderDocument } from '@/domain/generation-folders'
 import { createArtifactRecord } from '@/domain/organizer/types'
 import {
     activateSceneAuthorityRuntime, applySceneDocumentProjection, flushSceneAuthorityRuntime,
@@ -17,7 +17,6 @@ import {
     SCENE_DOCUMENT_STORE_KEY, SCENE_PRESENTATION_STORE_KEY,
 } from '@/lib/indexed-db'
 import { createZustandSceneResultPresentation } from '@/presentation/scene/zustand-scene-result-presentation'
-import { collectFolderAssets, folderAssetLatestImage } from '@/presentation/folders/folder-workbench'
 import { useSceneStore } from '@/stores/scene-store'
 import { useGenerationStore } from '@/stores/generation-store'
 import { useArtifactLifecycleStore } from '@/stores/artifact-lifecycle-store'
@@ -30,11 +29,6 @@ const folders: GenerationFolderDocument = { schemaVersion: 2, workspaceId: 'loca
     rootDirectory: 'output', useAbsolutePath: false, commonPrompt: '', autoUpload: false,
     r2ProfilePolicy: { mode: 'clear' }, r2BucketPolicy: { mode: 'inherit' }, r2PrefixPolicy: { mode: 'inherit' },
 }] }
-const folderProjection: GenerationFolder[] = [{
-    schemaVersion: 1, id: folderId, name: 'Agent previews', parentId: null, rootDirectory: 'output',
-    useAbsolutePath: false, commonPrompt: '', r2: { autoUpload: false, bucket: null, prefix: null },
-    createdAt: '', updatedAt: '',
-}]
 const grant = (target: AgentAuthoringTarget): AgentAuthoringGrant => ({
     requestId: 'request-preview', requestHash: `sha256:${'a'.repeat(64)}`, workspaceId: 'local',
     clientId: 'agent-test', actorKind: 'agent', policyRevision: 1,
@@ -91,9 +85,11 @@ it('restores an agent-created preset and its real linked previews, preserving hi
         })
     }
     await flushSceneAuthorityRuntime()
-    const rows = () => collectFolderAssets(useSceneStore.getState().presets, folderProjection, folderId, false)
+    const rows = () => useSceneStore.getState().presets.flatMap(preset => preset.scenes
+        .filter(scene => scene.generationFolderId === folderId)
+        .map(scene => ({ presetId: preset.id, presetName: preset.name, scene })))
     expect(rows()).toHaveLength(1)
-    expect(folderAssetLatestImage(rows()[0].scene)).toMatchObject({ id: 'agent-artifact-2', url: 'E:/Synthetic/preview-2.png' })
+    expect(rows()[0].scene.images[0]).toMatchObject({ id: 'agent-artifact-2', url: 'E:/Synthetic/preview-2.png' })
     expect(rows()[0].scene.images).toHaveLength(2)
     expect(useGenerationStore.getState().history.map(image => image.artifactId)).toEqual(['agent-artifact-2', 'agent-artifact-1'])
     expect(useArtifactLifecycleStore.getState().latestGeneratedArtifact).toMatchObject({ artifactId: 'agent-artifact-2', sourceSceneId: sceneId })
@@ -152,7 +148,7 @@ it('restores an agent-created preset and its real linked previews, preserving hi
     expect(rows()[0]).toMatchObject({ presetId, presetName: 'Agent-created previews',
         scene: { id: sceneId, scenePrompt: 'User revised the scene', productionCount: 4 } })
     expect(rows()[0].scene.images.map(image => image.id)).toEqual(['agent-artifact-2', 'agent-artifact-1'])
-    expect(folderAssetLatestImage(rows()[0].scene)).toMatchObject({ id: 'agent-artifact-2', url: 'E:/Synthetic/preview-2.png' })
+    expect(rows()[0].scene.images[0]).toMatchObject({ id: 'agent-artifact-2', url: 'E:/Synthetic/preview-2.png' })
     expect((await reopened.getDocument(presetId))?.revision).toBe(5)
     expect((await reopened.getDocument(presetId))?.scenes[0].imageSource).toEqual(imageSource)
     expect((await reopened.getDocument(presetId))?.scenes[0]).toMatchObject({ promptTextMode: 'verbatim', prompts: { negative: rawNegative } })

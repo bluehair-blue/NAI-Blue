@@ -4,12 +4,10 @@ import { useShortcutStore, matchesBinding, SHORTCUT_ACTIONS, type ShortcutAction
 import { useFragmentStore } from '@/stores/fragment-store'
 import { useGenerationStore } from '@/stores/generation-store'
 import { supportsKeyboardShortcuts } from '@/platform/runtime'
-import { executePromptGenerationCommand } from '@/services/generation/prompt-generation-command'
 import { hasBlockingLayer, resolveGlobalShortcutDisposition } from '@/lib/keyboard/shortcut-scope'
-import { getAdjacentNavigationRoute, NAVIGATION_SHORTCUT_ROUTES } from '@/components/layout/navigation-items'
-import { runGuidedMainGeneration } from '@/components/prompt/main-generation-feedback'
+import { getAdjacentNavigationRoute, NAVIGATION_SHORTCUT_ROUTES } from '@/components/shell/navigation-items'
 
-// 커스텀 이벤트 (다이얼로그 및 화면별 주 동작용)
+// The screen that owns an action listens for its event; no listener is mounted until the new generation screen exists.
 export const SHORTCUT_EVENTS = {
     OPEN_COMMAND_PALETTE: 'shortcut:openCommandPalette',
     OPEN_PROMPT_GENERATOR: 'shortcut:openPromptGenerator',
@@ -31,9 +29,6 @@ const AUTHORING_DIALOG_EVENTS: Partial<Record<ShortcutAction, string>> = {
     'open:presetDialog': SHORTCUT_EVENTS.OPEN_PRESET_DIALOG,
 }
 
-const PROMPT_SHEET_SELECTOR = '#nai-blue-prompt-sheet'
-const SCENE_DETAIL_PATH = /^\/scenes\/[^/]+$/
-
 /**
  * Depends on the browser's native focus model and runs before persisted app
  * shortcuts. Unmodified Tab/Shift+Tab always remain available to forms and
@@ -41,20 +36,6 @@ const SCENE_DETAIL_PATH = /^\/scenes\/[^/]+$/
  */
 export function shouldPreserveNativeTabNavigation(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>): boolean {
     return event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey
-}
-
-/** Authoring dialog event a route listens for, or null when no listener is mounted there. */
-function resolveAuthoringDialogEvent(action: ShortcutAction, pathname: string): string | null {
-    const eventName = AUTHORING_DIALOG_EVENTS[action]
-    if (!eventName) return null
-    // ThreeColumnLayout listens on /advanced only; SceneDetail owns the fragment preview.
-    if (pathname === '/advanced') return eventName
-    if (action === 'open:fragmentDialog' && SCENE_DETAIL_PATH.test(pathname)) return eventName
-    return null
-}
-
-function isInsidePromptSheet(target: EventTarget | null): boolean {
-    return target instanceof Element && target.closest(PROMPT_SHEET_SELECTOR) !== null
 }
 
 export function useShortcuts() {
@@ -106,21 +87,13 @@ export function useShortcuts() {
                 return
             }
 
-            if (action in AUTHORING_DIALOG_EVENTS) {
-                const eventName = resolveAuthoringDialogEvent(action, location.pathname)
-                if (eventName) window.dispatchEvent(new CustomEvent(eventName))
+            const dialogEvent = AUTHORING_DIALOG_EVENTS[action]
+            if (dialogEvent) {
+                window.dispatchEvent(new CustomEvent(dialogEvent))
                 return
             }
 
             if (action === 'action:generate') {
-                // The prompt sheet carries its own main-generation button off /advanced,
-                // so a key typed inside it runs that command instead of the route action.
-                if (location.pathname === '/advanced' || isInsidePromptSheet(e.target)) {
-                    // Keyboard invocation shares the same conflict and
-                    // cancellation policy and the same blocked-start guidance as the buttons.
-                    runGuidedMainGeneration(() => executePromptGenerationCommand('main'), location.pathname)
-                    return
-                }
                 window.dispatchEvent(new CustomEvent(SHORTCUT_EVENTS.GENERATE))
                 return
             }

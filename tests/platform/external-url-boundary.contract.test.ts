@@ -27,13 +27,9 @@ describe('external URL boundary', () => {
         expect(rawAnchors).toEqual([])
     })
 
-    it('routes the R2 and NovelAI guide controls through the shared external URL component', async () => {
-        const [r2Setup, credentialGate] = await Promise.all([
-            readFile(resolve(process.cwd(), 'src/components/r2/NativeR2SetupPanel.tsx'), 'utf8'),
-            readFile(resolve(process.cwd(), 'src/presentation/workflow/GuidedCredentialGate.tsx'), 'utf8'),
-        ])
+    it('routes the R2 guide controls through the shared external URL component', async () => {
+        const r2Setup = await readFile(resolve(process.cwd(), 'src/components/r2/NativeR2SetupPanel.tsx'), 'utf8')
 
         expect(r2Setup).toContain('<ExternalUrlLink')
-        expect(credentialGate).toContain('<ExternalUrlLink')
     })
 })

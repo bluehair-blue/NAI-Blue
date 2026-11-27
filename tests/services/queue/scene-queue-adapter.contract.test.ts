@@ -79,24 +79,6 @@ describe('Scene Queue boundaries', () => {
         expect(adapter).toContain("replan('runtime-limit-changed'")
     })
 
-    it('leaves no user-facing auto-approval or coordinator drain call site', async () => {
-        const sources = await Promise.all([
-            'src/pages/SceneMode.tsx',
-            'src/pages/SceneDetail.tsx',
-            'src/pages/QueueCenter.tsx',
-            'src/components/prompt/PromptGenerationControls.tsx',
-            'src/services/generation/prompt-generation-command.ts',
-        ].map(path => readFile(resolve(process.cwd(), path), 'utf8')))
-
-        for (const source of sources) {
-            expect(source).not.toContain('enqueueCurrentSceneQueue(')
-            expect(source).not.toContain('enqueueSceneQueueTargets(')
-            expect(source).not.toContain('.drain(')
-        }
-        expect(sources[4]).toContain("return 'review-required'")
-        for (const source of sources.slice(0, 4)) expect(source).toContain('SceneQueueReviewDialog')
-    })
-
     it('exposes a path-safe review DTO and submission-scoped duplicate approval promise', async () => {
         const adapter = await readFile(resolve(process.cwd(), 'src/services/queue/scene-queue-adapter.ts'), 'utf8')
         const reviewType = adapter.slice(adapter.indexOf('export interface SceneQueueDestinationReview {'), adapter.indexOf('declare const sceneQueueSubmissionBrand'))
@@ -109,53 +91,10 @@ describe('Scene Queue boundaries', () => {
         expect(adapter).toContain('sceneQueueApprovals.run(submission')
     })
 
-    it('renders Select then Review and invalidates review when selection changes', async () => {
-        const [dialog, review] = await Promise.all([
-            readFile(resolve(process.cwd(), 'src/components/queue/SceneQueueSelectionDialog.tsx'), 'utf8'),
-            readFile(resolve(process.cwd(), 'src/components/queue/SceneQueueReviewDialog.tsx'), 'utf8'),
-        ])
-
-        expect(dialog.match(/setPrepared\(null\)/g)?.length).toBeGreaterThanOrEqual(4)
-        expect(dialog).toContain('const next = await onPrepare(selectedTargets, assessment ?? undefined)')
-        expect(dialog).toContain('setPrepared(next)')
-        expect(dialog).toContain('<SceneQueueReviewDialog')
-        expect(review).toContain('await onApprove(prepared.submission)')
-        expect(review).toContain('data-testid="scene-queue-review"')
-        expect(review).toContain('shouldAcceptSceneQueueDialogOpenChange(submitting, nextOpen)')
-        expect(review).toContain('if (isSceneQueueReviewConflict(error))')
-        expect(review).toContain("t('queue.reviewAgain', 'Review again')")
-        expect(review).toContain('onEscapeKeyDown')
-        expect(review).toContain('onPointerDownOutside')
-        expect(review.match(/disabled=\{submitting\}/g)?.length).toBeGreaterThanOrEqual(2)
-        expect(dialog).not.toContain('drain(')
-    })
-
-    it('wires explicit replan and conflict passthrough for every review caller', async () => {
-        const sources = await Promise.all([
-            'src/components/queue/SceneQueueSelectionDialog.tsx',
-            'src/components/prompt/PromptGenerationControls.tsx',
-            'src/pages/SceneMode.tsx',
-            'src/pages/SceneDetail.tsx',
-            'src/pages/QueueCenter.tsx',
-        ].map(path => readFile(resolve(process.cwd(), path), 'utf8')))
-
-        for (const source of sources) expect(source).toContain('onReplan=')
-        for (const source of sources.slice(1, 4)) expect(source).toContain('isSceneQueueReviewConflict(error)')
-        expect(sources[4]).toContain('isSceneQueueReviewConflict)')
-        expect(sources[4]).toContain('if (rethrow(error)) throw error')
-    })
-
-    it('scopes SceneDetail primary generation to the current scene while keeping preset-wide queued generation explicit', async () => {
-        const [adapter, sceneDetail] = await Promise.all([
-            readFile(resolve(process.cwd(), 'src/services/queue/scene-queue-adapter.ts'), 'utf8'),
-            readFile(resolve(process.cwd(), 'src/pages/SceneDetail.tsx'), 'utf8'),
-        ])
+    it('exposes a per-scene review entry beside the preset-wide one', async () => {
+        const adapter = await readFile(resolve(process.cwd(), 'src/services/queue/scene-queue-adapter.ts'), 'utf8')
 
         expect(adapter).toContain('export function prepareSceneQueueReviewForScene(')
         expect(adapter).toContain("origin: 'legacy-conversion'")
-        expect(sceneDetail).toContain('prepareSceneQueueReviewForScene(activePresetId, scene.id)')
-        expect(sceneDetail).toContain("void startDurableSceneGeneration('scene')")
-        expect(sceneDetail).toContain("void startDurableSceneGeneration('preset-queued')")
-        expect(sceneDetail).toContain("queueExecutionAuthority !== 'legacy' && otherQueuedCount > 0")
     })
 })

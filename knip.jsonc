@@ -1,6 +1,15 @@
 {
     "$schema": "./node_modules/knip/schema-jsonc.json",
     // Cloudflare Workers exposes this runtime protocol without an installable
-    // package; all other production dependencies remain part of the Knip gate.
-    "ignoreDependencies": ["cloudflare"]
+    // package. The five below are imported only by kept building blocks
+    // (ui/dropdown-menu, ui/popover, ui/counter, ui/generation-timer, ui/AutocompleteTextarea,
+    // lib/tag-matcher) that nothing mounts until the new generation screen exists.
+    "ignoreDependencies": [
+        "cloudflare",
+        "@radix-ui/react-dropdown-menu",
+        "@radix-ui/react-popover",
+        "framer-motion",
+        "fuse.js",
+        "react-simple-code-editor"
+    ]
 }

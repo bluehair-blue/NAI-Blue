@@ -3,28 +3,20 @@ import { BrowserRouter, Navigate, Outlet, Routes, Route } from 'react-router'
 import { Toaster } from '@/components/ui/toaster'
 import { DiagnosticsSurface } from '@/components/diagnostics/DiagnosticsSurface'
 import { ApiTokenDialog } from '@/components/credentials/ApiTokenDialog'
-import { GlobalImageMetadataDrop } from '@/components/metadata/GlobalImageMetadataDrop'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { RuntimeProviders } from '@/components/runtime/RuntimeProviders'
 import { useTrashStore } from '@/stores/trash-store'
 import { pruneExpiredTrashItems } from '@/services/trash/asset-trash-service'
 
-const ThreeColumnLayout = lazy(() => import('@/components/layout/ThreeColumnLayout').then(module => ({ default: module.ThreeColumnLayout })))
-const MainMode = lazy(() => import('@/pages/MainMode'))
-const FolderWorkbench = lazy(() => import('@/pages/FolderWorkbench'))
-const SceneMode = lazy(() => import('@/pages/SceneMode'))
-const SceneDetail = lazy(() => import('@/pages/SceneDetail'))
+const InterimShell = lazy(() => import('@/components/shell/InterimShell').then(module => ({ default: module.InterimShell })))
 const WebView = lazy(() => import('@/pages/WebView'))
 const Library = lazy(() => import('@/pages/Library'))
 const Settings = lazy(() => import('@/pages/Settings'))
 const ToolsMode = lazy(() => import('@/pages/ToolsMode'))
 const StyleLab = lazy(() => import('@/pages/StyleLab'))
-const QueueCenter = lazy(() => import('@/pages/QueueCenter'))
 const R2Upload = lazy(() => import('@/pages/R2Upload'))
 const Trash = lazy(() => import('@/pages/Trash'))
 const DataHub = lazy(() => import('@/pages/DataHub'))
-const GuidedPreview = lazy(() => import('@/presentation/workflow/GuidedPreview'))
-const ManualReviewPreview = lazy(() => import('@/pages/ManualReviewPreview'))
 
 function RouteLoadingFallback() {
     return (
@@ -59,36 +51,33 @@ function AppContent() {
     return (
         <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
-                <Route path="/" element={<Navigate to="/folders" replace />} />
-                <Route path="/guided-preview/*" element={<GuidedPreview />} />
-                <Route element={<AdvancedShell />}>
-                    <Route path="/folders" element={<FolderWorkbench />} />
-                    <Route path="/advanced" element={<MainMode />} />
-                    <Route path="/scenes" element={<SceneMode />} />
-                    <Route path="/scenes/:id" element={<SceneDetail />} />
+                <Route element={<Shell />}>
+                    <Route path="/" element={<GenerationSlot />} />
                     <Route path="/tools" element={<ToolsMode />} />
                     <Route path="/style-lab" element={<StyleLab />} />
-                    <Route path="/queue" element={<QueueCenter />} />
-                    <Route path="/review-queue-preview" element={<ManualReviewPreview />} />
                     <Route path="/r2" element={<R2Upload />} />
                     <Route path="/trash" element={<Trash />} />
                     <Route path="/data" element={<DataHub />} />
                     <Route path="/web" element={<WebView />} />
                     <Route path="/library" element={<Library />} />
                     <Route path="/settings" element={<Settings />} />
-                    <Route path="*" element={<Navigate to="/guided-preview" replace />} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>
             </Routes>
         </Suspense>
     )
 }
 
-/** Shared navigation keeps the production workbench and existing specialist editors reachable. */
-function AdvancedShell() {
+/** Empty on purpose: the new generation screen mounts here. */
+function GenerationSlot() {
+    return <div className="h-full" data-testid="generation-slot" />
+}
+
+function Shell() {
     return (
-        <ThreeColumnLayout>
+        <InterimShell>
             <Outlet />
-        </ThreeColumnLayout>
+        </InterimShell>
     )
 }
 
@@ -99,7 +88,6 @@ function App() {
                 <RuntimeProviders>
                     <TrashRetentionSweep />
                     <AppContent />
-                    <GlobalImageMetadataDrop />
                     <ApiTokenDialog />
                     <Toaster />
                     <DiagnosticsSurface />

@@ -11,37 +11,15 @@ describe('Artifact lifecycle routing', () => {
             'src/presentation/scene/zustand-scene-result-presentation.ts',
             'src/services/style-lab-generation.ts',
             'src/presentation/queue/zustand-main-queue-presentation.ts',
-            'src/pages/MainMode.tsx',
             'src/pages/ToolsMode.tsx',
         ].map(source))
-        const [mainQueue, history] = await Promise.all([
-            source('src/services/queue/main-queue-executor.ts'),
-            source('src/components/layout/HistoryPanel.tsx'),
-        ])
+        const mainQueue = await source('src/services/queue/main-queue-executor.ts')
 
-        for (const contents of [...publishers, mainQueue, history]) {
+        for (const contents of [...publishers, mainQueue]) {
             expect(contents).not.toContain('newImageGenerated')
         }
         expect(publishers.every(contents => contents.includes('publishGeneratedArtifact'))).toBe(true)
         expect(mainQueue).toContain('presentation.publishArtifact')
         expect(mainQueue).not.toContain('publishGeneratedArtifact')
-        expect(history).toContain('useArtifactLifecycleStore')
-    })
-
-    it('retains optional queue lineage when History refreshes generated artifacts', async () => {
-        const history = await source('src/components/layout/HistoryPanel.tsx')
-
-        for (const field of ['artifactId', 'sourceJobId', 'sourceSceneId']) {
-            expect(history).toContain(`${field}?: string`)
-            expect(history).toContain(`latestGeneratedArtifact.${field}`)
-        }
-    })
-
-    it('rejoins durable artifact lineage after a History disk refresh without making History authoritative', async () => {
-        const history = await source('src/components/layout/HistoryPanel.tsx')
-
-        expect(history).toContain('buildArtifactHistoryShadow')
-        expect(history).toContain('artifactHistoryPathKey(image.path)')
-        expect(history).toContain('Disk scan remains the current History authority')
     })
 })

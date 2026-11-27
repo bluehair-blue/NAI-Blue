@@ -32,7 +32,6 @@ npm run test:release-version
 npm run test:android-release-contract
 npm run test:composition
 npm run build
-npm run test:responsive-layout
 npm run tauri build
 ```
 

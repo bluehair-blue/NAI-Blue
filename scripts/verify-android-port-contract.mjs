@@ -257,14 +257,10 @@ const storage = read('src/platform/storage.ts')
 const capabilities = read('src/platform/capabilities.ts')
 const portableResources = read('src/platform/portable-resources.ts')
 const webView = read('src/pages/WebView.tsx')
-const mainMode = read('src/pages/MainMode.tsx')
-const historyPanel = read('src/components/layout/HistoryPanel.tsx')
-const threeColumnLayout = read('src/components/layout/ThreeColumnLayout.tsx')
-const navigationItems = read('src/components/layout/navigation-items.ts')
+const shell = read('src/components/shell/InterimShell.tsx')
 const sheet = read('src/components/ui/sheet.tsx')
 const localTagger = read('src/services/local-tagger-server.ts')
 const shortcuts = read('src/hooks/useShortcuts.ts')
-const promptGenerator = read('src/components/prompt/PromptGeneratorDialog.tsx')
 const settingsPage = read('src/pages/Settings.tsx')
 const autoBackup = read('src/lib/auto-backup.ts')
 const storeSnapshots = read('src/lib/store-snapshots.ts')
@@ -310,26 +306,15 @@ assert.ok(
     'mobile viewport must expose Android safe-area insets',
 )
 assert.ok(
-    threeColumnLayout.includes('isMobileRuntime') &&
-        threeColumnLayout.includes('!isMac && !isMobileRuntime') &&
-        threeColumnLayout.includes('safe-area-inset-top') &&
-        threeColumnLayout.includes('safe-area-inset-bottom'),
+    shell.includes('isMobileRuntime') &&
+        shell.includes('!isMac && !isMobileRuntime') &&
+        shell.includes('safe-area-inset-top') &&
+        shell.includes('safe-area-inset-bottom'),
     'mobile shell must hide the desktop titlebar and respect both system insets',
 )
 assert.ok(
     sheet.includes('safe-area-inset-top'),
     'sheet close controls must remain below the mobile status bar',
-)
-assert.ok(
-    threeColumnLayout.includes('fb-app-navigation') &&
-        threeColumnLayout.includes('primaryNavItems') &&
-        threeColumnLayout.includes('mobilePrimaryOverflow') &&
-        threeColumnLayout.includes('item.primaryOnMobile') &&
-        threeColumnLayout.includes('min-h-11') &&
-        navigationItems.includes("path: '/folders'") &&
-        navigationItems.includes("path: '/queue'") &&
-        navigationItems.includes('primaryOnMobile: true'),
-    'mobile navigation must expose two labelled primary routes, Tools, and stable touch targets',
 )
 for (const symbol of [
     'MEDIA_STORAGE_BASE_DIRECTORY',
@@ -337,11 +322,6 @@ for (const symbol of [
     'shouldUseAbsoluteMediaPath',
 ]) {
     assert.ok(storage.includes(`export ${symbol === 'MEDIA_STORAGE_BASE_DIRECTORY' ? 'const' : 'function'} ${symbol}`), `storage.ts must export ${symbol}`)
-}
-for (const [name, source] of [['MainMode', mainMode], ['HistoryPanel', historyPanel]]) {
-    assert.ok(source.includes('@/platform/storage'), `${name} must use the platform storage adapter`)
-    assert.ok(!source.includes('BaseDirectory.Picture'), `${name} must not hard-code Picture storage`)
-    assert.ok(!source.includes('pictureDir'), `${name} must not resolve Picture paths directly`)
 }
 for (const [name, source] of [['AutoBackup', autoBackup], ['StoreSnapshots', storeSnapshots]]) {
     assert.ok(source.includes('@/platform/storage'), `${name} must use the platform storage adapter`)
@@ -399,11 +379,6 @@ assert.ok(
     shortcuts.includes('supportsKeyboardShortcuts') &&
         shortcuts.includes('!supportsKeyboardShortcuts || !enabled'),
     'keyboard shortcut hook must no-op on mobile runtimes',
-)
-assert.ok(
-    promptGenerator.includes('supportsLocalTaggerSidecar') &&
-        promptGenerator.includes('canVerifyDanbooru'),
-    'Danbooru verifier UI must be disabled when the local tagger sidecar is unsupported',
 )
 // When Android-specific capabilities are split out, this contract should also
 // reject desktop-only updater and shell permissions from that mobile surface.

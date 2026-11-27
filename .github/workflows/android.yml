@@ -73,7 +73,6 @@ jobs:
           npm run test:dependencies
           npm run lint -- --no-cache
           npm run build
-          npm run test:responsive-layout
 
   debug-install:
     if: ${{ !inputs.release }}
