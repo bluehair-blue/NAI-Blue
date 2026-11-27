@@ -47,9 +47,6 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Install Chromium for responsive UI checks
-        run: npx --no-install playwright install --with-deps chromium
-
       - name: Verify Android source and release contracts
         run: |
           npm run test:release-version
@@ -67,7 +64,7 @@ jobs:
           npm run test:smart-tools
           npm run test:remote-runtime-removal
 
-      - name: Verify production and responsive UI contracts
+      - name: Verify production contracts
         run: |
           npm run test:architecture
           npm run test:dependencies

@@ -79,6 +79,15 @@ describe('Scene Queue boundaries', () => {
         expect(adapter).toContain("replan('runtime-limit-changed'")
     })
 
+    it('leaves no auto-approval or coordinator drain call in the prompt generation command', async () => {
+        const command = await readFile(resolve(process.cwd(), 'src/services/generation/prompt-generation-command.ts'), 'utf8')
+
+        expect(command).not.toContain('enqueueCurrentSceneQueue(')
+        expect(command).not.toContain('enqueueSceneQueueTargets(')
+        expect(command).not.toContain('.drain(')
+        expect(command).toContain("return 'review-required'")
+    })
+
     it('exposes a path-safe review DTO and submission-scoped duplicate approval promise', async () => {
         const adapter = await readFile(resolve(process.cwd(), 'src/services/queue/scene-queue-adapter.ts'), 'utf8')
         const reviewType = adapter.slice(adapter.indexOf('export interface SceneQueueDestinationReview {'), adapter.indexOf('declare const sceneQueueSubmissionBrand'))

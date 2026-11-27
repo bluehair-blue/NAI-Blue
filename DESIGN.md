@@ -82,6 +82,7 @@ token with alpha.
 - Page title: mobile `30px / 700 / 1.2`; desktop `36px / 700 / 1.2`.
 - Section title: `22px / 600 / 1.4`.
 - Control/body: `16px / 450 / 1.5`.
+- Quiet metadata on pages: `14px / 1.5`.
 - Label: `12px / 550 / 1.35`.
 - Metadata: `11px / 500 / 1.35`; never use below `11px`.
 - Prompt text: user-configurable `12–24px`; default `14px / 400 / 1.5`.
@@ -100,8 +101,11 @@ is allowed only for borders. Tailwind equivalents are `1, 2, 3, 4, 5, 6, 8,
   `16–20px` icon.
 - Panel padding: `20px` standard, `24px` dialog. Dense `12px` padding is reserved
   for repeated data rows.
-- Fixed overlays never cover system bars and apply `env(safe-area-inset-*)`.
-  Pages must not create horizontal page scrolling at 390, 768, or 1280px.
+- Page inset: `32px` (`16px` below `640px`); `24px` between a page heading
+  and its content; `32px` between major regions. `workspace.css` owns these.
+- The outer frame and fixed overlays apply `env(safe-area-inset-*)` and never
+  cover system bars. Pages must not scroll horizontally at 390, 768, or 1280px,
+  or at 200% text zoom.
 
 ## 5. Primitives
 
@@ -116,13 +120,15 @@ is allowed only for borders. Tailwind equivalents are `1, 2, 3, 4, 5, 6, 8,
   short scope descriptions 14px. `choices.css` owns the shared row styling,
   including portalled dialogs. Native checkboxes retain input semantics and use
   system appearance in forced colors. Never shorten away permission scope, data
-  destinations, costs or destructive conditions.
+  destinations, costs or destructive conditions. Separate execution mode, edit
+  permissions and upload permissions; show two columns only when the form itself
+  is at least 880px wide.
 - **Inputs/selects/textareas:** `4px` radius, input border, canvas/card surface,
   44px touch height on coarse pointers, blue focus ring, readable disabled state.
 - **Panels:** page, panel, section, and repeated settings-group radius is `0`.
   Popovers and dialogs may use up to `8px`; repeated rows use dividers or tonal
   fills, not cards inside cards.
-- **Sheets and dialogs:** close target is 44px, the title reserves its space, and
+- **Sheets and dialogs:** full viewport width below `640px`; close target is 44px, the title reserves its space, and
   content respects all four safe areas. They trap focus, close with Escape and
   restore focus to the launch control.
 - **Severity:** warnings use `--warning`; errors use `--destructive` and
@@ -134,6 +140,11 @@ is allowed only for borders. Tailwind equivalents are `1, 2, 3, 4, 5, 6, 8,
   accessible name, adjacent detail, or `title`.
 - **Icons:** Lucide only except existing product logos. Every icon-only action has
   an accessible name and tooltip where hover exists.
+- **Global shortcuts:** stand down while a modal dialog, alert dialog, open menu
+  or open select listbox is up, and on key repeat; the browser default (find bar,
+  print, reload) stays blocked in those cases. Keys an inner owner already handled
+  and IME composition pass through untouched. Unmodified Tab and Shift+Tab always
+  keep native focus traversal.
 - **Startup rescue:** database-unavailable startup renders one bounded alert panel
   without navigation or generation/edit/save entry points. Retry, diagnostic
   export, backup guidance, and safe exit remain direct native-button actions
