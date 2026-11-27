@@ -25,6 +25,24 @@ kbd { font: 500 12px/1 var(--mono); color: var(--muted-foreground); padding: 3px
 .none { color: var(--muted-foreground); }
 .meta { font: 500 12px/1.4 var(--mono); color: var(--muted-foreground); }
 
+/* 스크롤 막대: 화살표와 홈을 없애고 얇은 손잡이만 둔다. 그 영역에 포인터나 포커스가 있을 때만 보인다. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 10px; background-color: transparent; background-clip: content-box; }
+*:hover::-webkit-scrollbar-thumb, *:focus-within::-webkit-scrollbar-thumb { background-color: color-mix(in oklch, var(--muted-foreground) 38%, transparent); }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in oklch, var(--muted-foreground) 75%, transparent); }
+/* 손잡이가 나타나고 사라져도 내용의 폭이 흔들리지 않게 자리를 잡아 둔다. */
+.editor, .main { scrollbar-gutter: stable; }
+/* 가로로 밀리는 줄은 막대 없이 둔다. */
+:is([data-nav], .tray-items, [data-history], [data-scene-tabs], .folders) { scrollbar-width: none; }
+:is([data-nav], .tray-items, [data-history], [data-scene-tabs], .folders)::-webkit-scrollbar { display: none; }
+/* ::-webkit-scrollbar를 모르는 엔진은 표준 속성으로 같은 모양을 낸다. */
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  *:hover, *:focus-within { scrollbar-color: color-mix(in oklch, var(--muted-foreground) 38%, transparent) transparent; }
+}
+
 /* 입력 부품 */
 textarea, input {
   width: 100%; font: inherit; color: inherit; background: var(--canvas);
