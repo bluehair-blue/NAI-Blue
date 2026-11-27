@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>후보 2 · 크기 따라 바뀌는 팝업</title>
+<link rel="stylesheet" href="공통.css">
+<style>
+  /* 팝업 하나. 배치는 팝업 자신의 크기가 정하고, 사용자가 고르는 것은 없다. */
+  .modal[data-open] { position: fixed; inset: 0; display: grid; place-items: center; background: oklch(0.12 0.03 265 / .72); z-index: 10; }
+  .modal-panel { width: min(1240px, 96vw); height: min(860px, 94vh); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--background); border-radius: 8px; overflow: hidden; container: pop / size; }
+  /* 최소: 한 블록씩. 조합은 칩 한 줄로 접히고 Alt+B로 맞바꾼다 */
+  .pop-body { display: grid; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .pop-body [data-links] { padding: 8px 16px; background: var(--canvas); cursor: pointer; }
+  .pop-body .board { display: none; }
+  .modal[data-view="board"] .pop-body .board { display: grid; }
+  .modal[data-view="board"] .pop-body :is(.editor, [data-links]) { display: none; }
+  /* 중간: 위아래로 쌓는다 */
+  @container pop (min-width: 720px) and (min-height: 600px) {
+    .pop-body { grid-template-rows: minmax(210px, 34%) minmax(0, 1fr); }
+    .pop-body [data-links] { display: none; }
+    .pop-body .board { display: grid; }
+    .modal[data-view="board"] .pop-body .editor { display: block; }
+  }
+  /* 넓음: 나란히. 편집 블록은 자기 폭이 넉넉해져 단계 목록 + 큰 편집이 된다 */
+  @container pop (min-width: 1080px) and (min-height: 480px) {
+    .pop-body { grid-template-columns: 400px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+    .pop-body [data-links] { display: none; }
+    .pop-body .board { display: grid; }
+    .modal[data-view="board"] .pop-body .editor { display: block; }
+  }
+</style>
+</head>
+<body class="app">
+<aside class="folders" data-folders></aside>
+<main class="main"><div class="gallery" data-gallery></div></main>
+<footer class="app-keys" data-keys="gallery"></footer>
+
+<div class="modal" data-popup>
+  <div class="modal-panel">
+    <header class="pop-head"><small>씬</small><b data-scene-name></b><div data-history></div></header>
+    <div class="pop-body">
+      <div data-links></div>
+      <section data-board></section>
+      <div class="editor"><div class="editor-grid">
+        <section data-step="prompt"><button class="line" tabindex="-1" data-go="prompt"><i>1</i><b>프롬프트</b><span data-summary="prompt"></span></button><div data-body></div></section>
+        <section data-step="uc"><button class="line" tabindex="-1" data-go="uc"><i>2</i><b>UC</b><span data-summary="uc"></span></button><div data-body></div></section>
+        <section data-step="chars"><button class="line" tabindex="-1" data-go="chars"><i>3</i><b>캐릭터</b><span data-summary="chars"></span></button><div data-body></div></section>
+        <section data-step="refs"><button class="line" tabindex="-1" data-go="refs"><i>4</i><b>레퍼런스</b><span data-summary="refs"></span></button><div data-body></div></section>
+        <section data-step="go"><button class="line" tabindex="-1" data-go="go"><i>5</i><b>생산</b><span data-summary="go"></span></button><div data-body></div></section>
+      </div></div>
+    </div>
+    <footer class="pop-keys" data-keys="editor"></footer>
+  </div>
+</div>
+<script src="공통.js"></script>
+<script>NaiDraft.init({ mode: 'pair' })</script>
+</body>
+</html>

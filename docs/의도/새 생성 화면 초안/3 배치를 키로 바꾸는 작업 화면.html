@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>후보 3 · 배치를 키로 바꾸는 작업 화면</title>
+<link rel="stylesheet" href="공통.css">
+<style>
+  /* 화면 전체를 덮는 작업 화면. 정해진 배치 셋 가운데 하나를 Alt+W로 고르고 기억한다. 자동은 창 모양을 따른다. */
+  .work[data-open] { position: fixed; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--background); z-index: 10; }
+  .layouts { display: flex; gap: 4px; align-items: center; font-size: 12px; white-space: nowrap; }
+  .layouts span { padding: 3px 8px; border-radius: 4px; color: var(--muted-foreground); }
+  .layouts span[data-on] { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+  .pop-head [data-history] { margin-left: 0; }
+  .pop-head .layouts { margin-left: auto; }
+  .pop-body { display: grid; min-height: 0; }
+  .pop-body [data-links] { display: none; padding: 8px 16px; background: var(--canvas); cursor: pointer; }
+  .result-box { display: none; padding: 16px; background: var(--canvas); min-height: 0; }
+  .result-box [data-result] { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; place-items: center; height: 100%; }
+  /* 가로형: 조합 | 편집 | 결과 */
+  .work[data-layout="wide"] .pop-body { grid-template-columns: minmax(360px, 28%) minmax(0, 1fr) minmax(240px, 24%); }
+  .work[data-layout="wide"] .result-box { display: block; }
+  /* 세로형: 조합 위, 편집 아래 */
+  .work[data-layout="tall"] .pop-body { grid-template-rows: minmax(200px, 32%) minmax(0, 1fr); }
+  /* 집중형: 한 블록씩. 조합은 칩 한 줄로 접히고 Alt+B로 맞바꾼다 */
+  .work[data-layout="focus"] .pop-body { grid-template-rows: auto minmax(0, 1fr); }
+  .work[data-layout="focus"] [data-links] { display: flex; }
+  .work[data-layout="focus"] .board { display: none; }
+  .work[data-layout="focus"][data-view="board"] .board { display: grid; }
+  .work[data-layout="focus"][data-view="board"] :is(.editor, [data-links]) { display: none; }
+</style>
+</head>
+<body class="app">
+<aside class="folders" data-folders></aside>
+<main class="main"><div class="gallery" data-gallery></div></main>
+<footer class="app-keys" data-keys="gallery"></footer>
+
+<div class="work" data-popup>
+  <header class="pop-head">
+    <small>씬</small><b data-scene-name></b><div data-history></div>
+    <div class="layouts"><kbd>Alt+W</kbd><span data-layout-name="auto">자동</span><span data-layout-name="wide">가로</span><span data-layout-name="tall">세로</span><span data-layout-name="focus">집중</span></div>
+  </header>
+  <div class="pop-body">
+    <div data-links></div>
+    <section data-board></section>
+    <div class="editor"><div class="editor-grid">
+      <section data-step="prompt"><button class="line" tabindex="-1" data-go="prompt"><i>1</i><b>프롬프트</b><span data-summary="prompt"></span></button><div data-body></div></section>
+      <section data-step="uc"><button class="line" tabindex="-1" data-go="uc"><i>2</i><b>UC</b><span data-summary="uc"></span></button><div data-body></div></section>
+      <section data-step="chars"><button class="line" tabindex="-1" data-go="chars"><i>3</i><b>캐릭터</b><span data-summary="chars"></span></button><div data-body></div></section>
+      <section data-step="refs"><button class="line" tabindex="-1" data-go="refs"><i>4</i><b>레퍼런스</b><span data-summary="refs"></span></button><div data-body></div></section>
+      <section data-step="go"><button class="line" tabindex="-1" data-go="go"><i>5</i><b>생산</b><span data-summary="go"></span></button><div data-body></div></section>
+    </div></div>
+    <div class="result-box"><div data-result></div></div>
+  </div>
+  <footer class="pop-keys" data-keys="editor"></footer>
+</div>
+<script src="공통.js"></script>
+<script>
+  NaiDraft.init({ mode: 'pair' })
+  // 배치 선택은 이 화면만의 것이라 엔진 밖에 둔다.
+  const ORDER = ['auto', 'wide', 'tall', 'focus']
+  const popup = document.querySelector('[data-popup]')
+  let choice = localStorage.getItem('nai-blue-draft-layout') ?? 'auto'
+  const automatic = () => innerWidth >= 1180 ? 'wide' : innerHeight >= 680 ? 'tall' : 'focus'
+  const applyLayout = () => {
+    popup.dataset.layout = choice === 'auto' ? automatic() : choice
+    document.querySelectorAll('[data-layout-name]').forEach(el => el.toggleAttribute('data-on', el.dataset.layoutName === choice))
+  }
+  addEventListener('resize', applyLayout)
+  addEventListener('keydown', event => {
+    if (!event.altKey || event.code !== 'KeyW') return
+    event.preventDefault()
+    choice = ORDER[(ORDER.indexOf(choice) + 1) % ORDER.length]
+    localStorage.setItem('nai-blue-draft-layout', choice)
+    applyLayout()
+  })
+  applyLayout()
+</script>
+</body>
+</html>

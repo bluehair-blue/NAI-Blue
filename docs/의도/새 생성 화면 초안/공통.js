@@ -12,7 +12,7 @@
     }
     const PART_NAMES = { settings: '세팅', refs: '레퍼런스', size: '해상도' }
     const ACCESS = { KeyS: 'steps', KeyG: 'guidance', KeyA: 'sampler', KeyR: 'rescale' }
-    const STORE_KEY = 'nai-blue-draft-scenes-v3'
+    const STORE_KEY = 'nai-blue-draft-scenes-v4'
     const params = (patch = {}) => ({
         steps: 28, guidance: 5, sampler: SAMPLERS[0], rescale: 0,
         precise: false, preciseStrength: 0.6, vibe: false, vibeStrength: 0.6, i2i: false, i2iStrength: 0.7,
@@ -21,7 +21,7 @@
     const DEFAULT = () => ({
         base: 'masterpiece, very aesthetic, absurdres',
         uc: 'lowres, bad anatomy, bad hands, text, watermark, jpeg artifacts',
-        shared: params(), pins: ['settings', 'refs'], count: 1, seed: '', sceneId: 'scene-1',
+        shared: params(), pins: ['settings', 'refs'], count: 1, seed: '', sceneId: 'scene-1', folder: '인물',
         presets: [
             { id: 'p-water', folder: '그림체', name: '수채화', prompt: 'watercolor, soft edges, paper texture, pastel colors', uc: '' },
             { id: 'p-cel', folder: '그림체', name: '셀화', prompt: 'anime coloring, cel shading, clean lineart', uc: '3d, realistic' },
@@ -36,10 +36,13 @@
             { id: 'c-knight', name: '백발 검사', prompt: 'boy, white hair, armor, holding sword, scar on face', uc: 'helmet' },
         ],
         scenes: [
-            { id: 'scene-1', name: '창가 독서', prompt: 'sitting by window, reading book, morning light', presetIds: ['p-water', 'p-upper'], characterIds: ['c-silver'], own: params() },
-            { id: 'scene-2', name: '카페', prompt: 'cafe interior, table, cake, warm lighting, smile', presetIds: ['p-cel', 'p-upper'], characterIds: ['c-black', 'c-blonde'], own: params({ size: SIZES[1] }) },
-            { id: 'scene-3', name: '옥상', prompt: 'school rooftop, wind, cloudy sky', presetIds: ['p-cel', 'p-full'], characterIds: ['c-black'], own: params() },
-            { id: 'scene-4', name: '전장', prompt: 'battlefield, dust, dynamic pose', presetIds: ['p-oil', 'p-full'], characterIds: ['c-knight'], own: params({ size: SIZES[1] }) },
+            { id: 'scene-1', folder: '인물', name: '창가 독서', prompt: 'sitting by window, reading book, morning light', presetIds: ['p-water', 'p-upper'], characterIds: ['c-silver'], own: params() },
+            { id: 'scene-2', folder: '인물', name: '카페', prompt: 'cafe interior, table, cake, warm lighting, smile', presetIds: ['p-cel', 'p-upper'], characterIds: ['c-black', 'c-blonde'], own: params({ size: SIZES[1] }) },
+            { id: 'scene-3', folder: '인물', name: '옥상', prompt: 'school rooftop, wind, cloudy sky', presetIds: ['p-cel', 'p-full'], characterIds: ['c-black'], own: params() },
+            { id: 'scene-4', folder: '액션', name: '전장', prompt: 'battlefield, dust, dynamic pose', presetIds: ['p-oil', 'p-full'], characterIds: ['c-knight'], own: params({ size: SIZES[1] }) },
+            { id: 'scene-5', folder: '액션', name: '결투', prompt: 'duel, crossed swords, sparks, night', presetIds: ['p-cel', 'p-full'], characterIds: ['c-knight', 'c-black'], own: params({ size: SIZES[1] }) },
+            { id: 'scene-6', folder: '풍경', name: '절벽 등대', prompt: 'no humans, lighthouse on cliff, sunset, calm sea', presetIds: ['p-water'], characterIds: [], own: params({ size: SIZES[2] }) },
+            { id: 'scene-7', folder: '풍경', name: '비 오는 골목', prompt: 'no humans, narrow alley, rain, neon signs, reflections, night', presetIds: ['p-oil'], characterIds: [], own: params() },
         ],
     })
 
@@ -77,13 +80,16 @@
             </div>
             <button type="button" class="primary" data-generate>이 씬 생산 <kbd>Enter</kbd></button>`,
     }
-    const KEYS = [['Tab', '다음 칸'], ['Shift+Tab', '이전 칸'], ['Enter', '다음 단계'], ['Alt+숫자', '단계'], ['Alt+B', '연결 보드'], ['Ctrl+↑↓', '씬 바꾸기'], ['Alt+N', '새 씬'], ['Ctrl+S', '프리셋으로 저장'], ['Alt+L', '공통/이 씬만'], ['Ctrl+O', '이미지'], ['Ctrl+Enter', '생산'], ['PgUp PgDn', '결과']]
+    const KEYS = {
+        editor: [['Tab', '다음 칸'], ['Shift+Tab', '이전 칸'], ['Enter', '다음 단계'], ['Alt+숫자', '단계'], ['Alt+B', '조합'], ['Ctrl+↑↓', '씬 바꾸기'], ['Ctrl+S', '프리셋으로 저장'], ['Alt+L', '공통/이 씬만'], ['Ctrl+Enter', '생산'], ['PgUp PgDn', '이 씬의 결과'], ['Esc', '닫기']],
+        gallery: [['← → ↑ ↓', '이미지 고르기'], ['Enter', '열어서 편집'], ['Space', '생산 표시'], ['Ctrl+Enter', '생산'], ['PgUp PgDn', '폴더'], ['Alt+N', '새 씬'], ['F2', '이름']],
+    }
     const BOARD_KEYS = [['1 2 3', '씬 고르기'], ['a b c', '프리셋 잇기'], ['A B C', '캐릭터 잇기'], ['Space', '생산 표시'], ['← → ↑ ↓', '옮기기'], ['Enter', '열기'], ['Ctrl+Enter', '표시한 씬 생산'], ['Esc', '편집으로']]
 
     let db = DEFAULT()
     let mode = 'pair'
     let results = []
-    let current = -1
+    let sceneShot = 0
     let hooks = {}
     const marks = new Set()
     const board = { col: 1, index: [0, 0, 0] }
@@ -311,6 +317,7 @@
         $$('[data-field]').filter(el => el.dataset.field && !el.dataset.part).forEach(paint)
         refresh()
         renderBoard()
+        renderGallery()
     }
     const toast = message => {
         const el = $('#toast') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast' }))
@@ -322,14 +329,19 @@
     const selectScene = id => {
         if (currentStep()?.dataset.step === 'chars') pruneCharacters()
         db.sceneId = id
-        board.index[1] = Math.max(0, db.scenes.findIndex(entry => entry.id === id))
+        db.folder = scene().folder
+        board.index[1] = Math.max(0, folderScenes().findIndex(entry => entry.id === id))
+        sceneShot = 0
         persist()
         syncAll()
+        renderResults()
+        renderGallery()
     }
 
     // ---- 연결 보드 ----------------------------------------------------------
     const boardEl = () => $('[data-board]')
-    const boardLists = () => [presetList(), db.scenes, db.characters]
+    const folderScenes = () => db.scenes.filter(entry => entry.folder === db.folder)
+    const boardLists = () => [presetList(), folderScenes(), db.characters]
     const boardFocused = () => boardEl()?.contains(document.activeElement) ?? false
     const drawLines = () => {
         const el = boardEl()
@@ -347,7 +359,7 @@
             return `<path ${on ? 'data-on' : ''} d="M${from[0]} ${from[1]} C${from[0] + bend} ${from[1]} ${to[0] - bend} ${to[1]} ${to[0]} ${to[1]}"/>`
         }
         const paths = []
-        for (const entry of db.scenes) {
+        for (const entry of folderScenes()) {
             const node = item('scene', entry.id)
             if (!node) continue
             const on = entry.id === db.sceneId
@@ -394,16 +406,15 @@
         persist()
         syncAll()
     }
-    const boardOverlay = () => $('[data-board-overlay]')
     const focusBoard = () => {
-        boardOverlay()?.setAttribute('data-open', '')
+        popupEl()?.setAttribute('data-view', 'board')
         board.col = 1
-        board.index[1] = Math.max(0, db.scenes.findIndex(entry => entry.id === db.sceneId))
+        board.index[1] = Math.max(0, folderScenes().findIndex(entry => entry.id === db.sceneId))
         boardEl().focus()
         renderBoard()
     }
     const leaveBoard = () => {
-        boardOverlay()?.removeAttribute('data-open')
+        popupEl()?.setAttribute('data-view', 'editor')
         enterStep(currentStep() ?? steps()[0])
         renderBoard()
     }
@@ -468,8 +479,11 @@
     }
     const imageOf = item => item.img ?? (item.img = fakeImage(item.seed, item.state))
     const metaOf = item => `${item.label ? `${item.label} · ` : ''}seed ${item.seed} · ${item.state.size.split(' ')[0]} · ${item.state.steps} · ${Number(item.state.guidance).toFixed(1)} · ${item.state.sampler}`
+    const sceneResults = () => results.filter(item => item.state.sceneId === db.sceneId)
     const renderResults = () => {
-        const item = results[current]
+        const list = sceneResults()
+        sceneShot = Math.max(0, Math.min(list.length - 1, sceneShot))
+        const item = list[sceneShot]
         for (const box of $$('[data-result]')) {
             box.toggleAttribute('data-empty', !item)
             box.innerHTML = item
@@ -477,21 +491,14 @@
                 : '<p class="none">아직 결과가 없어요</p>'
         }
         for (const box of $$('[data-history]')) {
-            box.innerHTML = results.map((entry, index) =>
-                `<button type="button" tabindex="-1" data-pick="${index}" ${index === current ? 'data-current' : ''}><img src="${imageOf(entry)}" alt=""></button>`).join('')
+            box.innerHTML = list.map((entry, index) =>
+                `<button type="button" tabindex="-1" data-pick="${index}" ${index === sceneShot ? 'data-current' : ''}><img src="${imageOf(entry)}" alt=""></button>`).join('')
             $('[data-current]', box)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-        }
-        for (const box of $$('[data-rounds]')) {
-            box.innerHTML = results.map((entry, index) =>
-                `<button type="button" tabindex="-1" class="round" data-pick="${index}" ${index === current ? 'data-current' : ''}>
-                    <img src="${imageOf(entry)}" alt=""><span class="round-no">${results.length - index}</span>
-                    <span class="round-text">${esc(cut(entry.state.prompt, 70)) || '—'}</span><span class="meta">${esc(metaOf(entry))}</span></button>`).join('')
         }
         hooks.onResult?.(item)
     }
     const showResult = index => {
-        if (!results.length) return
-        current = Math.max(0, Math.min(results.length - 1, index))
+        sceneShot = index
         renderResults()
     }
     const paintProgress = () => {
@@ -516,7 +523,8 @@
             if (!queue.running) return
             results.unshift({ id: uid('run'), seed: job.seed, state: job.snapshot, label: job.label })
             queue.done++
-            showResult(0)
+            if (job.snapshot.sceneId === db.sceneId) showResult(0)
+            renderGallery()
             runQueue()
         }, queue.total > 3 ? 600 : 1500)
     }
@@ -564,46 +572,6 @@
         overlay = { el, back: document.activeElement }
         document.body.append(el)
         return el
-    }
-    const openImagePicker = () => {
-        if (!results.length) { toast('아직 만든 이미지가 없어요'); return }
-        const el = mountOverlay('picker', `<div class="panel" tabindex="0"><p class="panel-title">이미지 불러오기</p><div class="picker-grid">${
-            results.map((item, index) => `<button type="button" tabindex="-1" data-index="${index}"><img src="${imageOf(item)}" alt=""><span>${esc(item.label ?? '')} · seed ${item.seed}</span></button>`).join('')
-        }</div><p class="panel-foot"><span><kbd>← → ↑ ↓</kbd>고르기</span><span><kbd>Enter</kbd>그 씬을 열고 Seed 채우기</span><span><kbd>Esc</kbd>닫기</span></p></div>`)
-        let index = Math.max(0, current)
-        const mark = () => $$('[data-index]', el).forEach((button, position) => {
-            button.toggleAttribute('data-current', position === index)
-            if (position === index) button.scrollIntoView({ block: 'nearest' })
-        })
-        const load = item => {
-            closeOverlay()
-            db.seed = String(item.seed)
-            if (db.scenes.some(entry => entry.id === item.state.sceneId)) selectScene(item.state.sceneId)
-            else {
-                // 그 씬이 지워졌으면 합쳐진 프롬프트를 통째로 담은 새 씬으로 연다.
-                const entry = { id: uid('scene'), name: `불러온 ${item.label ?? '이미지'}`, prompt: item.state.prompt, presetIds: [], characterIds: [], own: params(Object.fromEntries(Object.values(PARTS).flat().map(name => [name, item.state[name]]))) }
-                db.scenes.push(entry)
-                selectScene(entry.id)
-            }
-            current = results.indexOf(item)
-            renderResults()
-            enterStep(steps()[0])
-            toast(`'${scene().name}' 씬을 열었어요 · Seed ${item.seed}`)
-        }
-        const panel = $('.panel', el)
-        panel.addEventListener('keydown', event => {
-            event.stopPropagation()
-            const columns = Math.max(1, Math.floor($('.picker-grid', el).clientWidth / 176))
-            const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key]
-            if (step) index = Math.max(0, Math.min(results.length - 1, index + step))
-            else if (event.key === 'Enter') load(results[index])
-            else if (event.key === 'Escape') closeOverlay()
-            event.preventDefault()
-            if (overlay) mark()
-        })
-        el.addEventListener('click', event => { const button = event.target.closest('[data-index]'); if (button) load(results[+button.dataset.index]) })
-        mark()
-        panel.focus()
     }
     /** Name plus, for presets and characters, the prompt and UC pieces. Enter moves down and saves on the last field. */
     function openItemEditor(kind, item, onSave) {
@@ -655,12 +623,75 @@
         })
     }
     const newScene = () => {
-        const entry = { id: uid('scene'), name: `씬 ${db.scenes.length + 1}`, prompt: '', presetIds: [], characterIds: [], own: clone(scene().own) }
+        const entry = { id: uid('scene'), folder: db.folder, name: `씬 ${db.scenes.length + 1}`, prompt: '', presetIds: [], characterIds: [], own: clone(scene().own) }
         db.scenes.push(entry)
         selectScene(entry.id)
-        boardOverlay()?.removeAttribute('data-open')
-        enterStep(steps()[0])
-        toast(`새 씬 · ${entry.name} · 보드에서 F2로 이름 바꾸기`)
+        openPopup()
+        toast(`새 씬 · ${entry.name} · F2로 이름 바꾸기`)
+    }
+
+    // ---- 첫 화면: 폴더별 이미지 관리, 편집은 팝업 --------------------------
+    const galleryEl = () => $('[data-gallery]')
+    const popupEl = () => $('[data-popup]')
+    const popupOpen = () => popupEl()?.hasAttribute('data-open') ?? false
+    const folders = () => [...new Set(db.scenes.map(entry => entry.folder))]
+    function renderGallery() {
+        for (const el of $$('[data-folders]')) {
+            el.innerHTML = folders().map(folder =>
+                `<button type="button" tabindex="-1" data-folder="${esc(folder)}" ${folder === db.folder ? 'data-current' : ''}>${esc(folder)}<i>${db.scenes.filter(entry => entry.folder === folder).length}</i></button>`).join('')
+        }
+        const el = galleryEl()
+        if (!el) return
+        el.innerHTML = folderScenes().map((entry, index) => {
+            const shots = results.filter(item => item.state.sceneId === entry.id)
+            const chips = [
+                ...presetsOf(entry).map(preset => `<span class="chip">${esc(preset.name)}</span>`),
+                ...charactersOf(entry).map(character => `<span class="chip who">${esc(character.name)}</span>`),
+            ].join('')
+            return `<div class="card" data-card="${entry.id}" data-index="${index}" ${entry.id === db.sceneId ? 'data-current' : ''} ${marks.has(entry.id) ? 'data-marked' : ''}>
+                <div class="card-shot">${shots.length ? `<img src="${imageOf(shots[0])}" alt="">` : '<span class="none">아직 없음</span>'}${shots.length > 1 ? `<i>${shots.length}</i>` : ''}</div>
+                <b>${esc(entry.name)}</b><p class="card-chips">${chips || '<span class="none">조합 없음</span>'}</p></div>`
+        }).join('')
+        $('[data-current]', el)?.scrollIntoView({ block: 'nearest' })
+    }
+    const openPopup = () => {
+        const el = popupEl()
+        if (!el) return
+        el.setAttribute('data-open', '')
+        el.setAttribute('data-view', 'editor')
+        renderBoard()
+        renderResults()
+        $$('textarea', el).forEach(grow)
+        enterStep(currentStep() ?? steps()[0])
+        hooks.onOpen?.()
+    }
+    const closePopup = () => {
+        if (currentStep()?.dataset.step === 'chars') pruneCharacters()
+        popupEl()?.removeAttribute('data-open')
+        renderGallery()
+        galleryEl()?.focus()
+    }
+    const galleryKey = event => {
+        const list = folderScenes()
+        const cards = $$('.card', galleryEl())
+        const index = Math.max(0, list.findIndex(entry => entry.id === db.sceneId))
+        const columns = Math.max(1, cards.filter(card => card.offsetTop === cards[0].offsetTop).length)
+        const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key]
+        const control = event.ctrlKey || event.metaKey
+        if (step && !control) {
+            const next = list[Math.max(0, Math.min(list.length - 1, index + step))]
+            if (next) selectScene(next.id)
+        } else if (event.key === 'Enter' && control) produce(marks.size ? db.scenes.filter(entry => marks.has(entry.id)) : [scene()])
+        else if (event.key === 'Enter') openPopup()
+        else if (event.key === ' ') { marks.has(db.sceneId) ? marks.delete(db.sceneId) : marks.add(db.sceneId); renderGallery(); renderBoard() }
+        else if (event.key === 'PageDown' || event.key === 'PageUp') {
+            const all = folders()
+            const target = all[(all.indexOf(db.folder) + (event.key === 'PageDown' ? 1 : -1) + all.length) % all.length]
+            const first = db.scenes.find(entry => entry.folder === target)
+            if (first) selectScene(first.id)
+        } else if (event.key === 'F2') openItemEditor('scene', scene())
+        else return false
+        return true
     }
 
     // ---- 키 -----------------------------------------------------------------
@@ -725,15 +756,22 @@
         const el = document.activeElement
         const field = el?.matches?.('[data-field], [data-generate]') ? el : null
         const control = event.ctrlKey || event.metaKey
+        if (popupEl() && !popupOpen() && document.activeElement !== galleryEl()) galleryEl().focus()
+        if (document.activeElement === galleryEl()) {
+            if (event.altKey && event.code === 'KeyN') { event.preventDefault(); newScene(); return }
+            if (event.key === 'Escape' && stopQueue()) { event.preventDefault(); return }
+            if (galleryKey(event)) event.preventDefault()
+            return
+        }
         if (event.altKey && event.code === 'KeyB') { event.preventDefault(); if (boardFocused()) leaveBoard(); else focusBoard(); return }
         if (event.altKey && event.code === 'KeyN') { event.preventDefault(); newScene(); return }
         if (control && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !boardFocused()) {
             event.preventDefault()
-            const index = db.scenes.findIndex(entry => entry.id === db.sceneId) + (event.key === 'ArrowDown' ? 1 : -1)
-            if (db.scenes[index]) selectScene(db.scenes[index].id)
+            const list = folderScenes()
+            const index = list.findIndex(entry => entry.id === db.sceneId) + (event.key === 'ArrowDown' ? 1 : -1)
+            if (list[index]) selectScene(list[index].id)
             return
         }
-        if (control && event.code === 'KeyO') { event.preventDefault(); openImagePicker(); return }
         if (control && event.code === 'KeyS') { event.preventDefault(); savePromptAsPreset(); return }
         if (boardFocused()) {
             if (event.key === 'Escape' && stopQueue()) { event.preventDefault(); return }
@@ -742,7 +780,8 @@
         }
         if (event.key === 'Enter' && control) { event.preventDefault(); generate(); return }
         if (event.key === 'Escape' && stopQueue()) { event.preventDefault(); return }
-        if (event.key === 'PageUp' || event.key === 'PageDown') { event.preventDefault(); showResult(current + (event.key === 'PageDown' ? 1 : -1)); return }
+        if (event.key === 'Escape' && popupOpen()) { event.preventDefault(); closePopup(); return }
+        if (event.key === 'PageUp' || event.key === 'PageDown') { event.preventDefault(); showResult(sceneShot + (event.key === 'PageDown' ? 1 : -1)); return }
         if (event.altKey && /^Digit[1-9]$/.test(event.code)) {
             event.preventDefault()
             const step = steps()[+event.code.slice(5) - 1]
@@ -828,6 +867,12 @@
     })
     document.addEventListener('click', event => {
         if (overlay) return
+        const card = event.target.closest('[data-card]')
+        if (card) { selectScene(card.dataset.card); openPopup(); return }
+        const folder = event.target.closest('[data-folder]')
+        if (folder) { const first = db.scenes.find(entry => entry.folder === folder.dataset.folder); if (first) selectScene(first.id); galleryEl().focus(); return }
+        if (event.target === popupEl()) { closePopup(); return }
+        if (event.target.closest('[data-links]')) { focusBoard(); return }
         const tab = event.target.closest('[data-scene]')
         if (tab) { selectScene(tab.dataset.scene); return }
         const item = event.target.closest('.board-item')
@@ -858,12 +903,15 @@
                 const body = $('[data-body]', step)
                 if (body) body.innerHTML = BODIES[step.dataset.step].replace('CHARS', mode === 'pair' ? 'pair' : 'prompt')
             }
-            for (const el of $$('[data-keys]')) el.innerHTML = KEYS.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')
+            for (const el of $$('[data-keys]')) el.innerHTML = KEYS[el.dataset.keys || 'editor'].map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')
             const el = boardEl()
-            if (el) { el.tabIndex = 0; el.classList.add('board') }
+            if (el) { el.tabIndex = 0; el.classList.add('board'); new ResizeObserver(drawLines).observe(el) }
+            results = db.scenes.map((entry, index) => ({ id: uid('seed'), seed: 418203377 + index * 7919, state: resolve(entry), label: entry.name }))
             syncAll()
             renderResults()
-            enterStep(steps()[0])
-        },
+            if (!popupEl()) { enterStep(steps()[0]); return }
+            setStep(steps()[0])
+            galleryEl().tabIndex = 0
+            galleryEl().focus()        },
     }
 })()

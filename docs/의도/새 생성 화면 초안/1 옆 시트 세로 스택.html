@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>후보 1 · 옆 시트, 세로 스택</title>
+<link rel="stylesheet" href="공통.css">
+<style>
+  /* 이미지 목록이 살아 있는 채로 오른쪽에서 시트가 나온다. 조합 블록 위, 편집 블록 아래. */
+  :root { --sheet: clamp(480px, 46vw, 860px); }
+  .sheet[data-open] { position: fixed; inset: 0 0 0 auto; width: var(--sheet); display: grid; grid-template-rows: auto auto minmax(190px, 30%) minmax(0, 1fr) auto; background: var(--background); box-shadow: -2px 0 0 var(--canvas); z-index: 10; }
+  body:has(.sheet[data-open]) :is(.main, .app-keys) { margin-right: var(--sheet); }
+  .sheet [data-links] { display: none; padding: 8px 16px; background: var(--canvas); cursor: pointer; }
+  /* 좁은 창에서는 시트가 화면 전체가 된다 */
+  @media (max-width: 900px) {
+    :root { --sheet: 100vw; }
+    body:has(.sheet[data-open]) :is(.main, .app-keys) { margin-right: 0; }
+  }
+  /* 낮은 창에서는 한 블록씩: 조합은 칩 한 줄로 접히고 Alt+B로 맞바꾼다 */
+  @media (max-height: 640px) {
+    .sheet[data-open] { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+    .sheet [data-links] { display: flex; }
+    .sheet .board { display: none; }
+    .sheet[data-view="board"] .board { display: grid; }
+    .sheet[data-view="board"] :is(.editor, [data-links]) { display: none; }
+  }
+</style>
+</head>
+<body class="app">
+<aside class="folders" data-folders></aside>
+<main class="main"><div class="gallery" data-gallery></div></main>
+<footer class="app-keys" data-keys="gallery"></footer>
+
+<div class="sheet" data-popup>
+  <header class="pop-head"><small>씬</small><b data-scene-name></b><div data-history></div></header>
+  <div data-links></div>
+  <section data-board></section>
+  <div class="editor"><div class="editor-grid">
+    <section data-step="prompt"><button class="line" tabindex="-1" data-go="prompt"><i>1</i><b>프롬프트</b><span data-summary="prompt"></span></button><div data-body></div></section>
+    <section data-step="uc"><button class="line" tabindex="-1" data-go="uc"><i>2</i><b>UC</b><span data-summary="uc"></span></button><div data-body></div></section>
+    <section data-step="chars"><button class="line" tabindex="-1" data-go="chars"><i>3</i><b>캐릭터</b><span data-summary="chars"></span></button><div data-body></div></section>
+    <section data-step="refs"><button class="line" tabindex="-1" data-go="refs"><i>4</i><b>레퍼런스</b><span data-summary="refs"></span></button><div data-body></div></section>
+    <section data-step="go"><button class="line" tabindex="-1" data-go="go"><i>5</i><b>생산</b><span data-summary="go"></span></button><div data-body></div></section>
+  </div></div>
+  <footer class="pop-keys" data-keys="editor"></footer>
+</div>
+<script src="공통.js"></script>
+<script>NaiDraft.init({ mode: 'pair' })</script>
+</body>
+</html>
