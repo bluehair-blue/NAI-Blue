@@ -81,19 +81,21 @@
             <button type="button" class="primary" data-generate>이 씬 생산 <kbd>Enter</kbd></button>`,
     }
     const KEYS = {
-        editor: [['Tab', '다음 칸'], ['Shift+Tab', '이전 칸'], ['Enter', '다음 단계'], ['Alt+숫자', '단계'], ['Alt+B', '조합'], ['Ctrl+↑↓', '씬 바꾸기'], ['Ctrl+S', '프리셋으로 저장'], ['Alt+L', '공통/이 씬만'], ['Ctrl+Enter', '생산'], ['PgUp PgDn', '이 씬의 결과'], ['Esc', '닫기']],
-        gallery: [['← → ↑ ↓', '이미지 고르기'], ['Enter', '열어서 편집'], ['Space', '생산 표시'], ['Ctrl+Enter', '생산'], ['PgUp PgDn', '폴더'], ['Alt+N', '새 씬'], ['F2', '이름']],
+        editor: [['Tab', '다음 칸'], ['Shift+Tab', '이전 칸'], ['Enter', '다음 단계'], ['Alt+숫자', '단계'], ['Alt+B', '조합'], ['Ctrl+↑↓', '씬 바꾸기'], ['Ctrl+S', '프리셋으로 저장'], ['Alt+L', '공통/이 씬만'], ['Ctrl+Enter', '대기열에 올리고 시작'], ['PgUp PgDn', '이 씬의 결과'], ['Esc', '닫기']],
+        gallery: [['← → ↑ ↓', '이미지 고르기'], ['Enter', '열어서 편집'], ['Space', '대기열에 올리기·내리기'], ['Shift+방향키', '이어서 올리기'], ['Ctrl+A', '폴더 전부'], ['Ctrl+Enter', '대기열 시작'], ['Alt+Q', '대기열 줄'], ['PgUp PgDn', '폴더'], ['Alt+N', '새 씬'], ['F2', '이름']],
+        tray: [['← →', '항목'], ['↑ ↓', '장수'], ['Shift+← →', '순서 바꾸기'], ['Delete', '빼기'], ['Enter', '시작'], ['Esc', '나가기']],
     }
-    const BOARD_KEYS = [['1 2 3', '씬 고르기'], ['a b c', '프리셋 잇기'], ['A B C', '캐릭터 잇기'], ['Space', '생산 표시'], ['← → ↑ ↓', '옮기기'], ['Enter', '열기'], ['Ctrl+Enter', '표시한 씬 생산'], ['Esc', '편집으로']]
+    const BOARD_KEYS = [['1 2 3', '씬 고르기'], ['a b c', '프리셋 잇기'], ['A B C', '캐릭터 잇기'], ['Space', '대기열에 올리기'], ['← → ↑ ↓', '옮기기'], ['Enter', '열기'], ['Ctrl+Enter', '대기열 시작'], ['Esc', '편집으로']]
 
     let db = DEFAULT()
     let mode = 'pair'
     let results = []
     let sceneShot = 0
     let hooks = {}
-    const marks = new Set()
     const board = { col: 1, index: [0, 0, 0] }
-    const queue = { jobs: [], done: 0, total: 0, running: false }
+    const queue = { items: [], running: false, cursor: 0, timer: 0 }
+    const PAGES = [['images', '이미지'], ['presets', '프리셋'], ['characters', '캐릭터'], ['tools', '스마트 툴'], ['stylelab', '그림체 연구소'], ['data', '데이터'], ['settings', '설정']]
+    let page = 'images'
     let overlay = null
 
     const $ = (selector, root = document) => root.querySelector(selector)
@@ -304,7 +306,7 @@
         for (const el of $$('[data-scene-name]')) el.textContent = entry.name
         for (const el of $$('[data-scene-tabs]')) {
             el.innerHTML = db.scenes.map((item, index) =>
-                `<button type="button" tabindex="-1" data-scene="${item.id}" ${item.id === entry.id ? 'data-current' : ''} ${marks.has(item.id) ? 'data-marked' : ''}><i>${index + 1}</i>${esc(item.name)}</button>`).join('')
+                `<button type="button" tabindex="-1" data-scene="${item.id}" ${item.id === entry.id ? 'data-current' : ''} ${queuedItem(item.id) ? 'data-marked' : ''}><i>${index + 1}</i>${esc(item.name)}</button>`).join('')
             $('[data-current]', el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         }
         for (const el of $$('[data-links]')) {
@@ -316,8 +318,7 @@
         buildCharacters()
         $$('[data-field]').filter(el => el.dataset.field && !el.dataset.part).forEach(paint)
         refresh()
-        renderBoard()
-        renderGallery()
+        renderQueue()
     }
     const toast = message => {
         const el = $('#toast') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast' }))
@@ -383,14 +384,14 @@
             return `${head}<div class="board-item" data-kind="preset" data-id="${preset.id}" data-index="${index}" ${entry.presetIds.includes(preset.id) ? 'data-linked' : ''} ${cursor(0, index)}><kbd>${index < 26 ? String.fromCharCode(97 + index) : ''}</kbd><b>${esc(preset.name)}</b><span>${esc(cut(preset.prompt, 34))}</span></div>`
         }).join('')
         const sceneRows = scenes.map((item, index) =>
-            `<div class="board-item" data-kind="scene" data-id="${item.id}" data-index="${index}" ${item.id === entry.id ? 'data-current' : ''} ${marks.has(item.id) ? 'data-marked' : ''} ${cursor(1, index)}><kbd>${index < 9 ? index + 1 : ''}</kbd><b>${esc(item.name)}</b><span>${esc(cut(item.prompt, 30))}</span></div>`).join('')
+            `<div class="board-item" data-kind="scene" data-id="${item.id}" data-index="${index}" ${item.id === entry.id ? 'data-current' : ''} ${queuedItem(item.id) ? 'data-marked' : ''} ${cursor(1, index)}><kbd>${index < 9 ? index + 1 : ''}</kbd><b>${esc(item.name)}</b><span>${esc(cut(item.prompt, 30))}</span></div>`).join('')
         const characterRows = characters.map((character, index) =>
             `<div class="board-item" data-kind="character" data-id="${character.id}" data-index="${index}" ${entry.characterIds.includes(character.id) ? 'data-linked' : ''} ${cursor(2, index)}><kbd>${index < 26 ? String.fromCharCode(65 + index) : ''}</kbd><b>${esc(character.name)}</b><span>${esc(cut(character.prompt, 34))}</span></div>`).join('')
         const scroll = $$('.board-col', el).map(col => col.scrollTop)
         el.innerHTML = `
             <div class="board-cols">
                 <div class="board-col"><h3>프리셋</h3>${presetRows}</div>
-                <div class="board-col"><h3>씬 <em>${marks.size ? `생산 표시 ${marks.size}` : ''}</em></h3>${sceneRows}</div>
+                <div class="board-col"><h3>씬 <em>${waiting().length ? `대기열 ${waiting().length}` : ''}</em></h3>${sceneRows}</div>
                 <div class="board-col"><h3>캐릭터</h3>${characterRows}</div>
             </div>
             <svg class="board-lines" preserveAspectRatio="none"></svg>
@@ -440,10 +441,11 @@
             board.index[board.col] = Math.max(0, Math.min(list.length - 1, board.index[board.col] + (event.key === 'ArrowDown' ? 1 : -1)))
             if (board.col === 1) { selectScene(list[board.index[1]].id); return true }
         } else if (event.key === ' ' && item) {
-            if (board.col === 1) { marks.has(item.id) ? marks.delete(item.id) : marks.add(item.id); refresh() }
+            if (board.col === 1) { toggleQueue(item.id); return true }
             else { toggleLink(board.col === 0 ? 'preset' : 'character', item.id); return true }
         } else if (event.key === 'Enter' && control) {
-            produce(marks.size ? db.scenes.filter(entry => marks.has(entry.id)) : [scene()])
+            startQueue()
+            return true
         } else if (event.key === 'Enter' && item) {
             if (board.col === 1) { leaveBoard(); return true }
             openItemEditor(board.col === 0 ? 'preset' : 'character', item)
@@ -501,60 +503,128 @@
         sceneShot = index
         renderResults()
     }
-    const paintProgress = () => {
-        const el = $('#progress') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'progress' }))
-        el.innerHTML = queue.running ? `생산 ${queue.done}/${queue.total} <kbd>Esc</kbd> 멈춤` : ''
-        el.toggleAttribute('data-show', queue.running)
+    // ---- 대기열: 씬을 차례로 올리고 차례로 생산한다 --------------------------
+    const trayEl = () => $('[data-tray]')
+    const waiting = () => queue.items.filter(item => item.state !== 'done')
+    const queuedItem = id => waiting().find(item => item.sceneId === id)
+    const queueTotal = () => queue.items.reduce((sum, item) => sum + item.count, 0)
+    const queueDone = () => queue.items.reduce((sum, item) => sum + item.done, 0)
+    function renderQueue() {
+        const list = queue.items
+        const left = queueTotal() - queueDone()
+        for (const el of $$('[data-queue-status]')) {
+            el.innerHTML = queue.running ? `<b>생산 ${queueDone()}/${queueTotal()}</b><kbd>Ctrl+.</kbd>멈춤`
+                : list.length ? `<b>대기열 ${waiting().length}씬 · ${left}장</b><kbd>Ctrl+Enter</kbd>시작`
+                : '대기열 비어 있음'
+            el.toggleAttribute('data-on', list.length > 0)
+        }
+        const tray = trayEl()
+        if (tray) {
+            const focused = document.activeElement === tray
+            queue.cursor = Math.max(0, Math.min(list.length - 1, queue.cursor))
+            tray.toggleAttribute('data-open', list.length > 0)
+            tray.innerHTML = !list.length ? '' : `<span class="tray-label">대기열</span><div class="tray-items">${list.map((item, index) => {
+                return `<div class="tray-item" data-state="${item.state}" data-tray-index="${index}" ${focused && index === queue.cursor ? 'data-cursor' : ''}><i>${index + 1}</i><b>${esc(item.name)}</b><span>${item.state === 'wait' && !item.done ? `×${item.count}` : `${item.done}/${item.count}`}</span></div>`
+            }).join('<span class="tray-arrow">→</span>')}</div><span class="tray-total">${queueDone()}/${queueTotal()}장</span>
+                ${focused ? `<p class="tray-keys">${KEYS.tray.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')}</p>` : ''}`
+            $('[data-cursor]', tray)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }
+        renderGallery()
+        renderBoard()
+    }
+    const queueOrders = id => queue.items.flatMap((item, index) => item.sceneId === id && item.state !== 'done' ? [index + 1] : [])
+    /** Values are fixed at the moment a scene is queued, so the same scene can be queued again after an edit. */
+    const addQueue = id => {
+        const entry = db.scenes.find(candidate => candidate.id === id)
+        const snapshot = entry && resolve(entry)
+        if (!snapshot?.prompt) { toast('프롬프트가 비어 있어요'); return false }
+        queue.items.push({ id: uid('q'), sceneId: id, name: entry.name, snapshot, count: db.count, done: 0, state: 'wait' })
+        renderQueue()
+        return true
+    }
+    const toggleQueue = id => {
+        const item = queue.items.findLast(entry => entry.sceneId === id && entry.state === 'wait')
+        if (!item) return addQueue(id)
+        queue.items.splice(queue.items.indexOf(item), 1)
+        renderQueue()
+        return false
     }
     const runQueue = () => {
-        const job = queue.jobs.shift()
-        if (!job) {
-            const made = queue.done
-            Object.assign(queue, { running: false, done: 0, total: 0 })
-            delete document.body.dataset.busy
-            paintProgress()
-            if (made > 1) toast(`생산 끝 · ${made}장`)
+        const item = queue.items.find(entry => entry.state !== 'done')
+        if (!item) {
+            const made = queueDone()
+            const inTray = document.activeElement === trayEl()
+            Object.assign(queue, { items: [], running: false, cursor: 0 })
+            renderQueue()
+            if (inTray) galleryEl()?.focus()
+            toast(`생산 끝 · ${made}장`)
             return
         }
+        item.state = 'run'
         queue.running = true
-        document.body.dataset.busy = String(queue.done)
-        paintProgress()
-        setTimeout(() => {
-            if (!queue.running) return
-            results.unshift({ id: uid('run'), seed: job.seed, state: job.snapshot, label: job.label })
-            queue.done++
-            if (job.snapshot.sceneId === db.sceneId) showResult(0)
-            renderGallery()
+        renderQueue()
+        queue.timer = setTimeout(() => {
+            const typed = Number(String(db.seed).trim())
+            results.unshift({ id: uid('run'), seed: typed ? typed + item.done : Math.floor(Math.random() * 4294967295), state: item.snapshot, label: item.name })
+            item.done++
+            if (item.done >= item.count) item.state = 'done'
+            if (item.sceneId === db.sceneId) showResult(0)
             runQueue()
-        }, queue.total > 3 ? 600 : 1500)
+        }, 900)
+    }
+    const startQueue = () => {
+        if (!waiting().length && !addQueue(db.sceneId)) return
+        if (!queue.running) runQueue()
     }
     const stopQueue = () => {
         if (!queue.running) return false
-        const made = queue.done
-        Object.assign(queue, { jobs: [], running: false, done: 0, total: 0 })
-        delete document.body.dataset.busy
-        paintProgress()
-        toast(`멈췄어요 · ${made}장 만듦`)
+        clearTimeout(queue.timer)
+        queue.running = false
+        queue.items = waiting().map(item => ({ ...item, state: 'wait' }))
+        renderQueue()
+        toast('멈췄어요 · 남은 것은 대기열에 있어요')
         return true
-    }
-    const produce = scenes => {
-        const empty = scenes.find(entry => !resolve(entry).prompt)
-        if (empty) { toast(`'${empty.name}'의 프롬프트가 비어 있어요`); return }
-        const typed = Number(String(db.seed).trim())
-        const jobs = scenes.flatMap(entry => Array.from({ length: db.count }, (_, index) => ({
-            snapshot: resolve(entry), label: entry.name,
-            seed: typed ? typed + index : Math.floor(Math.random() * 4294967295),
-        })))
-        queue.jobs.push(...jobs)
-        queue.total += jobs.length
-        if (!queue.running) runQueue(); else paintProgress()
-        if (scenes.length > 1) toast(`${scenes.length}개 씬 × ${db.count}장 = ${jobs.length}장`)
     }
     const generate = () => {
         if (currentStep()?.dataset.step === 'chars') pruneCharacters()
-        produce([scene()])
+        if (!addQueue(db.sceneId)) return
+        if (!queue.running) runQueue()
+    }
+    const trayKey = event => {
+        const list = queue.items
+        const item = list[queue.cursor]
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
+        if (step && event.shiftKey) {
+            const other = list[queue.cursor + step]
+            if (item && other && item.state === 'wait' && other.state === 'wait') { list[queue.cursor] = other; list[queue.cursor + step] = item; queue.cursor += step }
+        } else if (step) queue.cursor += step
+        else if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && item && item.state !== 'done') item.count = Math.max(item.done + 1, Math.min(50, item.count + (event.key === 'ArrowUp' ? 1 : -1)))
+        else if ((event.key === 'Delete' || event.key === 'Backspace') && item) { if (item.state === 'run') toast('지금 만드는 중이에요'); else list.splice(queue.cursor, 1) }
+        else if (event.key === 'Enter') startQueue()
+        else if (event.key === 'Escape') { galleryEl().focus(); return true }
+        else return false
+        renderQueue()
+        if (!queue.items.length) galleryEl().focus()
+        return true
     }
 
+    // ---- 위쪽 내비: 다른 기능으로 가기 ---------------------------------------
+    const pageEl = () => $('[data-page]')
+    const renderNav = () => {
+        document.body.dataset.page = page
+        for (const el of $$('[data-nav]')) {
+            el.innerHTML = PAGES.map(([key, label], index) =>
+                `<button type="button" tabindex="-1" data-page-go="${key}" ${key === page ? 'data-current' : ''}>${label}<kbd>Ctrl+${index + 1}</kbd></button>`).join('')
+            $('[data-current]', el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }
+        for (const el of $$('[data-page-title]')) el.textContent = PAGES.find(([key]) => key === page)[1]
+    }
+    const setPage = key => {
+        if (popupOpen()) closePopup()
+        page = key
+        renderNav()
+        ;(page === 'images' ? galleryEl() : pageEl())?.focus()
+    }
     // ---- 겹쳐 뜨는 창 -------------------------------------------------------
     const closeOverlay = () => {
         if (!overlay) return
@@ -644,12 +714,13 @@
         if (!el) return
         el.innerHTML = folderScenes().map((entry, index) => {
             const shots = results.filter(item => item.state.sceneId === entry.id)
+            const queued = queuedItem(entry.id)
             const chips = [
                 ...presetsOf(entry).map(preset => `<span class="chip">${esc(preset.name)}</span>`),
                 ...charactersOf(entry).map(character => `<span class="chip who">${esc(character.name)}</span>`),
             ].join('')
-            return `<div class="card" data-card="${entry.id}" data-index="${index}" ${entry.id === db.sceneId ? 'data-current' : ''} ${marks.has(entry.id) ? 'data-marked' : ''}>
-                <div class="card-shot">${shots.length ? `<img src="${imageOf(shots[0])}" alt="">` : '<span class="none">아직 없음</span>'}${shots.length > 1 ? `<i>${shots.length}</i>` : ''}</div>
+            return `<div class="card" data-card="${entry.id}" data-index="${index}" ${entry.id === db.sceneId ? 'data-current' : ''} ${queued ? `data-queued="${queued.state}"` : ''}>
+                <div class="card-shot">${queued ? `<em class="q-badge">${queueOrders(entry.id).join('·')}</em>` : ''}${shots.length ? `<img src="${imageOf(shots[0])}" alt="">` : '<span class="none">아직 없음</span>'}${shots.length > 1 ? `<i>${shots.length}</i>` : ''}</div>
                 <b>${esc(entry.name)}</b><p class="card-chips">${chips || '<span class="none">조합 없음</span>'}</p></div>`
         }).join('')
         $('[data-current]', el)?.scrollIntoView({ block: 'nearest' })
@@ -680,10 +751,22 @@
         const control = event.ctrlKey || event.metaKey
         if (step && !control) {
             const next = list[Math.max(0, Math.min(list.length - 1, index + step))]
-            if (next) selectScene(next.id)
-        } else if (event.key === 'Enter' && control) produce(marks.size ? db.scenes.filter(entry => marks.has(entry.id)) : [scene()])
+            if (event.shiftKey && next && next.id !== db.sceneId) {
+                // 파일 고르듯 Shift로 훑으면 지나간 씬이 차례로 올라간다.
+                if (!queuedItem(db.sceneId)) addQueue(db.sceneId)
+                selectScene(next.id)
+                if (!queuedItem(next.id)) addQueue(next.id)
+            } else if (next) selectScene(next.id)
+        } else if (control && event.code === 'KeyA') {
+            const missing = list.filter(entry => !queuedItem(entry.id))
+            if (missing.length) missing.forEach(entry => addQueue(entry.id))
+            else queue.items = queue.items.filter(item => item.state !== 'wait' || !list.some(entry => entry.id === item.sceneId))
+            renderQueue()
+        } else if (event.key === 'Enter' && control) startQueue()
         else if (event.key === 'Enter') openPopup()
-        else if (event.key === ' ') { marks.has(db.sceneId) ? marks.delete(db.sceneId) : marks.add(db.sceneId); renderGallery(); renderBoard() }
+        else if (event.key === ' ') {
+            toggleQueue(db.sceneId)
+        }
         else if (event.key === 'PageDown' || event.key === 'PageUp') {
             const all = folders()
             const target = all[(all.indexOf(db.folder) + (event.key === 'PageDown' ? 1 : -1) + all.length) % all.length]
@@ -756,10 +839,21 @@
         const el = document.activeElement
         const field = el?.matches?.('[data-field], [data-generate]') ? el : null
         const control = event.ctrlKey || event.metaKey
-        if (popupEl() && !popupOpen() && document.activeElement !== galleryEl()) galleryEl().focus()
+        if (control && /^Digit[1-7]$/.test(event.code)) { event.preventDefault(); setPage(PAGES[+event.code.slice(5) - 1][0]); return }
+        if (control && (event.code === 'Period' || event.key === '.')) { event.preventDefault(); if (!stopQueue()) toast('도는 대기열이 없어요'); return }
+        const plain = !control && !event.altKey && !event.shiftKey
+        if (popupEl() && !popupOpen() && ![galleryEl(), trayEl(), pageEl()].includes(document.activeElement)) (page === 'images' ? galleryEl() : pageEl())?.focus()
+        if ([galleryEl(), pageEl()].includes(document.activeElement) && plain && /^Digit[1-7]$/.test(event.code)) { event.preventDefault(); setPage(PAGES[+event.code.slice(5) - 1][0]); return }
+        if (document.activeElement === pageEl()) return
+        if (event.altKey && event.code === 'KeyQ' && [galleryEl(), trayEl()].includes(document.activeElement)) {
+            event.preventDefault()
+            if (document.activeElement === trayEl()) galleryEl().focus(); else if (queue.items.length) trayEl().focus(); else toast('대기열이 비어 있어요 · Space로 올리기')
+            renderQueue()
+            return
+        }
+        if (document.activeElement === trayEl()) { if (trayKey(event)) event.preventDefault(); return }
         if (document.activeElement === galleryEl()) {
             if (event.altKey && event.code === 'KeyN') { event.preventDefault(); newScene(); return }
-            if (event.key === 'Escape' && stopQueue()) { event.preventDefault(); return }
             if (galleryKey(event)) event.preventDefault()
             return
         }
@@ -774,12 +868,10 @@
         }
         if (control && event.code === 'KeyS') { event.preventDefault(); savePromptAsPreset(); return }
         if (boardFocused()) {
-            if (event.key === 'Escape' && stopQueue()) { event.preventDefault(); return }
             if (boardKey(event)) event.preventDefault()
             if (event.key !== 'PageUp' && event.key !== 'PageDown') return
         }
         if (event.key === 'Enter' && control) { event.preventDefault(); generate(); return }
-        if (event.key === 'Escape' && stopQueue()) { event.preventDefault(); return }
         if (event.key === 'Escape' && popupOpen()) { event.preventDefault(); closePopup(); return }
         if (event.key === 'PageUp' || event.key === 'PageDown') { event.preventDefault(); showResult(sceneShot + (event.key === 'PageDown' ? 1 : -1)); return }
         if (event.altKey && /^Digit[1-9]$/.test(event.code)) {
@@ -854,6 +946,7 @@
     document.addEventListener('focusout', event => {
         const el = event.target
         if (el === boardEl()) { requestAnimationFrame(renderBoard); return }
+        if (el === trayEl()) { requestAnimationFrame(renderQueue); return }
         if (!el.matches?.('[data-num]')) return
         write(el.dataset.field, Math.max(Number(el.dataset.min), Math.min(Number(el.dataset.max), Number(read(el.dataset.field)) || 0)))
         paint(el)
@@ -867,6 +960,10 @@
     })
     document.addEventListener('click', event => {
         if (overlay) return
+        const go = event.target.closest('[data-page-go]')
+        if (go) { setPage(go.dataset.pageGo); return }
+        const trayItem = event.target.closest('[data-tray-index]')
+        if (trayItem) { queue.cursor = +trayItem.dataset.trayIndex; trayEl().focus(); renderQueue(); return }
         const card = event.target.closest('[data-card]')
         if (card) { selectScene(card.dataset.card); openPopup(); return }
         const folder = event.target.closest('[data-folder]')
@@ -911,6 +1008,9 @@
             renderResults()
             if (!popupEl()) { enterStep(steps()[0]); return }
             setStep(steps()[0])
+            renderNav()
+            if (trayEl()) trayEl().tabIndex = -1
+            if (pageEl()) pageEl().tabIndex = -1
             galleryEl().tabIndex = 0
             galleryEl().focus()        },
     }

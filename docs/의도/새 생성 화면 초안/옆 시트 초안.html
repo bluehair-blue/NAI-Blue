@@ -3,32 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>후보 1 · 옆 시트, 세로 스택</title>
+<title>초안 · 옆 시트</title>
 <link rel="stylesheet" href="공통.css">
 <style>
   /* 이미지 목록이 살아 있는 채로 오른쪽에서 시트가 나온다. 조합 블록 위, 편집 블록 아래. */
   :root { --sheet: clamp(480px, 46vw, 860px); }
-  .sheet[data-open] { position: fixed; inset: 0 0 0 auto; width: var(--sheet); display: grid; grid-template-rows: auto auto minmax(190px, 30%) minmax(0, 1fr) auto; background: var(--background); box-shadow: -2px 0 0 var(--canvas); z-index: 10; }
-  body:has(.sheet[data-open]) :is(.main, .app-keys) { margin-right: var(--sheet); }
+  /* 세로로 쌓는 칸이 숨겨져도 남는 높이는 편집 블록만 가져간다. */
+  .sheet[data-open] { position: fixed; inset: var(--nav) 0 0 auto; width: var(--sheet); display: flex; flex-direction: column; background: var(--background); box-shadow: -2px 0 0 var(--canvas); z-index: 10; }
+  .sheet > * { flex: none; }
+  .sheet .board { height: clamp(190px, 30%, 320px); }
+  .sheet .editor { flex: 1 1 0; min-height: 0; }
   .sheet [data-links] { display: none; padding: 8px 16px; background: var(--canvas); cursor: pointer; }
+  body:has(.sheet[data-open]) :is(.main, .tray, .app-keys) { margin-right: var(--sheet); }
   /* 좁은 창에서는 시트가 화면 전체가 된다 */
   @media (max-width: 900px) {
     :root { --sheet: 100vw; }
-    body:has(.sheet[data-open]) :is(.main, .app-keys) { margin-right: 0; }
+    body:has(.sheet[data-open]) :is(.main, .tray, .app-keys) { margin-right: 0; }
   }
   /* 낮은 창에서는 한 블록씩: 조합은 칩 한 줄로 접히고 Alt+B로 맞바꾼다 */
   @media (max-height: 640px) {
-    .sheet[data-open] { grid-template-rows: auto auto minmax(0, 1fr) auto; }
     .sheet [data-links] { display: flex; }
     .sheet .board { display: none; }
-    .sheet[data-view="board"] .board { display: grid; }
+    .sheet[data-view="board"] .board { display: grid; flex: 1 1 0; height: auto; min-height: 0; }
     .sheet[data-view="board"] :is(.editor, [data-links]) { display: none; }
   }
 </style>
 </head>
 <body class="app">
+<header class="nav">
+  <span class="nav-brand">NAI <span>Blue</span></span>
+  <nav data-nav></nav>
+  <div data-queue-status></div>
+</header>
 <aside class="folders" data-folders></aside>
 <main class="main"><div class="gallery" data-gallery></div></main>
+<section class="page" data-page><h2 data-page-title></h2><p class="none">이 초안에서는 다루지 않는 화면</p></section>
+<div class="tray" data-tray></div>
 <footer class="app-keys" data-keys="gallery"></footer>
 
 <div class="sheet" data-popup>
