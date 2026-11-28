@@ -23,10 +23,11 @@
             <div class="field"><span>글로벌 UC <em class="scope">모든 씬</em></span><textarea data-field="uc" data-primary rows="3" spellcheck="false"></textarea></div>
             <div class="field"><span>최종 UC</span><p class="final" data-final="uc"></p></div>`,
         chars: '<div class="chars" data-characters></div>',
-        refs: `<div class="part-head"><span>레퍼런스</span>${pin('refs')}</div>` + [['precise', 'Precise Reference'], ['vibe', 'Vibe'], ['i2i', 'i2i']].map(([key, name]) =>
+        // 단계 전체가 한 묶음일 때는 단계 이름을 되풀이하지 않고 "적용 범위"라고만 적는다.
+        refs: `<div class="part-head"><span>적용 범위</span>${pin('refs')}</div>` + [['precise', 'Precise Reference'], ['vibe', 'Vibe'], ['i2i', 'i2i']].map(([key, name]) =>
             `<div class="ref"><button type="button" data-field="${key}" data-toggle data-do="field-toggle">${name}</button>${number('강도', `${key}Strength`, 0, 1, 0.05)}</div>`).join(''),
         go: `
-            <div class="part-head"><span>해상도</span>${pin('size')}</div>
+            <div class="part-head"><span>해상도 적용 범위</span>${pin('size')}</div>
             <div class="settings go">
                 <div class="field"><span>해상도</span><button type="button" data-field="size" data-cycle="sizes" data-do="field-cycle"></button></div>
                 ${number('장수', 'count', 1, 50, 1, 'numeric')}
@@ -47,7 +48,7 @@
                     enterStep(currentStep())
                 },
             })
-            el.innerHTML = `<div class="zone-head">${NB.zoneKey('editor')}<b>편집</b></div><div class="editor-grid">${STEPS.map(([key, title], index) =>
+            el.innerHTML = `<div class="zone-head"><b>편집</b>${NB.zoneKey('editor')}</div><div class="editor-grid">${STEPS.map(([key, title], index) =>
                 `<section data-step="${key}"><button type="button" class="line" tabindex="-1" data-do="step" data-arg="${key}"><i>${index + 1}</i><b>${title}</b><span data-summary="${key}"></span></button><div data-body>${BODIES[key]}</div></section>`).join('')}</div>`
             const box = $('[data-characters]', el)
             let charSignature = ''

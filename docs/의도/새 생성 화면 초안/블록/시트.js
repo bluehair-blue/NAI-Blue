@@ -22,7 +22,7 @@
                 head.innerHTML = `<small>씬</small><b>${esc(entry.name)}</b><div class="history no-bar">${shots.map((item, index) =>
                     `<button type="button" tabindex="-1" data-do="result" data-arg="${index}" data-keep-focus ${index === store.session.shot ? 'data-current' : ''}><img src="${item.image}" alt=""></button>`).join('')}${shots.length > 1 ? NB.kbd('PgUp', 'PgDn') : ''}</div>`
                 $('.history [data-current]', head)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-                links.innerHTML = `${NB.zoneKey('board')}<span class="label">프리셋</span>${store.presetsOf(entry).map(preset => `<span class="chip">${esc(preset.name)}</span>`).join('') || '<span class="none">없음</span>'}
+                links.innerHTML = `<span class="zone-head"><b>조합</b>${NB.zoneKey('board')}</span><span class="label">프리셋</span>${store.presetsOf(entry).map(preset => `<span class="chip">${esc(preset.name)}</span>`).join('') || '<span class="none">없음</span>'}
                     <span class="label">캐릭터</span>${store.charactersOf(entry).map(character => `<span class="chip who">${esc(character.name)}</span>`).join('') || '<span class="none">없음</span>'}`
             }
 

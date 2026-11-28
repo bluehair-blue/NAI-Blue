@@ -1,27 +1,33 @@
 /* 폴더 트리: 드라이브(또는 생성한 폴더의 상위)에서 내려가는 줄. 접고 펼치고 찾는다. */
 [data-block="folders"] { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 12px 8px 8px; background: oklch(var(--canvas)); border-right: 1px solid oklch(var(--background)); }
 [data-block="folders"] > .zone-head { padding: 0 8px; }
-.tree-search { display: flex; gap: 8px; align-items: center; height: 36px; padding: 0 8px; border: 1px solid oklch(var(--border)); border-radius: var(--radius-control); color: oklch(var(--muted-foreground)); }
+/* 폴더 추가는 제목 줄의 오른쪽 끝에 둔다. */
+.tree-add { margin-left: auto; }
+.tree-add .icon { font-size: 14px; }
+.tree-search { display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 8px; border: 1px solid oklch(var(--border)); border-radius: var(--radius-control); color: oklch(var(--muted-foreground)); }
 .tree-search:focus-within { border-color: oklch(var(--primary)); }
-.tree-search input { min-width: 0; height: 100%; padding: 0; border: 0; background: none; font-size: 14px; color: oklch(var(--foreground)); }
+.tree-search input { min-width: 0; height: 100%; padding: 0; border: 0; background: none; font-size: var(--text-body); color: oklch(var(--foreground)); }
 .tree-search input:focus-visible { outline: none; }
 .tree { flex: 1 1 0; min-height: 0; overflow: auto; outline: none; }
 .tree:focus-visible { outline: none; }
-.tree-row { --indent: calc(var(--depth) * 16px); display: flex; gap: 8px; align-items: center; min-height: 32px; padding: 0 8px 0 calc(4px + var(--indent)); border-radius: var(--radius-control); font-size: 14px; color: oklch(var(--muted-foreground)); cursor: pointer; }
-.tree-row .icon { font-size: 16px; }
+.tree-row { --indent: calc(var(--depth) * 16px); display: flex; gap: 8px; align-items: center; min-height: 36px; padding: 0 8px 0 calc(4px + var(--indent)); border-radius: var(--radius-control); font-size: var(--text-body); color: oklch(var(--muted-foreground)); cursor: pointer; }
+/* 맨 위 줄(드라이브, 또는 생성한 폴더의 위 폴더)은 그 아래 폴더들과 급이 다르다: 굵고 밝게, 줄 사이를 띄운다. */
+.tree-row[data-root] { margin-top: 8px; font-weight: 650; color: oklch(var(--foreground)); }
+.tree-row[data-root]:first-child { margin-top: 0; }
+.tree-row .icon { font-size: 18px; }
 .tree-twist { display: grid; place-items: center; flex: none; width: 16px; height: 24px; margin-right: -4px; color: oklch(var(--muted-foreground)); }
-.tree-twist .icon { font-size: 12px; transition: transform 120ms; }
+.tree-twist .icon { font-size: 14px; transition: transform 120ms; }
 .tree-twist[data-open] .icon { transform: rotate(90deg); }
 .tree-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tree-name em { margin: 0 4px; font-style: normal; opacity: .5; }
-.tree-name small { margin-left: 8px; font-size: 11px; opacity: .6; }
+.tree-name small { margin-left: 8px; font-size: var(--text-meta); font-weight: 450; color: oklch(var(--muted-foreground)); opacity: .7; }
 .tree-name mark { background: oklch(var(--primary) / .35); color: inherit; border-radius: 2px; }
-.tree-count { flex: none; font: 500 11px/1.35 var(--font-mono); font-style: normal; opacity: .7; }
+.tree-count { flex: none; font: 500 var(--text-meta)/1.35 var(--font-mono); font-style: normal; opacity: .7; }
 /* 지금 폴더는 강조 배경, 그 조상은 글자만 밝게. 접힌 조상 안에 지금 폴더가 있으면 왼쪽에 표시가 남는다. */
 .tree-row[data-inside] { color: oklch(var(--foreground)); }
 .tree-row[data-inside]:not(:has(.tree-twist[data-open])) { box-shadow: inset 2px 0 0 oklch(var(--primary)); }
 .tree-row[data-current] { background: oklch(var(--accent)); color: oklch(var(--foreground)); font-weight: 600; }
 .tree-row[data-current] > .icon { color: oklch(var(--primary)); }
 .tree-row[data-cursor] { outline: 2px solid oklch(var(--primary)); outline-offset: -2px; }
-.tree-empty { padding: 8px; font-size: 12px; }
-.tree-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0 0; }
+.tree-empty { padding: 8px; font-size: var(--text-label); }
+.tree-foot { display: flex; padding: 4px 0 0; }

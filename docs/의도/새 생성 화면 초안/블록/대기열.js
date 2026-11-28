@@ -23,7 +23,7 @@
                 if (!list.length && focused) NB.go('gallery')
                 cursor = NB.clamp(cursor, 0, Math.max(0, list.length - 1))
                 el.toggleAttribute('data-open', list.length > 0)
-                el.innerHTML = !list.length ? '' : `<span class="tray-label">${NB.zoneKey('tray')}대기열</span><div class="tray-items no-bar">${list.map((item, index) =>
+                el.innerHTML = !list.length ? '' : `<span class="zone-head"><b>대기열</b>${NB.zoneKey('tray')}</span><div class="tray-items no-bar">${list.map((item, index) =>
                     `<div class="tray-item" data-do="tray-pick" data-arg="${index}" data-state="${item.state}" ${focused && index === cursor ? 'data-cursor' : ''}><i>${index + 1}</i><b>${esc(item.name)}</b><span>${item.state === 'wait' && !item.done ? `×${item.count}` : `${item.done}/${item.count}`}</span></div>`,
                 ).join('<span class="tray-arrow">→</span>')}</div><span class="tray-total">${store.queueDone()}/${store.queueTotal()}장</span>`
                 $('[data-cursor]', el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })

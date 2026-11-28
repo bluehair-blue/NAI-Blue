@@ -18,13 +18,11 @@
                 },
             })
             el.innerHTML = `
-                <div class="zone-head">${NB.zoneKey('folders')}<b>폴더</b></div>
+                <div class="zone-head"><b>폴더</b>${NB.zoneKey('folders')}
+                    <button type="button" tabindex="-1" class="act dashed tree-add" data-do="folder-add">${icon('plus')}폴더 추가<kbd data-zone-only="folders">Alt+N</kbd></button></div>
                 <label class="tree-search">${icon('search')}<input placeholder="폴더 찾기" spellcheck="false" aria-label="폴더 찾기"><kbd>/</kbd></label>
                 <div class="tree" tabindex="0" role="tree" aria-label="폴더"></div>
-                <div class="tree-foot">
-                    <button type="button" tabindex="-1" class="act dashed" data-do="folder-add">${icon('plus')}폴더 추가</button>
-                    <div class="switch" data-tree-root></div>
-                </div>`
+                <div class="tree-foot"><div class="switch" data-tree-root></div></div>`
             const tree = $('.tree', el)
             const search = $('input', el)
             const rootSwitch = $('[data-tree-root]', el)
@@ -53,14 +51,14 @@
                     const here = row.path === store.db.folder
                     const inside = !here && store.under(store.db.folder, row.path)
                     return `<div class="tree-row" role="treeitem" data-do="folder" data-arg="${esc(row.path)}" style="--depth:${row.depth}" title="${esc(row.path.replaceAll('/', '\\'))}"
-                        ${here ? 'data-current' : ''} ${inside ? 'data-inside' : ''} ${focused && row.path === cursor ? 'data-cursor' : ''}>
+                        ${row.depth === 0 ? 'data-root' : ''} ${here ? 'data-current' : ''} ${inside ? 'data-inside' : ''} ${focused && row.path === cursor ? 'data-cursor' : ''}>
                         ${row.branch ? `<button type="button" tabindex="-1" class="tree-twist" data-do="folder-twist" data-arg="${esc(row.path)}" data-keep-focus ${row.open ? 'data-open' : ''} aria-label="${row.open ? '접기' : '펼치기'}">${icon('chevron')}</button>` : '<i class="tree-twist"></i>'}
                         ${icon(row.drive ? 'drive' : 'folder')}<span class="tree-name">${label(row)}${row.hint ? `<small>${esc(row.hint)}</small>` : ''}</span>
                         <i class="tree-count">${row.total || ''}</i></div>`
                 }).join('') || '<p class="none tree-empty">맞는 폴더 없음</p>'
                 $('[data-cursor]', tree)?.scrollIntoView({ block: 'nearest' })
                 rootSwitch.innerHTML = [['drive', '드라이브부터'], ['parent', '생성한 폴더부터']].map(([key, text]) =>
-                    `<button type="button" tabindex="-1" data-do="tree-root" data-arg="${key}" data-keep-focus ${store.db.treeRoot === key ? 'data-current' : ''}>${text}</button>`).join('')
+                    `<button type="button" tabindex="-1" data-do="tree-root" data-arg="${key}" data-keep-focus ${store.db.treeRoot === key ? 'data-current' : ''}>${text}</button>`).join('') + `${icon('swap')}<kbd data-zone-only="folders">V</kbd>`
             }
             const step = direction => {
                 const list = rows()
@@ -112,7 +110,8 @@
                 { on: 'ArrowLeft', run: () => fold(false) },
                 { on: 'Enter', label: '고르고 갤러리로', run: () => choose(cursor) },
                 { on: '/', label: '찾기', run: () => { if (document.activeElement === search) return false; search.focus(); search.select() } },
-                { on: 'Alt+N', label: '폴더 추가', run: addFolder },
+                { on: 'Alt+N', run: addFolder },
+                { on: 'V', run: () => { if (document.activeElement === search) return false; store.setTreeRoot(store.db.treeRoot === 'drive' ? 'parent' : 'drive') } },
                 { on: 'Escape', caps: ['Esc'], label: '갤러리로', run: () => {
                     if (!query) return NB.go('gallery')
                     query = search.value = ''

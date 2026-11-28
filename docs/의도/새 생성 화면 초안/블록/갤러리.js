@@ -13,7 +13,7 @@
             const head = $('.gallery-head', el)
             const list = $('.gallery', el)
             NB.zone({
-                name: 'gallery', title: '갤러리', letter: 'Z', home: true, el: () => el,
+                name: 'gallery', title: '이미지', letter: 'Z', home: true, el: () => el,
                 rest: () => list.focus(),
                 focus() {
                     // 시트가 창을 다 덮는 좁은 창에서는 갤러리가 보이지 않으므로 시트를 닫고 간다.
@@ -32,14 +32,14 @@
                 const db = store.db
                 const parts = db.folder.split('/')
                 const view = db.view
-                head.innerHTML = `${NB.zoneKey('gallery')}
+                head.innerHTML = `<div class="zone-head"><b>이미지</b>${NB.zoneKey('gallery')}</div>
                     <button type="button" tabindex="-1" class="crumb" data-do="go" data-arg="folders" title="${esc(db.folder.replaceAll('/', '\\'))}">${icon('folder')}<span>${esc(parts.slice(0, -1).join(' › '))}</span></button>
-                    <b>${esc(parts.at(-1))}</b><span class="folder-keys">${NB.kbd('PgUp', 'PgDn')}</span><span class="meta">${store.sceneList().length}개</span>
+                    <b>${esc(parts.at(-1))}</b><span class="folder-keys" data-zone-only="gallery">${NB.kbd('PgUp', 'PgDn')}</span><span class="meta">${store.sceneList().length}개</span>
                     <button type="button" tabindex="-1" class="act dashed head-new" data-do="scene-new">${icon('plus')}새 씬<kbd>Alt+N</kbd></button>
                     <div class="switch view-toggle">
                         <button type="button" tabindex="-1" data-do="view" data-arg="grid" data-keep-focus ${view === 'grid' ? 'data-current' : ''} aria-pressed="${view === 'grid'}">${icon('grid', '그리드')}</button>
                         <button type="button" tabindex="-1" data-do="view" data-arg="list" data-keep-focus ${view === 'list' ? 'data-current' : ''} aria-pressed="${view === 'list'}">${icon('list', '리스트')}</button>
-                        ${icon('swap')}<kbd>V</kbd></div>`
+                        ${icon('swap')}<kbd data-zone-only="gallery">V</kbd></div>`
             }
             const drawList = topics => {
                 const db = store.db

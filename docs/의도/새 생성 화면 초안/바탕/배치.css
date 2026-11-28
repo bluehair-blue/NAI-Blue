@@ -1,6 +1,6 @@
 /* 화면의 뼈대: 블록이 놓이는 자리와 창 크기에 따른 바뀜. 블록 안의 모양은 블록/ 의 각 파일이 맡는다.
    넓은 창: 내비 / 폴더 | 갤러리 (+ 오른쪽 시트) / 대기열 / 안내. 좁은 창(720px 이하): 폴더는 겹쳐 뜨고, 시트는 화면 전체가 된다. */
-.app { --nav: 48px; --tree: 248px; --sheet: clamp(480px, 46vw, 860px); display: grid; grid-template-columns: var(--tree) minmax(0, 1fr); grid-template-rows: var(--nav) minmax(0, 1fr) auto auto; }
+.app { --nav: 52px; --tree: 288px; --sheet: clamp(480px, 46vw, 860px); display: grid; grid-template-columns: var(--tree) minmax(0, 1fr); grid-template-rows: var(--nav) minmax(0, 1fr) auto auto; }
 .app > :is([data-block="nav"], [data-block="tray"], .legend, .page) { grid-column: 1 / -1; }
 .app > [data-block="folders"] { grid-row: 2; }
 .app > [data-block="gallery"] { grid-row: 2; grid-column: 2; }
@@ -17,8 +17,8 @@
 body[data-sheet-open] :is([data-block="gallery"], [data-block="tray"]) { margin-right: var(--sheet); }
 
 /* 안내 줄: 창 맨 아래 한 줄. 지금 블록의 이름과 그 블록에서만 쓰는 키. */
-.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 8px 16px; background: oklch(var(--background)); border-top: 1px solid oklch(var(--card)); font-size: 12px; line-height: 1.35; color: oklch(var(--muted-foreground)); }
-.legend b { min-width: 44px; font-weight: 650; color: oklch(var(--foreground)); }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 8px 16px; background: oklch(var(--background)); border-top: 1px solid oklch(var(--card)); font-size: var(--text-label); line-height: 1.35; color: oklch(var(--muted-foreground)); }
+.legend b { min-width: 48px; font-weight: 700; color: oklch(var(--foreground)); }
 .legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .legend span kbd:last-of-type { margin-right: 4px; }
 

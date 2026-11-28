@@ -1,54 +1,58 @@
 /* 여러 블록이 함께 쓰는 부품. 앱에서는 src/components/ui의 부품이 이 자리를 맡는다. */
 
 .icon { flex: none; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.14em; }
-kbd { flex: none; font: 500 12px/1 var(--font-mono); color: oklch(var(--muted-foreground)); padding: 4px; border-radius: var(--radius-control); background: oklch(var(--muted)); white-space: nowrap; }
+kbd { flex: none; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(var(--muted-foreground)); padding: 4px; border-radius: var(--radius-control); background: oklch(var(--muted)); white-space: nowrap; }
 .none { color: oklch(var(--muted-foreground)); }
-.meta { font: 500 12px/1.35 var(--font-mono); color: oklch(var(--muted-foreground)); }
-.label { font-size: 12px; font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
-.chip { padding: 4px 8px; border-radius: var(--radius-control); background: oklch(var(--accent)); font-size: 12px; line-height: 1.35; white-space: nowrap; }
+.meta { font: 500 var(--text-label)/1.35 var(--font-mono); color: oklch(var(--muted-foreground)); }
+.label { font-size: var(--text-label); font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
+.chip { padding: 4px 8px; border-radius: var(--radius-control); background: oklch(var(--accent)); font-size: var(--text-label); line-height: 1.35; white-space: nowrap; }
 .chip.who { background: oklch(var(--muted)); }
 /* 파란 글씨는 적용 범위를 말할 뿐이다. 키와 짝이 아니다. */
 .scope { margin-left: 8px; font-style: normal; font-weight: 500; color: oklch(var(--primary)); }
 
-/* 블록 구석의 키와 이름. 지금 있는 블록의 키가 강조색이 된다(body의 data-zone은 입력.js가 붙인다). */
-.zone-key { font-size: 11px; cursor: pointer; }
-.zone-head { position: relative; z-index: 1; display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 600; line-height: 1.35; color: oklch(var(--muted-foreground)); }
+/* 블록의 제목은 그 블록에서 가장 큰 글자다. 제목이 먼저, 그 블록으로 가는 키가 뒤에 온다.
+   지금 있는 블록의 키가 강조색이 된다(body의 data-zone과 키의 data-current는 입력.js가 붙인다). */
+.zone-key { font-size: var(--text-meta); cursor: pointer; }
+.zone-head { position: relative; z-index: 1; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.zone-head > b { font-size: var(--text-title); font-weight: 700; line-height: 1.35; color: oklch(var(--foreground)); white-space: nowrap; }
 .zone-key[data-current] { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
-.zone-head:has(.zone-key[data-current]) b { color: oklch(var(--foreground)); }
+/* 그 블록에 있을 때만 듣는 키는 그 블록에 있을 때만 보인다(같은 키가 블록마다 다른 일을 하므로). */
+body:not([data-zone="folders"]) [data-zone-only="folders"], body:not([data-zone="gallery"]) [data-zone-only="gallery"] { display: none; }
 
 /* 무언가를 하는 키는 그 일의 이름과 한 틀 안에 둔다. 틀 밖에 키만 있으면 그 요소로 가는 키로 읽힌다. */
-.act { display: inline-flex; gap: 4px; align-items: center; padding: 0 4px 0 8px; min-height: 24px; border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); font: 550 12px/1.35 var(--font-sans); color: oklch(var(--foreground)); white-space: nowrap; }
+.act:not(:has(kbd:not([data-zone-only]))) { padding-right: 8px; }
+.act { display: inline-flex; gap: 4px; align-items: center; padding: 0 4px 0 8px; min-height: 28px; border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); font: 550 var(--text-label)/1.35 var(--font-sans); color: oklch(var(--foreground)); white-space: nowrap; }
 .act.dashed { border-style: dashed; color: oklch(var(--muted-foreground)); }
-.act kbd, .switch kbd { padding: 2px 4px; font-size: 11px; }
+.act kbd, .switch kbd { padding: 2px 4px; font-size: var(--text-meta); }
 /* 둘 사이를 바꾸는 키는 두 선택지와 한 틀 안에 바꿈 표시와 함께 둔다. */
-.switch { display: inline-flex; gap: 4px; align-items: center; padding: 2px; border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); font: 600 11px/1.35 var(--font-sans); white-space: nowrap; }
-.switch > :is(i, button) { display: grid; place-items: center; min-height: 20px; padding: 0 8px; border-radius: 3px; font-style: normal; color: oklch(var(--muted-foreground)); }
+.switch { display: inline-flex; gap: 4px; align-items: center; padding: 2px; border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); font: 600 var(--text-meta)/1.35 var(--font-sans); white-space: nowrap; }
+.switch > :is(i, button) { display: grid; place-items: center; min-height: 24px; padding: 0 8px; border-radius: 3px; font-style: normal; color: oklch(var(--muted-foreground)); }
 .switch > [data-current] { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
-.switch > .icon { margin-left: 4px; font-size: 12px; color: oklch(var(--muted-foreground)); }
+.switch > .icon { margin-left: 4px; font-size: 14px; color: oklch(var(--muted-foreground)); }
 .switch > kbd { margin-right: 2px; }
 
 /* 입력 칸 */
 textarea, input { width: 100%; font: inherit; color: inherit; background: oklch(var(--canvas)); border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); padding: 8px 12px; outline: none; }
-textarea { display: block; resize: none; overflow: hidden; min-height: var(--touch-target); font-size: 14px; line-height: 1.5; }
+textarea { display: block; resize: none; overflow: hidden; min-height: var(--touch-target); font-size: var(--text-body); line-height: 1.5; }
 textarea::placeholder, input::placeholder { color: oklch(var(--muted-foreground)); opacity: .7; }
 .field { display: grid; gap: 4px; min-width: 0; }
-.field > span { font-size: 12px; font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
+.field > span { font-size: var(--text-label); font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
 .field > span .act { margin-left: 8px; vertical-align: 1px; }
-.field > :is(input, button) { height: var(--touch-target); font: 500 14px/1 var(--font-mono); }
+.field > :is(input, button) { height: var(--touch-target); font: 500 var(--text-body)/1 var(--font-mono); }
 .field > button { text-align: left; padding: 0 12px; background: oklch(var(--canvas)); border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.field > button .icon { margin-right: 8px; font-size: 16px; color: oklch(var(--muted-foreground)); }
+.field > button .icon { margin-right: 8px; font-size: 18px; color: oklch(var(--muted-foreground)); }
 .primary { height: 48px; padding: 0 20px; border-radius: var(--radius-control); background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font-weight: 650; }
 .primary kbd { margin-left: 8px; background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }
 
 /* 알림 */
-#toast { position: fixed; left: 50%; bottom: 64px; transform: translate(-50%, 8px); padding: 8px 16px; border-radius: var(--radius-control); background: oklch(var(--card)); font-size: 14px; opacity: 0; transition: opacity 180ms, transform 180ms; pointer-events: none; z-index: 40; }
+#toast { position: fixed; left: 50%; bottom: 64px; transform: translate(-50%, 8px); padding: 8px 16px; border-radius: var(--radius-control); background: oklch(var(--card)); font-size: var(--text-body); opacity: 0; transition: opacity 180ms, transform 180ms; pointer-events: none; z-index: 40; }
 #toast[data-show] { opacity: 1; transform: translate(-50%, 0); }
 
 /* 겹쳐 뜨는 창 */
 .overlay { position: fixed; inset: 0; display: grid; place-items: start center; padding-top: 12vh; background: oklch(var(--scrim) / .72); z-index: 30; }
 .panel { width: min(600px, calc(100vw - 48px)); max-height: 76vh; display: flex; flex-direction: column; gap: 12px; padding: 24px; border-radius: 8px; background: oklch(var(--card)); overflow: auto; }
 .panel-title { font-weight: 600; }
-.panel-note { font-size: 12px; color: oklch(var(--muted-foreground)); }
+.panel-note { font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
 .panel input { height: 48px; }
-.panel-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; font-size: 12px; color: oklch(var(--muted-foreground)); }
+.panel-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
 .panel-foot span { display: inline-flex; gap: 8px; align-items: center; }

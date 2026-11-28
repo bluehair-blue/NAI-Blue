@@ -1,7 +1,7 @@
 // 조합 블록: 프리셋 | 씬 | 캐릭터를 세 열로 놓고 이은 것을 선으로 보인다. 배지 글자를 치면 바로 잇는다.
 // 씬 열은 갤러리에 보이는 씬과 같다. 이 블록을 빼도 편집 블록은 그대로 돈다(프리셋 줄을 눌러 여기로 오는 길만 없어진다).
 ;(NB => {
-    const { $, $$, esc, cut } = NB
+    const { $, $$, esc, cut, icon } = NB
     const KINDS = ['preset', 'scene', 'character']
 
     NB.blocks.board = {
@@ -67,7 +67,7 @@
                 }
                 let folder = null
                 const presetRows = presets.map((preset, index) =>
-                    `${preset.folder !== folder ? `<p class="board-folder">${esc(folder = preset.folder)}</p>` : ''}${row('preset', preset, index, index < 26 ? String.fromCharCode(97 + index) : '', entry.presetIds.includes(preset.id) ? 'data-linked' : '', preset.prompt)}`).join('')
+                    `${preset.folder !== folder ? `<p class="board-folder">${icon('folder')}${esc(folder = preset.folder)}</p>` : ''}${row('preset', preset, index, index < 26 ? String.fromCharCode(97 + index) : '', entry.presetIds.includes(preset.id) ? 'data-linked' : '', preset.prompt)}`).join('')
                 const sceneRows = scenes.map((item, index) =>
                     row('scene', item, index, index < 9 ? index + 1 : '', `${item.id === entry.id ? 'data-current' : ''} ${store.queuedItem(item.id) ? 'data-marked' : ''}`, item.prompt)).join('')
                 const characterRows = characters.map((character, index) =>
@@ -75,7 +75,7 @@
                 const scroll = $$('.board-col', el).map(col => col.scrollTop)
                 const waiting = store.waiting().length
                 el.innerHTML = `
-                    <div class="zone-head">${NB.zoneKey('board')}<b>조합</b></div>
+                    <div class="zone-head"><b>조합</b>${NB.zoneKey('board')}</div>
                     <div class="board-cols">
                         <div class="board-col"><h3>프리셋</h3>${presetRows}</div>
                         <div class="board-col"><h3>씬 <em>${waiting ? `대기열 ${waiting}` : ''}</em></h3>${sceneRows}</div>

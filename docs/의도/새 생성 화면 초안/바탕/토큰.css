@@ -14,6 +14,13 @@
   --input: 0.475 0.047 265;
   --scrim: 0.100 0.010 262;
   --radius-control: 4px;
+  /* 글자 크기는 이 여섯 단계만 쓴다. 앱의 DESIGN.md 눈금(11·12·14·16)보다 2px씩 크다: 화면을 옮길 때 DESIGN.md에 먼저 넣는다. */
+  --text-meta: 13px;     /* 개수, 키 배지, 경로 같은 곁다리 */
+  --text-label: 14px;    /* 칸 이름, 칩, 안내 줄 */
+  --text-body: 16px;     /* 프롬프트, 목록의 이름 */
+  --text-control: 18px;  /* 내비, 본문 기본 */
+  --text-title: 20px;    /* 블록 제목 */
+  --text-head: 24px;     /* 지금 열어 둔 씬의 이름: 블록 제목보다 확실히 크다 */
   --touch-target: 44px;
   --font-sans: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', D2Coding, Consolas, monospace;
@@ -36,9 +43,9 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { background: oklch(var(--background)); color: oklch(var(--foreground)); font: 450 16px/1.5 var(--font-sans); overflow: hidden; }
-h2 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.4; }
-h3 { margin: 0; font-size: 12px; font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
+body { background: oklch(var(--background)); color: oklch(var(--foreground)); font: 450 var(--text-control)/1.5 var(--font-sans); overflow: hidden; }
+h2 { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.4; }
+h3 { margin: 0; font-size: var(--text-label); font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
 p { margin: 0; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 :is(textarea, input, button, [tabindex]):focus-visible { outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
