@@ -99,6 +99,12 @@ window.NB = { blocks: {} }
         check: '<path d="M3 8.5l3.2 3.2L13 5"/>',
         help: '<circle cx="8" cy="8" r="6"/><path d="M6.2 6.4a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.3M8 11.5v.1"/>',
         retry: '<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3"/>',
+        trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v3.5M9.2 7v3.5"/>',
+        copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.2"/><path d="M10.5 3.5v-1h-8v8h1"/>',
+        star: '<path d="M8 2.2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.4l-3.6 1.9.7-4L2.2 6.5l4-.6z"/>',
+        lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
+        save: '<path d="M8 2.5v7.5M4.8 7.2 8 10.4l3.2-3.2M3 13h10"/>',
+        open: '<path d="M8 10.5V3M4.8 6.2 8 3l3.2 3.2M3 13h10"/>',
     }
     /** `label` makes the icon speak for itself to screen readers and on hover; without it the icon is decoration. */
     NB.icon = (name, label) => `<svg class="icon" viewBox="0 0 16 16" ${label ? `role="img" aria-label="${NB.esc(label)}"` : 'aria-hidden="true"'}>${label ? `<title>${NB.esc(label)}</title>` : ''}${ICONS[name]}</svg>`

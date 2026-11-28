@@ -44,14 +44,16 @@
             }
 
             NB.on('page', setPage)
+            // 다른 화면(프리셋·캐릭터의 '쓰는 씬')에서 씬을 고르면 이미지 화면으로 건너가 그 씬의 편집 시트를 연다.
+            NB.on('scene-open', id => { setPage('images'); store.selectScene(id); store.flush(); NB.go('editor') })
             NB.on('queue-go', () => { if (!store.stopQueue()) store.startQueue() })
             NB.bind('*', [
                 { on: /^Ctrl\+[1-8]$/, run: (event, key) => setPage(PAGES[+key.slice(-1) - 1][0]) },
                 { on: 'Ctrl+.', run: () => { if (!store.stopQueue()) NB.toast('실행 중인 대기열이 없어요') } },
                 { on: 'Ctrl+Enter', run: () => store.startQueue() },
             ])
-            // 브라우저가 Ctrl+숫자를 가로채므로, 숫자 입력을 쓰지 않는 블록(갤러리, 빈 화면, 진행)에서는 숫자 키만 눌러도 전환된다.
-            NB.bind(['gallery', 'page', 'monitor'], [{ on: /^[1-8]$/, when: () => !document.activeElement?.matches('input, textarea'), run: (event, key) => setPage(PAGES[+key - 1][0]) }])
+            // 브라우저가 Ctrl+숫자를 가로채므로, 숫자 입력을 쓰지 않는 블록(갤러리, 진행, 그 밖의 화면에서 NB.digitFree에 올린 블록)에서는 숫자 키만 눌러도 전환된다.
+            NB.bind('*', [{ on: /^[1-8]$/, when: () => ['gallery', 'monitor', ...NB.digitFree].includes(NB.currentZone()) && !document.activeElement?.matches('input, textarea'), run: (event, key) => setPage(PAGES[+key - 1][0]) }])
             store.watch(['page'], drawPages)
             store.watch(['queue', 'results'], drawQueue)
         },

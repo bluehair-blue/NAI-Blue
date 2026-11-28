@@ -21,6 +21,12 @@
 <link rel="stylesheet" href="블록/생산 설정.css">
 <link rel="stylesheet" href="블록/진행.css">
 <link rel="stylesheet" href="바탕/결과 창.css">
+<link rel="stylesheet" href="바탕/화면 틀.css">
+<link rel="stylesheet" href="블록/자료.css">
+<link rel="stylesheet" href="블록/스마트 툴.css">
+<link rel="stylesheet" href="블록/연구소.css">
+<link rel="stylesheet" href="블록/데이터.css">
+<link rel="stylesheet" href="블록/설정.css">
 </head>
 <body class="app">
 <header data-block="nav"></header>
@@ -35,7 +41,37 @@
   <aside data-block="runset" aria-label="설정"></aside>
   <section data-block="monitor" tabindex="-1" aria-label="진행"></section>
 </div>
-<section class="page" data-page tabindex="-1"><h2 data-page-title></h2><p class="none">이 초안에서는 구현하지 않은 화면이에요</p></section>
+<!-- 그 밖의 카테고리 화면: 화면 묶음(.pg) 하나가 화면 하나다. 묶음과 그 블록의 스크립트·스타일 줄, 내비.js의 PAGES 한 줄을 지우면 그 화면만 빠진다. -->
+<div class="pg" data-for="presets">
+  <aside data-block="lib-folders" data-kind="presets"></aside>
+  <main data-block="lib-list" data-kind="presets" tabindex="-1" aria-label="프리셋"></main>
+  <aside data-block="lib-edit" data-kind="presets" aria-label="편집"></aside>
+</div>
+<div class="pg" data-for="characters">
+  <aside data-block="lib-folders" data-kind="characters"></aside>
+  <main data-block="lib-list" data-kind="characters" tabindex="-1" aria-label="캐릭터"></main>
+  <aside data-block="lib-edit" data-kind="characters" aria-label="편집"></aside>
+</div>
+<div class="pg" data-for="tools">
+  <aside data-block="tool-list"></aside>
+  <main data-block="tool-stage" tabindex="-1" aria-label="작업대"></main>
+  <aside data-block="tool-options" aria-label="옵션"></aside>
+  <section data-block="tool-trail" aria-label="거쳐 온 길"></section>
+</div>
+<div class="pg" data-for="stylelab">
+  <aside data-block="lab-menu"></aside>
+  <main data-block="lab-main" tabindex="-1" aria-label="그림체 연구소"></main>
+  <aside data-block="lab-detail" aria-label="조합 상세"></aside>
+</div>
+<div class="pg" data-for="data">
+  <aside data-block="data-menu"></aside>
+  <main data-block="data-main" tabindex="-1" aria-label="데이터"></main>
+  <aside data-block="data-detail" aria-label="상세"></aside>
+</div>
+<div class="pg two" data-for="settings">
+  <aside data-block="set-menu"></aside>
+  <main data-block="set-main" tabindex="-1" aria-label="설정"></main>
+</div>
 <div data-block="tray" tabindex="-1"></div>
 <footer class="legend" data-legend></footer>
 
@@ -55,6 +91,7 @@
 <script src="바탕/입력.js"></script>
 <script src="바탕/경계선.js"></script>
 <script src="바탕/고치기 창.js"></script>
+<script src="바탕/화면 틀.js"></script>
 <script src="바탕/생산 상태.js"></script>
 <script src="바탕/결과 창.js"></script>
 <script src="블록/내비.js"></script>
@@ -69,6 +106,11 @@
 <script src="블록/작업.js"></script>
 <script src="블록/생산 설정.js"></script>
 <script src="블록/진행.js"></script>
+<script src="블록/자료.js"></script>
+<script src="블록/스마트 툴.js"></script>
+<script src="블록/연구소.js"></script>
+<script src="블록/데이터.js"></script>
+<script src="블록/설정.js"></script>
 <script src="바탕/시작.js"></script>
 <script>NB.start()</script>
 </body>

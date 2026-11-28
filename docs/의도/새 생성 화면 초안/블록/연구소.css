@@ -1,0 +1,31 @@
+/* 그림체 연구소 화면에만 쓰는 모양: 순위 줄, 값 칸 줄, 겨루기의 두 그림. 목록·카드·상세 칸의 공통 모양은 바탕/화면 틀.css. */
+.lab-item { grid-template-columns: 28px minmax(72px, 120px) minmax(0, 1fr) auto; }
+.rank { font: 600 var(--text-label)/1 var(--font-mono); font-style: normal; color: oklch(var(--muted-foreground)); text-align: right; }
+.lab-none { padding: 24px 12px; font-size: var(--text-body); line-height: 1.8; }
+.lab-none em { font-style: normal; font-weight: 600; color: oklch(var(--foreground)); }
+/* 단계의 값 칸은 한 줄에 나란히 놓고, 아래 목록과는 섹션 간격으로 띄운다. */
+.lab-form { display: flex; flex-wrap: wrap; gap: var(--gap-field) 32px; margin-bottom: var(--gap-group); padding: 4px 12px 0; }
+.lab-form.wide > .field:first-child { flex: 1 1 420px; }
+.pg-main .note { padding: 0 12px; margin-bottom: var(--gap-field); max-width: 820px; }
+.pg-main .sect { margin: var(--gap-group) 0 0; padding-left: 12px; padding-right: 12px; }
+.pg-main .sect > .items { margin: 0 -12px; }
+.pg-main .sect .note { padding: 0; margin-bottom: 0; }
+.pg-main .sect .lab-form { padding: 0; margin-bottom: 0; }
+.lab-add { display: flex; gap: 16px; align-items: center; margin-bottom: var(--gap-field); padding: 4px 12px 0; }
+.lab-add input { flex: 1 1 0; max-width: 640px; height: var(--touch-target); font-size: var(--text-body); }
+.lab-add .note { flex: none; padding: 0; margin: 0; }
+.lab-add kbd { margin-left: 6px; }
+/* 겨루기: 두 그림이 남는 높이를 나눠 쓰고, 이름과 태그는 그림 바로 아래에 붙는다. */
+[data-step="duel"].pg-body { display: flex; flex-direction: column; gap: var(--gap-field); }
+.duel { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+.duel figure { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 14px; margin: 0; min-width: 0; min-height: 0; padding: 12px; border-radius: 6px; }
+.duel-cell { min-height: 0; display: grid; place-items: center; }
+.duel-cell img { max-width: 100%; max-height: 100%; height: 100%; object-fit: contain; border-radius: var(--radius-control); }
+.duel figcaption { display: grid; gap: 6px; justify-items: center; text-align: center; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
+.duel figcaption b { font-size: var(--text-body); font-weight: 650; color: oklch(var(--foreground)); }
+.duel-votes { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.duel-votes .act { min-height: 38px; padding-left: 14px; }
+.act.strong { border-color: oklch(var(--primary)); background-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
+.act.strong kbd { background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }
+.lab-shot { border-radius: var(--radius-control); overflow: hidden; background: oklch(var(--canvas)); max-height: 38vh; display: grid; place-items: center; }
+.lab-shot img { display: block; width: auto; height: auto; max-width: 100%; max-height: 38vh; }

@@ -16,9 +16,7 @@ kbd { flex: none; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(v
 .zone-head { position: relative; z-index: 1; display: flex; gap: 10px; align-items: center; min-width: 0; }
 .zone-head > b { font-size: var(--text-title); font-weight: 700; line-height: 1.35; color: oklch(var(--foreground)); white-space: nowrap; }
 .zone-key[data-current] { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
-/* 특정 블록에 포커스됐을 때만 동작하는 단축키 배지는 해당 블록이 활성 상태일 때만 표시한다. */
-body:not([data-zone="folders"]) [data-zone-only="folders"], body:not([data-zone="gallery"]) [data-zone-only="gallery"], body:not([data-zone="history"]) [data-zone-only="history"],
-body:not([data-zone="mats"]) [data-zone-only="mats"], body:not([data-zone="jobs"]) [data-zone-only="jobs"], body:not([data-zone="runset"]) [data-zone-only="runset"] { display: none; }
+/* 특정 블록에 포커스됐을 때만 동작하는 단축키 배지(data-zone-only)는 해당 블록이 활성일 때만 표시한다. 숨김 규칙은 입력.js가 등록된 블록 목록에서 만든다. */
 
 /* 클릭 가능한 요소(data-do)는 배경색과 무관하게 호버 시 얇은 반투명 하이라이트를 얹는다. */
 [data-do] { cursor: pointer; }

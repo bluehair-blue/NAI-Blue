@@ -387,6 +387,90 @@
         return preset
     }
 
+    // ---- 액션: 자료(프리셋·캐릭터) 관리 화면과 휴지통 ---------------------------
+    // 프리셋과 캐릭터는 같은 모양(id, folder, name, prompt, uc)이라 한 벌의 액션을 함께 쓴다. 지운 항목은 휴지통(db.trash)으로 옮긴다.
+    const LIB = {
+        preset: { list: 'presets', link: 'presetIds', word: '프리셋', prefix: 'p' },
+        character: { list: 'characters', link: 'characterIds', word: '캐릭터', prefix: 'c' },
+    }
+    const NO_FOLDER = '미분류'
+    const libItems = kind => db[LIB[kind].list]
+    const libItem = (kind, id) => libItems(kind).find(entry => entry.id === id)
+    /** Folder names in the order they were first used; folders made empty on purpose are kept too. */
+    const libFolders = kind => [...new Set([...libItems(kind).map(entry => entry.folder || NO_FOLDER), ...db.libFolders[kind]])]
+    const usedBy = (kind, id) => db.scenes.filter(entry => entry[LIB[kind].link].includes(id))
+    const addItem = (kind, folder, values = {}) => {
+        const item = { id: uid(LIB[kind].prefix), folder: folder || NO_FOLDER, name: `새 ${LIB[kind].word} ${libItems(kind).length + 1}`, prompt: '', uc: '', ...values }
+        libItems(kind).push(item)
+        changed()
+        return item
+    }
+    const copyItems = (kind, ids) => {
+        const copies = ids.map(id => libItem(kind, id)).filter(Boolean).map(item => ({ ...clone(item), id: uid(LIB[kind].prefix), name: `${item.name} 복사` }))
+        libItems(kind).push(...copies)
+        if (copies.length) changed()
+        return copies
+    }
+    /** `typing` true is a keystroke in a text box: saved at once, but the heavy blocks wait for the typing to pause. */
+    const patchItem = (kind, id, patch, typing = false) => {
+        const item = libItem(kind, id)
+        if (!item) return
+        Object.assign(item, patch)
+        if (typing) typed(); else changed('queue')
+    }
+    const moveItems = (kind, ids, folder) => {
+        const name = folder.trim() || NO_FOLDER
+        for (const id of ids) { const item = libItem(kind, id); if (item) item.folder = name }
+        changed()
+        return name
+    }
+    const addLibFolder = (kind, name) => {
+        const text = name.trim()
+        if (!text || libFolders(kind).includes(text)) return null
+        db.libFolders[kind].push(text)
+        changed()
+        return text
+    }
+    const renameLibFolder = (kind, from, to) => {
+        const text = to.trim()
+        if (!text || text === from || libFolders(kind).includes(text)) return false
+        for (const item of libItems(kind)) if ((item.folder || NO_FOLDER) === from) item.folder = text
+        db.libFolders[kind] = db.libFolders[kind].map(entry => entry === from ? text : entry)
+        changed()
+        return true
+    }
+    /** Moves presets or characters to the trash. Their links to scenes are remembered so that restoring puts them back. */
+    const removeItems = (kind, ids) => {
+        const { list, link } = LIB[kind]
+        const gone = db[list].filter(entry => ids.includes(entry.id))
+        if (!gone.length) return []
+        const entries = gone.map(item => ({ id: uid('t'), kind, name: item.name, where: item.folder || NO_FOLDER, at: Date.now(), item, sceneIds: usedBy(kind, item.id).map(entry => entry.id) }))
+        db[list] = db[list].filter(entry => !ids.includes(entry.id))
+        for (const entry of db.scenes) entry[link] = entry[link].filter(id => !ids.includes(id))
+        if (kind === 'character') {
+            db.plan.characterIds = db.plan.characterIds.filter(id => !ids.includes(id))
+            session.queue.items = db.jobs = db.jobs.filter(job => !ids.includes(job.characterId))
+        }
+        db.trash.unshift(...entries)
+        changed('select', 'queue', 'trash')
+        return entries
+    }
+    /** Puts trash entries back where they were. Entries of things the draft does not keep (pictures, scenes, folders) are only taken off the list. */
+    const restoreTrash = ids => {
+        const back = db.trash.filter(entry => ids.includes(entry.id))
+        for (const entry of back) {
+            if (!LIB[entry.kind]) continue
+            const { list, link } = LIB[entry.kind]
+            if (!db[list].some(item => item.id === entry.item.id)) db[list].push(entry.item)
+            for (const scene of db.scenes) if (entry.sceneIds.includes(scene.id) && !scene[link].includes(entry.item.id)) scene[link].push(entry.item.id)
+        }
+        db.trash = db.trash.filter(entry => !ids.includes(entry.id))
+        changed('select', 'trash')
+        return back.length
+    }
+    /** Deletes trash entries for good; with no `ids`, all of them. */
+    const purgeTrash = ids => { db.trash = ids ? db.trash.filter(entry => !ids.includes(entry.id)) : []; changed('trash') }
+
     // ---- 액션: 대기열 -------------------------------------------------------
     // 작업 1건은 "씬 1개(및 교체 적용할 캐릭터 1명) × 장수"이며, 같은 씬·캐릭터 조합의 작업은 중복 생성하지 않는다.
     // 파라미터는 대기열 추가 시점이 아니라 실제 생성 시점에 읽으므로, 실행 중 씬을 수정하면 남은 이미지부터 수정본이 반영된다.
@@ -722,7 +806,7 @@
     NB.store = {
         SAMPLERS, SIZES, LISTS: { samplers: SAMPLERS, sizes: SIZES }, PARTS, PART_NAMES, params,
         get db() { return db },
-        session, watch, touch, flush, saved,
+        session, watch, touch, flush, saved, changed, typed,
         /** Shows a message the way the screen has chosen (a toast). */
         say: message => notice(message),
         /** The screen decides how a message from the store is shown. */
@@ -735,6 +819,10 @@
             db.plan ??= { sceneIds: [], characterIds: [] }
             db.run ??= { order: 'character', delay: 'none', fixed: 3, min: 2, max: 8, retry: 1, streak: 3, sub: 'none' }
             db.jobs ??= []
+            // 자료 화면: 일부러 만든 빈 폴더, 휴지통. 캐릭터에는 폴더가 없던 저장본을 위해 기본 폴더를 채운다.
+            db.libFolders ??= { preset: [], character: [] }
+            db.trash ??= NB.seedTrash?.() ?? []
+            for (const character of db.characters) character.folder ??= NO_FOLDER
             for (const job of db.jobs) { job.made ??= job.done; job.tries = 0; if (job.state === 'run') { job.state = 'wait'; settle(job) } }
             session.queue.items = db.jobs
             session.results = await NB.backend.results(db.scenes.map(entry => ({ snapshot: resolve(entry), label: entry.name })))
@@ -748,5 +836,6 @@
         addQueue, toggleQueue, unqueue, startQueue, produceScene, stopQueue,
         jobOf, jobName, jobFolder, jobSnapshot, shotsOf, unfinished, queueStats, planRows, planColumns,
         setJob, dropJobs, restoreJobs, retryJobs, patchJobs, clearDone, moveJob, countJob, markShot, setRun, setCharacterRef, togglePlan,
+        NO_FOLDER, libItems, libItem, libFolders, usedBy, addItem, copyItems, patchItem, moveItems, addLibFolder, renameLibFolder, removeItems, restoreTrash, purgeTrash,
     }
 })(window.NB)

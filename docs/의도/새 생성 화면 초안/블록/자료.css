@@ -1,0 +1,18 @@
+/* 자료 화면(프리셋 · 캐릭터)에만 쓰는 모양. 목록·카드·편집 칸의 공통 모양은 바탕/화면 틀.css, 단계 줄(.line)은 편집.css와 같은 것을 쓴다. */
+.lib-none { padding: 24px 12px; font-size: var(--text-body); }
+.lib-steps [data-step]:first-child .line { border-top: 0; }
+.lib-acts { margin-top: auto; padding-top: var(--gap-field); border-top: 1px solid oklch(var(--input) / .4); }
+/* 레퍼런스 이미지: 붙인 순서대로 작은 그림, 끝에 추가 버튼. 빼기 버튼은 그림에 올렸을 때만 보인다. */
+.ref-shots { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.ref-shot { position: relative; width: 64px; height: 80px; border-radius: var(--radius-control); overflow: hidden; background: oklch(var(--canvas)); }
+.ref-shot img { width: 100%; height: 100%; object-fit: cover; }
+.ref-shot .icon-btn { position: absolute; right: 2px; top: 2px; display: none; width: 24px; height: 24px; background-color: oklch(var(--scrim) / .78); color: oklch(var(--foreground)); }
+.ref-shot:hover .icon-btn { display: grid; }
+.ref-shots .act { min-height: 40px; }
+/* 시험 생성 결과: 누르면 대표 이미지가 된다. 지정된 장은 테두리로 표시한다. */
+.test-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 12px; }
+.test-shots button { aspect-ratio: 4 / 5; border-radius: var(--radius-control); overflow: hidden; opacity: .8; }
+.test-shots button:hover { opacity: 1; }
+.test-shots button[data-current] { opacity: 1; outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
+.test-shots img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pg-side .primary { align-self: start; }

@@ -25,12 +25,15 @@
 .app > [data-split="tree"] { position: relative; grid-row: 2; grid-column: 1; justify-self: end; margin-right: -5px; }
 [data-block="sheet"] > [data-split="sheet"] { position: absolute; left: -4px; top: 0; bottom: 0; }
 
-/* 이미지·생산 외 카테고리는 이 초안에서 빈 안내 화면을 표시한다. */
-.page { display: none; padding: 40px; outline: none; }
-.page p { margin-top: 8px; }
 .app:not([data-page="images"]) > :is([data-block="folders"], [data-block="gallery"], [data-block="history"], [data-block="tray"], [data-split]) { display: none; }
-.app:not([data-page="images"], [data-page="production"]) > .legend { display: none; }
-.app:not([data-page="images"], [data-page="production"]) > .page { display: block; }
+
+/* 그 밖의 카테고리 화면: 화면 묶음(.pg) 하나가 화면 하나다. 왼쪽 목록 | 가운데 본문 | 오른쪽(편집·옵션·상세), 필요하면 아래 띠.
+   이미지·생산 화면과 같은 자리·같은 폭을 쓴다(왼쪽은 폴더 트리 폭 --tree). 오른쪽이 없는 화면은 .two. 칸 안의 모양은 화면 틀.css. */
+.pg { display: none; grid-row: 2 / 4; grid-column: 1 / -1; grid-template-columns: var(--tree) minmax(0, 1fr) var(--side, clamp(340px, 32vw, 560px)); grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.pg.two { grid-template-columns: var(--tree) minmax(0, 1fr); }
+.pg > .pg-band { grid-column: 1 / -1; }
+.app[data-page="presets"] > .pg[data-for="presets"], .app[data-page="characters"] > .pg[data-for="characters"], .app[data-page="tools"] > .pg[data-for="tools"],
+.app[data-page="stylelab"] > .pg[data-for="stylelab"], .app[data-page="data"] > .pg[data-for="data"], .app[data-page="settings"] > .pg[data-for="settings"] { display: grid; }
 
 /* 생산 화면: 재료 | 작업 | 설정, 하단에 진행 블록(대기열 바 영역까지 확장 사용).
    편집 시트가 열리면 우측 설정 영역을 시트가 대체한다. */
@@ -68,6 +71,11 @@ body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-
   body[data-sheet-open] .tree-close { display: grid; }
 }
 @media (max-width: 900px) {
+  /* 그 밖의 화면: 가운데 본문(과 아래 띠)만 상시 표시하고, 왼쪽 목록과 오른쪽은 들어갈 때 본문 위에 겹쳐 뜬다. */
+  .pg, .pg.two { grid-template-columns: minmax(0, 1fr); }
+  .pg > :is(.pg-left, .pg-side) { display: none; }
+  .pg > :is(.pg-left, .pg-side)[data-here] { display: flex; position: fixed; inset: var(--nav) 0 var(--legend, 40px) 0; z-index: 12; }
+  .pg-open, .pg .float-close { display: inline-flex; }
   /* 생산 화면: 표와 진행만 상시 표시하고, 재료·설정은 진입 시 오버레이로 표시한다. */
   .factory { grid-template-columns: minmax(0, 1fr); }
   .factory > :is([data-block="mats"], [data-block="runset"]) { display: none; }

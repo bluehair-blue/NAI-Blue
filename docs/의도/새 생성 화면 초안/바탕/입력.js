@@ -16,14 +16,27 @@
     NB.zone = def => zones.push(def)
     const onPage = zone => zone.page === '*' ? NB.blockPages.includes(NB.store.session.page) : (zone.page ?? 'images') === NB.store.session.page
     const homeZone = () => zones.find(zone => zone.home && onPage(zone))
-    /** Screens that have blocks. The others are empty in this draft. */
+    /** Screens the edit sheet opens on (the blocks marked '*'). */
     NB.blockPages = ['images', 'production']
+    // 좁은 창에서 겹쳐 뜨는 블록은 자신이 활성일 때만 보인다. body[data-zone]과 블록의 data-here가 그 표시이며,
+    // 포커스를 받으려면 먼저 보여야 하므로 이동 직전(NB.go)에도 붙인다.
+    const mark = name => {
+        document.body.dataset.zone = name
+        for (const zone of zones) zone.el()?.toggleAttribute('data-here', zone.name === name)
+    }
     // 중첩된 블록(예: 시트 안의 조합 블록)에서는 가장 안쪽 블록을 현재 영역으로 판정한다.
     NB.zoneOf = el => {
         const inside = zones.filter(zone => zone.el()?.contains(el))
         return inside.find(zone => inside.every(other => other.el().contains(zone.el())))?.name ?? ''
     }
     NB.currentZone = () => current
+    /** Every key the legend can show, for a list of shortcuts: [{ page, title, label, keys }] in block order. */
+    NB.keymap = () => zones.flatMap(zone => [
+        { page: zone.page ?? 'images', title: zone.title, label: '이 블록으로 이동', keys: [`Alt+${zone.letter}`] },
+        ...bindings.filter(binding => binding.label && binding.zones.includes(zone.name)).map(binding => ({ page: zone.page ?? 'images', title: zone.title, label: binding.label, keys: binding.caps ?? binding.on.map(String) })),
+    ])
+    /** Blocks that do not use the number keys themselves, so a bare number can switch screens there (the browser keeps Ctrl+number). */
+    NB.digitFree = []
     /** The key badge shown in a block's corner. Lit when the user is in that block; clicking it goes there
      *  (`press` false leaves the clicking to the button the badge sits in). */
     NB.zoneKey = (name, press = true) => {
@@ -37,8 +50,7 @@
         if (!zone || !onPage(zone)) return false
         // 사용자가 이미 해당 블록에 있으면서 트리거를 다시 누른 경우, 오버레이(드로어) 블록이면 닫는다.
         if (again && name === current && zone.leave && zone.leave() !== false) return true
-        // 반응형 오버레이(접힌 폴더 트리 등)는 body[data-zone]이 먼저 붙어야 화면에 나타나 포커스를 받을 수 있다.
-        document.body.dataset.zone = name
+        mark(name)
         zone.focus()
         syncZone()
         return true
@@ -90,7 +102,7 @@
     }
     function syncZone() {
         const name = here()
-        document.body.dataset.zone = name
+        mark(name)
         if (name === current) return
         current = name
         for (const el of $$('[data-zone-key]')) el.toggleAttribute('data-current', el.dataset.zoneKey === name)
@@ -103,6 +115,10 @@
     }
 
     NB.startInput = () => {
+        // 특정 블록이 활성일 때만 보이는 단축키 배지(data-zone-only="블록")의 숨김 규칙을 등록된 블록 목록에서 만든다.
+        document.head.append(Object.assign(document.createElement('style'), {
+            textContent: `${zones.map(zone => `body:not([data-zone="${zone.name}"]) [data-zone-only="${zone.name}"]`).join(',')}{display:none}`,
+        }))
         NB.on('go', name => NB.go(name, true))
         NB.on('legend', index => { const binding = bindings[+index]; binding?.run({ shiftKey: false, preventDefault() {} }, binding.on[0]) })
         NB.on('toast-undo', NB.undoToast)
