@@ -75,7 +75,7 @@ body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-
   .pg, .pg.two { grid-template-columns: minmax(0, 1fr); }
   .pg > :is(.pg-left, .pg-side) { display: none; }
   .pg > :is(.pg-left, .pg-side)[data-here] { display: flex; position: fixed; inset: var(--nav) 0 var(--legend, 40px) 0; z-index: 12; }
-  .pg-open, .pg .float-close { display: inline-flex; }
+  .pg .pg-open, .pg .float-close { display: inline-flex; }
   /* 생산 화면: 표와 진행만 상시 표시하고, 재료·설정은 진입 시 오버레이로 표시한다. */
   .factory { grid-template-columns: minmax(0, 1fr); }
   .factory > :is([data-block="mats"], [data-block="runset"]) { display: none; }

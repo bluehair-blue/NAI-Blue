@@ -444,13 +444,14 @@
         const { list, link } = LIB[kind]
         const gone = db[list].filter(entry => ids.includes(entry.id))
         if (!gone.length) return []
-        const entries = gone.map(item => ({ id: uid('t'), kind, name: item.name, where: item.folder || NO_FOLDER, at: Date.now(), item, sceneIds: usedBy(kind, item.id).map(entry => entry.id) }))
+        // 지우는 캐릭터로 만들던 작업은 대기열의 제거 경로로 빼서(만드는 중이면 멈추고 다음 작업으로 넘어간다) 되살릴 때 함께 돌려놓는다.
+        const planned = kind === 'character' ? db.plan.characterIds.filter(id => ids.includes(id)) : []
+        const jobs = kind === 'character' ? dropJobs(db.jobs.filter(job => ids.includes(job.characterId)).map(job => job.id)) : []
+        const entries = gone.map(item => ({ id: uid('t'), kind, name: item.name, where: item.folder || NO_FOLDER, at: Date.now(), item, sceneIds: usedBy(kind, item.id).map(entry => entry.id),
+            planned: planned.includes(item.id), jobs: jobs.filter(job => job.characterId === item.id) }))
         db[list] = db[list].filter(entry => !ids.includes(entry.id))
         for (const entry of db.scenes) entry[link] = entry[link].filter(id => !ids.includes(id))
-        if (kind === 'character') {
-            db.plan.characterIds = db.plan.characterIds.filter(id => !ids.includes(id))
-            session.queue.items = db.jobs = db.jobs.filter(job => !ids.includes(job.characterId))
-        }
+        if (kind === 'character') db.plan.characterIds = db.plan.characterIds.filter(id => !ids.includes(id))
         db.trash.unshift(...entries)
         changed('select', 'queue', 'trash')
         return entries
@@ -463,11 +464,15 @@
             const { list, link } = LIB[entry.kind]
             if (!db[list].some(item => item.id === entry.item.id)) db[list].push(entry.item)
             for (const scene of db.scenes) if (entry.sceneIds.includes(scene.id) && !scene[link].includes(entry.item.id)) scene[link].push(entry.item.id)
+            if (entry.planned && !db.plan.characterIds.includes(entry.item.id)) db.plan.characterIds.push(entry.item.id)
+            if (entry.jobs?.length) restoreJobs(entry.jobs.filter(job => sceneOf(job.sceneId)))
         }
         db.trash = db.trash.filter(entry => !ids.includes(entry.id))
         changed('select', 'trash')
         return back.length
     }
+    /** Swaps in a whole saved database (restoring a backup). The pending save is dropped so that it cannot write the old data back. */
+    const replaceAll = data => { clearTimeout(saveTimer); saveTimer = 0; db = data; NB.backend.save(data) }
     /** Deletes trash entries for good; with no `ids`, all of them. */
     const purgeTrash = ids => { db.trash = ids ? db.trash.filter(entry => !ids.includes(entry.id)) : []; changed('trash') }
 
@@ -836,6 +841,6 @@
         addQueue, toggleQueue, unqueue, startQueue, produceScene, stopQueue,
         jobOf, jobName, jobFolder, jobSnapshot, shotsOf, unfinished, queueStats, planRows, planColumns,
         setJob, dropJobs, restoreJobs, retryJobs, patchJobs, clearDone, moveJob, countJob, markShot, setRun, setCharacterRef, togglePlan,
-        NO_FOLDER, libItems, libItem, libFolders, usedBy, addItem, copyItems, patchItem, moveItems, addLibFolder, renameLibFolder, removeItems, restoreTrash, purgeTrash,
+        NO_FOLDER, libItems, libItem, libFolders, usedBy, addItem, copyItems, patchItem, moveItems, addLibFolder, renameLibFolder, removeItems, restoreTrash, purgeTrash, replaceAll,
     }
 })(window.NB)

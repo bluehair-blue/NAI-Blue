@@ -62,13 +62,13 @@
                     save()
                 },
             })
-            NB.zone({ name: 'data-main', title: '데이터', letter: 'Z', page: PAGE, home: true, el: () => el, focus() { store.flush(); body.focus(); touch() } })
+            NB.zone({ name: 'data-main', get title() { return ITEMS.find(([id]) => id === db().item)[1] }, letter: 'Z', page: PAGE, home: true, el: () => el, focus() { store.flush(); body.focus(); touch() } })
             el.innerHTML = `<div class="pg-head"><div class="zone-head"><b data-title></b>${NB.zoneKey('data-main')}</div><span class="meta" data-meta></span><span class="right" data-right></span></div><div class="pg-body" tabindex="-1" data-tab></div>`
             const body = $('.pg-body', el)
             const typing = () => document.activeElement?.matches('input, textarea')
             const button = (action, label, key = '', more = '') => `<button type="button" tabindex="-1" class="act ${more}" data-do="${action}" data-keep-focus>${label}${key ? `<kbd data-zone-only="data-main">${key}</kbd>` : ''}</button>`
             const tab = (action, label, more = '', arg = '') => `<button type="button" tabindex="0" data-tab class="act ${more}" data-do="${action}" data-arg="${arg}">${label}</button>`
-            const step = (number, title, html, done) => `<div class="sect"><h3><i>${number}</i>${title}${done === undefined ? '' : `<span class="meta">${done ? '준비됨' : '필요'}</span>`}</h3>${html}</div>`
+            const step = (number, title, html, done) => `<div class="sect ${number === '' ? '' : 'numbered'}"><h3>${number === '' ? '' : `<i>${number}</i>`}${title}${done === undefined ? '' : `<span class="meta">${done ? '준비됨' : '필요'}</span>`}</h3>${html}</div>`
             const rows = (name, list, draw) => { const pick = state.picks[name]; pick.fit(list.map(entry => entry.id)); return `<div class="items">${list.map(entry => `<div class="item data-item" data-do="data-pick" data-arg="${name}:${entry.id}" ${entry.id === pick.cursor ? 'data-current' : ''} ${pick.picked.has(entry.id) ? 'data-on' : ''}>${draw(entry, pick)}</div>`).join('')}</div>` }
             const check = (entry, pick, name) => `<i class="check" data-do="data-check" data-arg="${name}:${entry.id}">${pick.picked.has(entry.id) ? icon('check') : ''}</i>`
             const VIEWS = {
@@ -98,7 +98,7 @@
                             ${step(2, 'Cloudflare 계정과 버킷', `<div class="pair">${F.text('r2.account', 'Account ID')}${F.text('r2.bucket', '버킷')}</div>${F.text('r2.prefix', '올릴 위치(프리픽스)', { placeholder: '예: nai-blue/' })}`, account)}
                             ${step(3, 'R2 API 키', `<div class="pair">${F.text('secret.access', 'Access Key')}${F.text('secret.secret', 'Secret', { secret: true })}</div><div class="acts">${tab('data-r2-key', db().r2.keySaved ? '키 다시 저장' : '키 저장')}<span class="note">키는 OS 보안 저장소에 두고 화면에 다시 보여 주지 않아요(초안은 저장하지 않아요).</span></div>`, key)}
                             ${step(4, '연결 확인', `<div class="acts">${tab('data-r2-check', '연결과 업로드 권한 확인')}<span class="note">${checked ? '확인됨 · 테스트 파일을 올렸다 지웠어요' : '버킷에 테스트 파일을 올렸다 지워서 확인해요.'}</span></div>`, checked)}
-                            ${step(5, '같은 이름 파일과 공개 링크', `${F.choice('r2.conflict', '같은 이름이 있으면', [['stop', '중단'], ['skip', '같으면 건너뛰기'], ['both', '둘 다 보관'], ['replace', '교체']])}${F.choice('r2.publish', '공개 링크', [['private', '비공개'], ['r2dev', 'r2.dev'], ['domain', '내 도메인']])}${db().r2.publish === 'domain' ? F.text('r2.base', '공개 기본 주소', { placeholder: 'https://img.example.com' }) : ''}`)}
+                            ${step(5, '같은 이름 파일과 공개 링크', `${F.choice('r2.conflict', '같은 이름이 있으면', [['stop', '중단'], ['skip', '같으면 건너뛰기'], ['both', '둘 다 보관'], ['replace', '교체']])}${F.choice('r2.publish', '공개 링크', [['private', '비공개'], ['r2dev', 'r2.dev'], ['domain', '내 도메인']])}${F.text('r2.base', '공개 기본 주소', { placeholder: 'https://img.example.com' })}`)}
                             ${step(6, '업로드', `${F.choice('r2.scope', '범위', [['changed', '새 파일과 변경된 파일만'], ['all', '폴더 전체 확인 후 업로드']])}
                                 <div class="acts"><button type="button" tabindex="0" data-tab class="primary" data-do="data-r2-upload">${upload && upload.done < upload.total ? '멈춤' : '업로드 시작'}</button><span class="note">${upload ? `${upload.done}/${upload.total}개 올림${upload.done >= upload.total ? ' · 끝났어요' : ''}` : r2Ready().every(Boolean) ? '준비가 끝났어요.' : '위의 준비 네 가지를 먼저 마쳐요.'}</span></div>`)}
                         </div>`
@@ -142,6 +142,10 @@
             const draw = () => {
                 if (store.session.page !== PAGE) return
                 const view = VIEWS[db().item]
+                // 값을 적는 양식이 주인 항목은 설정 화면처럼 밝은 바탕을 쓴다.
+                el.classList.toggle('light', ['r2', 'backup', 'sync'].includes(db().item))
+                // 목록이 비어 있어도 커서를 목록 안으로 맞춘다(걸러 보기로 가려진 항목이 상세나 키의 대상이 되지 않게).
+                if (list()) state.picks[list()].fit(ids(list()))
                 $('[data-title]', el).textContent = ITEMS.find(([id]) => id === db().item)[1]
                 $('[data-meta]', el).textContent = view.meta()
                 $('[data-right]', el).innerHTML = NB.openers(['data-menu', '항목'], ['data-detail', '상세']) + view.right()
@@ -157,6 +161,9 @@
                     if (moved) body.scrollTop = 0
                 }
                 form.paint()
+                // 공개 기본 주소 칸은 '내 도메인'일 때만 보인다. 다른 칸에 적는 중에도 바뀌도록 다시 그리지 않고 가리기만 한다.
+                const base = $('[data-f="r2.base"]', body)
+                if (base) base.closest('.field').hidden = db().r2.publish !== 'domain'
                 $('.item[data-current]', body)?.scrollIntoView({ block: 'nearest' })
             }
             const list = () => ['info', 'trash', 'agents', 'logs'].includes(db().item) ? db().item : ''
@@ -205,7 +212,7 @@
                 let data = null
                 try { data = JSON.parse(text) } catch { /* 아래에서 안내 */ }
                 if (!data || !Array.isArray(data.scenes) || !Array.isArray(data.presets)) { NB.toast('NAI Blue 백업 파일이 아니에요'); return }
-                NB.confirm('이 백업으로 복원할까요?', '지금 데이터가 백업의 내용으로 바뀌고 화면이 다시 열려요.', '복원', () => { NB.backend.save(data); location.reload() })
+                NB.confirm('이 백업으로 복원할까요?', '지금 데이터가 백업의 내용으로 바뀌고 화면이 다시 열려요.', '복원', () => { store.replaceAll(data); location.reload() })
             })
             NB.on('data-snap-make', () => { db().snapshots.unshift({ id: NB.uid('s'), at: Date.now(), size: Math.round(JSON.stringify(store.db).length / 1024) }); db().snapshots.splice(5); save(); NB.toast('스냅샷을 만들었어요') })
             NB.on('data-snap-load', () => NB.toast('이 초안은 스냅샷의 내용을 따로 두지 않아요 · 실제 앱에서는 그 시점으로 돌아가요'))
@@ -251,13 +258,16 @@
                 { on: 'R', label: '되살리기', when: viewIs('trash'), run: () => { if (typing()) return false; restore() } },
                 { on: 'Shift+Delete', label: '영구 삭제', when: viewIs('trash'), run: purge },
                 { on: 'F', when: viewIs('trash'), run: () => { if (typing()) return false; state.trashFilter = TRASH_FILTERS[(TRASH_FILTERS.indexOf(state.trashFilter) + 1) % TRASH_FILTERS.length]; touch() } },
-                { on: 'Ctrl+O', when: viewIs('info', 'backup'), run: () => { $(`[data-do="${db().item === 'info' ? 'data-info-open' : 'data-backup-load'}"]`, el)?.click() } },
-                { on: 'Ctrl+E', when: viewIs('info', 'backup', 'logs'), run: () => { $(`[data-do="${({ info: 'data-info-export', backup: 'data-backup-save', logs: 'data-log-export' })[db().item]}"]`, el)?.click() } },
                 { on: 'Delete', label: '목록에서 빼기', when: viewIs('info'), run: () => { if (typing()) return false; state.info = state.info.filter(entry => entry.id !== state.picks.info.cursor); touch() } },
                 { on: 'Alt+N', when: viewIs('agents'), run: () => { $('[data-do="data-agent-add"]', el)?.click() } },
                 { on: 'Space', label: '수신 중지·재개', when: viewIs('agents'), run: () => { if (document.activeElement !== body) return false; toggleAgent() } },
                 { on: 'Ctrl+C', when: viewIs('logs'), run: () => { if (typing() || String(getSelection())) return false; $('[data-do="data-log-copy"]', el)?.click() } },
                 { on: 'Escape', caps: ['Esc'], label: '항목으로', run: () => { if (document.activeElement !== body) { body.focus(); return } NB.go('data-menu') } },
+            ])
+            // 열기·내보내기는 제목 줄의 버튼과 같은 일을 하며, 항목 목록이나 상세에 있을 때도 동작한다.
+            NB.bind(['data-main', 'data-menu', 'data-detail'], [
+                { on: 'Ctrl+O', when: viewIs('info', 'backup'), run: () => { $(`[data-do="${db().item === 'info' ? 'data-info-open' : 'data-backup-load'}"]`, el)?.click() } },
+                { on: 'Ctrl+E', when: viewIs('info', 'backup', 'logs'), run: () => { $(`[data-do="${({ info: 'data-info-export', backup: 'data-backup-save', logs: 'data-log-export' })[db().item]}"]`, el)?.click() } },
             ])
             // 글 칸에 적는 동안에는 본문을 다시 그리지 않으므로, 칸을 벗어날 때 한 번 그려 준비 상태 표시를 맞춘다.
             el.addEventListener('focusout', event => { if (event.target.matches('input, textarea')) queueMicrotask(touch) })
@@ -283,12 +293,12 @@
                         ${entry.meta ? kv([['프롬프트', entry.meta.prompt], ['UC', entry.meta.uc], ['해상도', entry.meta.size], ['샘플러', entry.meta.sampler], ['스텝', entry.meta.steps], ['시드', entry.meta.seed], ['캐릭터 수', entry.meta.characters]]) : '<p class="note">이 이미지에는 읽을 수 있는 생성 정보가 없어요.</p>'}`
                 },
                 trash() {
-                    const entry = store.db.trash.find(item => item.id === state.picks.trash.cursor)
+                    const entry = trashRows().find(item => item.id === state.picks.trash.cursor)
                     if (!entry) return none('휴지통에서 고르면<br>여기에 자세히 보여요')
                     const picked = state.picks.trash.picked.size
                     return `<div class="side-name"><b>${esc(entry.name)}</b><small>${KIND_NAMES[entry.kind]}</small></div>
                         ${kv([['원래 자리', entry.where], ['지운 날', new Date(entry.at).toLocaleDateString('ko-KR')], ['남은 기간', `${left(entry)}일`], ['프롬프트', entry.item?.prompt], ['UC', entry.item?.uc], ['쓰던 씬', entry.sceneIds?.length ? `${entry.sceneIds.length}개 · 되살리면 다시 연결돼요` : '']])}
-                        <div class="acts">${tab('data-restore', `${picked > 1 ? `고른 ${picked}개 ` : ''}되살리기`, 'strong')}${tab('data-purge', '영구 삭제', 'danger')}</div>`
+                        <div class="side-foot"><div class="acts">${tab('data-restore', `${picked > 1 ? `고른 ${picked}개 ` : ''}되살리기<kbd data-zone-only="data-main">R</kbd>`, 'strong')}${tab('data-purge', '영구 삭제<kbd data-zone-only="data-main">Shift+Delete</kbd>', 'danger')}</div></div>`
                 },
                 r2: () => `<div class="sect"><h3>준비 상태</h3>${kv(['업로드할 폴더', '계정과 버킷', 'API 키', '연결 확인'].map((name, index) => [name, r2Ready()[index] ? '준비됨' : '필요']))}</div>
                     <p class="note">폴더의 이미지를 Cloudflare R2 버킷에 올려 링크로 쓰는 일이에요. 처음 한 번 1~4번을 마치면, 그 뒤에는 6번의 업로드만 누르면 돼요.</p>`,

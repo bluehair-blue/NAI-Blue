@@ -1,6 +1,10 @@
 /* 이미지·생산 외 카테고리 화면들이 함께 쓰는 모양. 화면 묶음(.pg)의 격자는 배치.css가 정하고, 여기서는 칸 안의 공통 부품을 정한다.
    왼쪽(.pg-left)과 가운데(.pg-main)는 고르는 자리라 어둡고, 오른쪽(.pg-side)은 고치는 자리라 가장 밝다(이미지·생산 화면과 같은 톤). */
 
+/* 한글 문장은 어절 단위로 줄을 바꾸고, 문장으로 된 보조 글은 본문 글꼴로 쓴다(고정폭은 숫자와 키 이름에만). */
+.pg { word-break: keep-all; overflow-wrap: break-word; }
+.pg .meta { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+
 /* ---- 왼쪽 목록 ---- */
 .pg-left { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 14px 8px 8px; background: oklch(var(--canvas)); border-right: 1px solid oklch(var(--background)); }
 .pg-left > .zone-head { flex-wrap: wrap; row-gap: 8px; padding: 0 8px; }
@@ -44,8 +48,10 @@
 :is(.help-btn, .act)[data-current] { border-color: oklch(var(--primary)); background-color: oklch(var(--accent)); }
 
 /* 목록 줄: 이름 | 요약 | 보조 수치. 커서가 있는 줄은 테두리, 고른 줄은 강조 배경. */
-.items { display: grid; }
-.item { display: grid; grid-template-columns: 20px minmax(96px, 200px) minmax(0, 1fr) auto; gap: 16px; align-items: center; min-height: 52px; padding: 0 12px; border-bottom: 1px solid oklch(var(--background)); border-radius: var(--radius-control); font-size: var(--text-body); color: oklch(var(--muted-foreground)); }
+.items { display: grid; grid-template-columns: minmax(20px, auto) fit-content(280px) minmax(0, 1fr) auto; column-gap: 16px; }
+/* 이름 칸은 가장 긴 이름만큼만 쓰고 남는 폭은 요약에 준다. 줄마다 칸이 어긋나지 않게 목록의 칸을 물려받는다. */
+.items > * { grid-column: 1 / -1; }
+.item { display: grid; grid-template-columns: subgrid; align-items: center; min-height: 52px; padding: 0 12px; border-bottom: 1px solid oklch(var(--background)); border-radius: var(--radius-control); font-size: var(--text-body); color: oklch(var(--muted-foreground)); }
 .item > b { font-weight: 600; color: oklch(var(--foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item > small { min-width: 0; font-size: var(--text-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item > .meta { font-size: var(--text-meta); white-space: nowrap; }
@@ -53,7 +59,8 @@
 .pg-body:focus .item[data-current], .pg-body:focus .tile[data-current] { outline: 2px solid oklch(var(--primary)); outline-offset: -2px; }
 .check { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border: 1px solid oklch(var(--input)); border-radius: 3px; font-size: 14px; font-style: normal; }
 [data-on] > .check { border-color: oklch(var(--primary)); background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
-.items > h4, .tiles > h4 { grid-column: 1 / -1; margin: 28px 0 10px; padding: 0 12px; font-size: var(--text-body); font-weight: 650; color: oklch(var(--foreground)); }
+/* 묶음 제목은 항목 이름(16px 600 밝은 글자)과 크기·밝기를 달리해 항목으로 읽히지 않게 한다. */
+.items > h4, .tiles > h4 { grid-column: 1 / -1; margin: 28px 0 10px; padding: 0 12px; font-size: var(--text-label); font-weight: 600; color: oklch(var(--muted-foreground)); }
 .items > h4:first-child, .tiles > h4:first-child { margin-top: 4px; }
 /* 카드: 이미지가 주인공인 목록. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 20px; align-content: start; }
@@ -70,6 +77,11 @@
 /* ---- 오른쪽: 편집 · 옵션 · 상세 ---- */
 .pg-side { display: flex; flex-direction: column; gap: var(--gap-field); min-width: 0; min-height: 0; padding: 14px 20px 24px; background: oklch(var(--card)); border-left: 1px solid oklch(var(--input)); overflow: auto; scrollbar-gutter: stable; }
 .pg-side > .zone-head .float-close { margin-left: auto; }
+/* 안의 것이 넘치면 줄어들지 않고 칸이 스크롤된다(줄어들면 그림이 띠처럼 눌린다). */
+.pg-side > * { flex: none; }
+/* 그 칸의 주된 버튼은 스크롤과 따로 칸 바닥에 붙여 늘 보이게 한다. */
+.side-foot { position: sticky; bottom: -24px; z-index: 1; display: grid; gap: 12px; margin: auto -20px -24px; padding: 16px 20px 24px; background: oklch(var(--card)); border-top: 1px solid oklch(var(--input) / .4); }
+.side-foot .primary { justify-self: start; }
 /* 고른 대상의 이름을 먼저, 유형은 뒤에 작게(시트 헤더와 같은 순서). */
 .side-name { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .side-name > b { flex: 0 1 auto; min-width: 0; font-size: var(--text-head); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -83,27 +95,31 @@
 .sect > h3 i { font: 600 var(--text-label)/1 var(--font-mono); font-style: normal; color: oklch(var(--primary)); }
 .sect > h3 kbd { margin-left: auto; }
 .sect > h3 .meta { margin-left: auto; }
+/* 번호가 붙은 섹션은 안의 칸을 제목 글자의 시작선에 맞춘다(번호만 왼쪽으로 나온다). */
+.sect.numbered > :not(h3) { margin-left: 24px; }
 .note { font-size: var(--text-label); line-height: 1.7; color: oklch(var(--muted-foreground)); }
 .acts { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.act[disabled], .primary[disabled] { opacity: .45; cursor: default; }
+/* 지금 쓸 수 없는 버튼은 흐리게만 하고 포커스는 받게 둔다(disabled로 막으면 포커스가 사라져 키보드가 길을 잃는다). 누르면 이유를 알린다. */
+:is(.act, .primary)[aria-disabled="true"] { opacity: .45; cursor: default; }
 .act.danger { border-color: oklch(var(--destructive) / .7); color: oklch(var(--destructive-text)); }
 .kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 20px; font-size: var(--text-label); }
 .kv dt { color: oklch(var(--muted-foreground)); white-space: nowrap; }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: oklch(var(--foreground)); }
 
-/* 양식 칸: 칸 이름은 그 아래 값의 부제목이므로 굵고 밝게 둔다(생산 설정과 같은 급). */
-[data-form] .field > span { font-weight: 650; color: oklch(var(--foreground)); }
-[data-form] .field > span .scope { font-weight: 500; }
-/* 짧은 칸 둘을 한 줄에 나란히 놓는다. */
-.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+/* 양식 칸: 칸 이름은 편집 시트와 같은 급(14px 550 흐린 글자)이다. 섹션 제목(16px 700 밝은 글자)과 크기·굵기·밝기가 모두 다르다. */
+/* 짧은 칸 둘을 한 줄에 나란히 놓는다. 나란한 칸은 같은 높이에서 시작하고, 숫자 칸과 증감 버튼은 한 줄을 지킨다. */
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; align-items: start; }
+.pair > .field + .field { margin-top: 0; }
+.pair .f-row { flex-wrap: nowrap; }
+.pair input.f-num { flex: 1 1 56px; min-width: 56px; width: auto; }
 .f-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-width: 0; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
 .f-row > i { font-style: normal; }
 input.f-num { width: 96px; height: 40px; padding: 0 10px; font: 500 var(--text-body)/1 var(--font-mono); text-align: right; }
 .f-row .nudge { position: static; display: inline-flex; gap: 4px; }
 .f-row .nudge button { display: grid; place-items: center; width: 34px; height: 40px; border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); font-size: 14px; }
 [data-form] .switch[tabindex]:focus-visible { outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
-[data-form] .field > button[data-folder] { font-size: var(--text-label); direction: rtl; }
-[data-form] .field > button[data-folder] .icon { margin-left: 8px; margin-right: 0; }
+[data-form] .field > button[data-folder] { font-size: var(--text-label); }
+[data-form] .field > button[data-folder][data-empty] { color: oklch(var(--muted-foreground)); }
 .pg-side [data-body] { padding-left: 32px; }
 .pg-side [data-body] > * + * { margin-top: var(--gap-field); }
 .pg-side .line { cursor: pointer; }

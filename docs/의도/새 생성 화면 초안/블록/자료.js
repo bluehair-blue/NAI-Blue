@@ -94,7 +94,7 @@
             ]
             el.innerHTML = `<div class="pg-head"><div class="zone-head"><b>${word}</b>${NB.zoneKey(name)}<span data-help></span></div><b data-sel></b><span class="meta" data-count></span>
                     <label class="pg-find">${icon('search')}<input data-find placeholder="이름·프롬프트 찾기" spellcheck="false" aria-label="${word} 찾기"><button type="button" tabindex="-1" class="icon-btn" data-do="lib-find-clear" data-arg="${page}" data-keep-focus hidden>${icon('close', '검색어 지우기')}</button><kbd data-zone-only="${name}">/</kbd></label>
-                    <span class="right">${NB.openers([zoneOf(page, 'folders'), '폴더'], [editZone, '편집'])}
+                    <span class="right"><span data-openers></span>
                         <button type="button" tabindex="-1" class="act" data-do="lib-import" data-arg="${page}" data-keep-focus>가져오기<kbd data-zone-only="${name}">Ctrl+I</kbd></button>
                         <button type="button" tabindex="-1" class="act" data-do="lib-export" data-arg="${page}" data-keep-focus>내보내기<kbd data-zone-only="${name}">Ctrl+E</kbd></button>
                         <span class="switch view-toggle" data-view></span>
@@ -121,6 +121,8 @@
                 // 편집 중에는 이름·폴더를 고쳐 목록 조건에서 벗어나도 고치던 항목을 놓지 않는다.
                 if (!(NB.currentZone() === editZone && current(page))) state.pick.fit(all.map(item => item.id))
                 $('[data-help]', el).innerHTML = NB.helpButton('lib-help', state.help || empty(), name, page)
+                // 좁은 창에서 왼쪽·오른쪽 블록을 여는 버튼. 편집 블록이 이 블록보다 뒤에 등록되므로 그릴 때 만든다.
+                $('[data-openers]', el).innerHTML = NB.openers([zoneOf(page, 'folders'), '폴더'], [editZone, '편집'])
                 $('[data-sel]', el).textContent = state.folder === ALL ? '전체' : state.folder
                 $('[data-count]', el).textContent = `${NB.count(all.length)}${unit}${state.pick.picked.size ? ` · ${NB.count(state.pick.picked.size)}${unit} 고름` : ''}`
                 $('[data-do="lib-find-clear"]', el).hidden = !state.query
@@ -141,7 +143,10 @@
                 state.pick.move(shown(page).map(item => item.id), by)
                 touch()
             }
-            const ids = () => state.pick.ids()
+            // 편집 블록의 버튼은 고쳐 보고 있는 항목 하나에만('one'), 목록의 키는 고른 것들(없으면 커서)에 적용한다.
+            const ids = scope => scope === 'one' ? [state.pick.cursor].filter(Boolean) : state.pick.ids()
+            /** True while the list itself is on screen (not the how-to), so its keys act on what is visible. */
+            const listing = () => !(state.help || empty())
             const edit = () => { if (current(page)) NB.go(editZone); else NB.toast(`고칠 ${word}${kind === 'preset' ? '이' : '가'} 없어요`) }
             Object.assign(acts[page] ??= {}, {
                 pick: id => { state.pick.cursor = id; touch() },
@@ -162,24 +167,24 @@
                     editField('name')?.focus()
                     editField('name')?.select()
                 },
-                copy() {
-                    const copies = store.copyItems(kind, ids())
+                copy(scope) {
+                    const copies = store.copyItems(kind, ids(scope))
                     if (!copies.length) return
                     state.pick.picked.clear()
                     state.pick.cursor = copies.at(-1).id
                     NB.toast(`${word} ${NB.count(copies.length)}${unit} 복제`)
                     touch()
                 },
-                remove() {
-                    const entries = store.removeItems(kind, ids())
+                remove(scope) {
+                    const entries = store.removeItems(kind, ids(scope))
                     if (!entries.length) return
                     state.pick.picked.clear()
                     if (NB.currentZone() === editZone) NB.go(name)
                     NB.toast(`${word} ${NB.count(entries.length)}${unit}를 휴지통으로 옮겼어요`, () => store.restoreTrash(entries.map(entry => entry.id)))
                     touch()
                 },
-                move() {
-                    const targets = ids()
+                move(scope) {
+                    const targets = ids(scope)
                     if (!targets.length) return
                     NB.editWindow({
                         title: `${word} ${NB.count(targets.length)}${unit} 폴더 옮기기`, note: `있는 폴더: ${store.libFolders(kind).join(' · ')}. 없는 이름을 적으면 새 폴더가 생겨요.`,
@@ -212,27 +217,28 @@
             })
             find.addEventListener('input', () => { state.query = find.value; touch() })
             NB.bind(name, [
-                { on: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], caps: ['방향키'], label: '이동', run: (event, key) => {
-                    if (key === 'ArrowLeft' || key === 'ArrowRight') { if (typing() || state.view !== 'card') return false; return move(key === 'ArrowRight' ? 1 : -1) }
+                { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '이동', when: () => listing() && state.view === 'list', run: (event, key) => move(key === 'ArrowDown' ? 1 : -1) },
+                { on: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], caps: ['← → ↑ ↓'], label: '이동', when: () => listing() && state.view === 'card', run: (event, key) => {
+                    if (key === 'ArrowLeft' || key === 'ArrowRight') { if (typing()) return false; return move(key === 'ArrowRight' ? 1 : -1) }
                     move((key === 'ArrowDown' ? 1 : -1) * columns())
                 } },
-                { on: 'Enter', label: '편집으로', run: () => { if (typing()) { body.focus(); return touch() } edit() } },
-                { on: 'Space', label: '여러 개 고르기', run: () => { if (typing()) return false; state.pick.toggle(); touch() } },
-                { on: 'Ctrl+A', run: () => { if (typing()) return false; state.pick.all(shown(page).map(item => item.id)); touch() } },
-                { on: 'M', label: '폴더 옮기기', run: () => { if (typing()) return false; acts[page].move() } },
-                { on: 'Ctrl+D', label: '복제', run: () => acts[page].copy() },
-                { on: 'Delete', label: '삭제', run: () => { if (typing()) return false; acts[page].remove() } },
-                { on: 'F2', label: '이름 변경', run: () => { if (!current(page)) return; state.step = steps[0][0]; touch(); store.flush(); NB.go(editZone); editField('name')?.focus(); editField('name')?.select() } },
+                { on: 'Enter', label: '편집으로', when: listing, run: () => { if (typing()) { body.focus(); return touch() } edit() } },
+                { on: 'Space', label: '여러 개 고르기', when: listing, run: () => { if (typing()) return false; state.pick.toggle(); touch() } },
+                { on: 'Ctrl+A', when: listing, run: () => { if (typing()) return false; state.pick.all(shown(page).map(item => item.id)); touch() } },
+                { on: 'M', label: '폴더 옮기기', when: listing, run: () => { if (typing()) return false; acts[page].move() } },
+                { on: 'Ctrl+D', label: '복제', when: listing, run: () => acts[page].copy() },
+                { on: 'Delete', label: '삭제', when: listing, run: () => { if (typing()) return false; acts[page].remove() } },
+                { on: 'F2', label: '이름 변경', when: listing, run: () => { if (!current(page)) return; state.step = steps[0][0]; touch(); store.flush(); NB.go(editZone); editField('name')?.focus(); editField('name')?.select() } },
                 { on: '/', label: '찾기', run: () => { if (typing()) return false; find.focus(); find.select() } },
                 { on: 'V', run: () => { if (typing()) return false; acts[page].view() } },
                 { on: 'F1', run: () => acts[page].help() },
                 { on: 'Ctrl+I', run: () => { acts[page].import() } },
                 { on: 'Ctrl+E', run: () => acts[page].export() },
-                { on: 'Escape', run: () => {
+                { on: 'Escape', caps: ['Esc'], label: '폴더로', run: () => {
                     if (state.query) return acts[page].findClear()
                     if (state.help && !empty()) return acts[page].help()
                     if (state.pick.picked.size) { state.pick.picked.clear(); return touch() }
-                    return false
+                    NB.go(zoneOf(page, 'folders'))
                 } },
             ])
             NB.bind([name, editZone], [{ on: 'Alt+N', run: () => acts[page].add() }])
@@ -280,7 +286,7 @@
             })[key]()
             const bodies = {
                 prompt: now => `${F.text('name', '이름')}
-                    <div class="field"><span>폴더</span><button type="button" tabindex="0" data-tab data-do="lib-move" data-arg="${page}">${icon('folder')}${esc(folderOf(now))}</button></div>
+                    <div class="field"><span>폴더</span><button type="button" tabindex="0" data-tab data-do="lib-move" data-arg="${page}:one">${icon('folder')}${esc(folderOf(now))}</button></div>
                     ${F.area('prompt', '프롬프트', { primary: true, placeholder: kind === 'preset' ? '씬에 연결하면 글로벌 베이스 뒤, 씬 프롬프트 앞에 붙어요' : '외모와 의상처럼 이 캐릭터를 늘 따라다니는 프롬프트' })}`,
                 uc: () => F.area('uc', 'UC', { primary: true, placeholder: `이 ${word}${kind === 'preset' ? '을' : '를'} 쓸 때만 더할 UC` }),
                 refs: now => `${F.choice('precise', 'Precise Reference', [['off', '끄기'], ['on', '켜기']])}
@@ -290,7 +296,7 @@
                     ${F.choice('refType', '참조 타입', REF_TYPES)}
                     <div class="pair">${F.number('preciseStrength', '강도', { min: 0, max: 1, inc: 0.05 })}${F.number('fidelity', '충실도', { min: 0, max: 1, inc: 0.05 })}</div>`,
                 test: now => `<p class="note">글로벌 베이스와 이 캐릭터의 프롬프트·레퍼런스만으로 한 장 뽑아 모습을 확인해요. 마음에 드는 장을 누르면 카드에 보이는 대표 이미지가 돼요.</p>
-                    <button type="button" tabindex="0" data-tab data-primary class="primary" data-do="lib-test" data-arg="${page}" ${state.testing ? 'disabled' : ''}>${state.testing ? '뽑는 중…' : '시험 생성'}<kbd>Enter</kbd></button>
+                    <button type="button" tabindex="0" data-tab data-primary class="primary" data-do="lib-test" data-arg="${page}" ${state.testing ? 'aria-disabled="true"' : ''}>${state.testing ? '뽑는 중…' : '시험 생성'}<kbd>Enter</kbd></button>
                     ${tests().length ? `<div class="test-shots">${tests().map(result => `<button type="button" tabindex="0" data-tab data-do="lib-cover" data-arg="${page}:${result.id}" ${now.cover === result.image ? 'data-current' : ''} aria-label="대표 이미지로 지정"><img src="${result.image}" alt=""></button>`).join('')}</div>` : ''}`,
                 used: now => {
                     const scenes = store.usedBy(kind, now.id)
@@ -308,7 +314,13 @@
                     el.innerHTML = `<div class="zone-head"><b>편집</b>${NB.zoneKey(name)}${NB.floatClose(listZone)}</div><p class="side-none">${word}${kind === 'preset' ? '을' : '를'} 고르면<br>여기에서 고쳐요</p>`
                     return
                 }
-                const signature = [now.id, state.step, (now.refImages ?? []).map(shot => shot.id).join(), tests().length, now.cover ? 1 : 0, Boolean(state.testing), folderOf(now), store.usedBy(kind, now.id).map(entry => entry.id + entry.name).join()].join('|')
+                // 칸을 새로 만들어야 하는 것은 지금 펼친 단계의 구성이 바뀔 때뿐이다(다른 단계의 변화로 적던 글이 지워지지 않게).
+                const shape = {
+                    prompt: () => folderOf(now), uc: () => '', refs: () => (now.refImages ?? []).map(shot => shot.id).join(),
+                    test: () => [tests().length, tests().findIndex(result => result.image === now.cover), Boolean(state.testing)].join(),
+                    used: () => store.usedBy(kind, now.id).map(entry => entry.id + entry.name).join(),
+                }
+                const signature = [now.id, state.step, shape[state.step]()].join('|')
                 if (signature !== built) {
                     const inside = el.contains(document.activeElement) && document.activeElement !== el
                     const held = document.activeElement?.dataset?.f ?? document.activeElement?.dataset?.do
@@ -318,8 +330,8 @@
                         <div class="lib-steps">${steps.map(([key, title], index) => `<section data-step="${key}" ${key === state.step ? 'data-current' : ''}>
                             <button type="button" class="line" tabindex="-1" data-do="lib-step" data-arg="${page}:${key}"><i>${index + 1}</i><b>${title}</b><span data-summary="${key}"></span></button>
                             ${key === state.step ? `<div data-body>${bodies[key](now)}</div>` : ''}</section>`).join('')}</div>
-                        <div class="acts lib-acts"><button type="button" tabindex="-1" class="act" data-do="lib-copy" data-arg="${page}" data-keep-focus>복제<kbd data-zone-only="${listZone}">Ctrl+D</kbd></button>
-                            <button type="button" tabindex="-1" class="act danger" data-do="lib-remove" data-arg="${page}" data-keep-focus>삭제<kbd data-zone-only="${listZone}">Delete</kbd></button></div>`
+                        <div class="side-foot"><div class="acts"><button type="button" tabindex="-1" class="act" data-do="lib-copy" data-arg="${page}:one" data-keep-focus>복제<kbd data-zone-only="${listZone}">Ctrl+D</kbd></button>
+                            <button type="button" tabindex="-1" class="act danger" data-do="lib-remove" data-arg="${page}:one" data-keep-focus>삭제<kbd data-zone-only="${listZone}">Delete</kbd></button></div></div>`
                     // 새로 만든 칸에 값을 먼저 적은 뒤(포커스가 있는 칸은 다시 적지 않으므로), 잃은 포커스를 같은 칸(없으면 단계의 첫 칸)으로 돌려놓는다.
                     form.paint()
                     if (inside) ($(`[data-f="${held}"], [data-do="${held}"][data-tab]`, el) ?? stepFields()[0] ?? el).focus()

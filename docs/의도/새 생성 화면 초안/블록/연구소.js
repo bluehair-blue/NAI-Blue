@@ -39,6 +39,10 @@
     const ranked = () => [...db().combos].sort((a, b) => b.elo - a.elo)
     const listed = () => ranked().filter(entry => db().filter === 'all' || (db().filter === 'favorite' ? entry.favorite : entry.fresh))
     const unsampled = () => db().combos.filter(entry => !entry.sampled)
+    /** The combinations the next generation is bred from: the best ranked ones that have been compared. */
+    const parents = () => ranked().filter(entry => entry.sampled && battles(entry)).slice(0, Math.max(2, db().evo.parents))
+    /** True while the how-to covers the step (asked for with F1, or shown because there is nothing to work on yet). */
+    const guiding = () => state.help || (!db().combos.length && !['artists', 'combos'].includes(db().step))
     const pickRandom = list => list[Math.floor(Math.random() * list.length)]
     const between = (min, max) => min + Math.random() * (max - min)
     const add = (tags, more = {}) => {
@@ -106,18 +110,18 @@
     /** Breeds the top combinations: each child takes artists from two parents, then weights drift and an artist may be swapped. */
     const evolve = () => {
         const lab = db()
-        const parents = ranked().filter(entry => entry.sampled && battles(entry)).slice(0, Math.max(2, lab.evo.parents))
-        if (parents.length < 2) { NB.toast('겨뤄 본 조합이 둘 이상 있어야 키울 수 있어요'); return }
+        const pool = parents()
+        if (pool.length < 2) { NB.toast('겨뤄 본 조합이 둘 이상 있어야 키울 수 있어요'); return }
         lab.generation++
         const rate = lab.evo.mutation / 100
         for (let made = 0; made < lab.evo.children; made++) {
-            const [first, second] = [...parents].sort(() => Math.random() - 0.5)
+            const [first, second] = [...pool].sort(() => Math.random() - 0.5)
             const mixed = new Map([...first.tags.filter(() => Math.random() < 0.6), ...second.tags.filter(() => Math.random() < 0.6)])
             if (mixed.size < 2) for (const [name, weight] of [...first.tags, ...second.tags]) if (mixed.size < 2) mixed.set(name, weight)
             const tags = [...mixed].slice(0, 4).map(([name, weight]) => [Math.random() < rate ? pickRandom(lab.artists) ?? name : name, round(NB.clamp(weight + (Math.random() < rate ? between(-0.2, 0.2) : 0), 0.5, 1.5))])
             add([...new Map(tags)], { parents: [first.no, second.no] })
         }
-        lab.log.unshift({ gen: lab.generation, parents: parents.map(entry => entry.no), children: lab.evo.children })
+        lab.log.unshift({ gen: lab.generation, parents: pool.map(entry => entry.no), children: lab.evo.children })
         save()
         NB.toast(`${lab.generation}세대 조합 ${lab.evo.children}개를 만들었어요 · 견본을 뽑고 다시 겨뤄요`)
     }
@@ -131,11 +135,11 @@
     const remove = ids => {
         const gone = db().combos.filter(entry => ids.includes(entry.id) && !entry.locked)
         if (!gone.length) { NB.toast('잠근 조합은 지워지지 않아요'); return }
-        const before = [...db().combos]
-        db().combos = before.filter(entry => !gone.includes(entry))
+        db().combos = db().combos.filter(entry => !gone.includes(entry))
         state.duel = null
         save()
-        NB.toast(`조합 ${gone.length}개를 지웠어요`, () => { db().combos = before; save() })
+        // 되돌릴 때는 지운 것만 다시 넣는다(그사이 새로 만든 조합을 덮어쓰지 않게).
+        NB.toast(`조합 ${gone.length}개를 지웠어요`, () => { for (const entry of gone) if (!combo(entry.id)) db().combos.push(entry); save() })
     }
     const flip = key => { const entry = combo(); if (!entry) return; entry[key] = !entry[key]; save() }
     const toggleHelp = () => { state.help = !state.help; touch('legend') }
@@ -164,7 +168,8 @@
                 read: key => { const [group, name] = key.split('.'); return db()[group][name] },
                 write(key, value) { const [group, name] = key.split('.'); db()[group][name] = value; save() },
             })
-            NB.zone({ name: 'lab-main', title: '연구소', letter: 'Z', page: PAGE, home: true, el: () => el, focus() { store.flush(); body.focus(); touch() } })
+            // 안내 줄의 블록 이름은 제목과 같게 지금 단계의 이름을 쓴다.
+            NB.zone({ name: 'lab-main', get title() { return STEPS.find(([key]) => key === db().step)[1] }, letter: 'Z', page: PAGE, home: true, el: () => el, focus() { store.flush(); body.focus(); touch() } })
             NB.digitFree.push('lab-main', 'lab-menu')
             const GUIDE = [
                 ['작가 모으기', `<em>1 작가 모으기</em>에서 작가 태그를 붙여 넣거나 <em>이미지에서 뽑기</em>로 그림의 메타데이터에서 가져와요.`],
@@ -179,7 +184,7 @@
             const typing = () => document.activeElement?.matches('input, textarea')
             const item = (entry, rank) => `<div class="item lab-item" data-do="lab-pick" data-dbl="lab-detail" data-arg="${entry.id}" ${entry.id === db().comboId ? 'data-current' : ''}><i class="rank">${rank}</i><b>조합 ${entry.no}</b><small>${esc(short(entry))}</small>
                 <span class="meta">${entry.favorite ? '★ ' : ''}${entry.locked ? '잠금 · ' : ''}${entry.sampled ? '' : '견본 없음 · '}${entry.fresh ? '새 후보' : `${entry.elo} · ${entry.wins}승 ${entry.losses}패`}</span></div>`
-            const tile = entry => `<div class="tile" data-do="lab-pick" data-dbl="lab-detail" data-arg="${entry.id}" ${entry.id === db().comboId ? 'data-current' : ''} ${entry.favorite ? 'data-on' : ''}><div class="tile-shot">${entry.sampled ? `<img src="${image(entry)}" alt="">` : icon('noimage')}</div>
+            const tile = entry => `<div class="tile" data-do="lab-pick" data-dbl="lab-detail" data-arg="${entry.id}" ${entry.id === db().comboId ? 'data-current' : ''}><div class="tile-shot">${entry.sampled ? `<img src="${image(entry)}" alt="">` : icon('noimage')}</div>
                 <b>조합 ${entry.no}${entry.favorite ? ' ★' : ''}</b><small>${entry.fresh ? '새 후보' : `${entry.elo} · ${entry.wins}승 ${entry.losses}패`}</small></div>`
             const filterSwitch = () => `<span class="switch">${FILTERS.map(([key, text]) => `<button type="button" tabindex="-1" data-do="lab-filter" data-arg="${key}" data-keep-focus ${key === db().filter ? 'data-current' : ''}>${text}</button>`).join('')}${icon('swap')}<kbd data-zone-only="lab-main">F</kbd></span>`
             const button = (action, label, key, primary = false) => `<button type="button" tabindex="-1" class="${primary ? 'act strong' : 'act'}" data-do="${action}" data-keep-focus>${label}<kbd data-zone-only="lab-main">${key}</kbd></button>`
@@ -188,14 +193,14 @@
                 artists: {
                     meta: () => `${db().artists.length}명`,
                     right: () => button('lab-extract', '이미지에서 뽑기', 'Ctrl+O'),
-                    body: () => `<div class="lab-add"><input data-add placeholder="작가 태그를 적거나 붙여 넣기 (쉼표나 줄바꿈으로 여러 명)" spellcheck="false" aria-label="작가 추가"><span class="note">추가${NB.kbd('Enter')}</span></div>
+                    body: () => `<div class="lab-add"><input data-add data-tab placeholder="작가 태그를 적거나 붙여 넣기 (쉼표나 줄바꿈으로 여러 명)" spellcheck="false" aria-label="작가 추가"><span class="note">추가${NB.kbd('Enter')}</span></div>
                         <div class="items">${db().artists.map((name, index) => `<div class="item lab-item" data-do="lab-artist" data-arg="${index}" ${index === state.cursor.artists ? 'data-current' : ''}><i class="rank">${index + 1}</i><b>${esc(name)}</b><small></small><span class="meta">조합 ${db().combos.filter(entry => entry.tags.some(([tag]) => tag === name)).length}</span></div>`).join('') || '<p class="none lab-none">아직 작가가 없어요. 위 칸에 작가 태그를 적어 추가해요.</p>'}</div>`,
                 },
                 combos: {
                     meta: () => `${db().combos.length}개`,
                     right: () => button('lab-make', `랜덤으로 ${db().rules.count}개 만들기`, 'N', true),
-                    body: () => `<div class="lab-form">${F.number('rules.count', '한 번에 만들 수', { min: 1, max: 20, inc: 1, unit: '개' })}${F.number('rules.minArtists', '작가 수 최소', { min: 1, max: 6, inc: 1 })}${F.number('rules.maxArtists', '작가 수 최대', { min: 1, max: 6, inc: 1 })}
-                        ${F.number('rules.minWeight', '가중치 최소', { min: 0.5, max: 1.5, inc: 0.05 })}${F.number('rules.maxWeight', '가중치 최대', { min: 0.5, max: 1.5, inc: 0.05 })}</div>
+                    body: () => `<div class="lab-form">${F.number('rules.count', '한 번에 만들 수', { min: 1, max: 20, inc: 1, unit: '개' })}<span class="range">${F.number('rules.minArtists', '작가 수 최소', { min: 1, max: 6, inc: 1 })}${F.number('rules.maxArtists', '작가 수 최대', { min: 1, max: 6, inc: 1 })}</span>
+                        <span class="range">${F.number('rules.minWeight', '가중치 최소', { min: 0.5, max: 1.5, inc: 0.05 })}${F.number('rules.maxWeight', '가중치 최대', { min: 0.5, max: 1.5, inc: 0.05 })}</span></div>
                         <div class="items">${ranked().map((entry, index) => item(entry, index + 1)).join('') || '<p class="none lab-none">아직 조합이 없어요. 랜덤으로 만들기를 눌러 시작해요.</p>'}</div>`,
                 },
                 sample: {
@@ -212,7 +217,7 @@
                         const pair = duel()
                         if (!pair) return `<p class="none lab-none">견본이 있는 조합이 둘 이상이어야 겨룰 수 있어요. <em>2 조합 만들기</em>와 <em>3 견본 뽑기</em>를 먼저 해요.</p>`
                         return `<div class="duel">${pair.map((entry, side) => `<figure data-do="lab-vote" data-arg="${side ? 0 : 1}"><div class="duel-cell"><img src="${image(entry)}" alt=""></div><figcaption><b>조합 ${entry.no}</b><span>${esc(short(entry))}</span></figcaption></figure>`).join('')}</div>
-                            <div class="duel-votes">${[['1', '왼쪽이 낫다', '←'], ['0.5', '비슷함', '↑'], ['skip', '건너뛰기', '↓'], ['0', '오른쪽이 낫다', '→']].map(([value, label, key]) => `<button type="button" tabindex="-1" class="act" data-do="lab-vote" data-arg="${value}" data-keep-focus>${label}<kbd>${key}</kbd></button>`).join('')}</div>`
+                            <div class="duel-votes">${[['1', '왼쪽이 낫다', '←', 'left'], ['0.5', '비슷함', '↑', 'tie'], ['skip', '건너뛰기', '↓', 'skip'], ['0', '오른쪽이 낫다', '→', 'right']].map(([value, label, key, area]) => `<button type="button" tabindex="-1" class="act" style="grid-area:${area}" data-do="lab-vote" data-arg="${value}" data-keep-focus>${label}<kbd>${key}</kbd></button>`).join('')}</div>`
                     },
                 },
                 evolve: {
@@ -220,7 +225,7 @@
                     right: () => button('lab-evolve', '다음 세대 키우기', 'Enter', true),
                     body: () => `<div class="lab-form">${F.number('evo.parents', '부모 후보 수', { min: 2, max: 12, inc: 1, unit: '개' })}${F.number('evo.children', '만들 자식 수', { min: 1, max: 20, inc: 1, unit: '개' })}${F.number('evo.mutation', '변이율', { min: 0, max: 100, inc: 5, unit: '%' })}</div>
                         <p class="note">순위가 높은 조합 ${db().evo.parents}개를 부모로 삼아 둘씩 섞고, 변이율만큼 가중치를 흔들거나 작가를 바꿔 새 조합을 만들어요. 잠근 조합은 그대로 남아요.</p>
-                        <div class="sect"><h3>부모가 될 조합</h3><div class="items">${ranked().filter(entry => entry.sampled && battles(entry)).slice(0, db().evo.parents).map((entry, index) => item(entry, index + 1)).join('') || '<p class="none lab-none">겨뤄 본 조합이 아직 없어요</p>'}</div></div>
+                        <div class="sect"><h3>부모가 될 조합</h3><div class="items">${parents().map((entry, index) => item(entry, index + 1)).join('') || '<p class="none lab-none">겨뤄 본 조합이 아직 없어요</p>'}</div></div>
                         <div class="sect"><h3>지난 세대</h3>${db().log.length ? `<dl class="kv">${db().log.map(entry => `<dt>${entry.gen}세대</dt><dd>부모 조합 ${entry.parents.join(' · ')} → 자식 ${entry.children}개</dd>`).join('')}</dl>` : '<p class="none">아직 키운 적이 없어요</p>'}</div>`,
                 },
                 pick: {
@@ -246,13 +251,15 @@
             const draw = () => {
                 if (store.session.page !== PAGE) return
                 const lab = db()
-                if (!combo()) lab.comboId = ranked()[0]?.id ?? ''
-                const guide = state.help || (!lab.combos.length && !['artists', 'combos'].includes(lab.step))
+                // 고른 조합은 지금 단계의 목록에 보이는 것이어야 한다(걸러 보기나 부모 수가 바뀌면 보이는 첫 조합으로 옮긴다).
+                const seen = visible()
+                if (!seen.some(entry => entry.id === lab.comboId)) lab.comboId = seen[0]?.id ?? (['pick', 'evolve'].includes(lab.step) ? '' : ranked()[0]?.id ?? '')
+                const guide = guiding()
                 const view = VIEWS[lab.step]
                 $('[data-title]', el).textContent = STEPS.find(([key]) => key === lab.step)[1]
                 $('[data-help]', el).innerHTML = NB.helpButton('lab-help', guide, 'lab-main')
                 $('[data-meta]', el).textContent = view.meta()
-                $('[data-right]', el).innerHTML = NB.openers(['lab-menu', '메뉴'], ['lab-detail', '조합 상세']) + (guide ? '' : view.right())
+                $('[data-right]', el).innerHTML = NB.openers(['lab-menu', '연구소'], ['lab-detail', '조합 상세']) + (guide ? '' : view.right())
                 // 값 칸에 적는 중이면 본문을 다시 만들지 않는다(적던 칸과 커서가 사라지지 않게).
                 if (!(typing() && body.contains(document.activeElement)) || body.dataset.step !== lab.step) {
                     if (body.dataset.step !== lab.step) queueMicrotask(() => { body.scrollTop = 0 })
@@ -264,8 +271,10 @@
                 if (document.activeElement === body) $('.item[data-current], .tile[data-current]', body)?.scrollIntoView({ block: 'nearest' })
             }
             const columns = () => Math.max(1, getComputedStyle($('.tiles', body) ?? body).gridTemplateColumns.split(' ').length)
+            /** The combinations the current step lists, in the order shown. */
+            const visible = () => db().step === 'pick' ? listed() : db().step === 'evolve' ? parents() : db().step === 'sample' ? db().combos : ranked()
             const moveCombo = by => {
-                const list = (db().step === 'pick' ? listed() : db().step === 'sample' ? db().combos : ranked()).map(entry => entry.id)
+                const list = visible().map(entry => entry.id)
                 db().comboId = list[NB.clamp(list.indexOf(db().comboId) + by, 0, list.length - 1)] ?? ''
                 touch()
             }
@@ -280,17 +289,19 @@
                 const { battles: least, elo } = db().clean
                 remove(db().combos.filter(entry => battles(entry) >= least && entry.elo < elo && !entry.favorite).map(entry => entry.id))
             }
-            const stepIs = (...keys) => () => !state.help && keys.includes(db().step)
-            NB.on('lab-help', toggleHelp)
+            const stepIs = (...keys) => () => !guiding() && keys.includes(db().step)
+            // 값 칸에 적는 동안에는 본문을 다시 그리지 않으므로, 버튼이나 F1로 하는 일은 먼저 칸에서 나온 뒤에 한다(결과가 바로 보이게).
+            const settled = run => (...args) => { if (typing() && body.contains(document.activeElement)) body.focus(); return run(...args) }
+            NB.on('lab-help', settled(toggleHelp))
             NB.on('lab-pick', id => { db().comboId = id; touch() })
             NB.on('lab-detail', id => { db().comboId = id; touch(); NB.go('lab-detail') })
             NB.on('lab-artist', index => { state.cursor.artists = +index; touch() })
-            NB.on('lab-filter', key => { db().filter = key; save() })
-            NB.on('lab-make', makeRandom)
-            NB.on('lab-sample', sampleAll)
-            NB.on('lab-evolve', evolve)
-            NB.on('lab-clean', clean)
-            NB.on('lab-preset', toPreset)
+            NB.on('lab-filter', settled(key => { db().filter = key; save() }))
+            NB.on('lab-make', settled(makeRandom))
+            NB.on('lab-sample', settled(sampleAll))
+            NB.on('lab-evolve', settled(evolve))
+            NB.on('lab-clean', settled(clean))
+            NB.on('lab-preset', settled(toPreset))
             NB.on('lab-vote', value => vote(value === 'skip' ? null : Number(value)))
             NB.on('lab-extract', async () => {
                 const picture = await NB.backend.pickImage()
@@ -304,29 +315,39 @@
                 addArtists(event.target.value)
                 // 적던 칸이 있으면 본문을 다시 그리지 않으므로, 목록에 반영되도록 다시 그리게 한 뒤 칸으로 돌아온다.
                 body.dataset.step = ''
+                touch()
                 store.flush()
                 $('[data-add]', body)?.focus()
             })
             NB.bind('lab-main', [
                 { on: ['Tab', 'Shift+Tab'], caps: ['Tab', 'Shift+Tab'], label: '목록 ↔ 값 칸', when: () => !state.help && form.fields().length > 1, run: (event, key) => {
-                    const list = [...new Set([...form.fields(), ...$$('[data-add]', body)])]
+                    const list = form.fields()
                     list[(list.indexOf(document.activeElement) + (key === 'Tab' ? 1 : -1) + list.length) % list.length]?.focus()
                 } },
+                // 숫자 칸의 ↑ ↓는 어느 단계에서나 값을 조절한다.
+                { on: ['ArrowUp', 'ArrowDown'], run: (event, key) => { const field = document.activeElement?.matches('[data-num]') ? document.activeElement : null; if (!field) return false; form.nudge(field, key === 'ArrowUp' ? 1 : -1) } },
                 { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '이동', when: stepIs('artists', 'combos', 'evolve', 'sample', 'pick'), run: (event, key) => {
-                    const field = document.activeElement?.matches('[data-num]') ? document.activeElement : null
                     const by = key === 'ArrowDown' ? 1 : -1
-                    if (field) return form.nudge(field, -by)
                     if (typing()) return false
                     if (db().step === 'artists') { state.cursor.artists = NB.clamp(state.cursor.artists + by, 0, Math.max(0, db().artists.length - 1)); return touch() }
                     moveCombo(by * (['sample', 'pick'].includes(db().step) ? columns() : 1))
                 } },
                 { on: ['ArrowLeft', 'ArrowRight'], run: (event, key) => { if (typing() || state.help || !['sample', 'pick'].includes(db().step)) return false; moveCombo(key === 'ArrowRight' ? 1 : -1) } },
+                // 안내 줄의 순서는 본문의 버튼 순서(왼쪽 · 비슷함 · 건너뛰기 · 오른쪽)와 같다.
                 { on: 'ArrowLeft', caps: ['←'], label: '왼쪽이 낫다', when: stepIs('duel'), run: () => vote(1) },
-                { on: 'ArrowRight', caps: ['→'], label: '오른쪽이 낫다', when: stepIs('duel'), run: () => vote(0) },
                 { on: 'ArrowUp', caps: ['↑'], label: '비슷함', when: stepIs('duel'), run: () => vote(0.5) },
                 { on: 'ArrowDown', caps: ['↓'], label: '건너뛰기', when: stepIs('duel'), run: () => vote(null) },
+                { on: 'ArrowRight', caps: ['→'], label: '오른쪽이 낫다', when: stepIs('duel'), run: () => vote(0) },
                 { on: 'N', label: '작가 추가', when: stepIs('artists'), run: () => { if (typing()) return false; $('[data-add]', body)?.focus() } },
-                { on: 'Delete', label: '빼기', when: stepIs('artists'), run: () => { if (typing()) return false; const [gone] = db().artists.splice(state.cursor.artists, 1); if (gone) { save(); NB.toast(`${gone}을(를) 뺐어요`, () => { db().artists.splice(state.cursor.artists, 0, gone); save() }) } } },
+                { on: 'Delete', label: '빼기', when: stepIs('artists'), run: () => {
+                    if (typing()) return false
+                    const at = state.cursor.artists
+                    const [gone] = db().artists.splice(at, 1)
+                    if (!gone) return
+                    state.cursor.artists = NB.clamp(at, 0, Math.max(0, db().artists.length - 1))
+                    save()
+                    NB.toast(`${gone}을(를) 뺐어요`, () => { if (!db().artists.includes(gone)) { db().artists.splice(Math.min(at, db().artists.length), 0, gone); save() } })
+                } },
                 { on: 'Ctrl+O', when: stepIs('artists'), run: () => { $('[data-do="lab-extract"]', el)?.click() } },
                 { on: 'N', when: stepIs('combos'), run: () => { if (typing()) return false; makeRandom() } },
                 { on: 'Space', caps: ['Space'], label: '즐겨찾기', when: stepIs('combos', 'pick', 'sample'), run: () => { if (typing()) return false; flip('favorite') } },
@@ -339,8 +360,8 @@
                 { on: 'Enter', when: stepIs('sample'), run: () => { if (typing()) { body.focus(); return } sampleAll() } },
                 { on: 'Enter', when: stepIs('evolve'), run: () => { if (typing()) { body.focus(); return } evolve() } },
                 { on: 'Enter', when: stepIs('stats'), run: () => { if (typing()) { body.focus(); return } clean() } },
-                { on: 'F1', run: toggleHelp },
-                { on: 'Escape', run: () => { if (typing()) { body.focus(); return } if (state.help) return toggleHelp(); return false } },
+                { on: 'F1', run: settled(toggleHelp) },
+                { on: 'Escape', caps: ['Esc'], label: '메뉴로', run: () => { if (typing()) { body.focus(); return } if (state.help) return toggleHelp(); NB.go('lab-menu') } },
             ])
             store.watch(['lab', 'zone', 'page'], draw)
         },
@@ -376,7 +397,7 @@
                         ${entry.sampled ? `<div class="lab-shot"><img src="${image(entry)}" alt=""></div>` : '<p class="note">아직 견본이 없어요. 3 견본 뽑기에서 뽑으면 여기에 보여요.</p>'}
                         <div class="sect"><h3>작가와 가중치</h3>${entry.tags.map(([name], index) => F.number(`w.${index}`, esc(name), { min: 0.5, max: 1.5, inc: 0.05 })).join('')}</div>
                         <div class="sect">${F.area('note', '메모', { rows: 2, placeholder: '이 조합의 인상을 적어 둬요' })}<div class="pair">${F.choice('favorite', '즐겨찾기', [['off', '빼기'], ['on', '담기']])}${F.choice('locked', '잠금', [['off', '풀기'], ['on', '잠그기']])}</div></div>
-                        <div class="acts"><button type="button" tabindex="0" data-tab class="act strong" data-do="lab-preset">프리셋으로 저장<kbd>Ctrl+S</kbd></button><button type="button" tabindex="0" data-tab class="act" data-do="lab-copy">태그 복사</button><button type="button" tabindex="0" data-tab class="act danger" data-do="lab-drop">지우기</button></div>`
+                        <div class="side-foot"><div class="acts"><button type="button" tabindex="0" data-tab class="act strong" data-do="lab-preset">프리셋으로 저장<kbd>Ctrl+S</kbd></button><button type="button" tabindex="0" data-tab class="act" data-do="lab-copy">태그 복사</button><button type="button" tabindex="0" data-tab class="act danger" data-do="lab-drop">지우기</button></div></div>`
                     form.paint()
                     if (inside) ($(`[data-f="${held}"]`, el) ?? form.fields()[0] ?? el).focus()
                 }

@@ -34,7 +34,7 @@
                 name: 'set-menu', page: PAGE, title: '섹션', home: 'set-main', homeLabel: '본문으로', topics: ['settings'],
                 rows: () => SECTIONS.map(([id, label]) => ({ id, label, meta: id === 'account' ? `토큰 ${db().tokens.length}` : '' })),
                 current: () => db().section,
-                choose: id => { db().section = id; state.find = ''; save() },
+                choose: id => { db().section = id; state.find = ''; NB.store.changed('settings', 'legend') },
             })
             NB.digitFree.push('set-menu')
             // 저장된 화면 설정은 설정 화면을 열지 않아도 적용돼 있어야 한다.
@@ -56,7 +56,7 @@
                     save()
                 },
             })
-            NB.zone({ name: 'set-main', title: '설정', letter: 'Z', page: PAGE, home: true, el: () => el, focus() { store.flush(); draw(); (form.fields()[0] ?? body).focus() }, rest() { body.focus() } })
+            NB.zone({ name: 'set-main', get title() { return SECTIONS.find(([id]) => id === db().section)[1] }, letter: 'Z', page: PAGE, home: true, el: () => el, focus() { store.flush(); draw(); (form.fields()[0] ?? body).focus() }, rest() { body.focus() } })
             el.innerHTML = `<div class="pg-head"><div class="zone-head"><b data-title></b>${NB.zoneKey('set-main')}</div><span class="meta" data-meta></span><span class="right">${NB.openers(['set-menu', '섹션'])}</span></div><div class="pg-body" tabindex="-1"></div>`
             const body = $('.pg-body', el)
             const tab = (action, label, more = '', arg = '') => `<button type="button" tabindex="0" data-tab class="act ${more}" data-do="${action}" data-arg="${arg}">${label}</button>`

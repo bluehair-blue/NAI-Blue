@@ -26,6 +26,8 @@
         { id: 'style', group: '떼어내기 · 읽기', name: '스타일 분석', cost: '외부', remote: true, note: '그림에서 작가·스타일 태그를 읽어요. 그림은 바뀌지 않아요.', fields: [] },
     ]
     const toolOf = id => TOOLS.find(tool => tool.id === id) ?? TOOLS[0]
+    /** Picks a tool; what the last tool left on the stage (tags it read, strokes painted for it) goes away. */
+    const choose = id => { db().tool = id; Object.assign(state, { tags: null, mask: null, painted: false }); save() }
     const VIEWS = [['side', '나란히'], ['after', '결과'], ['source', '원본']]
     // trail은 거쳐 온 단계({ id, label, name, src, width, height, from }), at은 지금 보는 단계, busy는 실행 중인 요청, mask는 칠한 자리(캔버스).
     const state = { trail: [], at: -1, view: 'side', busy: null, tags: null, help: false, mask: null, painted: false, recent: 0 }
@@ -38,7 +40,9 @@
 
     /** Starts over from one picture: it becomes the first step of the trail. */
     const open = picture => {
-        Object.assign(state, { trail: [{ id: NB.uid('step'), label: '원본', name: picture.name, src: picture.src, width: picture.width, height: picture.height, from: 0 }], at: 0, tags: null, mask: null, painted: false, help: false })
+        // 실행 중이던 요청은 버린다(끝난 뒤 새 그림의 단계에 끼어들지 않게).
+        state.busy?.cancel()
+        Object.assign(state, { busy: null, trail: [{ id: NB.uid('step'), label: '원본', name: picture.name, src: picture.src, width: picture.width, height: picture.height, from: 0 }], at: 0, tags: null, mask: null, painted: false, help: false })
         touch('legend')
     }
     const openFile = async () => { const picture = await NB.backend.pickImage(); if (!picture) return; open(picture); NB.go('tool-stage') }
@@ -58,6 +62,7 @@
         const request = state.busy = NB.backend.tool(picked.id, now(), { ...optionsOf(picked.id), mask: state.painted ? state.mask : null })
         touch()
         request.done.then(result => {
+            if (state.busy !== request) return
             if (result.tags) { state.tags = result.tags; return }
             state.trail.push({ id: NB.uid('step'), label: picked.name, name: state.trail[0].name, from, ...result })
             Object.assign(state, { at: state.trail.length - 1, tags: null, mask: null, painted: false })
@@ -70,15 +75,14 @@
     NB.blocks['tool-list'] = {
         mount(el) {
             NB.menuBlock(el, {
-                name: 'tool-list', page: PAGE, title: '도구', home: 'tool-stage', next: 'tool-options', homeLabel: '옵션으로', topics: ['tools', 'data'],
+                name: 'tool-list', page: PAGE, title: '도구', home: 'tool-stage', next: 'tool-options', homeLabel: '옵션으로', backLabel: '작업대로', topics: ['tools', 'data'],
                 rows: () => TOOLS.map(entry => ({ id: entry.id, label: entry.name, group: entry.group, meta: entry.cost ?? '' })),
                 current: () => db().tool,
-                choose: id => { db().tool = id; Object.assign(state, { tags: null, mask: null, painted: false }); save() },
+                choose,
                 keys: [{ on: ['Tab', 'Shift+Tab'], caps: ['Tab', 'Shift+Tab'], label: '다음·이전 묶음', run: (event, key) => {
                     const groups = [...new Set(TOOLS.map(entry => entry.group))]
                     const next = groups[(groups.indexOf(tool().group) + (key === 'Tab' ? 1 : -1) + groups.length) % groups.length]
-                    db().tool = TOOLS.find(entry => entry.group === next).id
-                    save()
+                    choose(TOOLS.find(entry => entry.group === next).id)
                 } }],
             })
             NB.digitFree.push('tool-list')
@@ -92,14 +96,14 @@
             NB.zone({ name: 'tool-stage', title: '작업대', letter: 'Z', page: PAGE, home: true, el: () => el, focus() { body.focus(); touch() } })
             NB.digitFree.push('tool-stage')
             const GUIDE = [
-                ['이미지 열기', `<em>열기</em>${NB.kbd('Ctrl+O')}로 파일을 고르거나 이 자리에 끌어다 놓아요. 아래의 최근 생성 이미지는 ${NB.kbd('←', '→')}로 고르고 ${NB.kbd('Enter')}로 열어요.`],
+                ['이미지 열기', `<em>열기</em>${NB.kbd('Ctrl+O')}로 파일을 고르거나 이 자리에 끌어다 놓아요. 위의 최근 생성 이미지는 ${NB.kbd('←', '→')}로 고르고 ${NB.kbd('Enter')}로 열어요.`],
                 ['도구 고르기', `왼쪽 <em>도구</em>${NB.kbd('Alt+A')}에서 ${NB.kbd('↑', '↓')}로 고르고 ${NB.kbd('Enter')}로 옵션에 들어가요. <em>Anlas</em>는 비용이 드는 도구, <em>외부</em>는 그림을 외부 서버로 보내는 도구예요.`],
                 ['옵션 정하고 실행', `오른쪽 <em>옵션</em>${NB.kbd('Alt+S')}에서 값을 정하고 <em>실행</em>${NB.kbd('Enter')}을 눌러요. Inpainting과 모자이크는 먼저 작업대의 그림에 붓으로 자리를 칠해요.`],
                 ['전후 비교', `작업대${NB.kbd('Alt+Z')}에서 ${NB.kbd('C')}로 <em>나란히 · 결과 · 원본</em>을 바꿔 가며 봐요.`],
                 ['저장하거나 이어 가기', `결과는 도구 폴더에 자동으로 저장돼요. 결과에 다른 도구를 이어 쓰거나, 아래 <em>거쳐 온 길</em>${NB.kbd('Alt+V')}에서 앞 단계로 돌아가 다른 도구를 써요.`],
             ]
             el.innerHTML = `<div class="pg-head"><div class="zone-head"><b>작업대</b>${NB.zoneKey('tool-stage')}<span data-help></span></div><b data-name></b><span class="meta" data-size></span>
-                    <span class="right">${NB.openers(['tool-list', '도구'], ['tool-options', '옵션'])}<span class="switch" data-views></span>
+                    <span class="right"><span data-openers></span><span class="switch" data-views></span>
                         <button type="button" tabindex="-1" class="act" data-do="tool-open" data-keep-focus>${icon('open')}열기<kbd>Ctrl+O</kbd></button>
                         <button type="button" tabindex="-1" class="act" data-do="tool-save" data-keep-focus>${icon('save')}저장<kbd>Ctrl+S</kbd></button></span></div>
                 <div class="pg-body stage" tabindex="-1"></div>`
@@ -109,6 +113,7 @@
                 if (store.session.page !== PAGE) return
                 const entry = now()
                 $('[data-help]', el).innerHTML = NB.helpButton('tool-help', state.help || !entry, 'tool-stage')
+                $('[data-openers]', el).innerHTML = NB.openers(['tool-list', '도구'], ['tool-options', '옵션'])
                 $('[data-name]', el).textContent = entry?.name ?? ''
                 $('[data-size]', el).textContent = entry ? `${entry.width}×${entry.height}` : ''
                 $('[data-views]', el).innerHTML = `${VIEWS.map(([key, text]) => `<button type="button" tabindex="-1" data-do="tool-view" data-arg="${key}" data-keep-focus ${key === state.view ? 'data-current' : ''}>${text}</button>`).join('')}${icon('swap')}<kbd data-zone-only="tool-stage">C</kbd>`
@@ -117,14 +122,16 @@
                 if (!entry || state.help) {
                     const list = recent()
                     state.recent = NB.clamp(state.recent, 0, Math.max(0, list.length - 1))
-                    body.innerHTML = NB.guide('스마트 툴 쓰는 순서', GUIDE) + (!entry && list.length ? `<div class="stage-recent"><h3>최근 생성 이미지</h3><div>${list.map((result, index) =>
-                        `<button type="button" tabindex="-1" data-do="tool-recent" data-arg="${index}" ${focused && index === state.recent ? 'data-cursor' : ''}><img src="${result.image}" alt="${esc(result.label)}"></button>`).join('')}</div></div>` : '')
+                    // 바로 열 수 있는 최근 생성 이미지를 안내보다 위에 둔다(안내가 길어도 화면 밖으로 밀리지 않게).
+                    body.innerHTML = (!entry && list.length ? `<div class="stage-recent"><h3>최근 생성 이미지</h3><div>${list.map((result, index) =>
+                        `<button type="button" tabindex="-1" data-do="tool-recent" data-arg="${index}" ${focused && index === state.recent ? 'data-cursor' : ''}><img src="${result.image}" alt="${esc(result.label)}"></button>`).join('')}</div></div>` : '') + NB.guide('스마트 툴 쓰는 순서', GUIDE)
                     return
                 }
                 const before = state.trail[entry.from] ?? entry
                 const paints = tool().paint
                 body.innerHTML = `<div class="stage-view" data-view="${state.view}">${
-                    state.view === 'side' ? shot(before, state.at ? `${before.label} (이전)` : '원본', false) + shot(entry, state.at ? entry.label : '원본', paints)
+                    // 아직 결과가 없으면 나란히 볼 것이 없으므로 원본 한 장만 보인다.
+                    state.view === 'side' && state.at ? shot(before, `${before.label} (이전)`, false) + shot(entry, entry.label, paints)
                     : state.view === 'after' ? shot(entry, entry.label, paints) : shot(state.trail[0], '원본', false)}</div>
                     ${state.busy ? `<p class="stage-busy">${esc(tool().name)} 실행 중…</p>` : paints && state.view !== 'source' ? `<p class="stage-busy">결과 그림에 포인터로 칠해요 · 붓 크기${NB.kbd('[', ']')} · 칠 지우기${NB.kbd('X')}</p>` : ''}`
                 // 칠한 자리는 다시 그려도 남도록 같은 캔버스를 그림 위에 다시 올린다.
@@ -149,7 +156,8 @@
                 state.painted = true
             }
             body.addEventListener('mousedown', event => { if (event.button === 0 && event.target === state.mask && !state.busy) { last = null; stroke(event) } })
-            window.addEventListener('mousemove', event => { if (last && event.buttons & 1) stroke(event) })
+            // 끄는 도중에 단계나 도구가 바뀌어 칠하던 캔버스가 사라졌으면 그만둔다.
+            window.addEventListener('mousemove', event => { if (!last || !(event.buttons & 1)) return; if (state.mask?.isConnected && !state.busy) stroke(event); else last = null })
             window.addEventListener('mouseup', () => { last = null })
             // 그림 파일을 끌어다 놓으면 그 그림으로 새로 시작한다.
             el.addEventListener('dragover', event => event.preventDefault())
@@ -168,17 +176,19 @@
             NB.bind('tool-stage', [
                 { on: ['ArrowLeft', 'ArrowRight'], caps: ['← →'], label: '앞·뒤 단계 보기', run: (event, key) => {
                     const by = key === 'ArrowRight' ? 1 : -1
+                    if (now() && state.help) return false
                     if (now()) return goTo(state.at + by)
                     state.recent = NB.clamp(state.recent + by, 0, Math.max(0, recent().length - 1))
                     touch()
                 } },
-                { on: 'Enter', caps: ['Enter'], label: '실행', when: () => Boolean(now()), run: run },
+                { on: 'Enter', caps: ['Enter'], label: '실행', when: () => Boolean(now()) && !state.help, run: run },
                 { on: 'Enter', caps: ['Enter'], label: '고른 이미지 열기', when: () => !now(), run: () => { const result = recent()[state.recent]; if (result) openResult(result); else openFile() } },
-                { on: 'C', label: '보기 전환', when: () => Boolean(now()), run: () => { state.view = VIEWS[(VIEWS.findIndex(([key]) => key === state.view) + 1) % VIEWS.length][0]; touch() } },
+                { on: 'C', label: '보기 전환', when: () => Boolean(now()) && !state.help, run: () => { state.view = VIEWS[(VIEWS.findIndex(([key]) => key === state.view) + 1) % VIEWS.length][0]; touch() } },
                 { on: '[', run: () => sizeBrush(-1) }, { on: ']', run: () => sizeBrush(1) },
                 { on: 'X', run: () => { if (!tool().paint) return false; clearMask() } },
                 { on: 'F1', run: toggleHelp },
                 { on: 'Escape', caps: ['Esc'], label: '안내 닫기', when: () => state.help && Boolean(now()), run: toggleHelp },
+                { on: 'Escape', caps: ['Esc'], label: '도구로', when: () => !(state.help && now()), run: () => { NB.go('tool-list') } },
             ])
             NB.bind(['tool-stage', 'tool-list', 'tool-options', 'tool-trail'], [{ on: 'Ctrl+O', run: () => { openFile() } }, { on: 'Ctrl+S', run: saveResult }])
             store.watch(['tools', 'results', 'zone', 'page'], draw)
@@ -217,10 +227,10 @@
                         <p class="note">${picked.note}</p>
                         ${picked.remote ? `<div class="sect">${F.choice('consent', '외부 전송 동의', [['off', '안 함'], ['on', '동의']])}<p class="note">Hugging Face의 외부 Space로 이 그림을 보내 처리해요. NovelAI 토큰은 보내지 않아요.</p></div>` : ''}
                         ${picked.fields.length ? `<div class="sect">${picked.fields.map(field).join('')}</div>` : ''}
-                        <div class="sect"><button type="button" tabindex="0" data-tab class="primary" data-do="tool-run" ${why ? 'aria-disabled="true"' : ''}>${state.busy ? '실행 중…' : '실행'}<kbd>Enter</kbd></button>
-                            ${why && !state.busy ? `<p class="note">${why}</p>` : picked.cost === 'Anlas' ? '<p class="note">Anlas가 들어요. 실제 비용은 실행 전에 NovelAI가 알려 줘요(초안은 계산하지 않아요).</p>' : ''}</div>
                         ${state.tags ? `<div class="sect"><h3>읽은 태그<span class="meta">${state.tags.length}개</span></h3><dl class="kv">${state.tags.map(([name, score]) => `<dt>${Math.round(score * 100)}%</dt><dd data-select>${esc(name)}</dd>`).join('')}</dl>
-                            <div class="acts"><button type="button" tabindex="0" data-tab class="act" data-do="tool-copy">태그 복사</button></div></div>` : ''}`
+                            <div class="acts"><button type="button" tabindex="0" data-tab class="act" data-do="tool-copy">태그 복사</button></div></div>` : ''}
+                        <div class="side-foot">${why && !state.busy ? `<p class="note">${why}</p>` : picked.cost === 'Anlas' ? '<p class="note">Anlas가 들어요. 실제 비용은 실행 전에 NovelAI가 알려 줘요(초안은 계산하지 않아요).</p>' : ''}
+                            <button type="button" tabindex="0" data-tab class="primary" data-do="tool-run" ${why ? 'aria-disabled="true"' : ''}>${state.busy ? '실행 중…' : '실행'}<kbd>Enter</kbd></button></div>`
                     // 새로 만든 칸에 값을 먼저 적은 뒤 포커스를 돌려놓는다(포커스가 있는 칸은 다시 적지 않으므로).
                     form.paint()
                     if (inside) ($(`[data-f="${held}"]`, el) ?? form.fields()[0] ?? el).focus()
@@ -252,6 +262,9 @@
             }
             const drop = () => {
                 if (state.at <= 0) { NB.toast('원본은 지울 수 없어요'); return }
+                // 실행 중이던 요청은 버린다(단계 번호가 바뀐 뒤에 결과가 엉뚱한 단계에 이어지지 않게).
+                state.busy?.cancel()
+                state.busy = null
                 const index = state.at
                 state.trail.splice(index, 1)
                 // 지운 단계에서 이어진 단계는 지운 단계의 앞 단계에 잇고, 뒤 단계들의 번호를 당긴다.

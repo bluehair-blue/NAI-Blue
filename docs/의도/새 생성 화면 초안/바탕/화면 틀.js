@@ -23,7 +23,7 @@
      * Enter goes on to `next` (the same block unless the work continues somewhere else).
      * `rows()` gives [{ id, label, sub, meta, group }]; a new `group` value starts a heading. `head()` adds buttons to the title row.
      */
-    NB.menuBlock = (el, { name, page, title, home, next = home, homeLabel, rows, current, choose, topics = [], head, keys = [] }) => {
+    NB.menuBlock = (el, { name, page, title, home, next = home, homeLabel, backLabel = homeLabel, rows, current, choose, topics = [], head, keys = [] }) => {
         const store = NB.store
         el.classList.add('pg-left')
         NB.zone({ name, title, letter: 'A', page, el: () => el, focus() { list.focus(); store.touch(name) }, leave: NB.floating(el, home) })
@@ -47,8 +47,9 @@
         menus[name] = id => { choose(id); store.touch(name) }
         NB.bind(name, [
             { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '고르기', run: (event, key) => step(key === 'ArrowDown' ? 1 : -1) },
-            { on: 'Enter', label: homeLabel, run: () => { NB.go(next) } },
-            { on: 'Escape', run: () => { NB.go(home) } },
+            // Enter와 Esc가 같은 블록으로 가면 한 줄로, 다르면(도구 → 옵션 / 작업대) 따로 안내한다.
+            ...(next === home ? [{ on: ['Enter', 'Escape'], caps: ['Enter', 'Esc'], label: homeLabel, run: () => { NB.go(home) } }]
+                : [{ on: 'Enter', label: homeLabel, run: () => { NB.go(next) } }, { on: 'Escape', caps: ['Esc'], label: backLabel, run: () => { NB.go(home) } }]),
             ...keys,
         ])
         store.watch([...topics, name, 'zone', 'page'], draw)
@@ -100,7 +101,7 @@
         const show = field => {
             const value = read(field.dataset.f)
             if (field.hasAttribute('data-choice')) for (const button of $$('button', field)) button.toggleAttribute('data-current', button.dataset.arg === String(value))
-            else if (field.hasAttribute('data-folder')) { field.innerHTML = `${icon('folder')}${esc(String(value ?? '').replaceAll('/', '\\') || '—')}`; field.title = String(value ?? '').replaceAll('/', '\\') }
+            else if (field.hasAttribute('data-folder')) { field.innerHTML = `${icon('folder')}${esc(String(value ?? '').replaceAll('/', '\\') || '폴더 고르기')}`; field.title = String(value ?? '').replaceAll('/', '\\'); field.toggleAttribute('data-empty', !value) }
             else {
                 if (field !== document.activeElement) field.value = field.hasAttribute('data-num') ? Number(value ?? 0).toFixed(decimals(field)) : value ?? ''
                 NB.fitText(field)
@@ -125,9 +126,12 @@
             },
         }
         forms.set(root, form)
+        // 안내 줄의 '선택'·'값 조절'은 그 키가 통하는 칸에 있을 때만 보인다.
+        root.addEventListener('focusin', () => NB.store.touch('legend'))
         root.addEventListener('input', event => {
             const field = event.target
-            if (field.dataset?.f) write(field.dataset.f, field.hasAttribute('data-num') ? Number(field.value) || 0 : field.value, true)
+            // 숫자 칸은 적는 중에도 허용 범위 안의 값만 넘긴다(칸의 글자는 포커스가 빠질 때 고쳐 적는다).
+            if (field.dataset?.f) write(field.dataset.f, field.hasAttribute('data-num') ? range(field, field.value) : field.value, true)
         })
         // 숫자 칸은 포커스가 빠질 때 허용 범위와 자릿수로 고쳐 다시 적는다.
         root.addEventListener('focusout', event => {
@@ -161,8 +165,8 @@
         }
         NB.bind(zone, [
             { on: ['Tab', 'Shift+Tab'], caps: ['Tab', 'Shift+Tab'], label: '다음·이전 칸', run: (event, key) => move(key === 'Tab' ? 1 : -1) },
-            { on: ['ArrowLeft', 'ArrowRight'], caps: ['← →'], label: '선택', run: (event, key) => { const group = active('[data-choice]'); if (!group) return false; form.turn(group, key === 'ArrowRight' ? 1 : -1) } },
-            { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '값 조절', run: (event, key) => { const field = active('[data-num]'); if (!field) return false; form.nudge(field, key === 'ArrowUp' ? 1 : -1) } },
+            { on: ['ArrowLeft', 'ArrowRight'], caps: ['← →'], label: '선택', when: () => Boolean(active('[data-choice]')), run: (event, key) => { const group = active('[data-choice]'); if (!group) return false; form.turn(group, key === 'ArrowRight' ? 1 : -1) } },
+            { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '값 조절', when: () => Boolean(active('[data-num]')), run: (event, key) => { const field = active('[data-num]'); if (!field) return false; form.nudge(field, key === 'ArrowUp' ? 1 : -1) } },
             { on: ['Enter', 'Space'], run: () => { const group = active('[data-choice]'); if (!group) return false; form.turn(group, 1) } },
             { on: 'Enter', caps: ['Enter'], label: enterLabel, run: () => { const field = active('input, textarea'); if (!field) return false; return enter ? enter(field, move) : move(1) } },
             { on: 'Escape', caps: ['Esc'], label: backLabel, run: () => { NB.go(back) } },
@@ -174,7 +178,8 @@
         const done = () => { NB.closeOverlay(); run() }
         const el = NB.openOverlay(`<div class="panel"><p class="panel-title">${esc(title)}</p><p class="panel-note">${esc(note)}</p>
             <p class="panel-foot"><span></span><button type="button" class="act" data-no>취소<kbd>Esc</kbd></button><button type="button" class="act" data-edit-save>${esc(label)}<kbd>Enter</kbd></button></p></div>`,
-        event => { if (event.key !== 'Enter') return; event.preventDefault(); done(); return true })
+        // 취소 버튼에 포커스를 두고 누른 Enter는 취소다.
+        event => { if (event.key !== 'Enter') return; event.preventDefault(); if (event.target.closest?.('[data-no]')) NB.closeOverlay(); else done(); return true })
         el.addEventListener('click', event => { if (event.target.closest('[data-edit-save]')) done(); else if (event.target.closest('[data-no]')) NB.closeOverlay() })
         el.focus()
     }

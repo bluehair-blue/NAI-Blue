@@ -1,7 +1,6 @@
 /* 자료 화면(프리셋 · 캐릭터)에만 쓰는 모양. 목록·카드·편집 칸의 공통 모양은 바탕/화면 틀.css, 단계 줄(.line)은 편집.css와 같은 것을 쓴다. */
 .lib-none { padding: 24px 12px; font-size: var(--text-body); }
 .lib-steps [data-step]:first-child .line { border-top: 0; }
-.lib-acts { margin-top: auto; padding-top: var(--gap-field); border-top: 1px solid oklch(var(--input) / .4); }
 /* 레퍼런스 이미지: 붙인 순서대로 작은 그림, 끝에 추가 버튼. 빼기 버튼은 그림에 올렸을 때만 보인다. */
 .ref-shots { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .ref-shot { position: relative; width: 64px; height: 80px; border-radius: var(--radius-control); overflow: hidden; background: oklch(var(--canvas)); }

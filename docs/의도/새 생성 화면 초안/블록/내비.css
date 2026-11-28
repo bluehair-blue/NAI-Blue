@@ -16,6 +16,10 @@
 .nav-queue .icon { font-size: 16px; }
 .q-act { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: var(--radius-control); background-color: oklch(var(--primary-foreground) / .16); }
 .q-act kbd { padding: 0; background: none; color: oklch(var(--primary-foreground)); }
+/* 화면 여덟 개가 한 줄에 다 보이도록, 폭이 모자라면 키 표기부터 숨기고 더 좁으면 로고도 숨긴다. */
+@media (max-width: 1360px) {
+  .nav-pages button kbd { display: none; }
+}
 @media (max-width: 900px) {
-  .nav-pages button kbd, .nav-brand { display: none; }
+  .nav-brand { display: none; }
 }

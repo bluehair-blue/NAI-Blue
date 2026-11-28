@@ -1,5 +1,4 @@
 /* 데이터 화면에만 쓰는 모양: 항목별 목록 줄, 번호 붙은 순서의 양식, 상세의 그림. 공통 모양은 바탕/화면 틀.css. */
-.data-item { grid-template-columns: 20px minmax(120px, 280px) minmax(0, 1fr) auto; }
 .data-none { padding: 24px 12px; font-size: var(--text-body); line-height: 1.8; }
 /* 순서가 있는 일(R2, 백업, 기기 연결)은 번호 붙은 섹션을 위에서 아래로 따른다. */
 .data-form { max-width: 820px; padding: 4px 12px 0; }
