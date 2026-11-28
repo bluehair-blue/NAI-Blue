@@ -97,6 +97,7 @@ window.NB = { blocks: {} }
         up: '<path d="M3.5 10 8 5.5 12.5 10"/>',
         down: '<path d="M3.5 6 8 10.5 12.5 6"/>',
         check: '<path d="M3 8.5l3.2 3.2L13 5"/>',
+        help: '<circle cx="8" cy="8" r="6"/><path d="M6.2 6.4a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.3M8 11.5v.1"/>',
         retry: '<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3"/>',
     }
     /** `label` makes the icon speak for itself to screen readers and on hover; without it the icon is decoration. */

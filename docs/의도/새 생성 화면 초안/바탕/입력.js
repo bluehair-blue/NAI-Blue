@@ -113,7 +113,8 @@
             return zone ? NB.go(zone.name, true) : false
         } })))
         NB.bind('*', [{ on: 'Ctrl+Z', when: () => Boolean(NB.toast.undo), run: NB.undoToast }])
-        NB.store.watch(['zone', 'sheet', 'history', 'page'], renderLegend)
+        // 블록 안의 사정으로 보일 키가 달라지면(when) 그 블록이 `legend`를 알린다.
+        NB.store.watch(['zone', 'sheet', 'history', 'page', 'legend'], renderLegend)
 
         document.addEventListener('keydown', event => {
             if (NB.overlayOpen()) return

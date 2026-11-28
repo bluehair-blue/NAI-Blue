@@ -37,8 +37,8 @@
                 <section class="set-group" data-group="picked">
                     <h3>고른 작업<span class="scope" data-picked-scope></span><kbd data-zone-only="runset">Alt+1</kbd></h3>
                     <p class="set-name" data-picked-name></p>
-                    <div class="set-row"><label class="set-number"><span>장수</span><input data-job="count" inputmode="numeric" spellcheck="false" aria-label="장수"></label>
-                        <span class="nudge"><button type="button" tabindex="-1" data-do="job-count" data-arg="-1" data-keep-focus>${icon('minus', '한 장 줄이기')}</button><button type="button" tabindex="-1" data-do="job-count" data-arg="1" data-keep-focus>${icon('plus', '한 장 늘리기')}</button></span></div>
+                    <div class="field"><span>장수</span><div class="set-row"><input class="set-num" data-job="count" inputmode="numeric" spellcheck="false" aria-label="장수">
+                        <span class="nudge"><button type="button" tabindex="-1" data-do="job-count" data-arg="-1" data-keep-focus>${icon('minus', '한 장 줄이기')}</button><button type="button" tabindex="-1" data-do="job-count" data-arg="1" data-keep-focus>${icon('plus', '한 장 늘리기')}</button></span></div></div>
                     <div class="field"><span>폴더</span><div class="set-folder"><button type="button" tabindex="0" data-do="job-folder" data-job="folder"></button>
                         <button type="button" tabindex="-1" class="icon-btn" data-do="job-folder-clear" data-keep-focus>${icon('close', '씬의 폴더로 되돌리기')}</button></div></div>
                     <label class="field"><span>이 작업에만 덧붙일 프롬프트<kbd data-zone-only="jobs">F2</kbd></span><textarea data-job="extra" rows="2" spellcheck="false" placeholder="씬과 캐릭터는 그대로 두고 이 칸에만 더한다"></textarea></label>

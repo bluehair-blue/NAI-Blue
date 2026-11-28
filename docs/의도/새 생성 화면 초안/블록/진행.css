@@ -19,6 +19,8 @@
 .mon-go[disabled] { opacity: .45; cursor: default; }
 /* 방금 나온 이미지: 새것이 왼쪽이다. 누르면 크게 보인다. */
 .mon-strip { display: flex; gap: 8px; align-items: center; min-height: 72px; overflow-x: auto; font-size: var(--text-label); }
+/* 빈 자리를 설명하는 글은 가운데에 두어, 그 글이 말하는 자리가 이 줄 전체임이 읽히게 한다. */
+.mon-strip > .none { margin: 0 auto; }
 .mon-shot { flex: none; height: 72px; border-radius: var(--radius-control); overflow: hidden; background-color: oklch(var(--background)); }
 .mon-shot img { display: block; height: 100%; }
 .mon-shot[data-bad] { opacity: .35; }

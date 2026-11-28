@@ -28,7 +28,7 @@
 /* 썸네일: '한 장'에서는 아래 한 줄(가로로 민다), '전부'에서는 격자. */
 .rec-list { flex: none; display: flex; gap: 10px; padding: 12px 24px 16px; overflow-x: auto; scrollbar-width: none; }
 .rec-list::-webkit-scrollbar { display: none; }
-.rec-list > .none { padding: 24px 0; font-size: var(--text-body); }
+.rec-list > .none { margin: 0 auto; padding: 24px 0; font-size: var(--text-body); text-align: center; }
 .shot { position: relative; flex: 0 0 64px; height: 80px; border-radius: var(--radius-control); overflow: hidden; opacity: .6; }
 .shot:hover { opacity: .85; }
 .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }

@@ -12,10 +12,10 @@
 .set-row > [data-delay] { display: flex; gap: 8px; align-items: center; }
 /* 숫자 칸: 이름 · 칸 · 단위가 한 줄이다. */
 .set-number { display: inline-flex; gap: 8px; align-items: center; font-size: var(--text-label); color: oklch(var(--muted-foreground)); white-space: nowrap; }
-.set-number input { width: 72px; height: 36px; padding: 0 8px; font: 500 var(--text-body)/1 var(--font-mono); text-align: right; }
+.set-number input, input.set-num { width: 72px; height: 36px; padding: 0 8px; font: 500 var(--text-body)/1 var(--font-mono); text-align: right; }
 .set-number i { font-style: normal; }
 .set-number[data-off] { opacity: .45; }
-[data-block="runset"] .nudge { display: inline-flex; gap: 4px; }
+[data-block="runset"] .nudge { position: static; display: inline-flex; gap: 4px; }
 [data-block="runset"] .nudge button { display: grid; place-items: center; width: 32px; height: 36px; border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); font-size: 14px; }
 [data-block="runset"] .switch[tabindex]:focus-visible { outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
 .set-folder { display: flex; gap: 10px; align-items: center; min-width: 0; }
@@ -23,9 +23,12 @@
 .set-folder > button:first-child .icon { margin-left: 8px; font-size: 16px; color: oklch(var(--muted-foreground)); }
 .set-summary { flex: 1 1 0; min-width: 0; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
 .set-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+/* 칸 이름은 그 아래 놓인 것들의 부제목이다: 칸 안의 글(오류 난 작업은 … 번, 최소 ~ 최대)과 갈리게 밝고 굵게 둔다. 묶음 이름(16px 700)보다는 한 급 아래다. */
+[data-block="runset"] .field > span { font-weight: 650; color: oklch(var(--foreground)); }
 [data-block="runset"] .field > span kbd { margin-left: 8px; }
 [data-block="runset"] textarea { font-size: var(--text-label); }
 /* 캐릭터 레퍼런스: 캐릭터마다 한 줄. */
 .set-ref { display: flex; flex-wrap: wrap; gap: 12px 12px; align-items: center; min-width: 0; }
 .set-ref b { flex: 1 1 96px; min-width: 0; font-size: var(--text-label); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [data-refs] { display: grid; gap: 16px; font-size: var(--text-label); }
+[data-refs] > .none { padding: 4px 0; text-align: center; }
