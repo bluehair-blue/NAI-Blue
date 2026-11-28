@@ -22,6 +22,8 @@
                     store.flush()
                     el.focus()
                 },
+                // 기록에 있을 때 Alt+S를 또 누르면 닫힌다.
+                leave: () => close(),
             })
             const option = (action, key, text) => `<button type="button" tabindex="-1" data-do="${action}" data-arg="${key}" data-keep-focus>${text}</button>`
             el.innerHTML = `
@@ -44,6 +46,7 @@
             const list = $('[data-rec-list]', el)
 
             const shots = () => store.sceneResults()
+            const one = () => state.view === 'one'
             const drawList = (items, index, key) => {
                 // 기록이 그대로면 썸네일을 다시 만들지 않고 표시만 옮긴다(넘길 때마다 이미지를 다시 싣지 않게).
                 const signature = items.map(item => `${item.id}${store.matchesEditor(item, key) ? '=' : ''}`).join()
@@ -76,6 +79,8 @@
                 // 값을 실은 뒤 무엇이든 바뀌면 되돌리기는 더 설 자리가 없다(상태.js가 지운다). 알림의 버튼도 거둔다.
                 if (!store.session.undo) NB.dropUndo()
                 el.toggleAttribute('data-open', state.open)
+                // 기록을 여는 버튼(시트 머리줄)이 "지금 열려 있다"로 보이게 한다.
+                document.body.toggleAttribute('data-history-open', state.open)
                 if (!state.open) return
                 const items = shots()
                 const index = store.session.shot
@@ -166,8 +171,10 @@
                 stage.addEventListener('pointercancel', end)
             })
 
-            NB.on('result-show', id => {
+            NB.on('result-show', (id, thumb) => {
                 if (byId(id) < 0) return
+                // 시트 머리줄에서 지금 크게 보고 있는 그 썸네일을 또 누르면 닫는다(누르면 열리는 것은 다시 누르면 닫힌다).
+                if (state.open && one() && byId(id) === store.session.shot && !el.contains(thumb)) return close()
                 store.showResult(byId(id))
                 store.setHistory({ view: 'one' })
                 NB.go('history')
@@ -175,11 +182,11 @@
             NB.on('result-load', load)
             NB.on('history-open', id => { store.selectScene(id); NB.go('history') })
             NB.on('history-close', close)
+            NB.on('history-toggle', () => { if (state.open) close(); else NB.go('history') })
             NB.on('history-view', view => store.setHistory({ view, actual: false }))
             NB.on('history-zoom', mode => zoom(mode === 'actual'))
             NB.on('history-seed', useSeed)
             NB.on('history-scene', delta => stepScene(+delta))
-            const one = () => state.view === 'one'
             NB.bind('history', [
                 { on: ['ArrowLeft', 'ArrowRight'], caps: ['← →'], label: '기록 넘기기', run: (event, key) => stepShot(key === 'ArrowRight' ? 1 : -1) },
                 { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '씬 넘기기', when: one, run: (event, key) => stepScene(key === 'ArrowDown' ? 1 : -1) },

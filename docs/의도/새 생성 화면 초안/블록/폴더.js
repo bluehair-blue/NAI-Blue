@@ -17,6 +17,8 @@
                     tree.focus()
                     redraw()
                 },
+                // 좁은 창에서 갤러리 위에 겹쳐 떠 있을 때 Alt+A를 또 누르면 닫힌다. 늘 보이는 넓은 창에서는 닫을 것이 없다.
+                leave: () => getComputedStyle(el).position === 'fixed' ? NB.go('gallery') : false,
             })
             el.innerHTML = `
                 <div class="zone-head"><b>폴더</b>${NB.zoneKey('folders')}

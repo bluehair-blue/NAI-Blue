@@ -65,9 +65,11 @@ window.NB = { blocks: {} }
         run()
     }
 
+    // 창을 띄운 키를 다시 누르면 닫힌다(F2, Alt+N). 키는 입력.js가 알려 준다. 포인터로는 창 밖을 누르면 닫히는데, 띄운 버튼이 그 자리에 있다.
     // 겹쳐 뜨는 창은 하나만 뜬다. 떠 있는 동안 블록의 키는 듣지 않는다(키.js가 NB.overlayOpen을 본다).
     let overlay = null
     NB.overlayOpen = () => Boolean(overlay)
+    NB.overlayOpener = key => { if (overlay && !overlay.opener) overlay.opener = key }
     NB.closeOverlay = () => {
         if (!overlay) return
         overlay.el.remove()
@@ -89,9 +91,11 @@ window.NB = { blocks: {} }
             event.stopPropagation()
             if (event.isComposing || event.keyCode === 229) return
             if (event.key === 'Escape') { NB.closeOverlay(); return }
-            onKey?.(event)
+            // onKey가 true를 돌려주면 그 키는 창이 썼다(같은 키라도 닫지 않는다).
+            if (onKey?.(event) === true) return
+            if (overlay?.opener && NB.keyName(event) === overlay.opener) { event.preventDefault(); NB.closeOverlay() }
         })
-        overlay = { el, back: document.activeElement, onClose }
+        overlay = { el, back: document.activeElement, onClose, opener: '' }
         document.body.append(el)
         return el
     }

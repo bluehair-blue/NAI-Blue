@@ -139,6 +139,8 @@
             NB.on('scene-open', (id, card, event) => {
                 if (event.ctrlKey || event.metaKey) return store.toggleQueue(id)
                 if (event.shiftKey) return queueRange(id)
+                // 시트에 열어 둔 씬의 카드를 다시 누르면 시트가 닫힌다. 두 번 누르기(열려는 버릇)의 둘째 누르기는 닫지 않는다.
+                if (id === store.db.sceneId && store.session.sheet.open && event.detail === 1) return NB.closeSheet()
                 store.selectScene(id)
                 NB.go('editor')
             })

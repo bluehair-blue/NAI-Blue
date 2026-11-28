@@ -19,6 +19,8 @@
                     el.focus()
                     redraw()
                 },
+                // 낮은 창에서는 조합이 편집을 대신해 뜬다. 그때 Alt+X를 또 누르면 편집으로 돌아간다. 둘 다 보이는 창에서는 닫을 것이 없다.
+                leave: () => $('[data-block="editor"]')?.offsetParent === null ? NB.go('editor') : false,
             })
             const lists = () => [store.presetList(), store.sceneList().map(item => item.scene), store.db.characters]
             // 커서는 이 블록만의 상태다. 바뀌면 자기 주제를 알려, 같은 순간의 다른 변경과 한 번에 그려지게 한다.

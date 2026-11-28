@@ -28,13 +28,13 @@
                 if (!open) return
                 const entry = store.scene()
                 const shots = store.sceneResults()
-                const historyKey = NB.zoneKey('history')
+                const historyKey = NB.zoneKey('history', false)
                 head.innerHTML = `<small>씬</small><b>${esc(entry.name)}</b>
                     <button type="button" tabindex="-1" class="icon-btn" data-do="scene-rename" data-keep-focus>${icon('pencil', '씬 이름 바꾸기')}</button>
                     <div class="history no-bar" data-wheel-x>${shots.map((item, index) =>
                         `<button type="button" tabindex="-1" data-do="result-show" data-dbl="result-load" data-arg="${item.id}" data-keep-focus title="누르면 크게 · 두 번 누르면 이 값으로 편집" ${index === store.session.shot ? 'data-current' : ''}><img src="${item.image}" alt=""></button>`).join('')}</div>
                     ${shots.length > 1 ? `<span class="history-keys"><kbd data-do="result-step" data-arg="-1" data-keep-focus>PgUp</kbd><kbd data-do="result-step" data-arg="1" data-keep-focus>PgDn</kbd></span>` : ''}
-                    ${shots.length && historyKey ? `<button type="button" tabindex="-1" class="act history-open" data-do="go" data-arg="history">${icon('expand')}기록 ${shots.length}${historyKey}</button>` : ''}
+                    ${shots.length && historyKey ? `<button type="button" tabindex="-1" class="act history-open" data-do="history-toggle">${icon('expand')}기록 ${shots.length}${historyKey}</button>` : ''}
                     <button type="button" tabindex="-1" class="icon-btn" data-do="sheet-close">${icon('close', '시트 닫기')}</button>`
                 $('.history [data-current]', head)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
                 links.innerHTML = `<span class="zone-head"><b>조합</b>${NB.zoneKey('board')}</span><span class="label">프리셋</span>${store.presetsOf(entry).map(preset => `<span class="chip">${esc(preset.name)}</span>`).join('') || '<span class="none">없음</span>'}

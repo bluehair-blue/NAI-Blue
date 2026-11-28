@@ -11,7 +11,8 @@
 
     /** `el()` is the element whose focus means "the user is in this block"; `focus()` moves there (opening what it must).
      *  `rest()` is a plain focus with no side effect: used when a click lands on an empty spot of the block, and, for the
-     *  one zone marked `home`, when focus has fallen out of every block. */
+     *  one zone marked `home`, when focus has fallen out of every block.
+     *  `leave()` is for a block that opens over something: going to it again while already in it closes it (return false when there is nothing to close). */
     NB.zone = def => zones.push(def)
     // 블록이 다른 블록 안에 있으면(조합은 시트 안) 가장 안쪽 블록이 이긴다.
     NB.zoneOf = el => {
@@ -19,14 +20,19 @@
         return inside.find(zone => inside.every(other => other.el().contains(zone.el())))?.name ?? ''
     }
     NB.currentZone = () => current
-    /** The key badge shown in a block's corner. Lit when the user is in that block; clicking it goes there. */
-    NB.zoneKey = name => {
+    /** The key badge shown in a block's corner. Lit when the user is in that block; clicking it goes there
+     *  (`press` false leaves the clicking to the button the badge sits in). */
+    NB.zoneKey = (name, press = true) => {
         const zone = zones.find(entry => entry.name === name)
-        return zone ? `<kbd class="zone-key" data-zone-key="${name}" data-do="go" data-arg="${name}" ${name === current ? 'data-current' : ''}>Alt+${zone.letter}</kbd>` : ''
+        return zone ? `<kbd class="zone-key" data-zone-key="${name}" ${press ? `data-do="go" data-arg="${name}"` : ''} ${name === current ? 'data-current' : ''}>Alt+${zone.letter}</kbd>` : ''
     }
-    NB.go = name => {
+    /** `again` is true when the user asked for it (the block's key, or a click on something that goes there): only then
+     *  does asking for the block one is already in close it. Code that just needs to be in a block never closes it. */
+    NB.go = (name, again = false) => {
         const zone = zones.find(entry => entry.name === name)
         if (!zone || NB.store.session.page !== 'images') return false
+        // 연 것을 다시 누르면 닫힌다: 이미 그 블록에 있는데 또 가라고 하면, 그 블록이 무언가를 덮고 떠 있는 것일 때 닫는다.
+        if (again && name === current && zone.leave && zone.leave() !== false) return true
         // 블록이 "지금 블록" 표시가 붙어야 화면에 나오는 창 크기가 있다(겹쳐 뜨는 폴더 트리). 보이지 않는 것은 포커스를 받지 못한다.
         document.body.dataset.zone = name
         zone.focus()
@@ -53,6 +59,7 @@
             : event.key
         return `${event.ctrlKey || event.metaKey ? 'Ctrl+' : ''}${event.altKey ? 'Alt+' : ''}${event.shiftKey ? 'Shift+' : ''}${key}`
     }
+    NB.keyName = keyName
     const matching = (zone, key) => bindings.filter(binding =>
         binding.zones.includes(zone) && (!binding.when || binding.when()) && binding.on.some(pattern => typeof pattern === 'string' ? pattern === key : pattern.test(key)))
 
@@ -84,11 +91,11 @@
     }
 
     NB.startInput = () => {
-        NB.on('go', name => NB.go(name))
+        NB.on('go', name => NB.go(name, true))
         NB.on('legend', index => { const binding = bindings[+index]; binding?.run({ shiftKey: false, preventDefault() {} }, binding.on[0]) })
         NB.on('toast-undo', NB.undoToast)
         // 블록마다 구석에 적힌 Alt+글자로 어디서든 그 블록에 간다.
-        NB.bind('*', zones.map(zone => ({ on: `Alt+${zone.letter}`, run: () => NB.go(zone.name) })))
+        NB.bind('*', zones.map(zone => ({ on: `Alt+${zone.letter}`, run: () => NB.go(zone.name, true) })))
         NB.bind('*', [{ on: 'Ctrl+Z', when: () => Boolean(NB.toast.undo), run: NB.undoToast }])
         NB.store.watch(['zone', 'sheet', 'history', 'page'], renderLegend)
 
@@ -101,6 +108,8 @@
             for (const binding of [...matching(current || 'page', key), ...matching('*', key)]) {
                 if (binding.run(event, key) === false) continue
                 event.preventDefault()
+                // 이 키로 창이 떴으면 같은 키로 닫을 수 있게 그 키를 창에 알려 둔다.
+                if (NB.overlayOpen()) NB.overlayOpener(key)
                 return
             }
         })
