@@ -56,6 +56,8 @@ window.NB = { blocks: {} }
         NB.toast.undo = undo ?? null
         NB.toast.timer = setTimeout(hideToast, undo ? 7000 : 2200)
     }
+    /** Takes the undo offer down when what it would undo no longer stands. */
+    NB.dropUndo = () => { if (NB.toast.undo) hideToast() }
     NB.undoToast = () => {
         const run = NB.toast.undo
         if (!run) return false

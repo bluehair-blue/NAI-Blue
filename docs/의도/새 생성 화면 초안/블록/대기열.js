@@ -29,7 +29,8 @@
                 el.innerHTML = !list.length ? '' : `<span class="zone-head"><b>대기열</b>${NB.zoneKey('tray')}</span><div class="tray-items no-bar" data-wheel-x>${list.map((item, index) => {
                     const on = focused && index === cursor
                     const count = item.state === 'wait' && !item.done ? `×${item.count}` : `${item.done}/${item.count}`
-                    return `<div class="tray-item" data-do="tray-pick" data-arg="${index}" data-state="${item.state}" ${on ? 'data-cursor' : ''}>
+                    // 누르는 순간 줄이 포커스를 받으면 고른 항목에 버튼이 끼어들어 항목들이 밀리고, 떼는 자리가 다른 항목이 된다. 포커스는 고른 뒤에 준다.
+                    return `<div class="tray-item" data-do="tray-pick" data-arg="${index}" data-keep-focus data-state="${item.state}" ${on ? 'data-cursor' : ''}>
                         ${on ? tool('tray-move', index, -1, 'left', '앞으로') : ''}<i>${index + 1}</i><b>${esc(item.name)}</b>
                         ${on ? tool('tray-count', index, -1, 'minus', '한 장 줄이기') : ''}<span>${count}</span>
                         ${on ? tool('tray-count', index, 1, 'plus', '한 장 늘리기') + tool('tray-move', index, 1, 'chevron', '뒤로') + tool('tray-remove', index, 0, 'close', '대기열에서 빼기') : ''}</div>`

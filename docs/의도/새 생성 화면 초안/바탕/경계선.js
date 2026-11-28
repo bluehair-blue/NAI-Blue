@@ -13,13 +13,19 @@
     NB.startSplits = () => {
         const store = NB.store
         const style = document.body.style
+        const apply = () => {
+            for (const name of Object.keys(SPLITS)) {
+                const value = store.db.layout[name]
+                if (value) style.setProperty(variable(name), `${value}px`); else style.removeProperty(variable(name))
+            }
+        }
         for (const el of NB.$$('[data-split]')) {
             const name = el.dataset.split
             const spec = SPLITS[name]
             const block = spec && NB.$(spec.of)
             if (!block) continue
             el.addEventListener('pointerdown', event => {
-                if (event.button !== 0) return
+                if (event.button !== 0 || !event.isPrimary || 'dragging' in el.dataset) return
                 // 누른 것만으로는 포커스도 글자 선택도 움직이지 않는다.
                 event.preventDefault()
                 el.setPointerCapture(event.pointerId)
@@ -31,13 +37,15 @@
                     style.setProperty(variable(name), `${Math.max(0, Math.round(size))}px`)
                     moved = true
                 }
-                const end = () => {
+                const end = pointer => {
                     el.removeEventListener('pointermove', move)
                     el.removeEventListener('pointerup', end)
                     el.removeEventListener('pointercancel', end)
                     delete el.dataset.dragging
                     // 창에 맞게 잘린 뒤의 실제 크기를 남긴다(범위를 넘겨 끈 값이 남지 않게).
-                    if (moved) store.setLayout(name, spec.from === 'top' ? block.offsetHeight : block.offsetWidth)
+                    // 끌기가 취소됐거나 그사이 블록이 닫혀 크기를 잴 수 없으면 끌기 전 값으로 돌린다.
+                    const size = spec.from === 'top' ? block.offsetHeight : block.offsetWidth
+                    if (moved && size > 0 && pointer.type === 'pointerup') store.setLayout(name, size); else apply()
                 }
                 el.addEventListener('pointermove', move)
                 el.addEventListener('pointerup', end)
@@ -45,11 +53,6 @@
             })
             el.addEventListener('dblclick', () => store.setLayout(name, null))
         }
-        store.watch(['layout'], () => {
-            for (const name of Object.keys(SPLITS)) {
-                const value = store.db.layout[name]
-                if (value) style.setProperty(variable(name), `${value}px`); else style.removeProperty(variable(name))
-            }
-        })
+        store.watch(['layout'], apply)
     }
 })(window.NB)

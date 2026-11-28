@@ -60,9 +60,10 @@
     }
     const save = () => { if (!saveTimer) saveTimer = setTimeout(saveNow, 250) }
     /** A change to what the screen shows from `db`: written back shortly after, and the listed topics are redrawn. */
-    const changed = (...topics) => { save(); touch('data', ...topics) }
+    // 기록에서 값을 실은 것의 되돌리기(session.undo)는 그 뒤에 무엇이든 바꾸면 사라진다: 되돌리면서 그 뒤의 고침까지 덮어쓰지 않게.
+    const changed = (...topics) => { session.undo = null; save(); touch('data', ...topics) }
     /** Typing redraws only what follows the caret (`typing`); the heavier blocks catch up when the typing pauses. */
-    const typed = () => { save(); typedSinceDraw = true; touch('typing') }
+    const typed = () => { session.undo = null; save(); typedSinceDraw = true; touch('typing') }
     window.addEventListener('pagehide', () => { if (saveTimer) saveNow() })
     // 상태는 화면 부품을 모른다. 사용자에게 알릴 말은 여기로 내보내고, 띄우는 것은 화면 쪽이 정한다(시작.js).
     let notice = () => {}
@@ -211,6 +212,7 @@
     const selectScene = id => {
         if (id === db.sceneId) return
         pruneCharacters()
+        session.undo = null
         db.sceneId = id
         if (!under(scene().folder, db.folder)) { db.folder = scene().folder; openFolder(db.folder) }
         session.shot = 0
@@ -222,7 +224,7 @@
         db.folder = path
         openFolder(path)
         const first = sceneList()[0]
-        if (first && !under(scene().folder, path)) { db.sceneId = first.scene.id; session.shot = 0 }
+        if (first && !under(scene().folder, path)) { db.sceneId = first.scene.id; session.shot = 0; session.undo = null }
         save()
         touch('select', 'shot')
     }
@@ -307,20 +309,21 @@
     /**
      * Loads a result back into the editor: the scene's prompt, its links and its parameter values. The seed is not loaded
      * (it is a production setting, not the scene's). Presets and characters that no longer exist cannot be linked again.
-     * Returns false when nothing would change. One step can be taken back with `undoRestore`.
+     * Returns false when nothing would change. It can be taken back with `undoRestore` until anything else is changed.
      */
     const restoreResult = result => {
         const entry = db.scenes.find(candidate => candidate.id === result?.state.sceneId)
         if (!entry) return false
         if (matchesEditor(result, sourceKey(resolve(entry)))) { notice('지금 편집 값과 같은 기록이에요'); return false }
         const source = sourceOf(result.state)
-        session.undo = { sceneId: entry.id, prompt: entry.prompt, presetIds: entry.presetIds, characterIds: entry.characterIds, own: clone(entry.own), shared: clone(db.shared) }
+        const before = { sceneId: entry.id, prompt: entry.prompt, presetIds: entry.presetIds, characterIds: entry.characterIds, own: clone(entry.own), shared: clone(db.shared) }
         entry.prompt = source.prompt
         entry.presetIds = source.presetIds.filter(id => db.presets.some(preset => preset.id === id))
         entry.characterIds = source.characterIds.filter(id => db.characters.some(character => character.id === id))
         // 공통으로 둔 파트의 값은 공통 값에 실린다(그 칸에 직접 적는 것과 같다).
         for (const [name, value] of Object.entries(source.values)) holder(entry, name)[name] = value
         changed('select')
+        session.undo = before
         return true
     }
     const useSeed = seed => { db.seed = String(seed); changed() }

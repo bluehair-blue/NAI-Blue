@@ -15,6 +15,8 @@
                 name: 'history', title: '기록', letter: 'S', el: () => el,
                 focus() {
                     if (!state.open) back = NB.currentZone()
+                    // 밀린 알림(방금 바뀐 지금 블록 등)을 먼저 내보낸다. 여는 것과 한데 섞이면 "갤러리로 갔다"로 읽혀 열자마자 닫힌다.
+                    store.flush()
                     store.openHistory()
                     // 열린 뒤에야 포커스를 받을 수 있다.
                     store.flush()
@@ -47,15 +49,15 @@
                 const signature = items.map(item => `${item.id}${store.matchesEditor(item, key) ? '=' : ''}`).join()
                 if (list.dataset.signature !== signature) {
                     list.dataset.signature = signature
-                    list.innerHTML = items.map((item, at) =>
-                        `<button type="button" tabindex="-1" class="shot" data-do="result-show" data-dbl="result-load" data-arg="${at}" data-keep-focus title="seed ${item.seed} · 두 번 누르면 이 값으로 편집">
+                    list.innerHTML = items.map(item =>
+                        `<button type="button" tabindex="-1" class="shot" data-do="result-show" data-dbl="result-load" data-arg="${item.id}" data-keep-focus title="seed ${item.seed} · 두 번 누르면 이 값으로 편집">
                             <img src="${item.image}" alt="" loading="lazy">${store.matchesEditor(item, key) ? '<em>지금 값</em>' : ''}<i>${item.seed}</i></button>`).join('')
                         || '<p class="none">이 씬으로 만든 이미지가 아직 없어요 · Ctrl+Enter로 생산</p>'
                 }
-                for (const button of $$('.shot', list)) button.toggleAttribute('data-current', +button.dataset.arg === index)
+                for (const button of $$('.shot', list)) button.toggleAttribute('data-current', button.dataset.arg === items[index]?.id)
                 $('[data-current]', list)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
             }
-            const drawInfo = (result, index, key) => {
+            const drawInfo = (result, key) => {
                 const made = result.state
                 const zoom = state.actual ? 'actual' : 'fit'
                 info.innerHTML = `
@@ -64,13 +66,15 @@
                     <button type="button" tabindex="-1" class="act" data-do="history-seed" data-keep-focus>이 시드 쓰기<kbd data-zone-only="history">S</kbd></button>
                     <div class="switch rec-zoom">${['fit', 'actual'].map(key => `<button type="button" tabindex="-1" data-do="history-zoom" data-arg="${key}" data-keep-focus ${key === zoom ? 'data-current' : ''}>${key === 'fit' ? '맞춤' : '원본 크기'}</button>`).join('')}${icon('swap')}<kbd data-zone-only="history">Z</kbd></div>
                     ${store.matchesEditor(result, key) ? '<span class="chip rec-same">지금 편집 값</span>'
-                        : `<button type="button" tabindex="-1" class="act rec-load" data-do="result-load" data-arg="${index}" data-keep-focus>이 값으로 편집<kbd data-zone-only="history">Enter</kbd></button>`}
+                        : `<button type="button" tabindex="-1" class="act rec-load" data-do="result-load" data-arg="${result.id}" data-keep-focus>이 값으로 편집<kbd data-zone-only="history">Enter</kbd></button>`}
                     <p class="rec-prompt" data-select title="${esc(made.prompt)}">${esc(cut(made.prompt, 200))}</p>`
             }
             const draw = topics => {
-                // 갤러리와 폴더 트리는 이 블록에 가려지므로 그리로 가면 닫는다. 이 블록이 시트를 덮는 좁은 창에서는 시트로 갈 때도 닫는다.
+                // 갤러리와 폴더 트리는 이 블록에 가려지므로 그리로 가면 닫는다. 이 블록이 시트와 대기열 줄까지 덮는 좁은 창에서는 그리로 갈 때도 닫는다.
                 const zone = NB.currentZone()
-                if (state.open && topics.has('zone') && (zone === 'gallery' || zone === 'folders' || ((zone === 'board' || zone === 'editor') && getComputedStyle(el).position === 'fixed'))) store.closeHistory()
+                if (state.open && topics.has('zone') && (zone === 'gallery' || zone === 'folders' || (['board', 'editor', 'tray'].includes(zone) && getComputedStyle(el).position === 'fixed'))) store.closeHistory()
+                // 값을 실은 뒤 무엇이든 바뀌면 되돌리기는 더 설 자리가 없다(상태.js가 지운다). 알림의 버튼도 거둔다.
+                if (!store.session.undo) NB.dropUndo()
                 el.toggleAttribute('data-open', state.open)
                 if (!state.open) return
                 const items = shots()
@@ -87,7 +91,7 @@
                     stage.innerHTML = result ? `<img src="${result.image}" alt="" draggable="false">` : ''
                 }
                 stage.toggleAttribute('data-actual', state.actual)
-                if (result) drawInfo(result, index, key); else info.innerHTML = ''
+                if (result) drawInfo(result, key); else info.innerHTML = ''
             }
 
             const stepShot = delta => store.showResult(store.session.shot + delta)
@@ -116,8 +120,10 @@
                 stage.scrollLeft += after.left + after.width * part.x - at.x
                 stage.scrollTop += after.top + after.height * part.y - at.y
             }
-            const load = index => {
-                const result = shots()[+index]
+            const byId = id => shots().findIndex(item => item.id === id)
+            const load = id => {
+                // 누르는 사이 새 결과가 생겨 순서가 밀려도 처음 누른 그 기록을 싣는다. 그사이 씬이 바뀌었으면 싣지 않는다.
+                const result = shots()[byId(id)]
                 if (!result) return
                 if (store.restoreResult(result)) NB.toast('기록의 값을 편집 칸에 실었어요', () => { if (store.undoRestore()) NB.toast('싣기 전으로 되돌렸어요') })
                 NB.go('editor')
@@ -135,7 +141,7 @@
 
             // 큰 그림: 누르면 맞춤 ↔ 원본 크기, 원본 크기에서는 끌어서 옮긴다.
             stage.addEventListener('pointerdown', event => {
-                if (event.button !== 0 || !event.target.closest('img')) return
+                if (event.button !== 0 || !event.isPrimary || 'panning' in stage.dataset || !event.target.closest('img')) return
                 const start = { x: event.clientX, y: event.clientY, left: stage.scrollLeft, top: stage.scrollTop }
                 let dragged = false
                 stage.setPointerCapture(event.pointerId)
@@ -160,7 +166,12 @@
                 stage.addEventListener('pointercancel', end)
             })
 
-            NB.on('result-show', index => { store.showResult(+index); store.setHistory({ view: 'one' }); NB.go('history') })
+            NB.on('result-show', id => {
+                if (byId(id) < 0) return
+                store.showResult(byId(id))
+                store.setHistory({ view: 'one' })
+                NB.go('history')
+            })
             NB.on('result-load', load)
             NB.on('history-open', id => { store.selectScene(id); NB.go('history') })
             NB.on('history-close', close)
@@ -176,13 +187,13 @@
                 { on: ['PageUp', 'PageDown'], run: (event, key) => stepShot(key === 'PageDown' ? 1 : -1) },
                 // '전부'에서 Enter는 고른 기록을 크게 여는 것이다. 값 싣기는 그 값이 보이는 '한 장'에서만 한다.
                 { on: 'Enter', label: '한 장으로 크게', when: () => !one(), run: () => store.setHistory({ view: 'one' }) },
-                { on: 'Enter', when: one, run: () => load(store.session.shot) },
+                { on: 'Enter', when: one, run: () => load(shots()[store.session.shot]?.id) },
                 { on: 'V', run: () => store.setHistory({ view: one() ? 'all' : 'one', actual: false }) },
                 { on: 'Z', run: () => zoom(!state.actual) },
                 { on: 'S', when: one, run: useSeed },
                 { on: 'Escape', run: close },
             ])
-            store.watch(['history', 'shot', 'results', 'select', 'data', 'zone'], draw)
+            store.watch(['history', 'shot', 'results', 'select', 'data', 'typing', 'zone'], draw)
         },
     }
 })(window.NB)

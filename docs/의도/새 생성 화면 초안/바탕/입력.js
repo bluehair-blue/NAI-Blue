@@ -119,23 +119,32 @@
         })
         // 누르기는 브라우저의 click 대신 mousedown과 mouseup이 같은 것(같은 동작, 같은 인자)을 가리키는지로 안다.
         // 다른 블록에 있다가 누르면 mousedown에서 지금 블록이 바뀌며 화면이 다시 그려지고, 그러면 요소가 바뀌어 click이 오지 않는다.
-        // 두 번 누르기도 같은 까닭으로 dblclick 대신 누른 횟수(event.detail)로 알고, 처음 누른 것에 한다(그사이 줄이 밀려도).
+        // 두 번 누르기도 같은 까닭으로 dblclick 대신 누른 횟수(event.detail)로 안다. 두 번째 누르기는 포인터 아래에 지금 무엇이 있든
+        // 처음 누른 것에 한다(첫 누르기로 줄이 밀리거나 다른 블록이 그 자리를 덮어도 엉뚱한 것이 눌리지 않게).
         const pressOf = target => {
             // 줄 안의 버튼을 누른 것은 그 버튼의 일이다. 줄의 두 번 누르기로 치지 않는다.
             const el = target.closest?.('[data-do], [data-dbl]')
             return el ? { el, name: el.dataset.do, twice: el.dataset.dbl, arg: el.dataset.arg } : null
         }
         const fire = (press, event) => { if (press?.name) actions[press.name]?.(press.arg, press.el, event) }
+        let armed = false   // 이 화면에서 시작한 누르기인가(겹쳐 뜨는 창을 닫은 누르기나 창 밖에서 누른 채 들어온 것은 아니다)
         let down = null
         let first = null
-        document.addEventListener('mousedown', event => { down = event.button === 0 && !NB.overlayOpen() ? pressOf(event.target) : null }, true)
+        document.addEventListener('mousedown', event => {
+            armed = event.button === 0 && !NB.overlayOpen()
+            down = armed ? pressOf(event.target) : null
+        }, true)
         document.addEventListener('mouseup', event => {
-            if (event.button !== 0 || NB.overlayOpen()) return
+            if (event.button !== 0) return
+            const began = armed
+            const from = down
+            armed = false
+            down = null
+            if (!began || NB.overlayOpen()) return
             const zone = NB.zoneOf(event.target)
             const up = pressOf(event.target)
-            const pressed = down && up && down.name === up.name && down.twice === up.twice && down.arg === up.arg ? up : null
-            down = null
-            if (pressed && event.detail === 2 && first && first.twice === pressed.twice) actions[first.twice]?.(first.arg, pressed.el, event)
+            const pressed = from && up && from.name === up.name && from.twice === up.twice && from.arg === up.arg ? up : null
+            if (event.detail === 2 && first) actions[first.twice]?.(first.arg, first.el, event)
             else fire(pressed, event)
             first = pressed?.twice && event.detail === 1 ? pressed : null
             // 다른 블록의 빈 곳을 눌러 포커스가 어느 블록에도 없게 됐으면, 누른 블록에 넣는다.
@@ -143,6 +152,8 @@
         })
         // 키보드로 버튼을 누른 것(Enter, Space)은 포인터가 없으므로 click으로 받는다.
         document.addEventListener('click', event => { if (event.detail === 0 && !NB.overlayOpen()) fire(pressOf(event.target), event) })
+        // 썸네일을 누른 채 조금 움직여도 이미지 끌기가 시작되지 않게 한다(시작되면 mouseup이 오지 않아 누르기가 빠진다).
+        document.addEventListener('dragstart', event => { if (event.target.tagName === 'IMG') event.preventDefault() })
         // 가로로 밀리는 한 줄(data-wheel-x)은 세로 휠로도 민다.
         document.addEventListener('wheel', event => {
             const row = event.target.closest('[data-wheel-x]')
