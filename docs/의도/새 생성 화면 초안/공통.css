@@ -24,6 +24,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 kbd { font: 500 12px/1 var(--mono); color: var(--muted-foreground); padding: 3px 5px; border-radius: 4px; background: var(--muted); }
 .none { color: var(--muted-foreground); }
 .meta { font: 500 12px/1.4 var(--mono); color: var(--muted-foreground); }
+/* 아이콘은 놓인 자리의 글자 크기와 글자색을 따른다. */
+.icon { flex: none; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.14em; }
 
 /* 스크롤 막대: 화살표와 홈을 없애고 얇은 손잡이만 둔다. 그 영역에 포인터나 포커스가 있을 때만 보인다. */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -59,6 +61,7 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .field > span { font-size: 12px; font-weight: 550; color: var(--muted-foreground); }
 .field > span kbd { margin-left: 4px; font-size: 11px; padding: 2px 4px; }
 .field input, .field button { height: 44px; font: 500 15px/1 var(--mono); }
+.field button .icon { margin-right: 8px; font-size: 16px; color: var(--muted-foreground); }
 .field button { text-align: left; padding: 0 12px; background: var(--canvas); border: 1px solid var(--input); border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scope { margin-left: 6px; font-style: normal; font-weight: 500; color: var(--primary); }
 .part-head { display: flex; gap: 8px; align-items: center; margin: 16px 0 6px; font-size: 12px; font-weight: 550; color: var(--muted-foreground); }
@@ -134,6 +137,7 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 /* 키 안내, 알림 */
 [data-keys] { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted-foreground); }
 [data-keys] kbd { margin-right: 6px; }
+[data-keys] .icon { margin-right: 3px; font-size: 14px; }
 #toast { position: fixed; left: 50%; bottom: 56px; transform: translate(-50%, 8px); padding: 10px 16px; border-radius: 4px; background: var(--card); font-size: 14px; opacity: 0; transition: opacity 180ms, transform 180ms; pointer-events: none; z-index: 40; }
 #toast[data-show] { opacity: 1; transform: translate(-50%, 0); }
 
@@ -159,9 +163,11 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 [data-nav] button { display: flex; gap: 8px; align-items: center; height: 36px; padding: 0 12px; border-radius: 4px; color: var(--muted-foreground); white-space: nowrap; }
 [data-nav] button kbd { font-size: 11px; background: none; padding: 0; opacity: .7; }
 [data-nav] button[data-current] { background: var(--accent); color: var(--foreground); font-weight: 600; }
+[data-nav] button .icon { font-size: 18px; }
 [data-queue-status] { display: flex; flex: none; gap: 8px; align-items: center; margin-left: auto; padding: 6px 10px; border-radius: 4px; font-size: 13px; color: var(--muted-foreground); white-space: nowrap; }
 [data-queue-status][data-on] { background: var(--primary); color: var(--primary-foreground); }
 [data-queue-status] b { font-weight: 650; }
+[data-queue-status] .icon { font-size: 14px; }
 [data-queue-status][data-on] kbd { background: color-mix(in oklch, var(--primary-foreground) 16%, transparent); color: var(--primary-foreground); }
 .page { display: none; padding: 40px; outline: none; }
 .page p { margin-top: 8px; }
@@ -191,15 +197,16 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .card[data-queued] { box-shadow: inset 0 0 0 2px var(--primary); }
 .card[data-queued="run"] .card-shot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--primary); transform-origin: left; animation: busy 900ms linear infinite; }
 .folders { display: flex; flex-direction: column; gap: 2px; padding: 16px 8px; background: var(--canvas); overflow: auto; }
-.folders::before { content: '폴더'; padding: 0 12px 8px; font-size: 12px; font-weight: 550; color: var(--muted-foreground); }
-.folders button { display: flex; justify-content: space-between; padding: 10px 12px; border-radius: 4px; text-align: left; color: var(--muted-foreground); }
+.folders button { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 4px; text-align: left; color: var(--muted-foreground); }
+.folders button span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folders button[data-current] .icon { color: var(--primary); }
 .folders button i { font: 500 12px/1.6 var(--mono); opacity: .7; }
 .folders button[data-current] { background: var(--accent); color: var(--foreground); font-weight: 600; }
 .main { min-width: 0; overflow: auto; background: var(--canvas); }
 .gallery-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: var(--canvas); }
 .gallery-head b { font-size: 18px; }
 .view-toggle { display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 2px; border-radius: 4px; background: var(--background); }
-.view-toggle button { padding: 5px 12px; border-radius: 4px; font-size: 13px; color: var(--muted-foreground); }
+.view-toggle button { display: grid; place-items: center; width: 34px; height: 28px; border-radius: 4px; font-size: 16px; color: var(--muted-foreground); }
 .view-toggle button[data-current] { background: var(--accent); color: var(--foreground); font-weight: 600; }
 .view-toggle kbd { margin: 0 6px; }
 .gallery { container-type: inline-size; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; padding: 8px 24px 24px; outline: none; align-content: start; }
@@ -208,6 +215,8 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .row { display: grid; grid-template-columns: 40px minmax(0, 1.5fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.7fr) 44px; gap: 12px; align-items: center; padding: 6px 10px; }
 .row > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .card-shot { width: 40px; font-size: 10px; }
+.row .card-shot .icon { font-size: 16px; }
+.row-params .icon { margin-right: 4px; font-size: 13px; }
 .row-name { display: flex; gap: 10px; align-items: baseline; }
 .row-name b { flex: none; max-width: 60%; font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
 .row-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted-foreground); }
@@ -227,6 +236,7 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .card { display: grid; gap: 6px; padding: 8px; border-radius: 4px; background: var(--card); cursor: pointer; align-content: start; }
 .card-shot { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 5; background: var(--canvas); border-radius: 4px; overflow: hidden; font-size: 13px; }
 .card-shot img { width: 100%; height: 100%; object-fit: cover; }
+.card-shot .icon { font-size: 32px; color: var(--muted-foreground); opacity: .55; }
 .card-shot i { position: absolute; right: 6px; top: 6px; padding: 2px 6px; border-radius: 4px; background: oklch(0.12 0.03 265 / .78); font: 600 11px/1.4 var(--mono); }
 .card b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-chips { display: flex; flex-wrap: wrap; gap: 4px; font-size: 12px; }
@@ -242,8 +252,7 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
   .gallery-head { padding: 8px 12px; }
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--nav) auto minmax(0, 1fr) auto auto; }
   .folders { flex-direction: row; padding: 8px; overflow-x: auto; }
-  .folders::before { display: none; }
-  .folders button { gap: 8px; white-space: nowrap; }
+  .folders button { flex: none; gap: 8px; }
   .gallery { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; padding: 4px 12px 12px; }
 }
 

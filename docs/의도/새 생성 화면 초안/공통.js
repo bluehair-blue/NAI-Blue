@@ -13,6 +13,26 @@
     const PART_NAMES = { settings: '세팅', refs: '레퍼런스', size: '해상도' }
     const ACCESS = { KeyS: 'steps', KeyG: 'guidance', KeyA: 'sampler', KeyR: 'rescale' }
     const STORE_KEY = 'nai-blue-draft-scenes-v4'
+    // 글자 없이도 뜻이 통하는 것만 아이콘으로 둔다. 앱의 고유 낱말(씬, 프리셋, 대기열)은 글자로 남긴다.
+    const ICONS = {
+        grid: '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
+        list: '<path d="M6 4h7.5M6 8h7.5M6 12h7.5M2.6 4h.4M2.6 8h.4M2.6 12h.4"/>',
+        folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
+        gear: '<circle cx="8" cy="8" r="4.2"/><circle cx="8" cy="8" r="1.5"/><path stroke-width="2.2" stroke-linecap="butt" d="M8 1.6v2.2M8 12.2v2.2M1.6 8h2.2M12.2 8h2.2M3.47 3.47l1.56 1.56M10.97 10.97l1.56 1.56M12.53 3.47l-1.56 1.56M5.03 10.97l-1.56 1.56"/>',
+        play: '<path fill="currentColor" stroke="none" d="M4.5 2.8v10.4L13 8z"/>',
+        stop: '<rect fill="currentColor" stroke="none" x="3.5" y="3.5" width="9" height="9" rx="1.2"/>',
+        noimage: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M1.5 14.5l13-13"/>',
+        portrait: '<rect x="4.5" y="2" width="7" height="12" rx="1"/>',
+        landscape: '<rect x="2" y="4.5" width="12" height="7" rx="1"/>',
+        square: '<rect x="3" y="3" width="10" height="10" rx="1"/>',
+    }
+    /** `label` makes the icon speak for itself to screen readers and on hover; without it the icon is decoration. */
+    const icon = (name, label) => `<svg class="icon" viewBox="0 0 16 16" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${label ? `<title>${label}</title>` : ''}${ICONS[name]}</svg>`
+    const SIZE_ICONS = { 세로: 'portrait', 가로: 'landscape', 정사각: 'square' }
+    const sizeLabel = value => {
+        const [dims, shape] = String(value).split(' ')
+        return `${SIZE_ICONS[shape] ? icon(SIZE_ICONS[shape], shape) : ''}${dims}`
+    }
     const params = (patch = {}) => ({
         steps: 28, guidance: 5, sampler: SAMPLERS[0], rescale: 0,
         precise: false, preciseStrength: 0.6, vibe: false, vibeStrength: 0.6, i2i: false, i2iStrength: 0.7,
@@ -82,7 +102,7 @@
     }
     const KEYS = {
         editor: [['Tab', '다음 칸'], ['Shift+Tab', '이전 칸'], ['Enter', '다음 단계'], ['Alt+숫자', '단계'], ['Alt+B', '조합'], ['Ctrl+↑↓', '씬 바꾸기'], ['Ctrl+S', '프리셋으로 저장'], ['Alt+L', '공통/이 씬만'], ['Ctrl+Enter', '대기열에 올리고 시작'], ['PgUp PgDn', '이 씬의 결과'], ['Esc', '닫기']],
-        gallery: [['← → ↑ ↓', '이미지 고르기'], ['Enter', '열어서 편집'], ['Space', '대기열에 올리기·내리기'], ['Shift+방향키', '이어서 올리기'], ['Ctrl+A', '폴더 전부'], ['Ctrl+Enter', '대기열 시작'], ['Alt+Q', '대기열 줄'], ['V', '그리드·리스트'], ['PgUp PgDn', '폴더'], ['Alt+N', '새 씬'], ['F2', '이름']],
+        gallery: [['← → ↑ ↓', '이미지 고르기'], ['Enter', '열어서 편집'], ['Space', '대기열에 올리기·내리기'], ['Shift+방향키', '이어서 올리기'], ['Ctrl+A', '폴더 전부'], ['Ctrl+Enter', '대기열 시작'], ['Alt+Q', '대기열 줄'], ['V', icon('grid', '그리드') + icon('list', '리스트')], ['PgUp PgDn', '폴더'], ['Alt+N', '새 씬'], ['F2', '이름']],
         tray: [['← →', '항목'], ['↑ ↓', '장수'], ['Shift+← →', '순서 바꾸기'], ['Delete', '빼기'], ['Enter', '시작'], ['Esc', '나가기']],
     }
     const BOARD_KEYS = [['1 2 3', '씬 고르기'], ['a b c', '프리셋 잇기'], ['A B C', '캐릭터 잇기'], ['Space', '대기열에 올리기'], ['← → ↑ ↓', '옮기기'], ['Enter', '열기'], ['Ctrl+Enter', '대기열 시작'], ['Esc', '편집으로']]
@@ -94,7 +114,7 @@
     let hooks = {}
     const board = { col: 1, index: [0, 0, 0] }
     const queue = { items: [], running: false, cursor: 0, timer: 0 }
-    const PAGES = [['images', '이미지'], ['presets', '프리셋'], ['characters', '캐릭터'], ['tools', '스마트 툴'], ['stylelab', '그림체 연구소'], ['data', '데이터'], ['settings', '설정']]
+    const PAGES = [['images', '이미지'], ['presets', '프리셋'], ['characters', '캐릭터'], ['tools', '스마트 툴'], ['stylelab', '그림체 연구소'], ['data', '데이터'], ['settings', '설정', 'gear']]
     let page = 'images'
     let overlay = null
 
@@ -157,6 +177,7 @@
     const paint = el => {
         const value = read(el.dataset.field)
         if (el.hasAttribute('data-toggle')) el.setAttribute('aria-pressed', String(Boolean(value)))
+        else if (el.dataset.cycle === 'sizes') el.innerHTML = sizeLabel(value)
         else if (el.hasAttribute('data-cycle')) el.textContent = value
         else if (el.hasAttribute('data-num')) el.value = Number(value).toFixed(decimals(el))
         else { el.value = value; grow(el) }
@@ -513,8 +534,8 @@
         const list = queue.items
         const left = queueTotal() - queueDone()
         for (const el of $$('[data-queue-status]')) {
-            el.innerHTML = queue.running ? `<b>생산 ${queueDone()}/${queueTotal()}</b><kbd>Ctrl+.</kbd>멈춤`
-                : list.length ? `<b>대기열 ${waiting().length}씬 · ${left}장</b><kbd>Ctrl+Enter</kbd>시작`
+            el.innerHTML = queue.running ? `<b>생산 ${queueDone()}/${queueTotal()}</b>${icon('stop', '멈춤')}<kbd>Ctrl+.</kbd>`
+                : list.length ? `<b>대기열 ${waiting().length}씬 · ${left}장</b>${icon('play', '시작')}<kbd>Ctrl+Enter</kbd>`
                 : '대기열 비어 있음'
             el.toggleAttribute('data-on', list.length > 0)
         }
@@ -613,8 +634,8 @@
     const renderNav = () => {
         document.body.dataset.page = page
         for (const el of $$('[data-nav]')) {
-            el.innerHTML = PAGES.map(([key, label], index) =>
-                `<button type="button" tabindex="-1" data-page-go="${key}" ${key === page ? 'data-current' : ''}>${label}<kbd>Ctrl+${index + 1}</kbd></button>`).join('')
+            el.innerHTML = PAGES.map(([key, label, glyph], index) =>
+                `<button type="button" tabindex="-1" data-page-go="${key}" ${key === page ? 'data-current' : ''}>${glyph ? icon(glyph, label) : label}<kbd>Ctrl+${index + 1}</kbd></button>`).join('')
             $('[data-current]', el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         }
         for (const el of $$('[data-page-title]')) el.textContent = PAGES.find(([key]) => key === page)[1]
@@ -710,7 +731,7 @@
     const shortList = names => names.length ? `${names.slice(0, MAX_LISTED).join(', ')}${names.length > MAX_LISTED ? ' ...' : ''}` : '—'
     const paramText = entry => {
         const value = name => holder(entry, name)[name]
-        return `${value('steps')} · ${Number(value('guidance')).toFixed(1)} · ${value('sampler')} · ${Number(value('rescale')).toFixed(2)} · ${String(value('size')).split(' ')[0]}`
+        return `${value('steps')} · ${Number(value('guidance')).toFixed(1)} · ${esc(value('sampler'))} · ${Number(value('rescale')).toFixed(2)} · ${sizeLabel(value('size'))}`
     }
     const setView = view => {
         db.view = view
@@ -720,13 +741,13 @@
     function renderGallery() {
         for (const el of $$('[data-folders]')) {
             el.innerHTML = folders().map(folder =>
-                `<button type="button" tabindex="-1" data-folder="${esc(folder)}" ${folder === db.folder ? 'data-current' : ''}>${esc(folder)}<i>${db.scenes.filter(entry => entry.folder === folder).length}</i></button>`).join('')
+                `<button type="button" tabindex="-1" data-folder="${esc(folder)}" ${folder === db.folder ? 'data-current' : ''}>${icon('folder')}<span>${esc(folder)}</span><i>${db.scenes.filter(entry => entry.folder === folder).length}</i></button>`).join('')
         }
         const view = db.view ?? 'grid'
         const list = folderScenes()
         for (const el of $$('[data-gallery-head]')) {
             el.innerHTML = `<b>${esc(db.folder)}</b><span class="meta">${list.length}개</span>
-                <div class="view-toggle"><button type="button" tabindex="-1" data-view-go="grid" ${view === 'grid' ? 'data-current' : ''}>그리드</button><button type="button" tabindex="-1" data-view-go="list" ${view === 'list' ? 'data-current' : ''}>리스트</button><kbd>V</kbd></div>`
+                <div class="view-toggle"><button type="button" tabindex="-1" data-view-go="grid" ${view === 'grid' ? 'data-current' : ''} aria-pressed="${view === 'grid'}">${icon('grid', '그리드')}</button><button type="button" tabindex="-1" data-view-go="list" ${view === 'list' ? 'data-current' : ''} aria-pressed="${view === 'list'}">${icon('list', '리스트')}</button><kbd>V</kbd></div>`
         }
         const el = galleryEl()
         if (!el) return
@@ -737,14 +758,14 @@
             const presets = presetsOf(entry).map(preset => preset.name)
             const characters = charactersOf(entry).map(character => character.name)
             const attrs = `data-card="${entry.id}" data-index="${index}" ${entry.id === db.sceneId ? 'data-current' : ''} ${queued ? `data-queued="${queued.state}"` : ''}`
-            const shot = shots.length ? `<img src="${imageOf(shots[0])}" alt="">` : '<span class="none">없음</span>'
+            const shot = shots.length ? `<img src="${imageOf(shots[0])}" alt="">` : icon('noimage', '이미지 없음')
             if (view === 'list') {
                 return `<div class="card row" ${attrs}>
                     <div class="card-shot">${shot}</div>
                     <div class="row-name"><b>${esc(entry.name)}</b><span>${esc(cut(entry.prompt, 80)) || '—'}</span></div>
                     <div class="row-cell" title="${esc(presets.join(', '))}">${esc(shortList(presets))}</div>
                     <div class="row-cell" title="${esc(characters.join(', '))}">${esc(shortList(characters))}</div>
-                    <div class="row-params" title="Steps · Guidance · Sampler · Rescale · 해상도">${esc(paramText(entry))}</div>
+                    <div class="row-params" title="Steps · Guidance · Sampler · Rescale · 해상도">${paramText(entry)}</div>
                     <div class="row-count">${queued ? `<em class="q-order">${queueOrders(entry.id).join('·')}</em>` : `${shots.length}장`}</div></div>`
             }
             const chips = [
