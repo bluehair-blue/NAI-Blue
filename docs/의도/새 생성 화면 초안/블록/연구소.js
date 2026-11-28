@@ -16,7 +16,7 @@
             id: `lab-${index + 1}`, no: index + 1, tags: picks.map((at, order) => [artists[at], round(1.2 - order * 0.2)]), gen: 1, elo: 1500 + (4 - index) * 14, wins: Math.max(0, 5 - index), losses: Math.min(index, 4), ties: index % 2,
             favorite: index === 0, locked: false, note: index === 0 ? '선이 가늘고 색이 맑음' : '', seed: 9000 + index * 37, sampled: index < 6, fresh: false,
         }))
-        return { step: 'duel', artists, combos, count: combos.length, comboId: 'lab-1', filter: 'all', votes: 0, generation: 1, log: [],
+        return { step: 'duel', artists, combos, count: combos.length, comboId: 'lab-1', filter: 'all', votes: 12, generation: 1, log: [],
             rules: { count: 4, minArtists: 2, maxArtists: 3, minWeight: 0.8, maxWeight: 1.2 }, sample: { prompt: '{조합}, 1girl, upper body, looking at viewer, simple background', delay: 2 },
             evo: { parents: 4, children: 4, mutation: 20 }, clean: { battles: 4, elo: 1470 } }
     }
