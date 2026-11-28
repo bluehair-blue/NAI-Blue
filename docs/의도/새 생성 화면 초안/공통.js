@@ -82,7 +82,7 @@
     }
     const KEYS = {
         editor: [['Tab', '다음 칸'], ['Shift+Tab', '이전 칸'], ['Enter', '다음 단계'], ['Alt+숫자', '단계'], ['Alt+B', '조합'], ['Ctrl+↑↓', '씬 바꾸기'], ['Ctrl+S', '프리셋으로 저장'], ['Alt+L', '공통/이 씬만'], ['Ctrl+Enter', '대기열에 올리고 시작'], ['PgUp PgDn', '이 씬의 결과'], ['Esc', '닫기']],
-        gallery: [['← → ↑ ↓', '이미지 고르기'], ['Enter', '열어서 편집'], ['Space', '대기열에 올리기·내리기'], ['Shift+방향키', '이어서 올리기'], ['Ctrl+A', '폴더 전부'], ['Ctrl+Enter', '대기열 시작'], ['Alt+Q', '대기열 줄'], ['PgUp PgDn', '폴더'], ['Alt+N', '새 씬'], ['F2', '이름']],
+        gallery: [['← → ↑ ↓', '이미지 고르기'], ['Enter', '열어서 편집'], ['Space', '대기열에 올리기·내리기'], ['Shift+방향키', '이어서 올리기'], ['Ctrl+A', '폴더 전부'], ['Ctrl+Enter', '대기열 시작'], ['Alt+Q', '대기열 줄'], ['V', '그리드·리스트'], ['PgUp PgDn', '폴더'], ['Alt+N', '새 씬'], ['F2', '이름']],
         tray: [['← →', '항목'], ['↑ ↓', '장수'], ['Shift+← →', '순서 바꾸기'], ['Delete', '빼기'], ['Enter', '시작'], ['Esc', '나가기']],
     }
     const BOARD_KEYS = [['1 2 3', '씬 고르기'], ['a b c', '프리셋 잇기'], ['A B C', '캐릭터 잇기'], ['Space', '대기열에 올리기'], ['← → ↑ ↓', '옮기기'], ['Enter', '열기'], ['Ctrl+Enter', '대기열 시작'], ['Esc', '편집으로']]
@@ -705,24 +705,58 @@
     const popupEl = () => $('[data-popup]')
     const popupOpen = () => popupEl()?.hasAttribute('data-open') ?? false
     const folders = () => [...new Set(db.scenes.map(entry => entry.folder))]
+    const MAX_LISTED = 2
+    /** At most two names, then "..." so a row never grows with the number of links. The full list stays in the title. */
+    const shortList = names => names.length ? `${names.slice(0, MAX_LISTED).join(', ')}${names.length > MAX_LISTED ? ' ...' : ''}` : '—'
+    const paramText = entry => {
+        const value = name => holder(entry, name)[name]
+        return `${value('steps')} · ${Number(value('guidance')).toFixed(1)} · ${value('sampler')} · ${Number(value('rescale')).toFixed(2)} · ${String(value('size')).split(' ')[0]}`
+    }
+    const setView = view => {
+        db.view = view
+        persist()
+        renderGallery()
+    }
     function renderGallery() {
         for (const el of $$('[data-folders]')) {
             el.innerHTML = folders().map(folder =>
                 `<button type="button" tabindex="-1" data-folder="${esc(folder)}" ${folder === db.folder ? 'data-current' : ''}>${esc(folder)}<i>${db.scenes.filter(entry => entry.folder === folder).length}</i></button>`).join('')
         }
+        const view = db.view ?? 'grid'
+        const list = folderScenes()
+        for (const el of $$('[data-gallery-head]')) {
+            el.innerHTML = `<b>${esc(db.folder)}</b><span class="meta">${list.length}개</span>
+                <div class="view-toggle"><button type="button" tabindex="-1" data-view-go="grid" ${view === 'grid' ? 'data-current' : ''}>그리드</button><button type="button" tabindex="-1" data-view-go="list" ${view === 'list' ? 'data-current' : ''}>리스트</button><kbd>V</kbd></div>`
+        }
         const el = galleryEl()
         if (!el) return
-        el.innerHTML = folderScenes().map((entry, index) => {
+        el.dataset.view = view
+        const rows = list.map((entry, index) => {
             const shots = results.filter(item => item.state.sceneId === entry.id)
             const queued = queuedItem(entry.id)
+            const presets = presetsOf(entry).map(preset => preset.name)
+            const characters = charactersOf(entry).map(character => character.name)
+            const attrs = `data-card="${entry.id}" data-index="${index}" ${entry.id === db.sceneId ? 'data-current' : ''} ${queued ? `data-queued="${queued.state}"` : ''}`
+            const shot = shots.length ? `<img src="${imageOf(shots[0])}" alt="">` : '<span class="none">없음</span>'
+            if (view === 'list') {
+                return `<div class="card row" ${attrs}>
+                    <div class="card-shot">${shot}</div>
+                    <div class="row-name"><b>${esc(entry.name)}</b><span>${esc(cut(entry.prompt, 80)) || '—'}</span></div>
+                    <div class="row-cell" title="${esc(presets.join(', '))}">${esc(shortList(presets))}</div>
+                    <div class="row-cell" title="${esc(characters.join(', '))}">${esc(shortList(characters))}</div>
+                    <div class="row-params" title="Steps · Guidance · Sampler · Rescale · 해상도">${esc(paramText(entry))}</div>
+                    <div class="row-count">${queued ? `<em class="q-order">${queueOrders(entry.id).join('·')}</em>` : `${shots.length}장`}</div></div>`
+            }
             const chips = [
-                ...presetsOf(entry).map(preset => `<span class="chip">${esc(preset.name)}</span>`),
-                ...charactersOf(entry).map(character => `<span class="chip who">${esc(character.name)}</span>`),
+                ...presets.map(name => `<span class="chip">${esc(name)}</span>`),
+                ...characters.map(name => `<span class="chip who">${esc(name)}</span>`),
             ].join('')
-            return `<div class="card" data-card="${entry.id}" data-index="${index}" ${entry.id === db.sceneId ? 'data-current' : ''} ${queued ? `data-queued="${queued.state}"` : ''}>
-                <div class="card-shot">${queued ? `<em class="q-badge">${queueOrders(entry.id).join('·')}</em>` : ''}${shots.length ? `<img src="${imageOf(shots[0])}" alt="">` : '<span class="none">아직 없음</span>'}${shots.length > 1 ? `<i>${shots.length}</i>` : ''}</div>
+            return `<div class="card" ${attrs}>
+                <div class="card-shot">${queued ? `<em class="q-badge">${queueOrders(entry.id).join('·')}</em>` : ''}${shot}${shots.length > 1 ? `<i>${shots.length}</i>` : ''}</div>
                 <b>${esc(entry.name)}</b><p class="card-chips">${chips || '<span class="none">조합 없음</span>'}</p></div>`
         }).join('')
+        const head = view === 'list' ? '<div class="row list-head"><span></span><span>씬</span><span>프리셋</span><span>캐릭터</span><span>파라미터</span><span></span></div>' : ''
+        el.innerHTML = head + rows
         $('[data-current]', el)?.scrollIntoView({ block: 'nearest' })
     }
     const openPopup = () => {
@@ -773,6 +807,7 @@
             const first = db.scenes.find(entry => entry.folder === target)
             if (first) selectScene(first.id)
         } else if (event.key === 'F2') openItemEditor('scene', scene())
+        else if (event.code === 'KeyV' && !control && !event.altKey) setView((db.view ?? 'grid') === 'grid' ? 'list' : 'grid')
         else return false
         return true
     }
@@ -960,6 +995,8 @@
     })
     document.addEventListener('click', event => {
         if (overlay) return
+        const viewGo = event.target.closest('[data-view-go]')
+        if (viewGo) { setView(viewGo.dataset.viewGo); galleryEl().focus(); return }
         const go = event.target.closest('[data-page-go]')
         if (go) { setPage(go.dataset.pageGo); return }
         const trayItem = event.target.closest('[data-tray-index]')

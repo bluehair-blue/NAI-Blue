@@ -9,7 +9,12 @@
   /* 이미지 목록이 살아 있는 채로 오른쪽에서 시트가 나온다. 조합 블록 위, 편집 블록 아래. */
   :root { --sheet: clamp(480px, 46vw, 860px); }
   /* 세로로 쌓는 칸이 숨겨져도 남는 높이는 편집 블록만 가져간다. */
-  .sheet[data-open] { position: fixed; inset: var(--nav) 0 0 auto; width: var(--sheet); display: flex; flex-direction: column; background: var(--background); box-shadow: -2px 0 0 var(--canvas); z-index: 10; }
+  .sheet[data-open] { position: fixed; inset: var(--nav) 0 0 auto; width: var(--sheet); display: flex; flex-direction: column; background: var(--card); border-left: 1px solid var(--input); z-index: 10; }
+  /* 갤러리는 가장 어두운 바탕, 편집 시트는 가장 밝은 바탕이라 두 영역이 톤으로 갈린다. */
+  .sheet .pop-keys { background: var(--background); border-top-color: var(--card); }
+  .sheet .board-item { background: var(--card); }
+  .sheet .board-item[data-linked] { background: var(--accent); }
+  .sheet .board-item[data-current] { background: var(--primary); }
   .sheet > * { flex: none; }
   .sheet .board { height: clamp(190px, 30%, 320px); }
   .sheet .editor { flex: 1 1 0; min-height: 0; }
@@ -36,7 +41,7 @@
   <div data-queue-status></div>
 </header>
 <aside class="folders" data-folders></aside>
-<main class="main"><div class="gallery" data-gallery></div></main>
+<main class="main"><div class="gallery-head" data-gallery-head></div><div class="gallery" data-gallery></div></main>
 <section class="page" data-page><h2 data-page-title></h2><p class="none">이 초안에서는 다루지 않는 화면</p></section>
 <div class="tray" data-tray></div>
 <footer class="app-keys" data-keys="gallery"></footer>
