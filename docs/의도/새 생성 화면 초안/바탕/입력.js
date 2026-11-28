@@ -8,7 +8,8 @@
     const actions = {}      // data-do="이름" 을 누르면 도는 함수
     let current = ''
 
-    /** `el()` is the element whose focus means "the user is in this block"; `focus()` moves there (opening what it must). */
+    /** `el()` is the element whose focus means "the user is in this block"; `focus()` moves there (opening what it must).
+     *  The one zone marked `home` also gives `rest()`: a plain focus with no side effect, used when focus has fallen out of every block. */
     NB.zone = def => zones.push(def)
     // 블록이 다른 블록 안에 있으면(조합은 시트 안) 가장 안쪽 블록이 이긴다.
     NB.zoneOf = el => {
@@ -24,6 +25,8 @@
     NB.go = name => {
         const zone = zones.find(entry => entry.name === name)
         if (!zone || NB.store.session.page !== 'images') return false
+        // 블록이 "지금 블록" 표시가 붙어야 화면에 나오는 창 크기가 있다(겹쳐 뜨는 폴더 트리). 보이지 않는 것은 포커스를 받지 못한다.
+        document.body.dataset.zone = name
         zone.focus()
         syncZone()
         return true
@@ -59,9 +62,9 @@
     }
     function syncZone() {
         const name = NB.store.session.page === 'images' ? NB.zoneOf(document.activeElement) : ''
+        document.body.dataset.zone = name
         if (name === current) return
         current = name
-        document.body.dataset.zone = name
         for (const el of $$('[data-zone-key]')) el.toggleAttribute('data-current', el.dataset.zoneKey === name)
         NB.store.touch('zone')
     }
@@ -75,8 +78,8 @@
         document.addEventListener('keydown', event => {
             if (NB.overlayOpen()) return
             if (event.isComposing || event.keyCode === 229) return
-            // 포커스가 블록 밖(빈 곳을 누른 뒤 등)에 있으면 갤러리로 돌려놓고 키를 받는다.
-            if (NB.store.session.page === 'images' && !NB.zoneOf(document.activeElement)) { zones.find(zone => zone.home)?.focus(); syncZone() }
+            // 포커스가 블록 밖(빈 곳을 누른 뒤 등)에 있으면 기본 블록에 조용히 돌려놓고 키를 받는다. 시트를 닫는 등의 부수 동작은 하지 않는다.
+            if (NB.store.session.page === 'images' && !NB.zoneOf(document.activeElement)) { zones.find(zone => zone.home)?.rest(); syncZone() }
             const key = keyName(event)
             for (const binding of [...matching(current || 'page', key), ...matching('*', key)]) {
                 if (binding.run(event, key) === false) continue

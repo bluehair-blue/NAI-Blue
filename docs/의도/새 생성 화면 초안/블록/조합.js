@@ -16,10 +16,18 @@
                     cursor.col = 1
                     cursor.index[1] = Math.max(0, lists()[1].findIndex(entry => entry.id === store.db.sceneId))
                     el.focus()
-                    draw()
+                    redraw()
                 },
             })
             const lists = () => [store.presetList(), store.sceneList().map(item => item.scene), store.db.characters]
+            // 커서는 이 블록만의 상태다. 바뀌면 자기 주제를 알려, 같은 순간의 다른 변경과 한 번에 그려지게 한다.
+            const redraw = () => store.touch('board')
+            let linesQueued = false
+            const queueLines = () => {
+                if (linesQueued) return
+                linesQueued = true
+                requestAnimationFrame(() => { linesQueued = false; drawLines() })
+            }
 
             const drawLines = () => {
                 const svg = $('.board-lines', el)
@@ -48,9 +56,10 @@
             }
             const draw = () => {
                 if (!store.session.sheet.open) return
-                const [presets, scenes, characters] = lists()
+                const all = lists()
+                const [presets, scenes, characters] = all
                 const entry = store.scene()
-                cursor.index = cursor.index.map((value, col) => NB.clamp(value, 0, Math.max(0, lists()[col].length - 1)))
+                cursor.index = cursor.index.map((value, col) => NB.clamp(value, 0, Math.max(0, all[col].length - 1)))
                 const focused = el.contains(document.activeElement)
                 const row = (kind, item, index, badge, state, text) => {
                     const col = KINDS.indexOf(kind)
@@ -83,19 +92,19 @@
                 cursor.col = col
                 cursor.index[col] = index
                 if (col === 1) store.selectScene(item.id); else store.toggleLink(KINDS[col], item.id)
-                draw()
+                redraw()
             }
             const moveCol = direction => {
                 const col = cursor.col + direction
                 if (col > 2) return NB.go('editor')
                 cursor.col = Math.max(0, col)
-                draw()
+                redraw()
             }
             const moveRow = direction => {
                 const list = lists()[cursor.col]
                 cursor.index[cursor.col] = NB.clamp(cursor.index[cursor.col] + direction, 0, Math.max(0, list.length - 1))
                 if (cursor.col === 1 && list.length) store.selectScene(list[cursor.index[1]].id)
-                draw()
+                redraw()
             }
             const pick = () => {
                 const item = lists()[cursor.col][cursor.index[cursor.col]]
@@ -112,16 +121,16 @@
                 // 시트 안은 위에서 아래로 한 줄기다: 마지막 열을 지나거나 Enter를 누르면 편집으로 내려간다.
                 { on: 'Tab', caps: ['Tab', 'Shift+Tab'], label: '다음·이전 열', run: () => moveCol(1) },
                 { on: 'Shift+Tab', run: () => moveCol(-1) },
-                { on: ['ArrowLeft', 'ArrowRight'], run: (event, key) => { cursor.col = NB.clamp(cursor.col + (key === 'ArrowRight' ? 1 : -1), 0, 2); draw() } },
+                { on: ['ArrowLeft', 'ArrowRight'], run: (event, key) => { cursor.col = NB.clamp(cursor.col + (key === 'ArrowRight' ? 1 : -1), 0, 2); redraw() } },
                 { on: ['ArrowUp', 'ArrowDown'], run: (event, key) => moveRow(key === 'ArrowDown' ? 1 : -1) },
                 { on: 'Space', label: '씬을 대기열에 올리기', run: pick },
                 { on: ['Enter', 'Alt+ArrowDown'], caps: ['Enter'], label: '편집으로', run: () => NB.go('editor') },
                 { on: 'F2', label: '고치기', run: () => { const item = lists()[cursor.col][cursor.index[cursor.col]]; if (item) NB.editItem(KINDS[cursor.col], item) } },
                 { on: 'Escape', caps: ['Esc'], label: '닫기', run: () => NB.closeSheet() },
             ])
-            new ResizeObserver(drawLines).observe(el)
-            el.addEventListener('scroll', drawLines, true)
-            store.watch(['data', 'select', 'queue', 'sheet', 'zone'], draw)
+            new ResizeObserver(queueLines).observe(el)
+            el.addEventListener('scroll', queueLines, true)
+            store.watch(['data', 'select', 'queue', 'sheet', 'zone', 'board'], draw)
         },
     }
 })(window.NB)

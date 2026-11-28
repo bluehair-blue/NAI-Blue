@@ -72,6 +72,12 @@
                 else if (field.hasAttribute('data-num')) field.value = Number(value).toFixed(decimals(field))
                 else { field.value = value; grow(field) }
             }
+            /** Brings a number field back inside its range and step. Typing may leave it outside until the field is left or its value is used. */
+            const commit = field => {
+                const value = NB.clamp(Number(store.read(field.dataset.field)) || 0, Number(field.dataset.min), Number(field.dataset.max))
+                store.write(field.dataset.field, Number(value.toFixed(decimals(field))))
+                paint(field)
+            }
             const adjust = (field, direction, big) => {
                 if (field.hasAttribute('data-num')) {
                     const step = Number(field.dataset.inc) * (big ? 5 : 1)
@@ -137,7 +143,12 @@
                 for (let index = all.indexOf(from) + direction; index >= 0 && index < all.length; index += direction) if (enterStep(all[index], edge)) return true
                 return false
             }
-            const generate = () => { if (store.addQueue(store.db.sceneId)) store.startQueue() }
+            const generate = () => {
+                // 쓰던 숫자 칸의 값(장수 등)을 범위 안으로 맞춘 뒤에 올린다.
+                const field = focused()
+                if (field?.matches('[data-num]')) commit(field)
+                store.produceScene(store.db.sceneId)
+            }
             const forward = from => { if (!moveStep(from, 1)) generate() }
 
             // ---- 늘 보이는 표시: 단계 요약, 이은 프리셋, 최종 프롬프트 --------
@@ -184,9 +195,10 @@
                 const step = store.session.step
                 for (const section of $$('[data-step]', el)) section.toggleAttribute('data-current', section.dataset.step === step)
                 if (signature() !== charSignature) buildCharacters()
-                // 쓰고 있는 칸은 건드리지 않는다(커서가 튄다). 그 칸의 값은 쓰는 쪽이 이미 알고 있다.
-                for (const field of $$('[data-field]', el)) if (field !== document.activeElement) paint(field)
-                if (topics.has('step') || topics.has('sheet')) $$('textarea', currentStep()).forEach(grow)
+                // 쓰고 있는 칸은 건드리지 않는다(커서가 튄다). 다만 씬이 바뀌었으면 그 칸의 글도 새 씬의 것으로 바꾼다.
+                const whole = topics.has('select')
+                if (!topics.has('typing') || topics.size > 1) for (const field of $$('[data-field]', el)) if (whole || field !== document.activeElement) paint(field)
+                if (whole || topics.has('step') || topics.has('sheet')) $$('textarea', currentStep()).forEach(grow)
                 drawSummary()
             }
 
@@ -236,19 +248,15 @@
                 focusField(fields.at(-1))
             }
             const savePreset = () => {
-                const entry = store.scene()
-                const text = entry.prompt.trim()
-                if (!text) { NB.toast('씬 프롬프트 칸이 비어 있어요'); return }
-                const preset = { id: NB.uid('p'), folder: store.db.presets.at(-1)?.folder ?? '미분류', name: '', prompt: text, uc: '' }
-                NB.editItem('preset', preset, saved => {
-                    store.addPreset(saved)
-                    entry.presetIds.push(saved.id)
-                    // 같은 글이 두 번 붙지 않게 씬 프롬프트는 비운다.
-                    entry.prompt = ''
-                    const field = $('[data-field="scene"]', el)
-                    field.value = ''
-                    grow(field)
-                    NB.toast(`프리셋 저장 · ${saved.folder}/${saved.name} · 이 씬에 연결`)
+                if (!store.scene().prompt.trim()) { NB.toast('씬 프롬프트 칸이 비어 있어요'); return }
+                NB.editWindow({
+                    title: '프리셋으로 저장',
+                    fields: [{ key: 'name', label: '폴더/이름', value: `${store.db.presets.at(-1)?.folder ?? '미분류'}/` }],
+                    save(values) {
+                        const preset = store.presetFromScene(values.name)
+                        if (!preset) return false
+                        NB.toast(`프리셋 저장 · ${preset.folder}/${preset.name} · 이 씬에 연결`)
+                    },
                 })
             }
             const togglePin = () => {
@@ -277,17 +285,15 @@
                 } else if (field.hasAttribute('data-num')) {
                     let value = Number(field.value)
                     if (field.value.trim() === '' || !Number.isFinite(value)) return
-                    // 65 → 0.65, 55 → 5.5: 범위를 넘는 정수는 소수로 읽어 누르는 횟수를 줄인다.
-                    if (!field.value.includes('.')) while (value > Number(field.dataset.max)) value /= 10
+                    // 65 → 0.65, 55 → 5.5: 소수 칸에서 범위를 넘는 정수는 소수로 읽어 누르는 횟수를 줄인다. 정수 칸(Steps, 장수)은 그대로 둔다.
+                    if (decimals(field) && !field.value.includes('.')) while (value > Number(field.dataset.max)) value /= 10
                     store.write(field.dataset.field, value)
                 } else store.write(field.dataset.field, field.value)
                 grow(field)
             })
             el.addEventListener('focusout', event => {
                 const field = event.target
-                if (!field.matches('[data-num]')) return
-                store.write(field.dataset.field, NB.clamp(Number(store.read(field.dataset.field)) || 0, Number(field.dataset.min), Number(field.dataset.max)))
-                paint(field)
+                if (field.matches('[data-num]')) commit(field)
             })
             el.addEventListener('focusin', event => {
                 const field = event.target
@@ -317,7 +323,7 @@
             ])
             // 조합에 있을 때도 단계 번호로 바로 내려간다.
             NB.bind('board', [{ on: /^Alt\+[1-9]$/, run: (event, key) => goStep(+key.slice(-1) - 1) }])
-            store.watch(['data', 'select', 'step', 'sheet'], draw)
+            store.watch(['data', 'typing', 'select', 'step', 'sheet'], draw)
         },
     }
 })(window.NB)

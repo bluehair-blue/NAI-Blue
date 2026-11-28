@@ -2,8 +2,9 @@
 // Enter는 다음 칸으로 가고 마지막 칸에서 저장한다. Ctrl+Enter는 어디서든 저장한다.
 ;(NB => {
     const { $$, esc } = NB
-    /** `fields` is [{ key, label, value, rows }]; `save(values)` returns false to keep the window open (invalid input). */
-    NB.editWindow = ({ title, note, fields, save }) => {
+    /** `fields` is [{ key, label, value, rows }]; `save(values)` returns false to keep the window open (invalid input). `cancel` runs when it closes unsaved. */
+    NB.editWindow = ({ title, note, fields, save, cancel }) => {
+        let saved = false
         const el = NB.openOverlay(`<div class="panel"><p class="panel-title">${esc(title)}</p>
             ${note ? `<p class="panel-note">${esc(note)}</p>` : ''}
             ${fields.map(field => `<div class="field"><span>${esc(field.label)}</span>${field.rows
@@ -16,8 +17,10 @@
             const index = inputs.indexOf(document.activeElement)
             if (!(event.ctrlKey || event.metaKey) && index < inputs.length - 1) { inputs[index + 1].focus(); return }
             const values = Object.fromEntries(inputs.map(input => [input.dataset.edit, input.value]))
-            if (save(values) !== false) NB.closeOverlay()
-        })
+            if (save(values) === false) return
+            saved = true
+            NB.closeOverlay()
+        }, () => { if (!saved) cancel?.() })
         const inputs = $$('[data-edit]', el)
         inputs.forEach((input, index) => { input.value = fields[index].value ?? '' })
         inputs[0].focus()
@@ -25,26 +28,12 @@
     }
 
     /** Name plus, for presets and characters, the prompt and UC pieces. A preset's name is written "폴더/이름". */
-    NB.editItem = (kind, item, onSave) => {
-        const store = NB.store
-        const text = { preset: '프리셋', scene: '씬', character: '캐릭터' }[kind]
+    NB.editItem = (kind, item) => {
         const pieces = kind === 'scene' ? [] : [{ key: 'prompt', label: '프롬프트', value: item.prompt, rows: 2 }, { key: 'uc', label: 'UC', value: item.uc, rows: 2 }]
         NB.editWindow({
-            title: text,
+            title: { preset: '프리셋', scene: '씬', character: '캐릭터' }[kind],
             fields: [{ key: 'name', label: kind === 'preset' ? '폴더/이름' : '이름', value: kind === 'preset' ? `${item.folder}/${item.name}` : item.name }, ...pieces],
-            save(values) {
-                const name = values.name.trim()
-                if (!name) return false
-                if (kind === 'preset') {
-                    const slash = name.indexOf('/')
-                    item.folder = slash > 0 ? name.slice(0, slash).trim() : item.folder || '미분류'
-                    item.name = (slash >= 0 ? name.slice(slash + 1) : name).trim() || item.name
-                    if (!item.name) return false
-                } else item.name = name
-                for (const piece of pieces) item[piece.key] = values[piece.key]
-                onSave?.(item)
-                store.changed('select')
-            },
+            save: values => NB.store.updateItem(kind, item.id, values),
         })
     }
 })(window.NB)

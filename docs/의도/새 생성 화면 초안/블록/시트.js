@@ -30,7 +30,7 @@
             NB.bind(['board', 'editor'], [
                 { on: ['PageUp', 'PageDown'], run: (event, key) => store.showResult(store.session.shot + (key === 'PageDown' ? 1 : -1)) },
             ])
-            store.watch(['sheet', 'data', 'select', 'results'], draw)
+            store.watch(['sheet', 'data', 'select', 'results', 'shot'], draw)
         },
     }
 })(window.NB)

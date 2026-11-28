@@ -13,7 +13,8 @@
             const head = $('.gallery-head', el)
             const list = $('.gallery', el)
             NB.zone({
-                name: 'gallery', title: '갤러리', letter: 'Z', home: true, el: () => list,
+                name: 'gallery', title: '갤러리', letter: 'Z', home: true, el: () => el,
+                rest: () => list.focus(),
                 focus() {
                     // 시트가 창을 다 덮는 좁은 창에서는 갤러리가 보이지 않으므로 시트를 닫고 간다.
                     const sheet = $('[data-block="sheet"]')
@@ -43,6 +44,13 @@
             const drawList = topics => {
                 const db = store.db
                 const view = db.view
+                // 고른 씬만 바뀌었으면 카드를 다시 만들지 않고 표시만 옮긴다(방향키를 누를 때마다 이미지를 다시 싣지 않게).
+                if (!['data', 'view', 'queue', 'results'].some(topic => topics.has(topic)) && list.dataset.folder === db.folder) {
+                    for (const card of $$('[data-card]', list)) card.toggleAttribute('data-current', card.dataset.card === db.sceneId)
+                    $('[data-current]', list)?.scrollIntoView({ block: 'nearest' })
+                    return
+                }
+                list.dataset.folder = db.folder
                 list.dataset.view = view
                 let group = ''
                 const rows = store.sceneList().map(({ scene: entry, group: folder }) => {
@@ -102,9 +110,7 @@
                 if (missing.length) {
                     const added = missing.filter(entry => store.addQueue(entry.id)).length
                     NB.toast(`보이는 씬 ${added}개를 올렸어요 · 다시 누르면 내려요`)
-                } else store.editQueue(items => {
-                    for (let index = items.length - 1; index >= 0; index--) if (items[index].state === 'wait' && scenes.some(entry => entry.id === items[index].sceneId)) items.splice(index, 1)
-                })
+                } else store.unqueue(scenes.map(entry => entry.id))
             }
             const stepFolder = direction => {
                 const paths = store.folderRows('', true).map(row => row.path)
@@ -134,7 +140,7 @@
                 { on: 'V', run: () => store.setView(store.db.view === 'grid' ? 'list' : 'grid') },
             ])
             NB.bind(['gallery', 'board', 'editor', 'tray'], [{ on: 'Alt+N', run: newScene }])
-            store.watch(['data', 'select', 'view'], drawHead)
+            store.watch(['folders', 'select', 'view'], drawHead)
             store.watch(['data', 'select', 'view', 'queue', 'results'], drawList)
         },
     }

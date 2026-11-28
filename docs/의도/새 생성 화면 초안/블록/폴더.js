@@ -12,11 +12,9 @@
             NB.zone({
                 name: 'folders', title: '폴더', letter: 'A', el: () => el,
                 focus() {
-                    // 좁은 창에서는 트리가 이 표시가 붙어야 화면에 나온다. 보이지 않는 것은 포커스를 받지 못한다.
-                    document.body.dataset.zone = 'folders'
                     cursor = nearestRow(store.db.folder)
                     tree.focus()
-                    draw()
+                    redraw()
                 },
             })
             el.innerHTML = `
@@ -32,6 +30,8 @@
             const rootSwitch = $('[data-tree-root]', el)
 
             const rows = () => store.folderRows(query)
+            // 커서와 찾는 말은 이 블록만의 상태다. 바뀌면 자기 주제를 알려, 같은 순간의 다른 변경과 한 번에 그려지게 한다.
+            const redraw = () => store.touch('tree')
             const nearestRow = path => {
                 const list = rows()
                 return (list.find(row => row.path === path) ?? list.findLast(row => store.under(path, row.path)) ?? list[0])?.path ?? ''
@@ -54,7 +54,7 @@
                     const inside = !here && store.under(store.db.folder, row.path)
                     return `<div class="tree-row" role="treeitem" data-do="folder" data-arg="${esc(row.path)}" style="--depth:${row.depth}" title="${esc(row.path.replaceAll('/', '\\'))}"
                         ${here ? 'data-current' : ''} ${inside ? 'data-inside' : ''} ${focused && row.path === cursor ? 'data-cursor' : ''}>
-                        ${row.children.length ? `<button type="button" tabindex="-1" class="tree-twist" data-do="folder-twist" data-arg="${esc(row.path)}" data-keep-focus ${row.open ? 'data-open' : ''} aria-label="${row.open ? '접기' : '펼치기'}">${icon('chevron')}</button>` : '<i class="tree-twist"></i>'}
+                        ${row.branch ? `<button type="button" tabindex="-1" class="tree-twist" data-do="folder-twist" data-arg="${esc(row.path)}" data-keep-focus ${row.open ? 'data-open' : ''} aria-label="${row.open ? '접기' : '펼치기'}">${icon('chevron')}</button>` : '<i class="tree-twist"></i>'}
                         ${icon(row.drive ? 'drive' : 'folder')}<span class="tree-name">${label(row)}${row.hint ? `<small>${esc(row.hint)}</small>` : ''}</span>
                         <i class="tree-count">${row.total || ''}</i></div>`
                 }).join('') || '<p class="none tree-empty">맞는 폴더 없음</p>'
@@ -66,7 +66,7 @@
                 const list = rows()
                 const index = list.findIndex(row => row.path === cursor)
                 cursor = list[NB.clamp(index + direction, 0, list.length - 1)]?.path ?? ''
-                draw()
+                redraw()
             }
             /** ← closes an open row or climbs to its parent; → opens a closed row or steps into its first child. */
             const fold = open => {
@@ -75,10 +75,11 @@
                 const index = list.findIndex(row => row.path === cursor)
                 const row = list[index]
                 if (!row) return
-                if (row.children.length && row.open !== open) store.toggleFolder(row.path, open)
-                else if (open && row.children.length) cursor = list[index + 1].path
+                // 찾는 중에는 맞는 줄이 모두 펼쳐져 있으므로 접고 펼칠 것이 없다. 안으로 들어가거나 위로 올라가기만 한다.
+                if (row.branch && row.open !== open && !query) store.toggleFolder(row.path, open)
+                else if (open && row.branch && row.open) cursor = list[index + 1].path
                 else if (!open) cursor = list.slice(0, index).findLast(other => other.depth < row.depth)?.path ?? cursor
-                draw()
+                redraw()
             }
             const choose = path => {
                 if (!path) return
@@ -86,22 +87,20 @@
                 store.selectFolder(path)
                 NB.go('gallery')
             }
-            const addFolder = () => NB.editWindow({
-                title: '폴더 추가',
-                note: '앱에서는 폴더 고르기 창이 뜬다. 초안에서는 경로를 직접 적는다.',
-                fields: [{ key: 'path', label: '경로', value: `${store.db.folder.replaceAll('/', '\\')}\\` }],
-                save(values) {
-                    const path = store.addFolder(values.path)
-                    if (!path) { NB.toast('드라이브부터 적어 주세요 (예: E:\\그림)'); return false }
-                    cursor = path
-                    NB.toast(`폴더 추가 · ${path.replaceAll('/', '\\')}`)
-                },
-            })
+            const addFolder = async () => {
+                const picked = await NB.backend.pickFolder(store.db.folder)
+                if (picked === null) return
+                const path = store.addFolder(picked)
+                if (!path) { NB.toast('드라이브부터 적어 주세요 (예: E:\\그림)'); return }
+                cursor = path
+                NB.toast(`폴더 추가 · ${path.replaceAll('/', '\\')}`)
+                redraw()
+            }
 
             search.addEventListener('input', () => {
                 query = search.value
                 cursor = rows().find(row => row.hit)?.path ?? cursor
-                draw()
+                redraw()
             })
             NB.on('folder', choose)
             NB.on('folder-twist', path => store.toggleFolder(path))
@@ -118,10 +117,10 @@
                     if (!query) return NB.go('gallery')
                     query = search.value = ''
                     tree.focus()
-                    draw()
+                    redraw()
                 } },
             ])
-            store.watch(['data', 'select', 'view', 'zone'], draw)
+            store.watch(['folders', 'select', 'view', 'zone', 'tree'], draw)
         },
     }
 })(window.NB)

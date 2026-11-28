@@ -49,15 +49,18 @@ window.NB = { blocks: {} }
     NB.closeOverlay = () => {
         if (!overlay) return
         overlay.el.remove()
-        const back = overlay.back
+        const { back, onClose } = overlay
         overlay = null
         back?.focus()
+        onClose?.()
     }
-    /** `onKey(event)` receives every key pressed inside the overlay except Escape, which always closes it. */
-    NB.openOverlay = (html, onKey) => {
+    /** `onKey(event)` receives every key pressed inside the overlay except Escape, which always closes it. `onClose` runs however it closes. */
+    NB.openOverlay = (html, onKey, onClose) => {
         NB.closeOverlay()
         const el = document.createElement('div')
         el.className = 'overlay'
+        // 창 안의 글자를 눌러 칸에서 포커스가 빠져도 키가 이 창에 닿도록, 창 자체가 포커스를 받을 수 있게 한다.
+        el.tabIndex = -1
         el.innerHTML = html
         el.addEventListener('mousedown', event => { if (event.target === el) NB.closeOverlay() })
         el.addEventListener('keydown', event => {
@@ -66,7 +69,7 @@ window.NB = { blocks: {} }
             if (event.key === 'Escape') { NB.closeOverlay(); return }
             onKey?.(event)
         })
-        overlay = { el, back: document.activeElement }
+        overlay = { el, back: document.activeElement, onClose }
         document.body.append(el)
         return el
     }

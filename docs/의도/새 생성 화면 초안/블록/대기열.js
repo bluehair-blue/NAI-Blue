@@ -13,7 +13,7 @@
                 focus() {
                     if (!queue.items.length) { NB.toast('대기열이 비어 있어요 · Space로 올리기'); return }
                     el.focus()
-                    draw()
+                    store.touch('tray')
                 },
             })
             const draw = () => {
@@ -28,33 +28,16 @@
                 ).join('<span class="tray-arrow">→</span>')}</div><span class="tray-total">${store.queueDone()}/${store.queueTotal()}장</span>`
                 $('[data-cursor]', el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
             }
-            const shift = direction => store.editQueue(items => {
-                const item = items[cursor]
-                const other = items[cursor + direction]
-                // 이미 돌았거나 도는 것은 제자리에 둔다.
-                if (!item || !other || item.state !== 'wait' || other.state !== 'wait') return
-                items[cursor] = other
-                items[cursor + direction] = item
-                cursor += direction
-            })
-            const count = direction => store.editQueue(items => {
-                const item = items[cursor]
-                if (item && item.state !== 'done') item.count = NB.clamp(item.count + direction, item.done + 1, 50)
-            })
-            const remove = () => store.editQueue(items => {
-                if (items[cursor]?.state === 'run') NB.toast('지금 만드는 중이에요'); else items.splice(cursor, 1)
-            })
-
-            NB.on('tray-pick', index => { cursor = +index; el.focus(); draw() })
+            NB.on('tray-pick', index => { cursor = +index; el.focus(); store.touch('tray') })
             NB.bind('tray', [
-                { on: ['ArrowLeft', 'ArrowRight'], caps: ['← →'], label: '항목', run: (event, key) => { cursor += key === 'ArrowRight' ? 1 : -1; draw() } },
-                { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '장수', run: (event, key) => count(key === 'ArrowUp' ? 1 : -1) },
-                { on: ['Shift+ArrowLeft', 'Shift+ArrowRight'], caps: ['Shift+← →'], label: '순서', run: (event, key) => shift(key.endsWith('Right') ? 1 : -1) },
-                { on: ['Delete', 'Backspace'], caps: ['Delete'], label: '빼기', run: remove },
+                { on: ['ArrowLeft', 'ArrowRight'], caps: ['← →'], label: '항목', run: (event, key) => { cursor += key === 'ArrowRight' ? 1 : -1; store.touch('tray') } },
+                { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '장수', run: (event, key) => store.countQueue(cursor, key === 'ArrowUp' ? 1 : -1) },
+                { on: ['Shift+ArrowLeft', 'Shift+ArrowRight'], caps: ['Shift+← →'], label: '순서', run: (event, key) => { cursor = store.moveQueue(cursor, key.endsWith('Right') ? 1 : -1) } },
+                { on: ['Delete', 'Backspace'], caps: ['Delete'], label: '빼기', run: () => store.removeQueue(cursor) },
                 { on: 'Enter', run: () => store.startQueue() },
                 { on: 'Escape', caps: ['Esc'], label: '나가기', run: () => NB.go('gallery') },
             ])
-            store.watch(['queue', 'results', 'zone'], draw)
+            store.watch(['queue', 'results', 'zone', 'tray'], draw)
         },
     }
 })(window.NB)

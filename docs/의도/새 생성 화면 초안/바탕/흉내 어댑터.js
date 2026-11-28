@@ -1,5 +1,6 @@
-// 앱 바깥과 닿는 자리를 흉내 낸다: 저장, 이미지 생성, 폴더 고르기. 화면을 실제 앱에 연결할 때 바꿔 끼우는 곳은 이 파일뿐이다.
+// 앱 바깥과 닿는 자리를 흉내 낸다: 불러오기·저장, 이미 있는 결과, 이미지 생성, 폴더 고르기. 화면을 실제 앱에 연결할 때 바꿔 끼우는 곳이다.
 // 저장은 브라우저 저장소에, 생성은 0.9초 뒤 그림 한 장을 지어내는 것으로 대신한다. NovelAI를 부르지 않는다.
+// 실제 것은 느리게 답하므로(Tauri 호출, 파일, 네트워크) 불러오기·결과·폴더 고르기는 약속(Promise)으로 답한다.
 ;(NB => {
     const STORE_KEY = 'nai-blue-draft-v5'
     const hash = text => [...text].reduce((value, char) => (Math.imul(value, 31) + char.charCodeAt(0)) | 0, 7)
@@ -27,9 +28,20 @@
     const sample = (snapshot, seed, label = '') => ({ id: NB.uid('run'), seed, state: snapshot, label, get image() { return (this.cached ??= fakeImage(seed, snapshot)) } })
 
     NB.backend = {
-        load() { try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') } catch { return null } },
+        async load() { try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') } catch { return null } },
         save(db) { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)) } catch { /* 저장소를 못 쓰면 이번 실행 동안만 유지한다 */ } },
-        sample,
+        /** Results that already exist for the given scenes. The draft invents one per scene so the gallery is not empty. */
+        async results(scenes) { return scenes.map((entry, index) => sample(entry.snapshot, 418203377 + index * 7919, entry.label)) },
+        /** Asks for a folder; resolves with its path, or null when cancelled. The app opens the system folder dialog here. */
+        pickFolder(start) {
+            return new Promise(resolve => NB.editWindow({
+                title: '폴더 추가',
+                note: '앱에서는 폴더 고르기 창이 뜬다. 초안에서는 경로를 직접 적는다.',
+                fields: [{ key: 'path', label: '경로', value: `${start.replaceAll('/', '\\')}\\` }],
+                save: values => resolve(values.path),
+                cancel: () => resolve(null),
+            }))
+        },
         /** `seed` null means random. `done` resolves with a result; `cancel` rejects it so a stopped job leaves nothing behind. */
         generate(snapshot, seed) {
             let timer = 0
