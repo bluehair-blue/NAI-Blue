@@ -164,10 +164,15 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 [data-nav] button kbd { font-size: 11px; background: none; padding: 0; opacity: .7; }
 [data-nav] button[data-current] { background: var(--accent); color: var(--foreground); font-weight: 600; }
 [data-nav] button .icon { font-size: 18px; }
+/* 아이콘뿐인 항목은 글자 탭과 섞이지 않게 내비 오른쪽 끝으로 뗀다. */
+[data-nav] { flex: 1; }
+[data-nav] .nav-util { margin-left: auto; }
 [data-queue-status] { display: flex; flex: none; gap: 8px; align-items: center; margin-left: auto; padding: 6px 10px; border-radius: 4px; font-size: 13px; color: var(--muted-foreground); white-space: nowrap; }
 [data-queue-status][data-on] { background: var(--primary); color: var(--primary-foreground); }
 [data-queue-status] b { font-weight: 650; }
 [data-queue-status] .icon { font-size: 14px; }
+.q-act { display: flex; gap: 6px; align-items: center; padding: 3px 6px 3px 8px; border-radius: 4px; background: color-mix(in oklch, var(--primary-foreground) 16%, transparent); }
+[data-queue-status][data-on] .q-act kbd { padding: 0; background: none; }
 [data-queue-status][data-on] kbd { background: color-mix(in oklch, var(--primary-foreground) 16%, transparent); color: var(--primary-foreground); }
 .page { display: none; padding: 40px; outline: none; }
 .page p { margin-top: 8px; }
@@ -216,7 +221,6 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .row > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .card-shot { width: 40px; font-size: 10px; }
 .row .card-shot .icon { font-size: 16px; }
-.row-params .icon { margin-right: 4px; font-size: 13px; }
 .row-name { display: flex; gap: 10px; align-items: baseline; }
 .row-name b { flex: none; max-width: 60%; font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
 .row-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted-foreground); }

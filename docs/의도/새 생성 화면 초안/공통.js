@@ -21,7 +21,7 @@
         gear: '<circle cx="8" cy="8" r="4.2"/><circle cx="8" cy="8" r="1.5"/><path stroke-width="2.2" stroke-linecap="butt" d="M8 1.6v2.2M8 12.2v2.2M1.6 8h2.2M12.2 8h2.2M3.47 3.47l1.56 1.56M10.97 10.97l1.56 1.56M12.53 3.47l-1.56 1.56M5.03 10.97l-1.56 1.56"/>',
         play: '<path fill="currentColor" stroke="none" d="M4.5 2.8v10.4L13 8z"/>',
         stop: '<rect fill="currentColor" stroke="none" x="3.5" y="3.5" width="9" height="9" rx="1.2"/>',
-        noimage: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M1.5 14.5l13-13"/>',
+        noimage: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.6" cy="6.5" r="1"/><path d="M2.5 11.5l3.2-3 2.3 2 2.2-2.3 3.3 3.3"/>',
         portrait: '<rect x="4.5" y="2" width="7" height="12" rx="1"/>',
         landscape: '<rect x="2" y="4.5" width="12" height="7" rx="1"/>',
         square: '<rect x="3" y="3" width="10" height="10" rx="1"/>',
@@ -534,8 +534,10 @@
         const list = queue.items
         const left = queueTotal() - queueDone()
         for (const el of $$('[data-queue-status]')) {
-            el.innerHTML = queue.running ? `<b>생산 ${queueDone()}/${queueTotal()}</b>${icon('stop', '멈춤')}<kbd>Ctrl+.</kbd>`
-                : list.length ? `<b>대기열 ${waiting().length}씬 · ${left}장</b>${icon('play', '시작')}<kbd>Ctrl+Enter</kbd>`
+            // 아이콘만 두면 지금 상태로 읽히므로 키 표시와 한 버튼으로 묶어 누르는 것임을 보인다.
+            const act = (glyph, label, key) => `<button type="button" tabindex="-1" class="q-act" data-queue-go>${icon(glyph, label)}<kbd>${key}</kbd></button>`
+            el.innerHTML = queue.running ? `<b>생산 ${queueDone()}/${queueTotal()}</b>${act('stop', '멈춤', 'Ctrl+.')}`
+                : list.length ? `<b>대기열 ${waiting().length}씬 · ${left}장</b>${act('play', '시작', 'Ctrl+Enter')}`
                 : '대기열 비어 있음'
             el.toggleAttribute('data-on', list.length > 0)
         }
@@ -635,7 +637,7 @@
         document.body.dataset.page = page
         for (const el of $$('[data-nav]')) {
             el.innerHTML = PAGES.map(([key, label, glyph], index) =>
-                `<button type="button" tabindex="-1" data-page-go="${key}" ${key === page ? 'data-current' : ''}>${glyph ? icon(glyph, label) : label}<kbd>Ctrl+${index + 1}</kbd></button>`).join('')
+                `<button type="button" tabindex="-1" data-page-go="${key}" ${key === page ? 'data-current' : ''} ${glyph ? 'class="nav-util"' : ''}>${glyph ? icon(glyph, label) : label}<kbd>Ctrl+${index + 1}</kbd></button>`).join('')
             $('[data-current]', el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         }
         for (const el of $$('[data-page-title]')) el.textContent = PAGES.find(([key]) => key === page)[1]
@@ -731,7 +733,7 @@
     const shortList = names => names.length ? `${names.slice(0, MAX_LISTED).join(', ')}${names.length > MAX_LISTED ? ' ...' : ''}` : '—'
     const paramText = entry => {
         const value = name => holder(entry, name)[name]
-        return `${value('steps')} · ${Number(value('guidance')).toFixed(1)} · ${esc(value('sampler'))} · ${Number(value('rescale')).toFixed(2)} · ${sizeLabel(value('size'))}`
+        return `${value('steps')} · ${Number(value('guidance')).toFixed(1)} · ${esc(value('sampler'))} · ${Number(value('rescale')).toFixed(2)} · ${String(value('size')).split(' ')[0]}`
     }
     const setView = view => {
         db.view = view
@@ -1020,6 +1022,7 @@
         if (viewGo) { setView(viewGo.dataset.viewGo); galleryEl().focus(); return }
         const go = event.target.closest('[data-page-go]')
         if (go) { setPage(go.dataset.pageGo); return }
+        if (event.target.closest('[data-queue-go]')) { if (!stopQueue()) startQueue(); return }
         const trayItem = event.target.closest('[data-tray-index]')
         if (trayItem) { queue.cursor = +trayItem.dataset.trayIndex; trayEl().focus(); renderQueue(); return }
         const card = event.target.closest('[data-card]')
@@ -1046,6 +1049,8 @@
         else if (target.hasAttribute('data-generate')) generate()
         else showResult(+target.dataset.pick)
     })
+    // 시작·멈춤 버튼을 눌러도 포커스가 갤러리나 편집 칸에 남아 키보드 조작이 이어진다.
+    document.addEventListener('mousedown', event => { if (event.target.closest('[data-queue-go]')) event.preventDefault() })
     window.addEventListener('resize', drawLines)
     document.addEventListener('scroll', event => { if (event.target.classList?.contains('board-col')) drawLines() }, true)
 
