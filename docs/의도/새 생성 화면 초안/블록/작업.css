@@ -1,18 +1,18 @@
-/* 작업: 씬(행) × 캐릭터(열)의 표와, 같은 작업을 도는 순서대로 적은 목록. 갤러리와 같은 자리, 같은 바탕이다. */
+/* 작업 블록: 씬(행) × 캐릭터(열) 매트릭스와 실행 순서 목록. 갤러리와 같은 위치·배경 톤을 사용한다. */
 [data-block="jobs"] { display: flex; flex-direction: column; min-width: 0; min-height: 0; outline: none; }
 [data-block="jobs"]:focus-visible { outline: none; }
 .jobs-head { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; padding: 14px 16px 12px; min-width: 0; }
 .jobs-filter { margin-left: auto; }
 .jobs-open { display: none; }
-/* 걸러 보기의 개수는 지켜보는 숫자이기도 하다. 오류가 있으면 그 칸이 붉다. */
+/* 필터 버튼의 건수는 상태 요약 지표 역할도 겸하며, 오류가 있으면 붉은색으로 강조한다. */
 .jobs-filter [data-filter="error"]:not([data-current]) { color: oklch(var(--destructive-text)); }
 .jobs-body { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; padding: 0 16px 16px; }
 .jobs-empty { padding: 24px 8px; line-height: 2; }
-/* 물음표: 생산하는 순서를 적은 설명서를 편다. 펴져 있는 동안 켜진 모양이다. */
+/* 도움말 버튼: 진행 순서 안내를 토글하며, 안내가 열려 있는 동안 활성 상태로 표시한다. */
 .jobs-help { margin-left: 4px; padding-left: 6px; }
 .jobs-help .icon { font-size: 18px; }
 .jobs-help[data-current] { border-color: oklch(var(--primary)); background-color: oklch(var(--accent)); }
-/* 설명서: 단계 번호 · 단계 이름 · 설명. 이 자리는 양옆 블록과 바탕색으로 갈려 있어 글을 왼쪽에 붙여도 범위가 읽힌다. */
+/* 진행 순서 안내: 양옆 블록과 배경색이 구분되어 경계가 뚜렷하므로 본문을 좌측 정렬한다. */
 .jobs-guide { max-width: 780px; padding: 12px 8px 32px; }
 .jobs-guide h3 { margin-bottom: var(--gap-field); font-size: var(--text-control); font-weight: 700; color: oklch(var(--foreground)); }
 .jobs-guide ol { display: grid; gap: var(--gap-field); margin: 0 0 var(--gap-group); padding: 0; list-style: none; counter-reset: step; }
@@ -25,14 +25,14 @@
 .jobs-guide kbd + kbd { margin-left: 0; }
 .jobs-guide > .none { font-size: var(--text-label); }
 
-/* 표: 첫 행(캐릭터)과 첫 열(씬)은 밀어도 남는다. */
+/* 매트릭스 표: 첫 행(캐릭터 헤더)과 첫 열(씬 헤더)을 sticky로 고정한다. */
 .jobs-grid { --row: 46px; display: grid; grid-template-columns: minmax(168px, 240px) repeat(var(--columns), minmax(88px, 1fr)); grid-auto-rows: var(--row); gap: 2px; width: max-content; min-width: 100%; }
 .jobs-grid[data-thumbs] { --row: 96px; }
 .cell { position: relative; display: flex; gap: 4px; align-items: center; justify-content: center; min-width: 0; padding: 0 8px; border-radius: var(--radius-control); background-color: oklch(var(--card) / .55); font: 500 var(--text-body)/1 var(--font-mono); color: oklch(var(--muted-foreground)); overflow: hidden; scroll-margin: 60px 8px 8px 250px; }
 .cell > span { position: relative; display: inline-flex; gap: 4px; align-items: baseline; white-space: nowrap; }
 .cell small { font-size: var(--text-meta); opacity: .8; }
 .cell .icon { align-self: center; font-size: 14px; }
-/* 진행: 칸 아래의 얇은 막대가 만든 만큼 찬다. */
+/* 셀 하단 진행 막대: 완료 비율만큼 채워진다. */
 .cell[data-state]:not([data-state="none"])::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: calc(var(--part, 0) * 100%); background: oklch(var(--primary)); }
 .cell[data-state="none"] { background-color: oklch(var(--card) / .25); opacity: .7; }
 .cell[data-state="wait"] { color: oklch(var(--foreground)); }
@@ -42,18 +42,18 @@
 .cell[data-state="done"]::after { background: oklch(var(--success)); }
 .cell[data-state="error"] { background-color: oklch(var(--destructive) / .3); color: oklch(var(--destructive-text)); font-weight: 650; }
 .cell[data-state="error"]::after { background: oklch(var(--destructive)); }
-/* 칸 오른쪽 위의 작은 표시: 이 작업에만 덧붙인 프롬프트(＋), 따로 정한 폴더. */
+/* 셀 우측 상단 배지: 추가 프롬프트(＋), 개별 저장 폴더 아이콘. */
 .cell em { position: absolute; top: 2px; right: 4px; display: flex; gap: 2px; font-style: normal; font-size: var(--text-meta); color: oklch(var(--primary)); }
 .cell em i { font-style: normal; }
 .cell em .icon { font-size: 12px; }
 .cell[data-state="run"] em { color: inherit; }
-/* 그림 보기: 칸마다 마지막 이미지가 깔리고 숫자는 아래에 얹힌다. */
+/* 이미지 보기: 셀 배경에 최신 생성 이미지를 깔고 진행 수치를 하단에 겹쳐 표시한다. */
 .cell img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .jobs-grid[data-thumbs] .cell:has(img) { align-items: flex-end; padding-bottom: 8px; }
 .jobs-grid[data-thumbs] .cell:has(img) > span { padding: 2px 6px; border-radius: 3px; background: oklch(var(--scrim) / .72); color: oklch(var(--foreground)); }
 .cell[data-picked] { box-shadow: inset 0 0 0 2px oklch(var(--primary) / .55); }
 .cell[data-cursor] { outline: 2px solid oklch(var(--foreground)); outline-offset: -2px; z-index: 1; }
-/* 머리 칸: 씬 이름과 캐릭터 이름. 누르면 그 행·열 전부가 잡힌다. */
+/* 행·열 헤더 셀(씬명·캐릭터명): 클릭하면 해당 행·열 전체가 선택된다. */
 .cell.head { position: sticky; z-index: 2; flex-direction: column; gap: 6px; align-items: flex-start; justify-content: center; background-color: oklch(var(--background)); font-family: var(--font-sans); color: oklch(var(--foreground)); }
 .cell.head b { max-width: 100%; font-size: var(--text-label); font-weight: 650; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell.head small { max-width: 100%; font-size: var(--text-meta); line-height: 1.2; color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -63,7 +63,7 @@
 .cell.head.top:not(.side) { align-items: center; }
 .cell.head.top.side { z-index: 4; }
 
-/* 목록: 도는 순서대로 한 줄에 한 작업. */
+/* 목록 보기: 실행 순서대로 한 행에 작업 1건 표시. */
 .jobs-rows { display: grid; gap: 2px; }
 .job-row { position: relative; display: grid; grid-template-columns: 48px minmax(120px, 2fr) 80px 88px minmax(100px, 1.4fr) minmax(0, 2fr); gap: 16px; align-items: center; min-height: 40px; padding: 0 12px; border-radius: var(--radius-control); background-color: oklch(var(--card) / .55); font-size: var(--text-body); scroll-margin: 48px 0 8px; }
 .job-row > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

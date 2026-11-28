@@ -1,7 +1,7 @@
-// 화면이 읽고 고치는 상태 한 곳. 블록은 여기의 읽기 함수와 동작만 부르고, 서로를 직접 부르지 않는다.
-// 앱에서는 scene·preset·character·queue 저장소(src/stores)와 그 셀렉터가 이 자리를 맡는다.
-// 개체: 글로벌 베이스(모든 씬 앞에 붙는다), 프리셋(프롬프트 조각), 캐릭터, 씬(프리셋·캐릭터 연결 + 파라미터 값), 폴더(씬이 놓인 로컬 경로),
-//       작업(씬 × 캐릭터를 몇 장, 대기열의 한 줄).
+// 화면 전체가 공유하는 단일 상태 저장소. 블록은 여기의 조회 함수와 액션만 호출하며 서로를 직접 참조하지 않는다.
+// 실제 앱에서는 src/stores의 scene·preset·character·queue 스토어와 셀렉터로 대체한다.
+// 개체: 글로벌 베이스(모든 씬 앞에 붙음), 프리셋(프롬프트 조각), 캐릭터, 씬(프리셋·캐릭터 연결 + 파라미터 값),
+//       폴더(씬이 위치한 로컬 경로), 작업(씬 × 캐릭터 × 장수, 대기열의 한 항목).
 ;(NB => {
     const { clone, uid, clamp } = NB
     const SAMPLERS = ['Euler Ancestral', 'Euler', 'DPM++ 2S Ancestral', 'DPM++ 2M', 'DPM++ 2M SDE', 'DPM++ SDE']
@@ -19,24 +19,24 @@
         size: SIZES[0], ...patch,
     })
 
-    // db는 저장되는 것, session은 이번 실행 동안만 있는 것이다.
+    // db는 영속 저장 데이터, session은 현재 실행 세션 동안만 유지되는 상태다.
     let db = null
     const session = {
         results: [], shot: 0,
-        // items는 저장되는 작업 목록(db.jobs)과 같은 배열이다. job은 지금 만드는 장, nextAt은 쉬는 중일 때 다음 장을 시작할 시각,
-        // shots는 작업마다 이번 실행에서 만든 결과, streak은 이어진 오류 수, made는 이번 시작 뒤에 만든 장수다.
+        // items는 저장되는 작업 목록(db.jobs)과 같은 배열이다. job은 현재 생성 중인 요청, nextAt은 대기 중일 때 다음 생성 시각,
+        // shots는 현재 세션에서 작업별로 생성한 결과, streak은 연속 오류 횟수, made는 이번 실행 시작 이후 생성한 총 장수다.
         queue: { items: [], running: false, job: null, timer: 0, nextAt: 0, streak: 0, made: 0, averageMs: 0, shots: new Map() },
         sheet: { open: false, view: 'editor' },
-        // 기록 블록: 지금 씬의 결과를 크게 본다. view는 'one'(한 장) | 'all'(전부), actual은 원본 크기로 보는 중인가.
+        // 기록 블록: 현재 씬의 생성 결과를 크게 본다. view는 'one'(한 장) | 'all'(전체), actual은 원본 크기(1:1) 여부.
         history: { open: false, view: 'one', actual: false },
         undo: null,
         step: 'prompt', page: 'images',
     }
 
-    // ---- 알림: 바뀐 주제를 모아 두었다가 한 번에 그린다 ---------------------
-    // 주제: data(저장되는 내용), typing(글자를 치는 중), folders(폴더 구조), select(지금 씬·폴더), view(보기 설정),
-    //       queue(작업 목록과 실행 규칙), results(결과 목록), shot(보고 있는 결과), sheet, history(기록 블록), layout(끌어 바꾼 크기),
-    //       step, page, zone, factory(생산 화면의 커서·고른 칸·보기). 블록이 자기 커서용으로 쓰는 주제도 있다(tree, board, tray, mats).
+    // ---- 구독 알림: 변경된 토픽을 모아 마이크로태스크에서 한 번에 렌더링한다 ----
+    // 토픽: data(저장 데이터), typing(텍스트 입력 중), folders(폴더 구조), select(현재 씬·폴더), view(보기 설정),
+    //       queue(작업 목록과 실행 규칙), results(결과 목록), shot(현재 선택 결과), sheet, history(기록 블록), layout(리사이즈 크기),
+    //       step, page, zone, factory(생산 화면의 커서·선택 셀·보기). 블록별 내부 커서용 토픽도 있다(tree, board, tray, mats).
     const watchers = []
     let dirty = new Set()
     let scheduled = false
@@ -63,12 +63,12 @@
     }
     const save = () => { if (!saveTimer) saveTimer = setTimeout(saveNow, 250) }
     /** A change to what the screen shows from `db`: written back shortly after, and the listed topics are redrawn. */
-    // 기록에서 값을 실은 것의 되돌리기(session.undo)는 그 뒤에 무엇이든 바꾸면 사라진다: 되돌리면서 그 뒤의 고침까지 덮어쓰지 않게.
+    // 기록에서 설정을 불러온 직후의 되돌리기(session.undo)는 이후 어떤 편집이라도 발생하면 해제한다(이후 수정분까지 덮어쓰지 않도록).
     const changed = (...topics) => { session.undo = null; save(); touch('data', ...topics) }
     /** Typing redraws only what follows the caret (`typing`); the heavier blocks catch up when the typing pauses. */
     const typed = () => { session.undo = null; save(); typedSinceDraw = true; touch('typing') }
     window.addEventListener('pagehide', () => { if (saveTimer) saveNow() })
-    // 상태는 화면 부품을 모른다. 사용자에게 알릴 말은 여기로 내보내고, 띄우는 것은 화면 쪽이 정한다(시작.js).
+    // 스토어는 UI 컴포넌트를 직접 참조하지 않는다. 알림 메시지는 콜백으로 전달하고 표시는 시작.js에서 연결한다.
     let notice = () => {}
 
     // ---- 읽기 ---------------------------------------------------------------
@@ -88,7 +88,7 @@
         const values = Object.fromEntries(Object.values(PARTS).flat().map(name => [name, holder(entry, name)[name]]))
         return {
             sceneId: entry.id,
-            // 기록에서 편집 칸으로 되싣는 데 쓰는 것: 합치기 전의 씬 프롬프트와 이은 프리셋.
+            // 기록에서 편집기로 설정을 복원할 때 사용하는 원본 데이터(합치기 전 씬 프롬프트와 연결된 프리셋 ID)
             scenePrompt: entry.prompt, presetIds: [...entry.presetIds],
             prompt: join([db.base, ...linked.map(preset => preset.prompt), entry.prompt]),
             uc: join([db.uc, ...linked.map(preset => preset.uc)]),
@@ -120,12 +120,12 @@
     const sourceKey = state => JSON.stringify(sourceOf(state))
     /** The current scene's editor values as one comparable key; `matchesEditor(result, key)` tells whether loading that result would change nothing. */
     const editorKey = () => sourceKey(resolve(scene()))
-    // 결과가 기억하는 값은 바뀌지 않으므로 그 열쇠는 한 번만 만든다(기록이 많을 때 그릴 때마다 다시 만들지 않게).
+    // 결과 스냅샷은 변하지 않으므로 비교 키를 캐시해 두고 렌더링마다 다시 직렬화하지 않는다.
     const matchesEditor = (result, key) => (result.sourceKey ??= sourceKey(result.state)) === key
     const resultsOf = id => session.results.filter(item => item.state.sceneId === id)
 
     // ---- 폴더 트리 -----------------------------------------------------------
-    // 디스크를 읽지 않는다. 씬이 놓인 폴더와 사용자가 추가한 폴더, 그 조상만 줄이 된다.
+    // 실제 디스크를 탐색하지 않고, 씬이 속한 폴더·사용자가 추가한 폴더·그 상위 폴더만 트리로 구성한다.
     const folderPaths = () => [...new Set([...db.folders, ...db.scenes.map(entry => entry.folder)])]
     /**
      * Rows of the folder tree in display order. `root` is 'drive' (every row hangs from its drive) or
@@ -162,7 +162,7 @@
         }
         let roots = top.children
         if (root === 'parent') {
-            // 씬이 있는 폴더를 만나면 그 바로 위 폴더가 맨 위 줄이 된다. 위 폴더가 없는 것(드라이브 자체)은 그 자신이 된다.
+            // 씬이 있는 폴더의 바로 상위 폴더를 루트 노드로 삼는다. 상위 폴더가 없는 드라이브 자체는 그대로 루트가 된다.
             const found = new Set()
             const find = (node, parent) => { if (node.registered) found.add(parent ?? node); else node.children.forEach(child => find(child, node)) }
             top.children.forEach(node => find(node, null))
@@ -181,7 +181,7 @@
         const walk = (node, depth) => {
             if (!keep(node)) return
             const open = needle || all ? true : !closed.has(node.path)
-            // branch: 지금 보이는 자식이 있는가(찾는 중에는 맞지 않는 자식이 빠진다).
+            // branch: 현재 표시 가능한 하위 폴더가 있는지 여부(검색 중에는 일치하지 않는 하위 폴더가 제외됨)
             rows.push({ ...node, depth, open, branch: node.children.some(keep), hit: Boolean(needle) && matches(node) })
             if (open) node.children.forEach(child => walk(child, depth + 1))
         }
@@ -189,14 +189,14 @@
         return rows
     }
 
-    // ---- 동작: 고르기 -------------------------------------------------------
+    // ---- 액션: 선택 ---------------------------------------------------------
     const unlinkCharacter = id => {
         scene().characterIds = scene().characterIds.filter(entry => entry !== id)
         const character = db.characters.find(entry => entry.id === id)
-        // 내용 없이 만들어지기만 한 캐릭터는 라이브러리에도 남기지 않는다.
+        // 프롬프트 없이 생성만 된 빈 캐릭터는 라이브러리에서도 제거한다.
         if (character && !character.prompt.trim() && !db.scenes.some(entry => entry.characterIds.includes(id))) {
             db.characters = db.characters.filter(entry => entry.id !== id)
-            // 생산의 재료로 골라 두었으면 그 열과, 그 캐릭터로 만들 작업도 함께 빠진다.
+            // 생산 화면의 재료로 선택돼 있었다면 해당 열과 관련 작업도 함께 제거한다.
             db.plan.characterIds = db.plan.characterIds.filter(entry => entry !== id)
             session.queue.items = db.jobs = db.jobs.filter(item => item.characterId !== id)
             touch('queue')
@@ -281,7 +281,7 @@
     }
     const setHistory = patch => { Object.assign(session.history, patch); touch('history') }
 
-    // ---- 동작: 고치기 -------------------------------------------------------
+    // ---- 액션: 편집 ---------------------------------------------------------
     const write = (name, value) => {
         const [head, index, key] = name.split('.')
         if (head === 'char') { const character = charactersOf(scene())[+index]; if (character) character[key] = value }
@@ -299,7 +299,7 @@
     const togglePart = part => {
         const entry = scene()
         if (db.pins.includes(part)) {
-            // 공통 값을 이 씬의 값으로 내려받고 갈라진다.
+            // 공통 설정 값을 이 씬의 개별 값으로 복사한 뒤 공통 묶음에서 분리한다.
             for (const name of PARTS[part]) entry.own[name] = db.shared[name]
             db.pins = db.pins.filter(item => item !== part)
         } else {
@@ -318,13 +318,13 @@
     const restoreResult = result => {
         const entry = db.scenes.find(candidate => candidate.id === result?.state.sceneId)
         if (!entry) return false
-        if (matchesEditor(result, sourceKey(resolve(entry)))) { notice('지금 편집 값과 같은 기록이에요'); return false }
+        if (matchesEditor(result, sourceKey(resolve(entry)))) { notice('현재 편집 중인 값과 같은 기록이에요'); return false }
         const source = sourceOf(result.state)
         const before = { sceneId: entry.id, prompt: entry.prompt, presetIds: entry.presetIds, characterIds: entry.characterIds, own: clone(entry.own), shared: clone(db.shared) }
         entry.prompt = source.prompt
         entry.presetIds = source.presetIds.filter(id => db.presets.some(preset => preset.id === id))
         entry.characterIds = source.characterIds.filter(id => db.characters.some(character => character.id === id))
-        // 공통으로 둔 파트의 값은 공통 값에 실린다(그 칸에 직접 적는 것과 같다).
+        // 공통으로 묶인 파트는 공통 값에 반영된다(해당 필드를 직접 수정한 것과 동일).
         for (const [name, value] of Object.entries(source.values)) holder(entry, name)[name] = value
         changed('select')
         session.undo = before
@@ -387,10 +387,10 @@
         return preset
     }
 
-    // ---- 동작: 대기열 -------------------------------------------------------
-    // 작업 하나는 "씬 하나(와 갈아 끼울 캐릭터 하나)를 몇 장"이다. 같은 씬·캐릭터의 작업은 하나뿐이다.
-    // 값은 올릴 때가 아니라 만드는 순간에 읽는다: 도는 중에 씬을 고치면 아직 안 만든 장부터 고친 값으로 나온다. 결과는 만든 때의 값을 기억한다.
-    // 작업은 저장된다(db.jobs). 끝난 작업은 비울 때까지 남아, 무엇이 얼마나 만들어졌고 어디서 오류가 났는지 보인다.
+    // ---- 액션: 대기열 -------------------------------------------------------
+    // 작업 1건은 "씬 1개(및 교체 적용할 캐릭터 1명) × 장수"이며, 같은 씬·캐릭터 조합의 작업은 중복 생성하지 않는다.
+    // 파라미터는 대기열 추가 시점이 아니라 실제 생성 시점에 읽으므로, 실행 중 씬을 수정하면 남은 이미지부터 수정본이 반영된다.
+    // 작업 목록은 영속 저장되며(db.jobs), 완료된 작업도 비우기 전까지 유지되어 진행 현황과 오류 여부를 확인할 수 있다.
     const queue = session.queue
     const COUNT_MAX = 9999
     const seedOf = () => { const text = String(db.seed).trim(); return text === '' || !Number.isFinite(Number(text)) ? null : Math.max(0, Math.floor(Number(text))) }
@@ -398,7 +398,7 @@
     const characterOf = id => db.characters.find(entry => entry.id === id)
     /** `characterId` null is the scene as it is linked; an id swaps that character in for the scene's own. */
     const jobOf = (sceneId, characterId = null) => queue.items.find(item => item.sceneId === sceneId && item.characterId === characterId)
-    const jobName = job => `${sceneOf(job.sceneId)?.name ?? '없어진 씬'}${job.characterId ? ` × ${characterOf(job.characterId)?.name ?? '없어진 캐릭터'}` : ''}`
+    const jobName = job => `${sceneOf(job.sceneId)?.name ?? '삭제된 씬'}${job.characterId ? ` × ${characterOf(job.characterId)?.name ?? '삭제된 캐릭터'}` : ''}`
     /** Where a job's pictures go: its own folder or the scene's, plus the sub-folder rule of the run. */
     const jobFolder = job => {
         const base = job.folder ?? sceneOf(job.sceneId)?.folder ?? ''
@@ -413,7 +413,7 @@
         const snapshot = resolve(entry)
         if (character) {
             snapshot.characters = [clone(character)]
-            // 캐릭터에 레퍼런스를 켜 두었으면 씬의 레퍼런스 값 대신 그것을 쓴다.
+            // 캐릭터별 레퍼런스가 켜져 있으면 씬의 레퍼런스 설정 대신 캐릭터 설정을 적용한다.
             if (character.precise) Object.assign(snapshot, { precise: true, preciseStrength: character.preciseStrength ?? 0.6 })
         }
         if (job.extra.trim()) snapshot.prompt = join([snapshot.prompt, job.extra])
@@ -441,7 +441,7 @@
     const queueTotal = () => queueStats().total
     const queueDone = () => queueStats().done
 
-    // 표의 행과 열: 재료로 고른 것과, 고르지 않았어도 작업이 걸려 있는 것.
+    // 표의 행과 열: 재료에서 선택한 항목 + 선택 해제했더라도 작업이 남아 있는 항목.
     const planRows = () => {
         const chosen = db.plan.sceneIds.map(sceneOf).filter(Boolean)
         return [...chosen, ...db.scenes.filter(entry => !chosen.includes(entry) && queue.items.some(item => item.sceneId === entry.id))]
@@ -465,15 +465,15 @@
     const setItems = list => { queue.items = db.jobs = list }
     /** A queue change: written back and redrawn, without the heavy `data` redraw. */
     const saved = (...topics) => { save(); touch('queue', ...topics) }
-    // 도는 작업은 다음 장을 고를 때 끝남으로 넘어간다(nextJob). 그 밖의 작업은 장수와 만든 수가 바뀔 때 여기서 맞춘다.
+    // 실행 중인 작업은 다음 이미지를 고를 때 완료로 전환된다(nextJob). 그 외 작업은 목표 장수나 완료 수가 바뀔 때 여기서 상태를 맞춘다.
     const settle = job => {
-        // 만든 수가 장수를 넘으면(못 씀 표시를 풀었을 때) 장수가 따라 는다: 만든 것은 만든 것이다.
+        // 제외 표시를 해제해 완료 수가 목표 장수를 넘으면, 생성된 이미지를 유지하기 위해 목표 장수도 함께 늘린다.
         if (job.done > job.count) job.count = job.done
         if (job.state === 'run') return
         if (job.done >= job.count) Object.assign(job, { state: 'done', error: '', tries: 0 })
         else if (job.state === 'done') job.state = 'wait'
     }
-    // 쉬는 동안(다음 장을 기다리는 타이머만 도는 동안) 남은 작업이 모두 빠졌으면 그 자리에서 끝낸다.
+    // 이미지 간 대기 타이머만 남은 상태에서 대기 작업이 모두 제거되면 즉시 실행을 종료한다.
     const endIfIdle = () => { if (queue.running && !queue.job && !nextJob()) { halt(); finish() } }
     /** Sets how many pictures a scene (as linked, or with a character swapped in) should end up with. Returns the job, or null when it cannot be queued. */
     const setJob = (sceneId, characterId, count) => {
@@ -482,11 +482,11 @@
             const entry = sceneOf(sceneId)
             if (characterId && !characterOf(characterId)) return null
             if (!entry || !resolve(entry).prompt) { notice('프롬프트가 비어 있어요'); return null }
-            // done은 쓸 만한 장수(못 쓸 것으로 표시하면 준다), made는 이제까지 만든 장수다.
+            // done은 채택된 유효 장수(제외 표시하면 감소), made는 지금까지 생성한 총 장수(시드 증가용)다.
             job = { id: uid('q'), sceneId, characterId, count: 0, done: 0, made: 0, state: 'wait', folder: null, extra: '', error: '', tries: 0 }
             queue.items.push(job)
         }
-        // 이미 만든 장과 지금 만드는 장 아래로는 줄이지 못한다.
+        // 이미 완료된 장수와 현재 생성 중인 장수 아래로는 목표 장수를 줄일 수 없다.
         job.count = clamp(Math.round(count) || 1, Math.max(1, job.done + (job.state === 'run' ? 1 : 0)), COUNT_MAX)
         if (job.state === 'error') Object.assign(job, { state: 'wait', error: '', tries: 0 })
         settle(job)
@@ -494,7 +494,7 @@
         saved()
         return job
     }
-    // 지금 만드는 장과 다음 장을 기다리는 타이머를 거둔다. 늦게 도착하는 결과는 runQueue가 버린다.
+    // 현재 생성 중인 요청과 다음 이미지 대기 타이머를 취소한다. 늦게 도착하는 응답은 runQueue에서 무시한다.
     const halt = () => {
         clearTimeout(queue.timer)
         const job = queue.job
@@ -613,12 +613,12 @@
         const job = jobOf(id)
         if (job?.state === 'error') { retryJobs([job.id]); return true }
         if (job && job.state !== 'done') return true
-        // 이미 다 만든 씬을 또 올리면 그만큼 더 만든다.
+        // 이미 완료된 씬을 다시 대기열에 추가하면 설정된 장수만큼 추가로 생성한다.
         return Boolean(setJob(id, null, (job?.done ?? 0) + (Math.round(Number(db.count)) || 1)))
     }
     /** Takes jobs off the queue: removed when nothing was made yet, otherwise cut down to what is already made. */
     const lowerJobs = jobs => {
-        // 한 번만 멈추고, 다 내린 뒤 한 번만 이어 간다(하나씩 하면 곧 내릴 다음 작업이 잠깐 시작된다).
+        // 한 번만 중단하고 대상 작업을 모두 제외한 뒤 한 번에 재개한다(개별 처리 시 제외 대상 다음 작업이 잠깐 시작되는 것을 방지).
         const live = queue.running && jobs.some(job => job.state === 'run')
         if (live) halt()
         for (const job of jobs) if (job.done) Object.assign(job, { count: job.done, state: 'done', error: '', tries: 0 })
@@ -642,16 +642,16 @@
         const errors = queueStats().errors
         Object.assign(queue, { running: false, job: null, nextAt: 0 })
         saved()
-        notice(`생산 끝 · ${queue.made}장${errors ? ` · 오류 ${errors}작업` : ''}`)
+        notice(`생산 완료 · ${queue.made}장${errors ? ` · 오류 ${errors}건` : ''}`)
     }
     const fail = (item, message) => {
         queue.streak++
         item.tries++
         if (item.tries > db.run.retry) Object.assign(item, { state: 'error', error: message, tries: 0 })
         saved()
-        if (queue.streak >= db.run.streak) stopQueue(`오류가 ${queue.streak}번 이어져 멈췄어요`); else pause()
+        if (queue.streak >= db.run.streak) stopQueue(`오류가 ${queue.streak}회 연속 발생해 일시정지했어요`); else pause()
     }
-    // 다음 장까지 쉰다(실행 규칙의 딜레이). 쉬는 동안 nextAt이 다음 장을 시작할 시각이다.
+    // 이미지 간 대기 시간(실행 규칙의 delay)을 적용한다. 대기 중에는 nextAt에 다음 생성 시각을 기록한다.
     function pause() {
         if (!nextJob()) { finish(); return }
         const run = db.run
@@ -667,13 +667,13 @@
         item.state = 'run'
         touch('queue')
         const snapshot = jobSnapshot(item)
-        if (!snapshot) { fail(item, '씬이나 캐릭터가 없어졌어요'); return }
+        if (!snapshot) { fail(item, '씬 또는 캐릭터를 찾을 수 없어요'); return }
         const began = Date.now()
-        // Seed 칸이 비어 있으면 무작위, 적혀 있으면 그 값에서 한 장마다 1씩 는다(못 써서 다시 뽑는 장도 새 시드가 되게 만든 장수로 센다).
+        // Seed가 비어 있으면 무작위, 지정돼 있으면 생성할 때마다 1씩 증가한다(제외 후 재생성해도 새 시드가 되도록 총 생성 수 기준).
         const seed = seedOf()
         const job = queue.job = NB.backend.generate(snapshot, seed === null ? null : seed + item.made)
         job.done.then(result => {
-            // 멈춘 뒤에 늦게 도착한 결과는 버린다.
+            // 일시정지 후 늦게 도착한 응답은 버린다.
             if (queue.job !== job) return
             queue.job = null
             const took = Date.now() - began
@@ -683,7 +683,7 @@
             queue.shots.set(item.id, [...shotsOf(item.id), result])
             item.done++
             item.made++
-            // 만드는 사이에 못 씀 표시가 풀려 장수가 이미 찼더라도, 나온 장은 센다.
+            // 생성 도중 제외 표시가 해제돼 목표 장수에 이미 도달했더라도, 새로 생성된 이미지는 완료 수에 포함한다.
             if (item.done > item.count) item.count = item.done
             item.tries = 0
             queue.streak = 0
@@ -697,7 +697,7 @@
     /** Starts or resumes the queue. On the images screen an empty queue takes the scene being edited first. */
     const startQueue = () => {
         if (queue.running) return
-        if (!nextJob() && !(session.page === 'images' && addQueue(db.sceneId) && nextJob())) { notice('만들 작업이 없어요'); return }
+        if (!nextJob() && !(session.page === 'images' && addQueue(db.sceneId) && nextJob())) { notice('실행할 작업이 없어요'); return }
         Object.assign(queue, { streak: 0, made: 0 })
         runQueue()
     }
@@ -707,11 +707,11 @@
         if (!queue.running) { Object.assign(queue, { streak: 0, made: 0 }); runQueue() }
     }
     /** Pauses the run: the picture being made is dropped and everything not made yet stays queued. */
-    function stopQueue(why = '멈췄어요 · 남은 것은 대기열에 있어요') {
+    function stopQueue(why = '일시정지했어요 · 남은 작업은 대기열에 유지돼요') {
         if (!queue.running) return false
         halt()
         queue.running = false
-        // 만들던 작업은 기다리는 것으로 돌아간다. 그사이 장수가 이미 찼으면(못 씀 표시를 풀었을 때) 끝난 것이 된다.
+        // 생성 중이던 작업은 대기 상태로 되돌린다. 그사이 제외 해제로 목표 장수가 채워졌으면 완료로 처리한다.
         for (const item of queue.items) { item.tries = 0; if (item.state === 'run') { item.state = 'wait'; settle(item) } }
         arrange()
         saved()
@@ -731,7 +731,7 @@
         async load() {
             db = (await NB.backend.load()) ?? NB.seed()
             db.layout ??= {}
-            // 생산: 표의 재료로 고른 것, 실행 규칙, 작업 목록. 돌던 작업은 다시 열면 멈춘 채 남아 있다.
+            // 생산 화면 영속 데이터: 선택한 재료, 실행 규칙, 작업 목록. 실행 중이던 작업은 재시작 시 대기 상태로 복원된다.
             db.plan ??= { sceneIds: [], characterIds: [] }
             db.run ??= { order: 'character', delay: 'none', fixed: 3, min: 2, max: 8, retry: 1, streak: 3, sub: 'none' }
             db.jobs ??= []

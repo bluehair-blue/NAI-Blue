@@ -1,5 +1,5 @@
-// 처음 열었을 때 보이는 예시다. 폴더는 이 PC의 실제 폴더 이름을 빌렸다(디스크를 읽지 않는다, 이름만 적어 둔 것이다).
-// 앱에서는 저장소가 불러온 값이 이 자리를 맡는다. 이 파일을 다른 예시로 바꿔도 화면 코드는 그대로다.
+// 초기 실행 시 사용하는 예시 데이터. 폴더 경로는 이 PC의 폴더 이름을 예시로 사용했다(실제 디스크를 읽지 않는 정적 문자열).
+// 실제 앱에서는 영속 스토어에서 불러온 데이터로 대체하며, 예시를 교체해도 화면 코드는 변경할 필요가 없다.
 ;(NB => {
     const ASSETS = 'E:/AI_Project_Library/assets'
     const BOOTH = 'E:/AI_Project_Library/projects/chatbots/PRODUCE_PRISM_PRIORITY/output'

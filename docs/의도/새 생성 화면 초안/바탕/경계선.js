@@ -1,8 +1,8 @@
-// 블록 사이의 경계선(data-split="이름")을 끌어 크기를 바꾼다: 폴더 트리의 폭, 편집 시트의 폭, 조합 블록의 높이.
-// 끈 값은 --이름-set 변수로 body에 붙고, 실제 크기는 배치.css가 그 값을 창에 맞는 범위로 잘라 쓴다. 두 번 누르면 기본값으로 돌아간다.
-// 앱에서는 레이아웃 저장소가 값을 맡는다. 경계선을 빼려면 HTML의 data-split 자리를 지우면 된다.
+// 블록 사이 경계선(data-split="이름")을 드래그해 폴더 트리 폭, 편집 시트 폭, 조합 블록 높이를 조절한다.
+// 드래그 값은 --이름-set CSS 변수로 body에 적용되며, 배치.css가 뷰포트 허용 범위 내로 제한한다. 더블클릭하면 기본값으로 초기화된다.
+// 실제 앱에서는 레이아웃 스토어가 값을 관리한다. 리사이즈 기능을 빼려면 HTML의 data-split 요소를 제거한다.
 ;(NB => {
-    // of: 크기를 재는 블록, from: 그 블록의 어느 모서리에서 포인터까지가 크기인가
+    // of: 크기를 측정할 블록 셀렉터, from: 블록의 어느 변을 기준으로 포인터까지의 거리를 계산할지
     const SPLITS = {
         tree: { of: '[data-block="folders"]', from: 'left' },
         sheet: { of: '[data-block="sheet"]', from: 'right' },
@@ -26,7 +26,7 @@
             if (!block) continue
             el.addEventListener('pointerdown', event => {
                 if (event.button !== 0 || !event.isPrimary || 'dragging' in el.dataset) return
-                // 누른 것만으로는 포커스도 글자 선택도 움직이지 않는다.
+                // 경계선 클릭만으로 포커스가 이동하거나 텍스트가 선택되지 않도록 방지한다.
                 event.preventDefault()
                 el.setPointerCapture(event.pointerId)
                 el.dataset.dragging = ''
@@ -42,8 +42,8 @@
                     el.removeEventListener('pointerup', end)
                     el.removeEventListener('pointercancel', end)
                     delete el.dataset.dragging
-                    // 창에 맞게 잘린 뒤의 실제 크기를 남긴다(범위를 넘겨 끈 값이 남지 않게).
-                    // 끌기가 취소됐거나 그사이 블록이 닫혀 크기를 잴 수 없으면 끌기 전 값으로 돌린다.
+                    // CSS clamp 등으로 제한된 실제 렌더링 크기를 저장해 허용 범위를 초과한 값이 남지 않게 한다.
+                    // 드래그가 취소됐거나 블록이 닫혀 크기를 측정할 수 없으면 이전 값으로 복원한다.
                     const size = spec.from === 'top' ? block.offsetHeight : block.offsetWidth
                     if (moved && size > 0 && pointer.type === 'pointerup') store.setLayout(name, size); else apply()
                 }

@@ -1,9 +1,9 @@
-/* 진행: 생산 화면 아래의 두 줄. 윗줄은 전체 진행과 시작·멈춤, 아랫줄은 방금 나온 이미지. 대기열 줄과 같은 바탕이다. */
+/* 진행 블록: 생산 화면 하단 2행 구성. 상단은 전체 진행률·제어 버튼, 하단은 최근 생성 이미지 스트립(대기열 바와 같은 배경). */
 [data-block="monitor"] { display: grid; gap: 12px; padding: 12px 16px 14px; background: oklch(var(--card)); min-width: 0; outline: none; }
 [data-block="monitor"]:focus { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
 [data-block="monitor"]:focus-visible { outline: none; }
 .mon-top { display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: center; min-width: 0; }
-/* 장수는 숫자이지 제목이 아니다: 블록 제목(20px) 옆에서 제목처럼 읽히지 않게 본문 크기로 둔다. */
+/* 완료 장수는 수치 정보이므로 블록 제목(20px) 옆에서 제목처럼 보이지 않도록 본문 크기로 둔다. */
 .mon-count { font: 650 var(--text-body)/1.35 var(--font-mono); white-space: nowrap; }
 .mon-bar { flex: 1 1 160px; max-width: 360px; height: 8px; border-radius: 4px; background: oklch(var(--background)); overflow: hidden; }
 .mon-bar i { display: block; height: 100%; background: oklch(var(--primary)); transition: width 240ms; }
@@ -17,9 +17,9 @@
 .mon-go { background-color: oklch(var(--primary)); border-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .mon-go kbd { background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }
 .mon-go[disabled] { opacity: .45; cursor: default; }
-/* 방금 나온 이미지: 새것이 왼쪽이다. 누르면 크게 보인다. */
+/* 최근 생성 이미지 스트립: 최신 이미지가 왼쪽에 오며 클릭하면 결과 뷰어가 열린다. */
 .mon-strip { display: flex; gap: 8px; align-items: center; min-height: 72px; overflow-x: auto; font-size: var(--text-label); }
-/* 빈 자리를 설명하는 글은 가운데에 두어, 그 글이 말하는 자리가 이 줄 전체임이 읽히게 한다. */
+/* 빈 상태 안내 텍스트를 중앙 정렬해 이미지 스트립 전체가 대상 영역임을 직관적으로 드러낸다. */
 .mon-strip > .none { margin: 0 auto; }
 .mon-shot { flex: none; height: 72px; border-radius: var(--radius-control); overflow: hidden; background-color: oklch(var(--background)); }
 .mon-shot img { display: block; height: 100%; }

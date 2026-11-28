@@ -1,8 +1,8 @@
-/* 설정: 고른 작업 · 캐릭터 레퍼런스 · 실행 규칙. 편집 시트와 같은 자리, 같은 밝은 바탕이다(시트가 나오면 이 자리를 시트가 차지한다). */
+/* 설정 블록: 선택한 작업 · 캐릭터 레퍼런스 · 실행 규칙. 편집 시트와 같은 우측 위치·밝은 표면색을 쓴다(시트가 열리면 시트가 대체). */
 [data-block="runset"] { display: flex; flex-direction: column; gap: var(--gap-field); min-width: 0; min-height: 0; padding: 14px 16px 20px; background: oklch(var(--card)); overflow: auto; }
 [data-block="runset"] > .zone-head .float-close { margin-left: auto; }
 .set-group { display: grid; gap: var(--gap-field); padding-top: var(--gap-field); border-top: 1px solid oklch(var(--border)); }
-/* 묶음 이름은 블록 제목의 아래 급, 칸 이름의 위 급이다. */
+/* 섹션 제목은 블록 제목의 하위 위계, 필드 라벨의 상위 위계다. */
 .set-group h3 { display: flex; align-items: center; font-size: var(--text-body); font-weight: 700; color: oklch(var(--foreground)); }
 .set-group h3 kbd { margin-left: auto; }
 .set-name { margin-top: -14px; font-size: var(--text-label); color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -10,7 +10,7 @@
 .set-row { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; min-width: 0; }
 .set-row > b { font-weight: 500; color: oklch(var(--muted-foreground)); }
 .set-row > [data-delay] { display: flex; gap: 8px; align-items: center; }
-/* 숫자 칸: 이름 · 칸 · 단위가 한 줄이다. */
+/* 인라인 숫자 입력: 라벨 · 입력 칸 · 단위를 한 행으로 배치한다. */
 .set-number { display: inline-flex; gap: 8px; align-items: center; font-size: var(--text-label); color: oklch(var(--muted-foreground)); white-space: nowrap; }
 .set-number input, input.set-num { width: 72px; height: 36px; padding: 0 8px; font: 500 var(--text-body)/1 var(--font-mono); text-align: right; }
 .set-number i { font-style: normal; }
@@ -23,11 +23,11 @@
 .set-folder > button:first-child .icon { margin-left: 8px; font-size: 16px; color: oklch(var(--muted-foreground)); }
 .set-summary { flex: 1 1 0; min-width: 0; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
 .set-acts { display: flex; flex-wrap: wrap; gap: 10px; }
-/* 칸 이름은 그 아래 놓인 것들의 부제목이다: 칸 안의 글(오류 난 작업은 … 번, 최소 ~ 최대)과 갈리게 밝고 굵게 둔다. 묶음 이름(16px 700)보다는 한 급 아래다. */
+/* 필드 라벨은 하위 인라인 컨트롤의 부제목이므로 대비를 높이고 굵게 두어 구분한다(섹션 제목 16px 700보다 한 단계 아래). */
 [data-block="runset"] .field > span { font-weight: 650; color: oklch(var(--foreground)); }
 [data-block="runset"] .field > span kbd { margin-left: 8px; }
 [data-block="runset"] textarea { font-size: var(--text-label); }
-/* 캐릭터 레퍼런스: 캐릭터마다 한 줄. */
+/* 캐릭터 레퍼런스: 캐릭터당 한 행씩 배치한다. */
 .set-ref { display: flex; flex-wrap: wrap; gap: 12px 12px; align-items: center; min-width: 0; }
 .set-ref b { flex: 1 1 96px; min-width: 0; font-size: var(--text-label); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [data-refs] { display: grid; gap: 16px; font-size: var(--text-label); }

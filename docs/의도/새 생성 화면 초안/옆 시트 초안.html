@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>초안 · 옆 시트</title>
-<!-- 바탕: 토큰, 공용 부품, 화면 뼈대. 블록: 자리(data-block) 하나에 스크립트 하나, 스타일 하나. -->
+<title>새 생성 화면 초안</title>
+<!-- 바탕: 토큰, 공용 컴포넌트, 화면 레이아웃. 블록: 각 영역(data-block)마다 스크립트 1개, 스타일 1개. -->
 <link rel="stylesheet" href="바탕/토큰.css">
 <link rel="stylesheet" href="바탕/부품.css">
 <link rel="stylesheet" href="바탕/배치.css">
@@ -28,14 +28,14 @@
 <div data-split="tree"></div>
 <main data-block="gallery"></main>
 <section data-block="history" tabindex="-1" aria-label="기록"></section>
-<!-- 생산 화면: 대기열을 크게 보는 자리. 이 묶음과 아래 스크립트·스타일 줄을 지우면 생산 화면만 빠진다(내비.js의 PAGES에서도 한 줄). -->
+<!-- 생산 화면: 대기열을 크게 관리하는 화면. 이 영역과 아래 스크립트·스타일 줄을 지우면 생산 화면만 제외된다(내비.js의 PAGES에서도 한 줄 제거). -->
 <div class="factory">
   <aside data-block="mats"></aside>
   <main data-block="jobs" tabindex="-1" aria-label="작업"></main>
   <aside data-block="runset" aria-label="설정"></aside>
   <section data-block="monitor" tabindex="-1" aria-label="진행"></section>
 </div>
-<section class="page" data-page tabindex="-1"><h2 data-page-title></h2><p class="none">이 초안에서는 다루지 않는 화면</p></section>
+<section class="page" data-page tabindex="-1"><h2 data-page-title></h2><p class="none">이 초안에서는 구현하지 않은 화면이에요</p></section>
 <div data-block="tray" tabindex="-1"></div>
 <footer class="legend" data-legend></footer>
 

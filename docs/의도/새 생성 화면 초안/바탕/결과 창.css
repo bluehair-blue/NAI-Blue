@@ -1,4 +1,4 @@
-/* 결과 창: 왼쪽에 큰 그림, 오른쪽에 그 작업과 그 장의 값, 아래에 할 수 있는 일. */
+/* 결과 뷰어 모달: 좌측 이미지 영역, 우측 작업·이미지 메타 정보 및 액션 버튼. */
 .overlay.wide { padding-top: 5vh; }
 .viewer { flex-direction: row; gap: 20px; width: min(1280px, calc(100vw - 48px)); height: 88vh; max-height: 88vh; padding: 20px; overflow: hidden; }
 .viewer-stage { flex: 1 1 0; display: flex; min-width: 0; min-height: 0; border-radius: var(--radius-control); background: oklch(var(--scrim)); }

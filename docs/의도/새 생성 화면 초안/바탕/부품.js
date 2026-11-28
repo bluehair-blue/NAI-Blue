@@ -1,5 +1,5 @@
-// 모든 블록이 함께 쓰는 작은 부품: DOM 찾기, 글자 다듬기, 아이콘, 알림, 겹쳐 뜨는 창.
-// 앱에서는 src/components/ui의 부품과 lucide 아이콘이 이 자리를 맡는다.
+// 모든 블록이 함께 쓰는 공용 유틸리티: DOM 조회, 텍스트 포맷, 아이콘, 토스트 알림, 모달 오버레이.
+// 실제 앱에서는 src/components/ui 컴포넌트와 lucide 아이콘으로 대체한다.
 window.NB = { blocks: {} }
 ;(NB => {
     NB.$ = (selector, root = document) => root.querySelector(selector)
@@ -19,12 +19,12 @@ window.NB = { blocks: {} }
         return flat.length > length ? `${flat.slice(0, length)}…` : flat
     }
 
-    // ---- 긴 글을 적는 칸 --------------------------------------------------------
-    // 평소에는 글이 짧으면 글만큼, 길면 네 줄까지만 보이고 몇 줄이 더 있는지 칸 구석에 적힌다. 여러 칸이 한 화면에 놓여도 서로를 밀어내지 않게.
-    // 편집하려고 들어가면 그 칸이 제자리에서 글 전체만큼 펼쳐진다(아래 칸들이 밀려 내려간다. 위에 겹쳐 뜨지 않으므로 무엇도 가리지 않는다).
-    // 칸 안의 스크롤은 펼친 높이가 스크롤 영역의 대부분을 넘을 때만 생긴다.
+    // ---- 멀티라인 텍스트 입력 칸 ------------------------------------------------
+    // 평소에는 짧은 글이면 내용만큼, 길면 4줄까지만 표시하고 우측 하단에 '+N줄'을 띄워 다른 필드를 밀어내지 않게 한다.
+    // 포커스해 편집할 때는 제자리에서 전체 높이로 펼쳐지며(아래 필드가 밀려 내려가므로 다른 필드를 가리지 않는다),
+    // 펼친 높이가 스크롤 영역의 70%를 넘을 때만 내부 스크롤을 허용한다.
     const IDLE_LINES = 4
-    // 칸의 폭이 바뀌면(시트를 끌어 넓히거나 창 크기가 바뀌면) 줄 수가 달라지므로 다시 잰다. 높이만 바뀐 것은 스스로 바꾼 것이라 넘긴다.
+    // 입력 칸 너비가 바뀌면(시트 리사이즈·창 크기 변경) 줄바꿈 수가 달라지므로 다시 계산한다. 높이만 바뀐 경우는 자체 조절 결과이므로 무시한다.
     const widths = new WeakMap()
     const watcher = new ResizeObserver(entries => {
         for (const { target } of entries) if (widths.get(target) !== target.offsetWidth) NB.fitText(target)
@@ -39,7 +39,7 @@ window.NB = { blocks: {} }
         const line = parseFloat(style.lineHeight) || 24
         const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
         const frame = border + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
-        // 몇 줄이 더 있는지는 칸을 감싼 .field에 적는다. 감싼 것이 없는 칸(캐릭터 줄)은 줄이지 않고 늘 글만큼 보인다.
+        // 숨겨진 줄 수는 감싸는 .field에 표시한다. .field로 감싸지 않은 입력 칸(캐릭터 줄)은 접지 않고 항상 전체 높이를 표시한다.
         const holder = field.parentElement.closest('.field')
         const room = Math.max(line * 6 + frame, (field.closest('[data-block], .panel')?.clientHeight ?? innerHeight) * 0.7)
         field.style.height = 'auto'
@@ -58,7 +58,7 @@ window.NB = { blocks: {} }
         const field = event.target
         if (field.tagName !== 'TEXTAREA') return
         NB.fitText(field, true)
-        // 키로 들어왔을 때는 펼쳐진 칸이 보이는 자리로 온다. 포인터로 누른 것은 누른 자리가 움직이지 않게 그대로 둔다.
+        // 키보드로 포커스가 이동했을 때는 펼쳐진 입력 칸이 화면 안에 들어오도록 스크롤한다. 마우스 클릭 시에는 클릭한 위치가 튀지 않게 유지한다.
         if (!byPointer) field.scrollIntoView({ block: 'nearest' })
     })
     document.addEventListener('focusout', event => {
@@ -66,13 +66,13 @@ window.NB = { blocks: {} }
         if (field.tagName !== 'TEXTAREA') return
         const before = field.offsetHeight
         NB.fitText(field, false)
-        // 위 칸이 접히며 줄어든 만큼 스크롤을 당겨, 아래에서 새로 포커스를 받는 칸이 보던 자리에 그대로 있게 한다.
+        // 위쪽 입력 칸이 접히며 높이가 줄어든 만큼 스크롤을 보정해, 아래에서 새로 포커스를 받는 칸이 화면에서 튀지 않게 한다.
         const next = event.relatedTarget
         const scroller = field.closest('[data-block="editor"], [data-block="runset"], .panel')
         if (scroller && next && field.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING) scroller.scrollTop -= before - field.offsetHeight
     })
 
-    // 글자 없이도 뜻이 통하는 것만 아이콘으로 둔다. 앱의 고유 낱말(씬, 프리셋, 대기열)은 글자로 남긴다.
+    // 텍스트 없이도 의미가 통하는 항목만 아이콘으로 두고, 앱 고유 용어(씬, 프리셋, 대기열)는 텍스트로 표기한다.
     const ICONS = {
         grid: '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
         list: '<path d="M6 4h7.5M6 8h7.5M6 12h7.5M2.6 4h.4M2.6 8h.4M2.6 12h.4"/>',
@@ -127,8 +127,8 @@ window.NB = { blocks: {} }
         run()
     }
 
-    // 창을 띄운 키를 다시 누르면 닫힌다(F2, Alt+N). 키는 입력.js가 알려 준다. 포인터로는 창 밖을 누르면 닫히는데, 띄운 버튼이 그 자리에 있다.
-    // 겹쳐 뜨는 창은 하나만 뜬다. 떠 있는 동안 블록의 키는 듣지 않는다(키.js가 NB.overlayOpen을 본다).
+    // 모달을 연 단축키를 다시 누르면 닫힌다(F2, Alt+N). 단축키 정보는 입력.js가 넘겨준다. 마우스로는 배경(바깥 영역)을 클릭해 닫는다.
+    // 모달 오버레이는 한 번에 하나만 열리며, 열려 있는 동안에는 하위 블록의 단축키가 동작하지 않는다(입력.js가 NB.overlayOpen을 확인).
     let overlay = null
     NB.overlayOpen = () => Boolean(overlay)
     NB.overlayOpener = key => { if (overlay && !overlay.opener) overlay.opener = key }
@@ -145,7 +145,7 @@ window.NB = { blocks: {} }
         NB.closeOverlay()
         const el = document.createElement('div')
         el.className = 'overlay'
-        // 창 안의 글자를 눌러 칸에서 포커스가 빠져도 키가 이 창에 닿도록, 창 자체가 포커스를 받을 수 있게 한다.
+        // 모달 내부 텍스트를 클릭해 입력 칸에서 포커스가 빠져도 키 이벤트가 모달에 전달되도록 tabindex를 부여한다.
         el.tabIndex = -1
         el.innerHTML = html
         el.addEventListener('mousedown', event => { if (event.target === el) NB.closeOverlay() })
@@ -153,7 +153,7 @@ window.NB = { blocks: {} }
             event.stopPropagation()
             if (event.isComposing || event.keyCode === 229) return
             if (event.key === 'Escape') { NB.closeOverlay(); return }
-            // onKey가 true를 돌려주면 그 키는 창이 썼다(같은 키라도 닫지 않는다).
+            // onKey가 true를 반환하면 모달이 해당 키를 소비한 것이므로(열기 키와 같더라도) 닫지 않는다.
             if (onKey?.(event) === true) return
             if (overlay?.opener && NB.keyName(event) === overlay.opener) { event.preventDefault(); NB.closeOverlay() }
         })

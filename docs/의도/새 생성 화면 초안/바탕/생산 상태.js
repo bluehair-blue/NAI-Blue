@@ -1,11 +1,11 @@
-// 생산 화면만의 상태: 작업 표의 커서와 고른 칸, 보기(표·그림·목록), 걸러 보기. 작업 자체와 실행은 상태.js의 대기열이 맡는다.
-// 생산 화면의 블록들(재료, 작업, 설정, 진행)과 결과 창은 서로를 부르지 않고 여기의 고른 칸을 함께 본다. 바뀌면 주제 `factory`를 알린다.
-// 앱에서는 생산 화면의 화면 상태 저장소(선택, 보기)가 이 자리를 맡는다. 생산 화면을 빼면 이 파일도 함께 뺀다.
+// 생산 화면 전용 UI 상태: 작업 표의 커서·선택 셀, 보기 모드(표·이미지·목록), 필터. 작업 데이터와 실행은 상태.js가 담당한다.
+// 생산 화면 블록(재료, 작업, 설정, 진행)과 결과 창은 서로를 직접 호출하지 않고 여기의 선택 상태를 공유한다(변경 시 `factory` 토픽 알림).
+// 실제 앱에서는 생산 화면 UI 스토어로 대체하며, 생산 화면을 제외할 때 함께 제거한다.
 ;(NB => {
     const store = NB.store
     const { clamp } = NB
-    // 표에서는 row·column이 커서다(-1은 머리 칸: 행 머리는 그 행 전부, 열 머리는 그 열 전부, 구석은 전부). anchor는 여러 칸을 잡기 시작한 칸.
-    // 목록에서는 at이 커서, from이 잡기 시작한 줄이다. want는 설정 블록에 들어갈 때 먼저 포커스를 받을 칸의 이름이다.
+    // 표 뷰: row·column이 커서(-1은 헤더 셀: 행 헤더는 행 전체, 열 헤더는 열 전체, 코너는 표 전체), anchor는 범위 선택 시작점.
+    // 목록 뷰: at이 커서, from이 범위 선택 시작 행. want는 설정 블록 진입 시 우선 포커스할 필드 이름.
     const state = store.session.factory = { view: 'table', filter: 'all', row: 0, column: 0, anchor: null, at: 0, from: null, want: '' }
     const FILTERS = {
         all: () => true,
@@ -17,16 +17,16 @@
     const listJobs = () => store.session.queue.items.filter(FILTERS[state.filter])
     const span = (a, b, size) => a < 0 || b < 0 ? [0, size - 1] : [Math.min(a, b), Math.max(a, b)]
     const cell = (entry, character) => ({ sceneId: entry.id, characterId: character?.id ?? null, job: store.jobOf(entry.id, character?.id ?? null) })
-    // 행·열·줄이 줄어도 커서가 밖에 남지 않게 한다.
+    // 행·열·목록이 줄어들어도 커서가 범위를 벗어나지 않도록 보정한다.
     const fit = () => {
-        // 표가 비어 있는 동안에도 커서는 첫 칸 자리에 둔다(행이 생기면 머리 칸이 아니라 그 칸에 있게).
+        // 표가 비어 있는 동안에도 커서는 첫 셀 위치(0, 0)를 유지해 행이 생겼을 때 헤더가 아니라 첫 셀에 놓이게 한다.
         const rows = Math.max(0, store.planRows().length - 1)
         const columns = store.planColumns().length - 1
         const lines = Math.max(0, listJobs().length - 1)
         state.row = clamp(state.row, -1, rows)
         state.column = clamp(state.column, -1, columns)
         state.at = clamp(state.at, 0, lines)
-        // 잡기 시작한 칸도 함께 자른다(범위를 잡은 채 행이 빠지면 없는 행을 가리키게 된다).
+        // 범위 선택 시작점(anchor/from)도 함께 범위에 맞게 보정한다.
         if (state.anchor) Object.assign(state.anchor, { row: clamp(state.anchor.row, -1, rows), column: clamp(state.anchor.column, -1, columns) })
         if (state.from !== null) state.from = clamp(state.from, 0, lines)
     }
@@ -56,7 +56,7 @@
         if (isList()) return listJobs()[state.at]?.sceneId ?? null
         return store.planRows()[state.row]?.id ?? null
     }
-    // 표의 커서가 옮겨 가면 지금 씬도 따라간다(갤러리와 같다): 편집 시트를 열어 두면 그 씬이 보인다.
+    // 표 커서가 이동하면 현재 선택된 씬도 동기화해, 편집 시트를 열어 둔 경우 해당 씬이 바로 표시되게 한다.
     const moved = () => {
         const sceneId = cursorScene()
         if (sceneId) store.selectScene(sceneId)
@@ -81,7 +81,7 @@
         fit()
         const row = sceneId === '' ? -1 : store.planRows().findIndex(entry => entry.id === sceneId)
         const column = characterId === '' ? -1 : store.planColumns().findIndex(entry => (entry?.id ?? null) === characterId)
-        // 표에 없는 것을 가리키면 머리 칸(전부 고르기)으로 읽히지 않게 그만둔다.
+        // 표에 없는 항목이면 헤더 셀(전체 선택)로 오인되지 않도록 무시한다.
         if ((sceneId !== '' && row < 0) || (characterId !== '' && column < 0)) return
         state.anchor = extend ? state.anchor ?? { row: state.row, column: state.column } : null
         Object.assign(state, { row, column })
@@ -110,7 +110,7 @@
         } else {
             const row = store.planRows().findIndex(entry => entry.id === job.sceneId)
             const column = store.planColumns().findIndex(entry => (entry?.id ?? null) === job.characterId)
-            // 표에 자리가 없는 작업(씬이나 캐릭터가 없어진 것)은 머리 칸을 잡지 않고 그대로 둔다.
+            // 표에 표시되지 않는 작업(씬이나 캐릭터가 삭제된 경우)은 헤더 셀로 점프하지 않고 그대로 둔다.
             if (row >= 0 && column >= 0) Object.assign(state, { anchor: null, row, column })
         }
         moved()

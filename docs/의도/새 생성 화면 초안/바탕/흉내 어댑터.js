@@ -1,6 +1,6 @@
-// 앱 바깥과 닿는 자리를 흉내 낸다: 불러오기·저장, 이미 있는 결과, 이미지 생성, 폴더 고르기. 화면을 실제 앱에 연결할 때 바꿔 끼우는 곳이다.
-// 저장은 브라우저 저장소에, 생성은 0.9초 뒤 그림 한 장을 지어내는 것으로 대신한다. NovelAI를 부르지 않는다.
-// 실제 것은 느리게 답하므로(Tauri 호출, 파일, 네트워크) 불러오기·결과·폴더 고르기는 약속(Promise)으로 답한다.
+// 외부 백엔드 연동(불러오기·저장, 기존 결과 조회, 이미지 생성, 폴더 선택)을 흉내 내는 어댑터. 실제 앱 연결 시 교체한다.
+// 저장은 localStorage로, 생성은 0.9초 뒤 더미 SVG를 반환하는 방식으로 대체하며 NovelAI API를 호출하지 않는다.
+// 실제 구현은 비동기(Tauri 호출, 파일 I/O, 네트워크)이므로 load·results·pickFolder는 Promise를 반환한다.
 ;(NB => {
     const STORE_KEY = 'nai-blue-draft-v5'
     const hash = text => [...text].reduce((value, char) => (Math.imul(value, 31) + char.charCodeAt(0)) | 0, 7)
@@ -27,20 +27,20 @@
     /** A result is the snapshot it was made from plus its seed; the picture is drawn only when something shows it. */
     const sample = (snapshot, seed, label = '') => ({ id: NB.uid('run'), seed, state: snapshot, label, get image() { return (this.cached ??= fakeImage(seed, snapshot)) } })
 
-    const FAILURES = ['429 · 요청이 너무 잦아요', '500 · 서버 오류', '네트워크가 끊겼어요']
+    const FAILURES = ['429 · 요청이 너무 많아요', '500 · 서버 오류가 발생했어요', '네트워크 연결이 끊겼어요']
     NB.backend = {
-        // 한 장에 걸리는 시간(ms)과 실패할 확률. 화면은 typicalMs를 남은 시간의 첫 어림에 쓴다. 콘솔에서 바꿔 가며 시험할 수 있다.
+        // 이미지 1장 생성 시간(ms)과 실패 확률. typicalMs는 남은 시간의 초기 추정치에 쓰이며 콘솔에서 바꿔 테스트할 수 있다.
         typicalMs: 900,
         failRate: 0.03,
         async load() { try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') } catch { return null } },
-        save(db) { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)) } catch { /* 저장소를 못 쓰면 이번 실행 동안만 유지한다 */ } },
+        save(db) { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)) } catch { /* localStorage를 쓸 수 없으면 현재 세션에서만 유지 */ } },
         /** Results that already exist for the given scenes. The draft invents one per scene so the gallery is not empty. */
         async results(scenes) { return scenes.map((entry, index) => sample(entry.snapshot, 418203377 + index * 7919, entry.label)) },
         /** Asks for a folder; resolves with its path, or null when cancelled. The app opens the system folder dialog here. */
         pickFolder(start, title = '폴더 추가') {
             return new Promise(resolve => NB.editWindow({
                 title,
-                note: '앱에서는 폴더 고르기 창이 뜬다. 초안에서는 경로를 직접 적는다.',
+                note: '실제 앱에서는 시스템 폴더 선택 창이 열려요. 이 초안에서는 경로를 직접 입력해 주세요.',
                 fields: [{ key: 'path', label: '경로', value: `${start.replaceAll('/', '\\')}\\` }],
                 save: values => resolve(values.path),
                 cancel: () => resolve(null),

@@ -1,5 +1,5 @@
-// 이름과 내용을 고치는 작은 창. 씬 이름, 프리셋·캐릭터의 프롬프트와 UC, 추가할 폴더의 경로에 함께 쓴다.
-// Enter는 다음 칸으로 가고 마지막 칸에서 저장한다. Ctrl+Enter와 Ctrl+S는 어디서든 저장한다(Ctrl+S로 띄운 '프리셋으로 저장' 창에서 Ctrl+S를 또 누르면 취소가 아니라 저장이다). 포인터로는 아래의 취소·저장 버튼을 누른다.
+// 공용 편집 모달. 씬 이름 변경, 프리셋·캐릭터의 프롬프트/UC 수정, 폴더 경로 입력에 함께 사용한다.
+// Enter로 다음 입력 칸으로 이동하고 마지막 칸에서 저장한다. Ctrl+Enter와 Ctrl+S는 어느 칸에서나 저장한다(Ctrl+S로 연 '프리셋으로 저장' 모달에서 Ctrl+S를 다시 누르면 취소가 아니라 저장).
 ;(NB => {
     const { $$, esc } = NB
     /** `fields` is [{ key, label, value, rows }]; `save(values)` returns false to keep the window open (invalid input). `cancel` runs when it closes unsaved. */
@@ -10,7 +10,7 @@
             ${fields.map(field => `<div class="field"><span>${esc(field.label)}</span>${field.rows
                 ? `<textarea data-edit="${field.key}" rows="${field.rows}" spellcheck="false"></textarea>`
                 : `<input data-edit="${field.key}" spellcheck="false" placeholder="${esc(field.placeholder ?? '')}">`}</div>`).join('')}
-            <p class="panel-foot"><span>다음 칸 · 마지막에서 저장${NB.kbd('Enter')}</span>
+            <p class="panel-foot"><span>다음 칸 이동 · 마지막 칸에서 저장${NB.kbd('Enter')}</span>
                 <button type="button" class="act" data-edit-cancel>취소<kbd>Esc</kbd></button><button type="button" class="act" data-edit-save>저장<kbd>Ctrl+Enter</kbd></button></p></div>`,
         event => {
             if (NB.keyName(event) === 'Ctrl+S') { event.preventDefault(); submit(); return true }

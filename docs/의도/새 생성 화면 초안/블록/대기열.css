@@ -1,4 +1,4 @@
-/* 대기열 줄: 올린 순서대로, 지금 도는 것이 강조된다. 대기열에 무언가 있을 때만 나온다. */
+/* 하단 대기열 바: 실행 순서대로 표시하고 현재 실행 중인 항목을 강조한다. 미완료 작업이 있을 때만 표시된다. */
 [data-block="tray"] { display: none; align-items: center; gap: 16px; padding: 10px 16px; background: oklch(var(--card)); min-width: 0; outline: none; }
 [data-block="tray"][data-open] { display: flex; }
 [data-block="tray"]:focus { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
@@ -6,7 +6,7 @@
 
 .tray-items { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; overflow-x: auto; padding: 4px; }
 .tray-item { display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; border-radius: var(--radius-control); background-color: oklch(var(--background)); white-space: nowrap; cursor: pointer; }
-/* 고른 항목에만 나오는 순서·장수·빼기 버튼 */
+/* 선택한 항목에만 표시되는 순서·장수·제거 버튼 */
 .tray-item .icon-btn { align-self: center; width: 24px; height: 24px; font-size: 14px; color: inherit; }
 .tray-item[data-cursor] { padding: 6px; }
 .tray-item i { font: 600 var(--text-label)/1.35 var(--font-mono); font-style: normal; color: oklch(var(--primary)); }

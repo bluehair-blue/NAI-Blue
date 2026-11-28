@@ -1,6 +1,6 @@
-// 편집 시트의 틀: 갤러리가 보이는 채로 오른쪽에서 나온다. 머리줄(씬 이름, 이 씬의 기록)과 열고 닫기를 맡고,
-// 안의 조합 블록과 편집 블록은 각자 파일이 그린다. 낮은 창에서는 한 블록씩 보이고 조합은 칩 한 줄로 접힌다.
-// 기록 썸네일은 한 번 누르면 크게 보이고 두 번 누르면 그 값이 편집 칸에 실린다(그 일은 기록 블록이 한다).
+// 편집 시트 컨테이너: 갤러리가 보이는 상태로 우측에서 슬라이드되어 열린다. 헤더(씬 이름, 생성 기록 썸네일)와 열기·닫기를 담당하며,
+// 내부의 조합·편집 블록은 각 파일이 렌더링한다. 높이가 낮은 창에서는 한 번에 한 블록만 표시하고 조합은 요약 칩 한 줄로 접는다.
+// 썸네일 클릭 시 기록 블록에서 확대되고, 더블클릭 시 해당 기록의 설정을 편집기에 불러온다.
 ;(NB => {
     const { $, esc, icon } = NB
 
@@ -11,10 +11,10 @@
             const links = $('[data-sheet-links]', el)
 
             /** Closing always lands on the gallery, where the scene that was open stays selected. */
-            // 기록을 보던 중이면 기록에 남는다(갤러리로 가면 기록까지 닫힌다).
+            // 기록 블록이 열려 있으면 기록 블록에 포커스를 남긴다(갤러리로 이동하면 기록까지 닫히기 때문).
             NB.closeSheet = () => { store.closeSheet(); if (store.session.history.open) NB.go('history'); else NB.goHome() }
             const draw = topics => {
-                // 보는 기록만 바뀌었으면 머리줄을 다시 만들지 않고 표시만 옮긴다(누르는 사이에 썸네일이 바뀌지 않게).
+                // 선택된 기록만 바뀐 경우 헤더를 다시 렌더링하지 않고 강조 표시만 옮긴다(더블클릭 도중 요소 교체 방지).
                 if (!['sheet', 'data', 'select', 'results'].some(topic => topics.has(topic)) && store.session.sheet.open) {
                     const current = store.sceneResults()[store.session.shot]?.id
                     for (const button of NB.$$('.history button', head)) button.toggleAttribute('data-current', button.dataset.arg === current)
@@ -30,9 +30,9 @@
                 const shots = store.sceneResults()
                 const historyKey = NB.zoneKey('history', false)
                 head.innerHTML = `<b>${esc(entry.name)}</b>
-                    <button type="button" tabindex="-1" class="icon-btn" data-do="scene-rename" data-keep-focus>${icon('pencil', '씬 이름 바꾸기')}</button><small>씬</small>
+                    <button type="button" tabindex="-1" class="icon-btn" data-do="scene-rename" data-keep-focus>${icon('pencil', '씬 이름 변경')}</button><small>씬</small>
                     <div class="history no-bar" data-wheel-x>${shots.map((item, index) =>
-                        `<button type="button" tabindex="-1" data-do="result-show" data-dbl="result-load" data-arg="${item.id}" data-keep-focus title="누르면 크게 · 두 번 누르면 이 값으로 편집" ${index === store.session.shot ? 'data-current' : ''}><img src="${item.image}" alt=""></button>`).join('')}</div>
+                        `<button type="button" tabindex="-1" data-do="result-show" data-dbl="result-load" data-arg="${item.id}" data-keep-focus title="클릭해 크게 보기 · 더블클릭해 편집기에 불러오기" ${index === store.session.shot ? 'data-current' : ''}><img src="${item.image}" alt=""></button>`).join('')}</div>
                     ${shots.length > 1 ? `<span class="history-keys"><kbd data-do="result-step" data-arg="-1" data-keep-focus>PgUp</kbd><kbd data-do="result-step" data-arg="1" data-keep-focus>PgDn</kbd></span>` : ''}
                     ${shots.length && historyKey ? `<button type="button" tabindex="-1" class="act history-open" data-do="history-toggle">${icon('expand')}기록 ${shots.length}${historyKey}</button>` : ''}
                     <button type="button" tabindex="-1" class="icon-btn" data-do="sheet-close">${icon('close', '시트 닫기')}</button>`

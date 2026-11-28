@@ -1,10 +1,10 @@
-/* 편집 블록: 자기 폭이 좁으면 아코디언(단계 줄 아래에 그 단계가 펼쳐진다), 넓으면 단계 목록 + 큰 편집 */
+/* 편집 블록: 폭이 좁으면 아코디언(단계 헤더 아래 본문 펼침), 넓으면 좌측 단계 목록 + 우측 편집 영역 */
 [data-block="editor"] { container-type: inline-size; min-width: 0; padding: 0 20px 20px; overflow: auto; scrollbar-gutter: stable; }
 [data-block="editor"] > .zone-head { position: sticky; top: 0; z-index: 2; padding: 14px 0 12px; background: oklch(var(--card)); }
 .line { display: grid; grid-template-columns: 20px 96px minmax(0, 1fr); gap: 12px; align-items: baseline; width: 100%; padding: 14px 0; text-align: left; border-top: 1px solid oklch(var(--input) / .4); }
 [data-step]:first-child .line { border-top: 0; }
 .line i { font: 500 var(--text-label)/1.35 var(--font-mono); font-style: normal; color: oklch(var(--muted-foreground)); }
-/* 단계 이름은 편집 블록 안의 소제목이다: 칸 이름보다 크고 굵다. */
+/* 단계 제목은 편집 블록의 소제목이므로 필드 라벨보다 크고 굵게 둔다. */
 .line b { font-size: var(--text-body); font-weight: 650; color: oklch(var(--muted-foreground)); }
 .line span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-label); }
 .line span[data-empty] { color: oklch(var(--muted-foreground)); opacity: .6; }
@@ -23,22 +23,22 @@
   [data-body] { grid-column: 2; grid-row: 1 / -1; padding: 0; }
 }
 
-/* 단계 안의 칸들 */
-/* 줄이고 늘리는 버튼 한 쌍: 포인터를 올린 칸의 오른쪽 끝에만 나온다. */
+/* 단계 내부 입력 필드 */
+/* 증감 버튼 쌍: 호버한 필드 우측 끝에만 표시한다. */
 [data-body] .field { position: relative; }
 .nudge { position: absolute; right: 4px; bottom: 6px; display: none; gap: 2px; }
 .field:hover > .nudge { display: flex; }
 .nudge button { display: grid; place-items: center; width: 28px; height: 32px; border-radius: 3px; background-color: oklch(var(--card)); font-size: 14px; color: oklch(var(--foreground)); }
-/* 칸과 칸 사이는 이름과 그 칸 사이(8px)의 두 배를 넘겨, 이름이 위 칸이 아니라 아래 칸에 붙어 읽히게 한다. */
+/* 필드 간 간격은 라벨-필드 간격(10px)의 2배 이상으로 두어 라벨이 위 필드가 아닌 아래 필드에 속해 보이게 한다. */
 [data-body] .field + .field, [data-body] .settings + .field { margin-top: var(--gap-field); }
 .settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.8fr) minmax(0, 1fr); gap: 16px; }
 .settings.go { grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, 1.2fr); max-width: 560px; }
 .settings .field + .field { margin-top: 0; }
-/* 묶음 이름(세팅·레퍼런스·해상도)은 그 아래 칸 이름들을 거느린다: 밝고 굵게, 위에 금을 그어 묶음이 시작됨을 보인다. */
+/* 섹션 헤더(세팅·레퍼런스·해상도)는 하위 필드 라벨을 묶으므로 대비를 높이고 굵게 두며 상단 구분선을 넣는다. */
 .part-head { display: flex; gap: var(--gap-inline); align-items: center; margin: var(--gap-group) 0 var(--gap-field); padding-top: var(--gap-field); border-top: 1px solid oklch(var(--input) / .4); }
 .part-head > span { font-size: var(--text-label); font-weight: 700; color: oklch(var(--foreground)); }
 [data-body] > .part-head:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-/* 이은 프리셋은 조합에서 고친다. 이 줄을 누르면 조합으로 간다. */
+/* 연결된 프리셋은 조합 블록에서 편집하며, 이 영역을 클릭하면 조합 블록으로 이동한다. */
 .linked { display: flex; flex-wrap: wrap; gap: 8px; min-height: 32px; align-items: center; font-size: var(--text-label); cursor: pointer; }
 .final { padding: 10px 12px; border-radius: var(--radius-control); background: oklch(var(--canvas)); font-size: var(--text-label); line-height: 2; overflow-wrap: anywhere; cursor: text; }
 .seg { padding: 2px 8px; margin-right: 4px; border-radius: var(--radius-control); }

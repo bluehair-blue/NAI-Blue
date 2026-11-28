@@ -17,17 +17,18 @@
   --destructive-text: 0.740 0.150 25;
   --success: 0.690 0.160 150;
   --radius-control: 4px;
-  /* 글자 크기는 이 여섯 단계만 쓴다. 앱의 DESIGN.md 눈금(11·12·14·16)보다 2px씩 크다: 화면을 옮길 때 DESIGN.md에 먼저 넣는다. */
-  --text-meta: 13px;     /* 개수, 키 배지, 경로 같은 곁다리 */
-  --text-label: 14px;    /* 칸 이름, 칩, 안내 줄 */
-  --text-body: 16px;     /* 프롬프트, 목록의 이름 */
-  --text-control: 18px;  /* 내비, 본문 기본 */
+  /* 글자 크기는 이 6단계 토큰만 사용한다. 앱의 DESIGN.md 눈금(11·12·14·16)보다 2px씩 크므로 이식 시 DESIGN.md를 먼저 갱신한다. */
+  --text-meta: 13px;     /* 개수, 단축키 배지, 경로 등 보조 메타 텍스트 */
+  --text-label: 14px;    /* 필드 라벨, 칩, 단축키 안내 줄 */
+  --text-body: 16px;     /* 프롬프트, 목록 항목 이름 */
+  --text-control: 18px;  /* 상단 내비게이션, 본문 기본 */
   --text-title: 20px;    /* 블록 제목 */
-  --text-head: 24px;     /* 지금 열어 둔 씬의 이름: 블록 제목보다 확실히 크다 */
+  --text-head: 24px;     /* 현재 열린 씬 이름(블록 제목보다 확실히 크게 구분) */
   --touch-target: 44px;
-  /* 간격은 "얼마나 한 몸인가"로 네 단계다. 가까운 것끼리는 붙고 다른 것과는 확실히 떨어져야 묶음이 읽힌다.
-     이름과 그 칸 10 < 한 줄의 글자와 조작 요소 12 < 칸과 칸 24 < 묶음과 묶음 32.
-     글자 위에 글자가 놓이는 자리(묶음 이름 아래의 칸 이름, 제목 아래의 설명)는 틈이 좁아 보이므로 칸과 칸의 값(24)을 쓰고, 한 쌍으로 읽혀야 하는 것도 10 아래로 내리지 않는다. */
+  /* 간격은 결합도에 따라 4단계로 나눈다(가까운 요소끼리는 붙고, 다른 그룹과는 충분히 띄운다).
+     라벨-필드 10 < 같은 행 텍스트-컨트롤 12 < 필드 간 24 < 섹션 간 32.
+     텍스트 위에 텍스트가 놓이는 경우(섹션 제목 아래 필드 라벨, 제목 아래 설명)는 시각적으로 더 좁아 보이므로
+     섹션-라벨 간격은 24px을 쓰고, 쌍으로 읽히는 텍스트 간격도 10px 아래로 내리지 않는다. */
   --gap-pair: 10px;
   --gap-inline: 12px;
   --gap-field: 24px;
@@ -58,7 +59,7 @@
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
 body { background: oklch(var(--background)); color: oklch(var(--foreground)); font: 450 var(--text-control)/1.5 var(--font-sans); overflow: hidden; }
-/* 화면의 글자는 끌거나 두 번 눌러도 선택되지 않는다. 적는 칸과 베껴 갈 글(data-select)만 선택된다. */
+/* 일반 UI 텍스트는 드래그·더블클릭으로 선택되지 않게 막고, 입력 칸과 복사 가능 영역(data-select)만 텍스트 선택을 허용한다. */
 body { user-select: none; -webkit-user-select: none; }
 input, textarea, [data-select] { user-select: text; -webkit-user-select: text; }
 img { -webkit-user-drag: none; }
@@ -68,18 +69,18 @@ p { margin: 0; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 :is(textarea, input, button, [tabindex]):focus-visible { outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
 
-/* 스크롤 막대: 화살표와 홈 없이 얇은 손잡이만 있고, 그 영역에 포인터나 포커스가 있을 때만 보인다. */
+/* 스크롤바: 화살표·트랙 없이 얇은 썸만 표시하며 호버 또는 포커스 중에만 나타난다. */
 ::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-button { display: none; }
 ::-webkit-scrollbar-thumb { border: 4px solid transparent; border-radius: 12px; background-color: transparent; background-clip: content-box; }
 *:hover::-webkit-scrollbar-thumb, *:focus-within::-webkit-scrollbar-thumb { background-color: oklch(var(--muted-foreground) / .38); }
 ::-webkit-scrollbar-thumb:hover { background-color: oklch(var(--muted-foreground) / .75); }
-/* ::-webkit-scrollbar를 모르는 엔진은 표준 속성으로 같은 모양을 낸다. */
+/* ::-webkit-scrollbar 미지원 브라우저는 표준 속성으로 동일하게 스타일링한다. */
 @supports not selector(::-webkit-scrollbar) {
   * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
   *:hover, *:focus-within { scrollbar-color: oklch(var(--muted-foreground) / .38) transparent; }
 }
-/* 가로로 밀리는 한 줄짜리 영역은 막대 없이 둔다. */
+/* 가로 스크롤 전용 한 줄 영역은 스크롤바를 숨긴다. */
 .no-bar { scrollbar-width: none; }
 .no-bar::-webkit-scrollbar { display: none; }

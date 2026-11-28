@@ -1,10 +1,10 @@
-/* 폴더 트리: 드라이브(또는 생성한 폴더의 상위)에서 내려가는 줄. 접고 펼치고 찾는다. */
+/* 폴더 트리: 드라이브 또는 작업 폴더 상위에서 시작하는 계층 목록. 접기·펼치기·검색을 지원한다. */
 [data-block="folders"] { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: 14px 8px 8px; background: oklch(var(--canvas)); border-right: 1px solid oklch(var(--background)); }
 [data-block="folders"] > .zone-head { flex-wrap: wrap; row-gap: 8px; padding: 0 8px; }
-/* 폴더 추가는 제목 줄의 오른쪽 끝에 둔다. */
+/* 폴더 추가 버튼은 헤더 우측 끝에 배치한다. */
 .tree-add { margin-left: auto; }
 .tree-add .icon { font-size: 14px; }
-/* 닫기는 트리가 갤러리 위에 겹쳐 뜨는 창 크기에서만 나온다(배치.css). */
+/* 닫기 버튼은 트리가 오버레이로 열리는 좁은 화면에서만 표시된다(배치.css). */
 .tree-close { display: none; }
 .tree-clear { width: 24px; height: 24px; font-size: 14px; }
 .tree-search { display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 10px; border: 1px solid oklch(var(--border)); border-radius: var(--radius-control); color: oklch(var(--muted-foreground)); }
@@ -14,7 +14,7 @@
 .tree { flex: 1 1 0; min-height: 0; overflow: auto; outline: none; }
 .tree:focus-visible { outline: none; }
 .tree-row { --indent: calc(var(--depth) * 16px); display: flex; gap: 8px; align-items: center; min-height: 36px; padding: 0 8px 0 calc(4px + var(--indent)); border-radius: var(--radius-control); font-size: var(--text-body); color: oklch(var(--muted-foreground)); cursor: pointer; }
-/* 맨 위 줄(드라이브, 또는 생성한 폴더의 위 폴더)은 그 아래 폴더들과 급이 다르다: 굵고 밝게, 줄 사이를 띄운다. */
+/* 최상위 루트 행(드라이브 또는 상위 작업 폴더)은 하위 폴더보다 위계가 높으므로 굵고 대비 높게 표기하고 간격을 넓힌다. */
 .tree-row[data-root] { margin-top: 20px; font-weight: 650; color: oklch(var(--foreground)); }
 .tree-row[data-root]:first-child { margin-top: 0; }
 .tree-row .icon { font-size: 18px; }
@@ -26,7 +26,7 @@
 .tree-name small { margin-left: 8px; font-size: var(--text-meta); font-weight: 450; color: oklch(var(--muted-foreground)); opacity: .7; }
 .tree-name mark { background: oklch(var(--primary) / .35); color: inherit; border-radius: 2px; }
 .tree-count { flex: none; font: 500 var(--text-meta)/1.35 var(--font-mono); font-style: normal; opacity: .7; }
-/* 지금 폴더는 강조 배경, 그 조상은 글자만 밝게. 접힌 조상 안에 지금 폴더가 있으면 왼쪽에 표시가 남는다. */
+/* 현재 선택된 폴더는 강조 배경, 상위 조상 폴더는 텍스트만 강조한다. 접힌 조상 안에 현재 폴더가 있으면 왼쪽에 표시선을 남긴다. */
 .tree-row[data-inside] { color: oklch(var(--foreground)); }
 .tree-row[data-inside]:not(:has(.tree-twist[data-open])) { box-shadow: inset 2px 0 0 oklch(var(--primary)); }
 .tree-row[data-current] { background-color: oklch(var(--accent)); color: oklch(var(--foreground)); font-weight: 600; }
@@ -34,6 +34,6 @@
 .tree-row[data-cursor] { outline: 2px solid oklch(var(--primary)); outline-offset: -2px; }
 .tree-empty { padding: 8px; font-size: var(--text-label); }
 .tree-foot { display: flex; padding: 8px 0 0; min-width: 0; }
-/* 트리를 좁히면 전환의 글자가 말줄임으로 줄어든다. */
+/* 트리 폭이 좁아지면 스위치 라벨에 말줄임을 적용한다. */
 .tree-foot .switch { min-width: 0; max-width: 100%; }
 .tree-foot .switch button { display: block; min-width: 0; line-height: 24px; overflow: hidden; text-overflow: ellipsis; }

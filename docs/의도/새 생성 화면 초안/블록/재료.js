@@ -1,6 +1,6 @@
-// 재료: 생산 표의 열이 될 캐릭터와 행이 될 씬을 고른다. 고르면 그 행·열이 작업으로 채워지고, 빼면 아직 시작하지 않은 작업이 빠진다(상태.js의 togglePlan).
-// 채워지는 장수는 제목 줄의 '고르면 N장씩'이다(편집 5 생산의 장수와 같은 값). 재료 블록에서 숫자를 치면 그 값이 바뀐다.
-// 캐릭터와 씬을 만들고 고치는 일은 여기서 하지 않는다(이미지 화면과 편집 시트의 일이다).
+// 재료 블록: 생산 표의 열이 될 캐릭터와 행이 될 씬을 선택한다. 선택하면 교차 셀에 작업이 채워지고, 해제하면 미시작 작업이 제거된다(상태.js의 togglePlan).
+// 기본 채움 장수는 상단의 '선택 시 N장씩' 설정을 따르며(편집 5단계 장수와 공유), 재료 블록에서 숫자 키로 바로 변경할 수 있다.
+// 캐릭터와 씬 자체의 생성·편집은 이미지 화면과 편집 시트에서 담당한다.
 ;(NB => {
     const { $, esc, icon } = NB
 
@@ -12,13 +12,13 @@
             NB.zone({
                 name: 'mats', title: '재료', letter: 'A', page: 'production', el: () => el,
                 focus() { list.focus(); store.touch('mats') },
-                // 좁은 창에서 표 위에 겹쳐 떠 있을 때 Alt+A를 또 누르면 닫힌다.
+                // 좁은 창에서 표 위에 오버레이로 열려 있을 때 Alt+A를 다시 누르면 닫힌다.
                 leave: () => getComputedStyle(el).position === 'fixed' ? NB.go('jobs') : false,
             })
             el.innerHTML = `<div class="zone-head"><b>재료</b>${NB.zoneKey('mats')}
-                    <label class="mats-count">고르면<input data-count inputmode="numeric" spellcheck="false" aria-label="고르면 채워지는 장수">장씩</label><button type="button" tabindex="-1" class="icon-btn float-close" data-do="go" data-arg="jobs">${icon('close', '닫고 작업 표로')}</button></div>
-                <label class="mats-find">${icon('search')}<input data-find placeholder="캐릭터·씬 찾기" spellcheck="false" aria-label="캐릭터·씬 찾기">
-                    <button type="button" tabindex="-1" class="icon-btn" data-do="mats-clear" data-keep-focus hidden>${icon('close', '찾는 말 지우기')}</button><kbd data-zone-only="mats">/</kbd></label>
+                    <label class="mats-count">선택 시<input data-count inputmode="numeric" spellcheck="false" aria-label="선택 시 기본 생성 장수">장씩</label><button type="button" tabindex="-1" class="icon-btn float-close" data-do="go" data-arg="jobs">${icon('close', '닫고 작업 표로 돌아가기')}</button></div>
+                <label class="mats-find">${icon('search')}<input data-find placeholder="캐릭터·씬 검색" spellcheck="false" aria-label="캐릭터·씬 검색">
+                    <button type="button" tabindex="-1" class="icon-btn" data-do="mats-clear" data-keep-focus hidden>${icon('close', '검색어 지우기')}</button><kbd data-zone-only="mats">/</kbd></label>
                 <div class="mats-list" tabindex="-1"></div>`
             const search = $('[data-find]', el)
             const count = $('[data-count]', el)
@@ -58,7 +58,7 @@
                     const made = pictures.get(row.key)
                     return `${before}${folder}<div class="mat" data-do="mat" data-arg="${row.key}" ${chosen(row) ? 'data-on' : ''} ${focused && row.key === cursor ? 'data-cursor' : ''}>
                         <i class="mat-check">${chosen(row) ? icon('check') : ''}</i><b>${esc(row.item.name)}</b><small>${esc(sub)}</small>${made ? `<span class="meta">${NB.count(made)}장</span>` : ''}</div>`
-                }).join('') : '<p class="none mats-empty">맞는 것이 없어요</p>'
+                }).join('') : '<p class="none mats-empty">일치하는 항목이 없어요</p>'
                 $('[data-cursor]', list)?.scrollIntoView({ block: 'nearest' })
             }
             const step = direction => {
@@ -73,7 +73,7 @@
                 store.togglePlan(kind, id)
                 store.touch('mats', 'factory')
             }
-            // 캐릭터 묶음과 씬 묶음 사이를 건너뛴다.
+            // 캐릭터 섹션과 씬 섹션 사이를 전환한다.
             const jump = () => {
                 const all = rows()
                 const here = all.find(row => row.key === cursor)?.kind
@@ -82,7 +82,7 @@
             }
             const typing = () => document.activeElement === search || document.activeElement === count
             const setCount = value => store.write('count', NB.clamp(Math.round(Number(value)) || 1, 1, 9999))
-            // 숫자를 이어 치면 한 수로 읽는다(작업 표와 같다).
+            // 0.9초 내에 숫자를 연속 입력하면 다자리 정수로 처리한다(작업 표와 동일).
             let typed = ''
             let typedAt = 0
             const digit = key => {
@@ -98,11 +98,11 @@
             NB.on('mat', toggle)
             NB.on('mats-clear', () => { query = search.value = ''; store.touch('mats') })
             NB.bind('mats', [
-                { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '옮기기', run: (event, key) => step(key === 'ArrowDown' ? 1 : -1) },
-                { on: 'Space', label: '고르기·빼기', run: () => { if (typing() || !cursor) return false; toggle(cursor) } },
-                { on: /^\d$/, caps: ['숫자'], label: '고르면 몇 장씩', run: (event, key) => { if (typing()) return false; digit(key) } },
+                { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '이동', run: (event, key) => step(key === 'ArrowDown' ? 1 : -1) },
+                { on: 'Space', label: '선택·해제', run: () => { if (typing() || !cursor) return false; toggle(cursor) } },
+                { on: /^\d$/, caps: ['숫자'], label: '기본 장수 입력', run: (event, key) => { if (typing()) return false; digit(key) } },
                 { on: 'Tab', label: '캐릭터 ↔ 씬', run: () => { if (typing()) { list.focus(); store.touch('mats') } else jump() } },
-                { on: '/', label: '찾기', run: () => { if (typing()) return false; search.focus(); search.select() } },
+                { on: '/', label: '검색', run: () => { if (typing()) return false; search.focus(); search.select() } },
                 { on: 'Enter', label: '작업 표로', run: () => { NB.go('jobs') } },
                 { on: 'Escape', run: () => {
                     if (!query) return NB.go('jobs')

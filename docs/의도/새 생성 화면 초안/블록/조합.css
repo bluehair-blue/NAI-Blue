@@ -1,16 +1,16 @@
-/* 조합 블록: 프리셋 | 씬 | 캐릭터 세 열과 그 사이의 선 */
+/* 조합 블록: 프리셋 | 씬 | 캐릭터 3열과 연결선 SVG */
 [data-block="board"] { container-type: inline-size; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 14px 16px 12px; background: oklch(var(--canvas)); outline: none; min-height: 0; }
 [data-block="board"]:focus { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
 [data-block="board"]:focus-visible { outline: none; }
 .board-cols { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; min-height: 0; }
 .board-col { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; padding: 2px; }
-/* 열 이름(프리셋·씬·캐릭터)은 그 아래 항목 이름보다 작지 않게, 밝고 굵게 둔다. 프리셋 폴더 이름은 작고 흐리게 두어 급을 가른다. */
+/* 열 헤더(프리셋·씬·캐릭터)는 항목명보다 작지 않게 대비 높고 굵게 두고, 프리셋 폴더명은 작고 흐리게 두어 위계를 구분한다. */
 .board-col h3 { display: flex; justify-content: space-between; align-items: baseline; padding: 0 8px 10px; font-size: var(--text-body); font-weight: 700; color: oklch(var(--foreground)); }
 .board-col h3 em { font-style: normal; font-size: var(--text-meta); font-weight: 550; color: oklch(var(--primary)); }
 .board-folder { display: flex; gap: 6px; align-items: center; padding: 12px 8px 2px; font-size: var(--text-meta); font-weight: 450; color: oklch(var(--muted-foreground)); opacity: .75; }
 .board-folder .icon { font-size: 13px; }
 .board-item { position: relative; display: grid; grid-template-columns: 24px minmax(0, auto) minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: var(--radius-control); background-color: oklch(var(--card)); cursor: pointer; }
-/* 고치기 연필: 포인터를 올린 줄의 오른쪽 끝에만 나온다. */
+/* 편집 연필 버튼: 호버한 행 우측 끝에만 표시한다. */
 .item-edit { position: absolute; right: 4px; top: 50%; translate: 0 -50%; display: none; background-color: oklch(var(--canvas)); color: oklch(var(--foreground)); }
 .board-item:hover .item-edit { display: grid; }
 .board-item kbd { text-align: center; }
@@ -21,7 +21,7 @@
 .board-item[data-current] { background-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .board-item[data-current] span { color: oklch(var(--primary-foreground)); opacity: .8; }
 .board-item[data-current] kbd { background: oklch(var(--primary-foreground)); color: oklch(var(--primary)); }
-/* 대기열에 올린 씬은 왼쪽에 띠가 붙는다. */
+/* 대기열에 등록된 씬은 왼쪽에 강조 막대를 표시한다. */
 .board-item[data-marked] { box-shadow: inset 4px 0 0 oklch(var(--foreground)); }
 .board-item[data-cursor] { outline: 2px solid oklch(var(--foreground)); outline-offset: 1px; }
 .board-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
