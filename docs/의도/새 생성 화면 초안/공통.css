@@ -65,9 +65,14 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .field button { text-align: left; padding: 0 12px; background: var(--canvas); border: 1px solid var(--input); border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scope { margin-left: 6px; font-style: normal; font-weight: 500; color: var(--primary); }
 .part-head { display: flex; gap: 8px; align-items: center; margin: 16px 0 6px; font-size: 12px; font-weight: 550; color: var(--muted-foreground); }
-[data-pin] { padding: 2px 6px; border-radius: 4px; background: var(--muted); font: 600 11px/1.35 var(--sans); font-style: normal; white-space: nowrap; }
-[data-pin][data-on] { background: var(--primary); color: var(--primary-foreground); }
-.linked { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; align-items: center; font-size: 13px; }
+/* 무언가를 하는 키는 그 일의 이름과 한 틀 안에 둔다. 틀 밖에 키만 있으면 그 요소로 가는 키로 읽힌다. */
+.pin { display: inline-flex; gap: 2px; align-items: center; padding: 2px; border: 1px solid var(--input); border-radius: 4px; font: 600 11px/1.35 var(--sans); white-space: nowrap; }
+.pin i { padding: 2px 6px; border-radius: 3px; font-style: normal; color: var(--muted-foreground); }
+.pin i[data-current] { background: var(--primary); color: var(--primary-foreground); }
+.pin kbd { margin: 0 2px 0 0; padding: 2px 4px; font-size: 11px; }
+.pin .icon, .view-toggle .icon:not(button .icon) { margin: 0 2px 0 6px; font-size: 12px; color: var(--muted-foreground); }
+.field .act { display: inline-flex; gap: 2px; align-items: center; height: auto; margin-left: 8px; padding: 1px 3px 1px 7px; border: 1px solid var(--input); border-radius: 4px; background: none; font: 550 12px/1.5 var(--sans); color: var(--foreground); vertical-align: 1px; }
+.linked { cursor: pointer; display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; align-items: center; font-size: 13px; }
 .linked span:not(.none), .chip { padding: 3px 8px; border-radius: 4px; background: var(--accent); font-size: 13px; white-space: nowrap; }
 .final { padding: 10px 12px; border-radius: 4px; background: var(--canvas); font-size: 13px; line-height: 1.9; overflow-wrap: anywhere; }
 .seg { padding: 2px 6px; margin-right: 4px; border-radius: 4px; }
@@ -206,7 +211,11 @@ body[data-zone="board"] .board .zone-head b, body[data-zone="editor"] .editor .z
 .card[data-queued] { box-shadow: inset 0 0 0 2px var(--primary); }
 .card[data-queued="run"] .card-shot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--primary); transform-origin: left; animation: busy 900ms linear infinite; }
 .folders { display: flex; flex-direction: column; gap: 2px; padding: 16px 8px; background: var(--canvas); overflow: auto; }
-.folders-keys { display: flex; gap: 4px; padding: 0 12px 8px; }
+/* PgUp·PgDn은 지금 블록에 따라 넘기는 것이 달라서, 그 키가 듣는 블록에 있을 때만 보인다. */
+.folders-keys { display: flex; gap: 4px; padding: 0 12px 8px; visibility: hidden; }
+body[data-zone="gallery"] .folders-keys { visibility: visible; }
+[data-history] kbd { visibility: hidden; }
+body:is([data-zone="board"], [data-zone="editor"]) [data-history] kbd { visibility: visible; }
 .folders button { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 4px; text-align: left; color: var(--muted-foreground); }
 .folders button span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .folders button[data-current] .icon { color: var(--primary); }
@@ -219,7 +228,7 @@ body[data-zone="board"] .board .zone-head b, body[data-zone="editor"] .editor .z
 .view-toggle { display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 4px; background: var(--background); }
 .view-toggle button { display: grid; place-items: center; width: 34px; height: 28px; border-radius: 4px; font-size: 16px; color: var(--muted-foreground); }
 .view-toggle button[data-current] { background: var(--accent); color: var(--foreground); font-weight: 600; }
-.view-toggle kbd { margin: 0 6px; }
+.view-toggle kbd { margin: 0 6px 0 2px; }
 .gallery { container-type: inline-size; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; padding: 8px 24px 24px; outline: none; align-content: start; }
 /* 리스트 보기: 한 줄에 씬, 프리셋, 캐릭터, 파라미터. 칸마다 넘치는 글은 말줄임으로 자른다 */
 .gallery[data-view="list"] { display: flex; flex-direction: column; gap: 2px; }

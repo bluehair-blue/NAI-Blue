@@ -25,6 +25,7 @@
         landscape: '<rect x="2" y="4.5" width="12" height="7" rx="1"/>',
         square: '<rect x="3" y="3" width="10" height="10" rx="1"/>',
         plus: '<path d="M8 3v10M3 8h10"/>',
+        swap: '<path d="M3 5.5h10l-2.5-2.5M13 10.5H3l2.5 2.5"/>',
     }
     /** `label` makes the icon speak for itself to screen readers and on hover; without it the icon is decoration. */
     const icon = (name, label) => `<svg class="icon" viewBox="0 0 16 16" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${label ? `<title>${label}</title>` : ''}${ICONS[name]}</svg>`
@@ -79,9 +80,9 @@
     const BODIES = {
         prompt: `
             <div class="field"><span>글로벌 베이스 <em class="scope">모든 씬</em></span><textarea data-field="base" rows="2" spellcheck="false"></textarea></div>
-            <div class="field"><span>프리셋 ${zoneKey('board')} <em class="scope">이 씬에 연결</em></span><div class="linked" data-linked="presets"></div></div>
-            <div class="field"><span>씬 프롬프트 <kbd>Ctrl+S</kbd> <em class="scope">프리셋으로 저장</em></span><textarea data-field="scene" data-primary rows="3" placeholder="이 씬에만 붙는 프롬프트" spellcheck="false"></textarea></div>
-            <div class="part-head"><span>세팅</span><em data-pin="settings"></em><kbd>Alt+L</kbd></div>
+            <div class="field"><span>프리셋 <em class="scope">이 씬에 연결</em></span><div class="linked" data-linked="presets"></div></div>
+            <div class="field"><span>씬 프롬프트<button type="button" tabindex="-1" class="act" data-act="save-preset">프리셋으로 저장<kbd>Ctrl+S</kbd></button></span><textarea data-field="scene" data-primary rows="3" placeholder="이 씬에만 붙는 프롬프트" spellcheck="false"></textarea></div>
+            <div class="part-head"><span>세팅</span><button type="button" tabindex="-1" class="pin" data-pin="settings"></button></div>
             ${settingsRow}
             <div class="field"><span>최종 프롬프트</span><p class="final" data-final="prompt"></p></div>`,
         uc: `
@@ -89,13 +90,13 @@
             <div class="field"><span>최종 UC</span><p class="final" data-final="uc"></p></div>`,
         chars: '<div class="chars" data-characters="CHARS"></div>',
         charuc: '<div class="chars" data-characters="uc"></div>',
-        refs: '<div class="part-head"><span>레퍼런스</span><em data-pin="refs"></em><kbd>Alt+L</kbd></div>' + ['precise:Precise Reference', 'vibe:Vibe', 'i2i:i2i'].map(entry => {
+        refs: '<div class="part-head"><span>레퍼런스</span><button type="button" tabindex="-1" class="pin" data-pin="refs"></button></div>' + ['precise:Precise Reference', 'vibe:Vibe', 'i2i:i2i'].map(entry => {
             const [key, name] = entry.split(':')
             return `<div class="ref"><button type="button" data-field="${key}" data-toggle>${name}</button>
                 <div class="field"><span>강도</span><input data-field="${key}Strength" data-num data-min="0" data-max="1" data-inc="0.05" inputmode="decimal"></div></div>`
         }).join(''),
         go: `
-            <div class="part-head"><span>해상도</span><em data-pin="size"></em><kbd>Alt+L</kbd></div>
+            <div class="part-head"><span>해상도</span><button type="button" tabindex="-1" class="pin" data-pin="size"></button></div>
             <div class="settings go">
                 <div class="field"><span>해상도</span><button type="button" data-field="size" data-cycle="sizes"></button></div>
                 <div class="field"><span>장수</span><input data-field="count" data-num data-min="1" data-max="50" data-inc="1" inputmode="numeric"></div>
@@ -309,8 +310,7 @@
         }
         for (const el of $$('[data-pin]')) {
             const on = db.pins.includes(el.dataset.pin)
-            el.toggleAttribute('data-on', on)
-            el.textContent = on ? '공통' : '이 씬만'
+            el.innerHTML = `<i ${on ? 'data-current' : ''}>공통</i><i ${on ? '' : 'data-current'}>이 씬만</i>${icon('swap')}<kbd>Alt+L</kbd>`
         }
         for (const el of $$('[data-linked="presets"]')) {
             el.innerHTML = linked.length ? linked.map(preset => `<span>${esc(preset.folder)}/${esc(preset.name)}</span>`).join('') : '<span class="none">연결한 프리셋 없음</span>'
@@ -775,7 +775,7 @@
         for (const el of $$('[data-gallery-head]')) {
             el.innerHTML = `${zoneKey('gallery')}<b>${esc(db.folder)}</b><span class="meta">${list.length}개</span>
                 <button type="button" tabindex="-1" class="head-new" data-new-scene>${icon('plus')}새 씬<kbd>Alt+N</kbd></button>
-                <div class="view-toggle"><button type="button" tabindex="-1" data-view-go="grid" ${view === 'grid' ? 'data-current' : ''} aria-pressed="${view === 'grid'}">${icon('grid', '그리드')}</button><button type="button" tabindex="-1" data-view-go="list" ${view === 'list' ? 'data-current' : ''} aria-pressed="${view === 'list'}">${icon('list', '리스트')}</button><kbd>V</kbd></div>`
+                <div class="view-toggle"><button type="button" tabindex="-1" data-view-go="grid" ${view === 'grid' ? 'data-current' : ''} aria-pressed="${view === 'grid'}">${icon('grid', '그리드')}</button><button type="button" tabindex="-1" data-view-go="list" ${view === 'list' ? 'data-current' : ''} aria-pressed="${view === 'list'}">${icon('list', '리스트')}</button>${icon('swap')}<kbd>V</kbd></div>`
         }
         const el = galleryEl()
         if (!el) return
@@ -920,6 +920,9 @@
     const togglePin = field => {
         const part = partOf(field?.dataset.field)
         if (!part) { toast('세팅, 레퍼런스, 해상도 칸에서 누르세요'); return }
+        togglePart(part)
+    }
+    const togglePart = part => {
         const entry = scene()
         if (db.pins.includes(part)) {
             // 공통 값을 이 씬의 값으로 내려받고 갈라진다.
@@ -955,13 +958,6 @@
             return
         }
         if (event.altKey && event.code === 'KeyN') { event.preventDefault(); newScene(); return }
-        if (control && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !boardFocused()) {
-            event.preventDefault()
-            const list = folderScenes()
-            const index = list.findIndex(entry => entry.id === db.sceneId) + (event.key === 'ArrowDown' ? 1 : -1)
-            if (list[index]) selectScene(list[index].id)
-            return
-        }
         if (control && event.code === 'KeyS') { event.preventDefault(); savePromptAsPreset(); return }
         if (event.altKey && /^Digit[1-9]$/.test(event.code)) {
             event.preventDefault()
@@ -1061,6 +1057,11 @@
         const zone = event.target.closest('[data-zone-key]')
         if (zone) { goZone(zone.dataset.zoneKey); return }
         if (event.target.closest('[data-new-scene]')) { newScene(); return }
+        const pin = event.target.closest('[data-pin]')
+        if (pin) { togglePart(pin.dataset.pin); return }
+        const act = event.target.closest('[data-act]')
+        if (act) { savePromptAsPreset(); return }
+        if (event.target.closest('[data-linked]')) { goZone('board'); return }
         const viewGo = event.target.closest('[data-view-go]')
         if (viewGo) { setView(viewGo.dataset.viewGo); galleryEl().focus(); return }
         const go = event.target.closest('[data-page-go]')
@@ -1092,8 +1093,8 @@
         else if (target.hasAttribute('data-generate')) generate()
         else showResult(+target.dataset.pick)
     })
-    // 시작·멈춤 버튼을 눌러도 포커스가 갤러리나 편집 칸에 남아 키보드 조작이 이어진다.
-    document.addEventListener('mousedown', event => { if (event.target.closest('[data-queue-go]')) event.preventDefault() })
+    // 키가 든 버튼을 포인터로 눌러도 포커스가 갤러리나 편집 칸에 남아 키보드 조작이 이어진다.
+    document.addEventListener('mousedown', event => { if (event.target.closest('[data-queue-go], [data-pin], [data-act]')) event.preventDefault() })
     window.addEventListener('resize', drawLines)
     document.addEventListener('scroll', event => { if (event.target.classList?.contains('board-col')) drawLines() }, true)
 
