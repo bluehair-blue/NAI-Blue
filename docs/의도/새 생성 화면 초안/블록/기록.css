@@ -3,10 +3,10 @@
 [data-block="history"] { flex-direction: column; background: oklch(var(--canvas)); outline: none; }
 [data-block="history"]:focus { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
 [data-block="history"]:focus-visible { outline: none; }
-.rec-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 24px; min-width: 0; }
+.rec-head { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; padding: 14px 24px 12px; min-width: 0; }
 /* 씬 이름은 블록 제목(기록)의 아래 급이다. 양옆의 화살표로 이웃 씬의 기록으로 넘어간다. */
-.rec-scene { display: flex; gap: 4px; align-items: center; min-width: 0; margin-left: 8px; }
-.rec-scene b { min-width: 0; font-size: var(--text-body); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rec-scene { display: flex; gap: 6px; align-items: center; min-width: 0; margin-left: 4px; }
+.rec-scene b { min-width: 0; font-size: var(--text-label); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rec-head .meta { flex: none; white-space: nowrap; }
 .rec-view { margin-left: auto; }
 
@@ -17,7 +17,7 @@
 .rec-stage[data-actual] img { max-width: none; max-height: none; cursor: grab; }
 .rec-stage[data-panning] img { cursor: grabbing; }
 
-.rec-info { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 24px 0; min-width: 0; }
+.rec-info { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 12px 24px 0; min-width: 0; }
 .rec-info .meta { white-space: nowrap; }
 .rec-zoom { margin-left: auto; }
 .rec-load { background-color: oklch(var(--primary)); border-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
@@ -26,7 +26,7 @@
 .rec-prompt { flex: 1 1 100%; min-width: 0; font-size: var(--text-label); color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 썸네일: '한 장'에서는 아래 한 줄(가로로 민다), '전부'에서는 격자. */
-.rec-list { flex: none; display: flex; gap: 8px; padding: 8px 24px 12px; overflow-x: auto; scrollbar-width: none; }
+.rec-list { flex: none; display: flex; gap: 10px; padding: 12px 24px 16px; overflow-x: auto; scrollbar-width: none; }
 .rec-list::-webkit-scrollbar { display: none; }
 .rec-list > .none { padding: 24px 0; font-size: var(--text-body); }
 .shot { position: relative; flex: 0 0 64px; height: 80px; border-radius: var(--radius-control); overflow: hidden; opacity: .6; }

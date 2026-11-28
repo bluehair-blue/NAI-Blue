@@ -46,10 +46,11 @@ body[data-sheet-open] .factory > [data-block="runset"] { display: none; }
 body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-block="tray"]) { margin-right: var(--sheet); }
 
 /* 안내 줄: 창 맨 아래 한 줄. 지금 블록의 이름과 그 블록에서만 쓰는 키. */
-.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 8px 16px; background: oklch(var(--background)); border-top: 1px solid oklch(var(--card)); font-size: var(--text-label); line-height: 1.35; color: oklch(var(--muted-foreground)); }
-.legend b { min-width: 48px; font-weight: 700; color: oklch(var(--foreground)); }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 10px 16px; background: oklch(var(--background)); border-top: 1px solid oklch(var(--card)); font-size: var(--text-label); line-height: 1.35; color: oklch(var(--muted-foreground)); }
+.legend b { min-width: 48px; margin-right: 4px; font-weight: 700; color: oklch(var(--foreground)); }
+/* 이름이 먼저, 그 일을 하는 키가 뒤다(버튼 안의 키와 같은 순서). 이름과 첫 키 사이는 키끼리보다 넓다. */
 .legend :is(span, button) { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; border-radius: var(--radius-control); }
-.legend :is(span, button) kbd:last-of-type { margin-right: 4px; }
+.legend :is(span, button) kbd:first-of-type { margin-left: 6px; }
 /* 키 하나짜리 항목은 누르면 그 키와 같은 일을 한다. */
 .legend button { margin: -2px -4px; padding: 2px 4px; color: inherit; }
 

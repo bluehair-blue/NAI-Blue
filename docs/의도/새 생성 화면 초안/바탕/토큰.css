@@ -25,6 +25,12 @@
   --text-title: 20px;    /* 블록 제목 */
   --text-head: 24px;     /* 지금 열어 둔 씬의 이름: 블록 제목보다 확실히 크다 */
   --touch-target: 44px;
+  /* 간격은 "얼마나 한 몸인가"로 네 단계다. 가까운 것끼리는 붙고 다른 것과는 확실히 떨어져야 묶음이 읽힌다.
+     이름과 그 칸 8 < 한 줄의 글자와 조작 요소 12 < 칸과 칸 20 < 묶음과 묶음 28. 블록 안의 여백은 이 값들과 4px 눈금으로만 잡는다. */
+  --gap-pair: 8px;
+  --gap-inline: 12px;
+  --gap-field: 20px;
+  --gap-group: 28px;
   --font-sans: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', D2Coding, Consolas, monospace;
   color-scheme: dark;

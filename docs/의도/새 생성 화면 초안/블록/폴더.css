@@ -1,13 +1,13 @@
 /* 폴더 트리: 드라이브(또는 생성한 폴더의 상위)에서 내려가는 줄. 접고 펼치고 찾는다. */
-[data-block="folders"] { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 12px 8px 8px; background: oklch(var(--canvas)); border-right: 1px solid oklch(var(--background)); }
-[data-block="folders"] > .zone-head { flex-wrap: wrap; row-gap: 4px; padding: 0 8px; }
+[data-block="folders"] { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: 14px 8px 8px; background: oklch(var(--canvas)); border-right: 1px solid oklch(var(--background)); }
+[data-block="folders"] > .zone-head { flex-wrap: wrap; row-gap: 8px; padding: 0 8px; }
 /* 폴더 추가는 제목 줄의 오른쪽 끝에 둔다. */
 .tree-add { margin-left: auto; }
 .tree-add .icon { font-size: 14px; }
 /* 닫기는 트리가 갤러리 위에 겹쳐 뜨는 창 크기에서만 나온다(배치.css). */
 .tree-close { display: none; }
 .tree-clear { width: 24px; height: 24px; font-size: 14px; }
-.tree-search { display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 8px; border: 1px solid oklch(var(--border)); border-radius: var(--radius-control); color: oklch(var(--muted-foreground)); }
+.tree-search { display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 10px; border: 1px solid oklch(var(--border)); border-radius: var(--radius-control); color: oklch(var(--muted-foreground)); }
 .tree-search:focus-within { border-color: oklch(var(--primary)); }
 .tree-search input { min-width: 0; height: 100%; padding: 0; border: 0; background: none; font-size: var(--text-body); color: oklch(var(--foreground)); }
 .tree-search input:focus-visible { outline: none; }
@@ -15,7 +15,7 @@
 .tree:focus-visible { outline: none; }
 .tree-row { --indent: calc(var(--depth) * 16px); display: flex; gap: 8px; align-items: center; min-height: 36px; padding: 0 8px 0 calc(4px + var(--indent)); border-radius: var(--radius-control); font-size: var(--text-body); color: oklch(var(--muted-foreground)); cursor: pointer; }
 /* 맨 위 줄(드라이브, 또는 생성한 폴더의 위 폴더)은 그 아래 폴더들과 급이 다르다: 굵고 밝게, 줄 사이를 띄운다. */
-.tree-row[data-root] { margin-top: 8px; font-weight: 650; color: oklch(var(--foreground)); }
+.tree-row[data-root] { margin-top: 12px; font-weight: 650; color: oklch(var(--foreground)); }
 .tree-row[data-root]:first-child { margin-top: 0; }
 .tree-row .icon { font-size: 18px; }
 .tree-twist { display: grid; place-items: center; flex: none; width: 24px; height: 32px; margin: 0 -8px 0 -4px; border-radius: var(--radius-control); color: oklch(var(--muted-foreground)); }
@@ -33,7 +33,7 @@
 .tree-row[data-current] > .icon { color: oklch(var(--primary)); }
 .tree-row[data-cursor] { outline: 2px solid oklch(var(--primary)); outline-offset: -2px; }
 .tree-empty { padding: 8px; font-size: var(--text-label); }
-.tree-foot { display: flex; padding: 4px 0 0; min-width: 0; }
+.tree-foot { display: flex; padding: 8px 0 0; min-width: 0; }
 /* 트리를 좁히면 전환의 글자가 말줄임으로 줄어든다. */
 .tree-foot .switch { min-width: 0; max-width: 100%; }
 .tree-foot .switch button { display: block; min-width: 0; line-height: 24px; overflow: hidden; text-overflow: ellipsis; }

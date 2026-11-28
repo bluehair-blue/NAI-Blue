@@ -78,7 +78,8 @@
         const rows = bindings.filter(binding => binding.label && binding.zones.includes(current) && (!binding.when || binding.when()))
         for (const el of $$('[data-legend]')) {
             el.innerHTML = `<b>${zone?.title ?? ''}</b>` + rows.map(binding => {
-                const text = `${NB.kbd(...(binding.caps ?? binding.on))}${binding.label}`
+                // 이름이 먼저, 키가 뒤다: 화면의 다른 키 표시(버튼 안, 블록 제목 옆)와 같은 순서.
+                const text = `${binding.label}${NB.kbd(...(binding.caps ?? binding.on))}`
                 return pressable(binding) ? `<button type="button" tabindex="-1" data-do="legend" data-arg="${bindings.indexOf(binding)}">${text}</button>` : `<span>${text}</span>`
             }).join('')
         }

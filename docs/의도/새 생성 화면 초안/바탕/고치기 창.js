@@ -10,7 +10,7 @@
             ${fields.map(field => `<div class="field"><span>${esc(field.label)}</span>${field.rows
                 ? `<textarea data-edit="${field.key}" rows="${field.rows}" spellcheck="false"></textarea>`
                 : `<input data-edit="${field.key}" spellcheck="false" placeholder="${esc(field.placeholder ?? '')}">`}</div>`).join('')}
-            <p class="panel-foot"><span>${NB.kbd('Enter')}다음 칸 · 마지막에서 저장</span>
+            <p class="panel-foot"><span>다음 칸 · 마지막에서 저장${NB.kbd('Enter')}</span>
                 <button type="button" class="act" data-edit-cancel>취소<kbd>Esc</kbd></button><button type="button" class="act" data-edit-save>저장<kbd>Ctrl+Enter</kbd></button></p></div>`,
         event => {
             if (NB.keyName(event) === 'Ctrl+S') { event.preventDefault(); submit(); return true }
