@@ -17,7 +17,7 @@
 .rec-stage[data-actual] img { max-width: none; max-height: none; cursor: grab; }
 .rec-stage[data-panning] img { cursor: grabbing; }
 
-.rec-info { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 12px 24px 0; min-width: 0; }
+.rec-info { display: flex; flex-wrap: wrap; gap: 14px 16px; align-items: center; padding: 12px 24px 0; min-width: 0; }
 .rec-info .meta { white-space: nowrap; }
 .rec-zoom { margin-left: auto; }
 .rec-load { background-color: oklch(var(--primary)); border-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }

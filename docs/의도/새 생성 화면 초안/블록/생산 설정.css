@@ -5,7 +5,7 @@
 /* 묶음 이름은 블록 제목의 아래 급, 칸 이름의 위 급이다. */
 .set-group h3 { display: flex; align-items: center; font-size: var(--text-body); font-weight: 700; color: oklch(var(--foreground)); }
 .set-group h3 kbd { margin-left: auto; }
-.set-name { margin-top: -12px; font-size: var(--text-label); color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-name { margin-top: -14px; font-size: var(--text-label); color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .set-group[data-none] :is(.set-row, .field, .set-acts) { opacity: .45; }
 .set-row { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; min-width: 0; }
 .set-row > b { font-weight: 500; color: oklch(var(--muted-foreground)); }
@@ -26,6 +26,6 @@
 [data-block="runset"] .field > span kbd { margin-left: 8px; }
 [data-block="runset"] textarea { font-size: var(--text-label); }
 /* 캐릭터 레퍼런스: 캐릭터마다 한 줄. */
-.set-ref { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; min-width: 0; }
+.set-ref { display: flex; flex-wrap: wrap; gap: 12px 12px; align-items: center; min-width: 0; }
 .set-ref b { flex: 1 1 96px; min-width: 0; font-size: var(--text-label); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [data-refs] { display: grid; gap: 16px; font-size: var(--text-label); }

@@ -14,11 +14,11 @@
 .mats-list { flex: 1 1 0; min-height: 0; overflow: auto; outline: none; }
 .mats-list:focus-visible { outline: none; }
 /* 묶음 이름(1 캐릭터, 2 씬)은 흐름의 단계다: 줄보다 굵고 밝다. 폴더 이름은 그 아래 급이다. */
-.mats-list h3 { display: flex; gap: 8px; align-items: baseline; margin: var(--gap-field) 0 8px; padding: 0 8px; font-size: var(--text-body); font-weight: 700; color: oklch(var(--foreground)); }
+.mats-list h3 { display: flex; gap: 8px; align-items: baseline; margin: var(--gap-field) 0 12px; padding: 0 8px; font-size: var(--text-body); font-weight: 700; color: oklch(var(--foreground)); }
 .mats-list h3:first-child { margin-top: 0; }
 .mats-list h3 i { font: 600 var(--text-label)/1 var(--font-mono); font-style: normal; color: oklch(var(--primary)); }
 .mats-list h3 .meta { margin-left: auto; }
-.mats-list h4 { margin: 12px 0 2px; padding: 0 8px; font-size: var(--text-meta); font-weight: 500; line-height: 1.6; color: oklch(var(--muted-foreground)); opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mats-list h4 { margin: 14px 0 6px; padding: 0 8px; font-size: var(--text-meta); font-weight: 500; line-height: 1.6; color: oklch(var(--muted-foreground)); opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mat { display: flex; gap: 10px; align-items: center; min-height: 36px; padding: 0 8px; border-radius: var(--radius-control); font-size: var(--text-body); color: oklch(var(--muted-foreground)); }
 .mat b { flex: none; max-width: 100%; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mat small { flex: 1 1 0; min-width: 0; font-size: var(--text-meta); opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

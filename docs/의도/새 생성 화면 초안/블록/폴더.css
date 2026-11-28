@@ -15,7 +15,7 @@
 .tree:focus-visible { outline: none; }
 .tree-row { --indent: calc(var(--depth) * 16px); display: flex; gap: 8px; align-items: center; min-height: 36px; padding: 0 8px 0 calc(4px + var(--indent)); border-radius: var(--radius-control); font-size: var(--text-body); color: oklch(var(--muted-foreground)); cursor: pointer; }
 /* 맨 위 줄(드라이브, 또는 생성한 폴더의 위 폴더)은 그 아래 폴더들과 급이 다르다: 굵고 밝게, 줄 사이를 띄운다. */
-.tree-row[data-root] { margin-top: 12px; font-weight: 650; color: oklch(var(--foreground)); }
+.tree-row[data-root] { margin-top: 14px; font-weight: 650; color: oklch(var(--foreground)); }
 .tree-row[data-root]:first-child { margin-top: 0; }
 .tree-row .icon { font-size: 18px; }
 .tree-twist { display: grid; place-items: center; flex: none; width: 24px; height: 32px; margin: 0 -8px 0 -4px; border-radius: var(--radius-control); color: oklch(var(--muted-foreground)); }

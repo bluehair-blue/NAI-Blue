@@ -5,7 +5,7 @@
 .board-cols { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; min-height: 0; }
 .board-col { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; padding: 2px; }
 /* 열 이름(프리셋·씬·캐릭터)은 그 아래 항목 이름보다 작지 않게, 밝고 굵게 둔다. 프리셋 폴더 이름은 작고 흐리게 두어 급을 가른다. */
-.board-col h3 { display: flex; justify-content: space-between; align-items: baseline; padding: 0 8px 6px; font-size: var(--text-body); font-weight: 700; color: oklch(var(--foreground)); }
+.board-col h3 { display: flex; justify-content: space-between; align-items: baseline; padding: 0 8px 10px; font-size: var(--text-body); font-weight: 700; color: oklch(var(--foreground)); }
 .board-col h3 em { font-style: normal; font-size: var(--text-meta); font-weight: 550; color: oklch(var(--primary)); }
 .board-folder { display: flex; gap: 6px; align-items: center; padding: 8px 8px 2px; font-size: var(--text-meta); font-weight: 450; color: oklch(var(--muted-foreground)); opacity: .75; }
 .board-folder .icon { font-size: 13px; }

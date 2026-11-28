@@ -4,7 +4,7 @@
 .viewer-stage { flex: 1 1 0; display: flex; min-width: 0; min-height: 0; border-radius: var(--radius-control); background: oklch(var(--scrim)); }
 .viewer-stage img { margin: auto; max-width: 100%; max-height: 100%; }
 .viewer-stage img[data-bad] { opacity: .35; }
-.viewer-side { flex: none; display: flex; flex-direction: column; gap: 12px; width: min(360px, 38%); min-height: 0; }
+.viewer-side { flex: none; display: flex; flex-direction: column; gap: 16px; width: min(360px, 38%); min-height: 0; }
 .viewer-side h2 { font-size: var(--text-title); line-height: 1.35; }
 .viewer-where { display: flex; gap: 10px; align-items: center; }
 .viewer-strip { display: flex; flex-wrap: wrap; gap: 6px; max-height: 148px; overflow: auto; }
