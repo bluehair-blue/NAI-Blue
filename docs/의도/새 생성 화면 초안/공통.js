@@ -11,7 +11,6 @@
         size: ['size'],
     }
     const PART_NAMES = { settings: '세팅', refs: '레퍼런스', size: '해상도' }
-    const ACCESS = { KeyS: 'steps', KeyG: 'guidance', KeyA: 'sampler', KeyR: 'rescale' }
     const STORE_KEY = 'nai-blue-draft-scenes-v4'
     // 글자 없이도 뜻이 통하는 것만 아이콘으로 둔다. 앱의 고유 낱말(씬, 프리셋, 대기열)은 글자로 남긴다.
     const ICONS = {
@@ -25,6 +24,7 @@
         portrait: '<rect x="4.5" y="2" width="7" height="12" rx="1"/>',
         landscape: '<rect x="2" y="4.5" width="12" height="7" rx="1"/>',
         square: '<rect x="3" y="3" width="10" height="10" rx="1"/>',
+        plus: '<path d="M8 3v10M3 8h10"/>',
     }
     /** `label` makes the icon speak for itself to screen readers and on hover; without it the icon is decoration. */
     const icon = (name, label) => `<svg class="icon" viewBox="0 0 16 16" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${label ? `<title>${label}</title>` : ''}${ICONS[name]}</svg>`
@@ -66,18 +66,21 @@
         ],
     })
 
+    // 블록마다 구석에 적는 키. 어디서든 누르면 그 블록으로 간다. 숫자는 단계(Alt+숫자)가 쓰므로 왼손 아랫줄의 나란한 네 글자를 쓴다.
+    const ZONES = [['gallery', '갤러리', 'Z'], ['board', '조합', 'X'], ['editor', '편집', 'C'], ['tray', '대기열', 'V']]
+    const zoneKey = name => `<kbd class="zone-key" data-zone-key="${name}">Alt+${ZONES.find(([key]) => key === name)[2]}</kbd>`
     const settingsRow = `
         <div class="settings">
-            <div class="field"><span>Steps <kbd>Alt+S</kbd></span><input data-field="steps" data-num data-min="1" data-max="50" data-inc="1" inputmode="decimal"></div>
-            <div class="field"><span>Guidance <kbd>Alt+G</kbd></span><input data-field="guidance" data-num data-min="0" data-max="10" data-inc="0.1" inputmode="decimal"></div>
-            <div class="field"><span>Sampler <kbd>Alt+A</kbd></span><button type="button" data-field="sampler" data-cycle="samplers"></button></div>
-            <div class="field"><span>Rescale <kbd>Alt+R</kbd></span><input data-field="rescale" data-num data-min="0" data-max="1" data-inc="0.02" inputmode="decimal"></div>
+            <div class="field"><span>Steps</span><input data-field="steps" data-num data-min="1" data-max="50" data-inc="1" inputmode="decimal"></div>
+            <div class="field"><span>Guidance</span><input data-field="guidance" data-num data-min="0" data-max="10" data-inc="0.1" inputmode="decimal"></div>
+            <div class="field"><span>Sampler</span><button type="button" data-field="sampler" data-cycle="samplers"></button></div>
+            <div class="field"><span>Rescale</span><input data-field="rescale" data-num data-min="0" data-max="1" data-inc="0.02" inputmode="decimal"></div>
         </div>`
     const BODIES = {
         prompt: `
             <div class="field"><span>글로벌 베이스 <em class="scope">모든 씬</em></span><textarea data-field="base" rows="2" spellcheck="false"></textarea></div>
-            <div class="field"><span>프리셋 <kbd>Alt+B</kbd> <em class="scope">이 씬에 연결</em></span><div class="linked" data-linked="presets"></div></div>
-            <div class="field"><span>씬 프롬프트</span><textarea data-field="scene" data-primary rows="3" placeholder="이 씬에만 붙는 프롬프트" spellcheck="false"></textarea></div>
+            <div class="field"><span>프리셋 ${zoneKey('board')} <em class="scope">이 씬에 연결</em></span><div class="linked" data-linked="presets"></div></div>
+            <div class="field"><span>씬 프롬프트 <kbd>Ctrl+S</kbd> <em class="scope">프리셋으로 저장</em></span><textarea data-field="scene" data-primary rows="3" placeholder="이 씬에만 붙는 프롬프트" spellcheck="false"></textarea></div>
             <div class="part-head"><span>세팅</span><em data-pin="settings"></em><kbd>Alt+L</kbd></div>
             ${settingsRow}
             <div class="field"><span>최종 프롬프트</span><p class="final" data-final="prompt"></p></div>`,
@@ -100,12 +103,13 @@
             </div>
             <button type="button" class="primary" data-generate>이 씬 생산 <kbd>Enter</kbd></button>`,
     }
+    // 안내 줄에는 지금 블록에서만 쓰는 키를 적는다. 화면의 제자리에 붙은 키(V, Ctrl+Enter, Alt+N, PgUp·PgDn 등)는 여기서 뺀다.
     const KEYS = {
-        editor: [['Tab', '다음 칸'], ['Shift+Tab', '이전 칸'], ['Enter', '다음 단계'], ['Alt+숫자', '단계'], ['Alt+B', '조합'], ['Ctrl+↑↓', '씬 바꾸기'], ['Ctrl+S', '프리셋으로 저장'], ['Alt+L', '공통/이 씬만'], ['Ctrl+Enter', '대기열에 올리고 시작'], ['PgUp PgDn', '이 씬의 결과'], ['Esc', '닫기']],
-        gallery: [['← → ↑ ↓', '이미지 고르기'], ['Enter', '열어서 편집'], ['Space', '대기열에 올리기·내리기'], ['Shift+방향키', '이어서 올리기'], ['Ctrl+A', '폴더 전부'], ['Ctrl+Enter', '대기열 시작'], ['Alt+Q', '대기열 줄'], ['V', icon('grid', '그리드') + icon('list', '리스트')], ['PgUp PgDn', '폴더'], ['Alt+N', '새 씬'], ['F2', '이름']],
-        tray: [['← →', '항목'], ['↑ ↓', '장수'], ['Shift+← →', '순서 바꾸기'], ['Delete', '빼기'], ['Enter', '시작'], ['Esc', '나가기']],
+        gallery: [[['← → ↑ ↓'], '고르기'], [['Enter'], '열기'], [['Space'], '대기열에 올리기·내리기'], [['Shift+방향키'], '이어서 올리기'], [['Ctrl+A'], '폴더 전부'], [['F2'], '이름']],
+        board: [[['1', 'a', 'A'], '배지 글자로 고르기·잇기'], [['Tab', 'Shift+Tab'], '다음·이전 열'], [['Space'], '씬을 대기열에 올리기'], [['Enter'], '편집으로'], [['F2'], '고치기'], [['Esc'], '닫기']],
+        editor: [[['Tab', 'Shift+Tab'], '다음·이전 칸'], [['Enter'], '다음 단계'], [['Alt+숫자'], '단계로 바로'], [['Esc'], '닫기']],
+        tray: [[['← →'], '항목'], [['↑ ↓'], '장수'], [['Shift+← →'], '순서'], [['Delete'], '빼기'], [['Esc'], '나가기']],
     }
-    const BOARD_KEYS = [['1 2 3', '씬 고르기'], ['a b c', '프리셋 잇기'], ['A B C', '캐릭터 잇기'], ['Space', '대기열에 올리기'], ['← → ↑ ↓', '옮기기'], ['Enter', '열기'], ['Ctrl+Enter', '대기열 시작'], ['Esc', '편집으로']]
 
     let db = DEFAULT()
     let mode = 'pair'
@@ -331,7 +335,7 @@
             $('[data-current]', el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         }
         for (const el of $$('[data-links]')) {
-            el.innerHTML = `<span class="links-label">프리셋</span>${linked.map(preset => `<span class="chip">${esc(preset.name)}</span>`).join('') || '<span class="none">없음</span>'}
+            el.innerHTML = `${zoneKey('board')}<span class="links-label">프리셋</span>${linked.map(preset => `<span class="chip">${esc(preset.name)}</span>`).join('') || '<span class="none">없음</span>'}
                 <span class="links-label">캐릭터</span>${charactersOf(entry).map(character => `<span class="chip">${esc(character.name)}</span>`).join('') || '<span class="none">없음</span>'}`
         }
     }
@@ -340,6 +344,20 @@
         $$('[data-field]').filter(el => el.dataset.field && !el.dataset.part).forEach(paint)
         refresh()
         renderQueue()
+    }
+    const zoneOf = el => el === trayEl() ? 'tray' : boardEl()?.contains(el) ? 'board' : popupEl()?.contains(el) ? 'editor' : 'gallery'
+    /** One legend for the whole window: it follows the focused block, and the block's corner badge lights up. */
+    const renderKeys = () => {
+        const name = zoneOf(document.activeElement)
+        const keys = name === 'gallery' && popupOpen() ? [...KEYS.gallery, [['Esc'], '시트 닫기']] : KEYS[name]
+        const state = `${name}${keys.length}`
+        if (renderKeys.state === state) return
+        renderKeys.state = state
+        document.body.dataset.zone = name
+        const title = ZONES.find(([key]) => key === name)[1]
+        for (const el of $$('[data-keys]')) {
+            el.innerHTML = `<b>${title}</b>` + keys.map(([keys, label]) => `<span>${keys.map(key => `<kbd>${key}</kbd>`).join('')}${label}</span>`).join('')
+        }
     }
     const toast = message => {
         const el = $('#toast') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast' }))
@@ -410,13 +428,13 @@
             `<div class="board-item" data-kind="character" data-id="${character.id}" data-index="${index}" ${entry.characterIds.includes(character.id) ? 'data-linked' : ''} ${cursor(2, index)}><kbd>${index < 26 ? String.fromCharCode(65 + index) : ''}</kbd><b>${esc(character.name)}</b><span>${esc(cut(character.prompt, 34))}</span></div>`).join('')
         const scroll = $$('.board-col', el).map(col => col.scrollTop)
         el.innerHTML = `
+            <div class="zone-head">${zoneKey('board')}<b>조합</b></div>
             <div class="board-cols">
                 <div class="board-col"><h3>프리셋</h3>${presetRows}</div>
                 <div class="board-col"><h3>씬 <em>${waiting().length ? `대기열 ${waiting().length}` : ''}</em></h3>${sceneRows}</div>
                 <div class="board-col"><h3>캐릭터</h3>${characterRows}</div>
             </div>
-            <svg class="board-lines" preserveAspectRatio="none"></svg>
-            <p class="board-keys">${BOARD_KEYS.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')}</p>`
+            <svg class="board-lines" preserveAspectRatio="none"></svg>`
         $$('.board-col', el).forEach((col, index) => { col.scrollTop = scroll[index] ?? 0 })
         $('[data-cursor]', el)?.scrollIntoView({ block: 'nearest' })
         drawLines()
@@ -445,6 +463,15 @@
         const list = lists[board.col]
         const item = list[board.index[board.col]]
         const control = event.ctrlKey || event.metaKey
+        // 시트 안은 위에서 아래로 한 줄기다: 조합에서 내려가면 편집이다.
+        if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { if (event.key === 'ArrowDown') leaveBoard(); return true }
+        if (event.key === 'Tab') {
+            const col = board.col + (event.shiftKey ? -1 : 1)
+            if (col > 2) { leaveBoard(); return true }
+            board.col = Math.max(0, col)
+            renderBoard()
+            return true
+        }
         // 배지 글자를 치면 바로 잇는다: 숫자는 씬, 소문자는 프리셋, 대문자는 캐릭터.
         if (!control && !event.altKey && /^Digit[1-9]$/.test(event.code)) {
             const target = lists[1][+event.code.slice(5) - 1]
@@ -467,12 +494,11 @@
         } else if (event.key === 'Enter' && control) {
             startQueue()
             return true
-        } else if (event.key === 'Enter' && item) {
-            if (board.col === 1) { leaveBoard(); return true }
-            openItemEditor(board.col === 0 ? 'preset' : 'character', item)
+        } else if (event.key === 'Enter') {
+            leaveBoard()
             return true
         } else if (event.key === 'F2' && item) { openItemEditor(['preset', 'scene', 'character'][board.col], item); return true }
-        else if (event.key === 'Escape') { leaveBoard(); return true }
+        else if (event.key === 'Escape') { closePopup(); return true }
         else return false
         renderBoard()
         return true
@@ -515,7 +541,7 @@
         }
         for (const box of $$('[data-history]')) {
             box.innerHTML = list.map((entry, index) =>
-                `<button type="button" tabindex="-1" data-pick="${index}" ${index === sceneShot ? 'data-current' : ''}><img src="${imageOf(entry)}" alt=""></button>`).join('')
+                `<button type="button" tabindex="-1" data-pick="${index}" ${index === sceneShot ? 'data-current' : ''}><img src="${imageOf(entry)}" alt=""></button>`).join('') + (list.length > 1 ? '<kbd>PgUp</kbd><kbd>PgDn</kbd>' : '')
             $('[data-current]', box)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         }
         hooks.onResult?.(item)
@@ -546,10 +572,9 @@
             const focused = document.activeElement === tray
             queue.cursor = Math.max(0, Math.min(list.length - 1, queue.cursor))
             tray.toggleAttribute('data-open', list.length > 0)
-            tray.innerHTML = !list.length ? '' : `<span class="tray-label">대기열</span><div class="tray-items">${list.map((item, index) => {
+            tray.innerHTML = !list.length ? '' : `<span class="tray-label">${zoneKey('tray')}대기열</span><div class="tray-items">${list.map((item, index) => {
                 return `<div class="tray-item" data-state="${item.state}" data-tray-index="${index}" ${focused && index === queue.cursor ? 'data-cursor' : ''}><i>${index + 1}</i><b>${esc(item.name)}</b><span>${item.state === 'wait' && !item.done ? `×${item.count}` : `${item.done}/${item.count}`}</span></div>`
-            }).join('<span class="tray-arrow">→</span>')}</div><span class="tray-total">${queueDone()}/${queueTotal()}장</span>
-                ${focused ? `<p class="tray-keys">${KEYS.tray.map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')}</p>` : ''}`
+            }).join('<span class="tray-arrow">→</span>')}</div><span class="tray-total">${queueDone()}/${queueTotal()}장</span>`
             $('[data-cursor]', tray)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         }
         renderGallery()
@@ -742,13 +767,14 @@
     }
     function renderGallery() {
         for (const el of $$('[data-folders]')) {
-            el.innerHTML = folders().map(folder =>
+            el.innerHTML = '<span class="folders-keys"><kbd>PgUp</kbd><kbd>PgDn</kbd></span>' + folders().map(folder =>
                 `<button type="button" tabindex="-1" data-folder="${esc(folder)}" ${folder === db.folder ? 'data-current' : ''}>${icon('folder')}<span>${esc(folder)}</span><i>${db.scenes.filter(entry => entry.folder === folder).length}</i></button>`).join('')
         }
         const view = db.view ?? 'grid'
         const list = folderScenes()
         for (const el of $$('[data-gallery-head]')) {
-            el.innerHTML = `<b>${esc(db.folder)}</b><span class="meta">${list.length}개</span>
+            el.innerHTML = `${zoneKey('gallery')}<b>${esc(db.folder)}</b><span class="meta">${list.length}개</span>
+                <button type="button" tabindex="-1" class="head-new" data-new-scene>${icon('plus')}새 씬<kbd>Alt+N</kbd></button>
                 <div class="view-toggle"><button type="button" tabindex="-1" data-view-go="grid" ${view === 'grid' ? 'data-current' : ''} aria-pressed="${view === 'grid'}">${icon('grid', '그리드')}</button><button type="button" tabindex="-1" data-view-go="list" ${view === 'list' ? 'data-current' : ''} aria-pressed="${view === 'list'}">${icon('list', '리스트')}</button><kbd>V</kbd></div>`
         }
         const el = galleryEl()
@@ -798,10 +824,26 @@
         popupEl()?.removeAttribute('data-open')
         renderGallery()
         galleryEl()?.focus()
+        renderKeys()
+    }
+    const goZone = name => {
+        if (name === 'tray') {
+            if (queue.items.length) { trayEl().focus(); renderQueue() } else toast('대기열이 비어 있어요 · Space로 올리기')
+            return
+        }
+        if (name === 'gallery') {
+            // 시트가 창을 다 덮는 좁은 창에서는 갤러리가 보이지 않으므로 시트를 닫고 간다.
+            if (popupOpen() && popupEl().offsetWidth >= innerWidth) { closePopup(); return }
+            if (currentStep()?.dataset.step === 'chars') pruneCharacters()
+            galleryEl().focus()
+            return
+        }
+        if (!popupOpen()) openPopup()
+        if (name === 'board') focusBoard(); else leaveBoard()
     }
     const galleryKey = event => {
         const list = folderScenes()
-        const cards = $$('.card', galleryEl())
+        const cards = $$('[data-card]', galleryEl())
         const index = Math.max(0, list.findIndex(entry => entry.id === db.sceneId))
         const columns = Math.max(1, cards.filter(card => card.offsetTop === cards[0].offsetTop).length)
         const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key]
@@ -899,23 +941,19 @@
         const control = event.ctrlKey || event.metaKey
         if (control && /^Digit[1-7]$/.test(event.code)) { event.preventDefault(); setPage(PAGES[+event.code.slice(5) - 1][0]); return }
         if (control && (event.code === 'Period' || event.key === '.')) { event.preventDefault(); if (!stopQueue()) toast('도는 대기열이 없어요'); return }
+        const zone = event.altKey && !control && page === 'images' && ZONES.find(entry => `Key${entry[2]}` === event.code)
+        if (zone) { event.preventDefault(); goZone(zone[0]); return }
         const plain = !control && !event.altKey && !event.shiftKey
         if (popupEl() && !popupOpen() && ![galleryEl(), trayEl(), pageEl()].includes(document.activeElement)) (page === 'images' ? galleryEl() : pageEl())?.focus()
         if ([galleryEl(), pageEl()].includes(document.activeElement) && plain && /^Digit[1-7]$/.test(event.code)) { event.preventDefault(); setPage(PAGES[+event.code.slice(5) - 1][0]); return }
         if (document.activeElement === pageEl()) return
-        if (event.altKey && event.code === 'KeyQ' && [galleryEl(), trayEl()].includes(document.activeElement)) {
-            event.preventDefault()
-            if (document.activeElement === trayEl()) galleryEl().focus(); else if (queue.items.length) trayEl().focus(); else toast('대기열이 비어 있어요 · Space로 올리기')
-            renderQueue()
-            return
-        }
         if (document.activeElement === trayEl()) { if (trayKey(event)) event.preventDefault(); return }
         if (document.activeElement === galleryEl()) {
             if (event.altKey && event.code === 'KeyN') { event.preventDefault(); newScene(); return }
+            if (event.key === 'Escape' && popupOpen()) { event.preventDefault(); closePopup(); return }
             if (galleryKey(event)) event.preventDefault()
             return
         }
-        if (event.altKey && event.code === 'KeyB') { event.preventDefault(); if (boardFocused()) leaveBoard(); else focusBoard(); return }
         if (event.altKey && event.code === 'KeyN') { event.preventDefault(); newScene(); return }
         if (control && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !boardFocused()) {
             event.preventDefault()
@@ -925,6 +963,14 @@
             return
         }
         if (control && event.code === 'KeyS') { event.preventDefault(); savePromptAsPreset(); return }
+        if (event.altKey && /^Digit[1-9]$/.test(event.code)) {
+            event.preventDefault()
+            const step = steps()[+event.code.slice(5) - 1]
+            if (!step) return
+            popupEl()?.setAttribute('data-view', 'editor')
+            if (!enterStep(step)) setStep(step)
+            return
+        }
         if (boardFocused()) {
             if (boardKey(event)) event.preventDefault()
             if (event.key !== 'PageUp' && event.key !== 'PageDown') return
@@ -932,17 +978,10 @@
         if (event.key === 'Enter' && control) { event.preventDefault(); generate(); return }
         if (event.key === 'Escape' && popupOpen()) { event.preventDefault(); closePopup(); return }
         if (event.key === 'PageUp' || event.key === 'PageDown') { event.preventDefault(); showResult(sceneShot + (event.key === 'PageDown' ? 1 : -1)); return }
-        if (event.altKey && /^Digit[1-9]$/.test(event.code)) {
-            event.preventDefault()
-            const step = steps()[+event.code.slice(5) - 1]
-            if (step && !enterStep(step)) setStep(step)
-            return
-        }
         if (event.altKey && event.code === 'KeyL') { event.preventDefault(); togglePin(field); return }
-        if (event.altKey && ACCESS[event.code]) { event.preventDefault(); focusField($(`[data-field="${ACCESS[event.code]}"]`)); return }
         if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
             event.preventDefault()
-            moveStep(currentStep() ?? steps()[0], event.key === 'ArrowDown' ? 1 : -1)
+            if (!moveStep(currentStep() ?? steps()[0], event.key === 'ArrowDown' ? 1 : -1) && event.key === 'ArrowUp') focusBoard()
             return
         }
         if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
@@ -954,7 +993,7 @@
         if (event.key === 'Tab') {
             const fields = stepFields(stepOf(field))
             const edge = event.shiftKey ? fields[0] : fields[fields.length - 1]
-            if (field === edge) { event.preventDefault(); moveStep(stepOf(field), event.shiftKey ? -1 : 1, event.shiftKey ? 'last' : 'first') }
+            if (field === edge) { event.preventDefault(); if (!moveStep(stepOf(field), event.shiftKey ? -1 : 1, event.shiftKey ? 'last' : 'first') && event.shiftKey) focusBoard() }
             return
         }
         const arrow = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key]
@@ -1012,12 +1051,16 @@
     })
     document.addEventListener('focusin', event => {
         const el = event.target
+        if (!overlay) renderKeys()
         if (!el.matches?.('[data-field], [data-generate]')) return
         setStep(stepOf(el))
         if (el.matches('[data-num]')) el.select()
     })
     document.addEventListener('click', event => {
         if (overlay) return
+        const zone = event.target.closest('[data-zone-key]')
+        if (zone) { goZone(zone.dataset.zoneKey); return }
+        if (event.target.closest('[data-new-scene]')) { newScene(); return }
         const viewGo = event.target.closest('[data-view-go]')
         if (viewGo) { setView(viewGo.dataset.viewGo); galleryEl().focus(); return }
         const go = event.target.closest('[data-page-go]')
@@ -1063,7 +1106,10 @@
                 const body = $('[data-body]', step)
                 if (body) body.innerHTML = BODIES[step.dataset.step].replace('CHARS', mode === 'pair' ? 'pair' : 'prompt')
             }
-            for (const el of $$('[data-keys]')) el.innerHTML = KEYS[el.dataset.keys || 'editor'].map(([key, label]) => `<span><kbd>${key}</kbd>${label}</span>`).join('')
+            $('.editor')?.insertAdjacentHTML('afterbegin', `<div class="zone-head">${zoneKey('editor')}<b>편집</b></div>`)
+            // 안내 줄의 높이만큼 편집 시트의 아래를 비워, 줄이 접혀 두 줄이 되어도 시트가 안내를 가리지 않게 한다.
+            const keysEl = $('[data-keys]')
+            if (keysEl) new ResizeObserver(() => document.documentElement.style.setProperty('--keys', `${keysEl.offsetHeight}px`)).observe(keysEl)
             const el = boardEl()
             if (el) { el.tabIndex = 0; el.classList.add('board'); new ResizeObserver(drawLines).observe(el) }
             results = db.scenes.map((entry, index) => ({ id: uid('seed'), seed: 418203377 + index * 7919, state: resolve(entry), label: entry.name }))
@@ -1075,6 +1121,8 @@
             if (trayEl()) trayEl().tabIndex = -1
             if (pageEl()) pageEl().tabIndex = -1
             galleryEl().tabIndex = 0
-            galleryEl().focus()        },
+            galleryEl().focus()
+            renderKeys()
+        },
     }
 })()

@@ -93,7 +93,7 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .primary kbd { margin-left: 8px; background: color-mix(in oklch, var(--primary-foreground) 16%, transparent); color: var(--primary-foreground); }
 
 /* 연결 보드: 프리셋 | 씬 | 캐릭터 */
-.board { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; padding: 12px 16px; background: var(--canvas); outline: none; min-height: 0; }
+.board { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; padding: 12px 16px; background: var(--canvas); outline: none; min-height: 0; }
 .board:focus-visible, .board:focus { box-shadow: inset 0 0 0 2px var(--primary); }
 .board-cols { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; min-height: 0; }
 .board-col { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; padding: 2px; }
@@ -114,8 +114,6 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .board-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .board-lines path { fill: none; stroke: var(--input); stroke-width: 1.5; opacity: .45; }
 .board-lines path[data-on] { stroke: var(--primary); stroke-width: 2.5; opacity: 1; }
-.board-keys { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted-foreground); }
-.board-keys kbd { margin-right: 6px; }
 
 /* 씬 줄과 지금 씬의 연결 */
 [data-scene-name] { font-weight: 650; }
@@ -134,10 +132,18 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 [data-history] img { display: block; width: 100%; height: 100%; object-fit: cover; }
 @keyframes busy { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
-/* 키 안내, 알림 */
-[data-keys] { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted-foreground); }
-[data-keys] kbd { margin-right: 6px; }
-[data-keys] .icon { margin-right: 3px; font-size: 14px; }
+/* 블록 구석의 키와 이름. 지금 있는 블록의 키가 강조색이 된다. */
+.zone-key { flex: none; font-size: 11px; cursor: pointer; }
+.zone-head { position: relative; z-index: 1; display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
+body[data-zone="gallery"] [data-zone-key="gallery"], body[data-zone="board"] [data-zone-key="board"],
+body[data-zone="editor"] [data-zone-key="editor"], body[data-zone="tray"] [data-zone-key="tray"] { background: var(--primary); color: var(--primary-foreground); }
+body[data-zone="board"] .board .zone-head b, body[data-zone="editor"] .editor .zone-head b { color: var(--foreground); }
+
+/* 키 안내는 창 맨 아래 한 줄이다: 지금 블록의 이름, 그 블록에서만 쓰는 키. */
+[data-keys] { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; font-size: 12px; color: var(--muted-foreground); }
+[data-keys] b { min-width: 44px; font-weight: 650; color: var(--foreground); }
+[data-keys] span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+[data-keys] span kbd:last-of-type { margin-right: 3px; }
 #toast { position: fixed; left: 50%; bottom: 56px; transform: translate(-50%, 8px); padding: 10px 16px; border-radius: 4px; background: var(--card); font-size: 14px; opacity: 0; transition: opacity 180ms, transform 180ms; pointer-events: none; z-index: 40; }
 #toast[data-show] { opacity: 1; transform: translate(-50%, 0); }
 
@@ -183,7 +189,7 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .tray { display: none; align-items: center; gap: 12px; padding: 8px 16px; background: var(--card); min-width: 0; outline: none; flex-wrap: wrap; }
 .tray[data-open] { display: flex; }
 .tray:focus { box-shadow: inset 0 0 0 2px var(--primary); }
-.tray-label { font-size: 12px; font-weight: 550; color: var(--muted-foreground); }
+.tray-label { display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 550; color: var(--muted-foreground); }
 .tray-items { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; overflow-x: auto; scrollbar-width: none; padding: 2px; }
 .tray-item { display: flex; gap: 8px; align-items: baseline; padding: 5px 10px; border-radius: 4px; background: var(--background); white-space: nowrap; cursor: pointer; }
 .tray-item i { font: 600 12px/1 var(--mono); color: var(--primary); }
@@ -195,13 +201,12 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .tray-item[data-cursor] { outline: 2px solid var(--foreground); outline-offset: 1px; }
 .tray-arrow { color: var(--muted-foreground); opacity: .5; font-size: 12px; }
 .tray-total { font: 600 13px/1 var(--mono); white-space: nowrap; }
-.tray-keys { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted-foreground); }
-.tray-keys kbd { margin-right: 6px; }
 .q-badge { position: absolute; left: 6px; top: 6px; display: flex; gap: 4px; align-items: baseline; padding: 3px 8px; border-radius: 4px; background: var(--primary); color: var(--primary-foreground); font: 700 14px/1.3 var(--mono); font-style: normal; }
 .q-badge small { font-size: 11px; font-weight: 600; }
 .card[data-queued] { box-shadow: inset 0 0 0 2px var(--primary); }
 .card[data-queued="run"] .card-shot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--primary); transform-origin: left; animation: busy 900ms linear infinite; }
 .folders { display: flex; flex-direction: column; gap: 2px; padding: 16px 8px; background: var(--canvas); overflow: auto; }
+.folders-keys { display: flex; gap: 4px; padding: 0 12px 8px; }
 .folders button { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 4px; text-align: left; color: var(--muted-foreground); }
 .folders button span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .folders button[data-current] .icon { color: var(--primary); }
@@ -210,7 +215,8 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .main { min-width: 0; overflow: auto; background: var(--canvas); }
 .gallery-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: var(--canvas); }
 .gallery-head b { font-size: 18px; }
-.view-toggle { display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 2px; border-radius: 4px; background: var(--background); }
+.head-new { display: flex; gap: 6px; align-items: center; margin-left: auto; padding: 5px 8px 5px 10px; border-radius: 4px; border: 1px dashed var(--input); font-size: 13px; color: var(--muted-foreground); white-space: nowrap; }
+.view-toggle { display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 4px; background: var(--background); }
 .view-toggle button { display: grid; place-items: center; width: 34px; height: 28px; border-radius: 4px; font-size: 16px; color: var(--muted-foreground); }
 .view-toggle button[data-current] { background: var(--accent); color: var(--foreground); font-weight: 600; }
 .view-toggle kbd { margin: 0 6px; }
@@ -248,7 +254,7 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .chip.who { background: var(--muted); }
 .card[data-current] { background: var(--accent); }
 .gallery:focus .card[data-current] { outline: 2px solid var(--primary); outline-offset: 2px; }
-.app-keys { padding: 10px 16px; background: var(--canvas); border-top: 2px solid var(--background); }
+.app-keys { padding: 9px 16px; background: var(--background); border-top: 1px solid var(--card); }
 @media (max-width: 900px) {
   [data-nav] button kbd, .nav-brand { display: none; }
 }
@@ -257,6 +263,7 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--nav) auto minmax(0, 1fr) auto auto; }
   .folders { flex-direction: row; padding: 8px; overflow-x: auto; }
   .folders button { flex: none; gap: 8px; }
+  .folders-keys { flex: none; align-items: center; padding: 0 4px; }
   .gallery { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; padding: 4px 12px 12px; }
 }
 
@@ -267,7 +274,7 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 .pop-head b { font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pop-head [data-history] { display: flex; gap: 6px; margin-left: auto; overflow-x: auto; padding: 2px; }
 .pop-head [data-history] button { flex: 0 0 34px; height: 42px; }
-.pop-keys { padding: 10px 16px; background: var(--canvas); border-top: 2px solid var(--background); }
+.pop-head kbd { flex: none; align-self: center; }
 .board { container-type: inline-size; }
 @container (max-width: 640px) {
   .board-cols { column-gap: 36px; }
@@ -276,7 +283,8 @@ textarea::placeholder, input::placeholder { color: var(--muted-foreground); opac
 }
 
 /* 편집 블록: 자기 폭이 좁으면 아코디언, 넓으면 단계 목록 + 큰 편집 */
-.editor { container-type: inline-size; min-width: 0; padding: 4px 20px 20px; overflow: auto; }
+.editor { container-type: inline-size; min-width: 0; padding: 0 20px 20px; overflow: auto; }
+.editor .zone-head { position: sticky; top: 0; z-index: 2; padding: 10px 0 6px; background: var(--card); }
 .editor-grid .line { display: grid; grid-template-columns: 20px 84px minmax(0, 1fr); gap: 10px; align-items: baseline; width: 100%; padding: 11px 0; text-align: left; border-top: 1px solid color-mix(in oklch, var(--input) 40%, transparent); }
 .editor-grid [data-step]:first-child .line { border-top: 0; }
 .editor-grid .line i { font: 500 12px/1 var(--mono); color: var(--muted-foreground); }

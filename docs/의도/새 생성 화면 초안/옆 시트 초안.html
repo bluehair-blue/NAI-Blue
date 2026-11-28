@@ -9,9 +9,8 @@
   /* 이미지 목록이 살아 있는 채로 오른쪽에서 시트가 나온다. 조합 블록 위, 편집 블록 아래. */
   :root { --sheet: clamp(480px, 46vw, 860px); }
   /* 세로로 쌓는 칸이 숨겨져도 남는 높이는 편집 블록만 가져간다. */
-  .sheet[data-open] { position: fixed; inset: var(--nav) 0 0 auto; width: var(--sheet); display: flex; flex-direction: column; background: var(--card); border-left: 1px solid var(--input); z-index: 10; }
+  .sheet[data-open] { position: fixed; inset: var(--nav) 0 var(--keys, 40px) auto; width: var(--sheet); display: flex; flex-direction: column; background: var(--card); border-left: 1px solid var(--input); z-index: 10; }
   /* 갤러리는 가장 어두운 바탕, 편집 시트는 가장 밝은 바탕이라 두 영역이 톤으로 갈린다. */
-  .sheet .pop-keys { background: var(--background); border-top-color: var(--card); }
   .sheet .board-item { background: var(--card); }
   .sheet .board-item[data-linked] { background: var(--accent); }
   .sheet .board-item[data-current] { background: var(--primary); }
@@ -19,11 +18,11 @@
   .sheet .board { height: clamp(190px, 30%, 320px); }
   .sheet .editor { flex: 1 1 0; min-height: 0; }
   .sheet [data-links] { display: none; padding: 8px 16px; background: var(--canvas); cursor: pointer; }
-  body:has(.sheet[data-open]) :is(.main, .tray, .app-keys) { margin-right: var(--sheet); }
+  body:has(.sheet[data-open]) :is(.main, .tray) { margin-right: var(--sheet); }
   /* 좁은 창에서는 시트가 화면 전체가 된다 */
   @media (max-width: 900px) {
     :root { --sheet: 100vw; }
-    body:has(.sheet[data-open]) :is(.main, .tray, .app-keys) { margin-right: 0; }
+    body:has(.sheet[data-open]) :is(.main, .tray) { margin-right: 0; }
   }
   /* 낮은 창에서는 한 블록씩: 조합은 칩 한 줄로 접히고 Alt+B로 맞바꾼다 */
   @media (max-height: 640px) {
@@ -44,10 +43,10 @@
 <main class="main"><div class="gallery-head" data-gallery-head></div><div class="gallery" data-gallery></div></main>
 <section class="page" data-page><h2 data-page-title></h2><p class="none">이 초안에서는 다루지 않는 화면</p></section>
 <div class="tray" data-tray></div>
-<footer class="app-keys" data-keys="gallery"></footer>
+<footer class="app-keys" data-keys></footer>
 
 <div class="sheet" data-popup>
-  <header class="pop-head"><small>씬</small><b data-scene-name></b><div data-history></div></header>
+  <header class="pop-head"><small>씬</small><b data-scene-name></b><kbd>Ctrl+↑ ↓</kbd><div data-history></div></header>
   <div data-links></div>
   <section data-board></section>
   <div class="editor"><div class="editor-grid">
@@ -57,7 +56,6 @@
     <section data-step="refs"><button class="line" tabindex="-1" data-go="refs"><i>4</i><b>레퍼런스</b><span data-summary="refs"></span></button><div data-body></div></section>
     <section data-step="go"><button class="line" tabindex="-1" data-go="go"><i>5</i><b>생산</b><span data-summary="go"></span></button><div data-body></div></section>
   </div></div>
-  <footer class="pop-keys" data-keys="editor"></footer>
 </div>
 <script src="공통.js"></script>
 <script>NaiDraft.init({ mode: 'pair' })</script>
