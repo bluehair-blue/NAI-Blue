@@ -471,7 +471,8 @@
         if (!job) {
             const entry = sceneOf(sceneId)
             if (!entry || !resolve(entry).prompt) { notice('프롬프트가 비어 있어요'); return null }
-            job = { id: uid('q'), sceneId, characterId, count: 0, done: 0, state: 'wait', seed: seedOf(), folder: null, extra: '', error: '', tries: 0 }
+            // done은 쓸 만한 장수(못 쓸 것으로 표시하면 준다), made는 이제까지 만든 장수다.
+            job = { id: uid('q'), sceneId, characterId, count: 0, done: 0, made: 0, state: 'wait', folder: null, extra: '', error: '', tries: 0 }
             queue.items.push(job)
         }
         // 이미 만든 장과 지금 만드는 장 아래로는 줄이지 못한다.
@@ -648,7 +649,9 @@
         const snapshot = jobSnapshot(item)
         if (!snapshot) { fail(item, '씬이나 캐릭터가 없어졌어요'); return }
         const began = Date.now()
-        const job = queue.job = NB.backend.generate(snapshot, item.seed === null ? null : item.seed + item.done)
+        // Seed 칸이 비어 있으면 무작위, 적혀 있으면 그 값에서 한 장마다 1씩 는다(못 써서 다시 뽑는 장도 새 시드가 되게 만든 장수로 센다).
+        const seed = seedOf()
+        const job = queue.job = NB.backend.generate(snapshot, seed === null ? null : seed + item.made)
         job.done.then(result => {
             // 멈춘 뒤에 늦게 도착한 결과는 버린다.
             if (queue.job !== job) return
@@ -659,6 +662,7 @@
             session.results.unshift(result)
             queue.shots.set(item.id, [...shotsOf(item.id), result])
             item.done++
+            item.made++
             item.tries = 0
             queue.streak = 0
             queue.made++
@@ -708,7 +712,7 @@
             db.plan ??= { sceneIds: [], characterIds: [] }
             db.run ??= { order: 'character', delay: 'none', fixed: 3, min: 2, max: 8, retry: 1, streak: 3, sub: 'none' }
             db.jobs ??= []
-            for (const job of db.jobs) if (job.state === 'run') job.state = 'wait'
+            for (const job of db.jobs) { job.made ??= job.done; if (job.state === 'run') job.state = 'wait' }
             session.queue.items = db.jobs
             session.results = await NB.backend.results(db.scenes.map(entry => ({ snapshot: resolve(entry), label: entry.name })))
         },

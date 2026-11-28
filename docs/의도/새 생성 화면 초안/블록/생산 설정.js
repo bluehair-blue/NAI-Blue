@@ -59,7 +59,7 @@
                         <span data-delay="random">${number('min', '최소')}<b>~</b>${number('max', '최대', '초')}</span></div></div>
                     <div class="field"><span>오류가 나면</span><div class="set-row">${number('retry', '오류 난 작업은', '번 다시 해 본다')}${number('streak', '오류가 잇달아', '번이면 멈춘다')}</div></div>
                     <div class="field"><span>하위 폴더로 나누기</span>${choice('sub', SUB, '하위 폴더로 나누기')}</div>
-                    <div class="field"><span>이미지 세팅</span><div class="set-folder"><p class="set-summary" data-summary></p>
+                    <div class="field"><span>이미지 세팅과 시드</span><div class="set-folder"><p class="set-summary" data-summary></p>
                         <button type="button" tabindex="0" class="act" data-do="go" data-arg="editor">편집 시트에서</button></div></div>
                 </section>`
                 refs = $('[data-refs]', el)
@@ -118,8 +118,8 @@
                 for (const field of $$('[data-run]', el)) put(field, db.run[field.dataset.run])
                 for (const part of $$('[data-delay]', el)) part.hidden = part.dataset.delay !== db.run.delay
                 $('[data-summary]', el).textContent = db.pins.includes('settings')
-                    ? `공통 · ${db.shared.steps} steps · Guidance ${db.shared.guidance} · ${db.shared.sampler} · Rescale ${db.shared.rescale}`
-                    : '씬마다 따로 정해 두었다'
+                    ? `공통 · ${db.shared.steps} steps · Guidance ${db.shared.guidance} · ${db.shared.sampler} · Rescale ${db.shared.rescale} · 시드 ${String(db.seed).trim() || '무작위'}`
+                    : `씬마다 따로 정해 두었다 · 시드 ${String(db.seed).trim() || '무작위'}`
             }
 
             // ---- 동작 ---------------------------------------------------------
