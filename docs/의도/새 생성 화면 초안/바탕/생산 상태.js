@@ -20,9 +20,15 @@
     // 행·열·줄이 줄어도 커서가 밖에 남지 않게 한다.
     const fit = () => {
         // 표가 비어 있는 동안에도 커서는 첫 칸 자리에 둔다(행이 생기면 머리 칸이 아니라 그 칸에 있게).
-        state.row = clamp(state.row, -1, Math.max(0, store.planRows().length - 1))
-        state.column = clamp(state.column, -1, store.planColumns().length - 1)
-        state.at = clamp(state.at, 0, Math.max(0, listJobs().length - 1))
+        const rows = Math.max(0, store.planRows().length - 1)
+        const columns = store.planColumns().length - 1
+        const lines = Math.max(0, listJobs().length - 1)
+        state.row = clamp(state.row, -1, rows)
+        state.column = clamp(state.column, -1, columns)
+        state.at = clamp(state.at, 0, lines)
+        // 잡기 시작한 칸도 함께 자른다(범위를 잡은 채 행이 빠지면 없는 행을 가리키게 된다).
+        if (state.anchor) Object.assign(state.anchor, { row: clamp(state.anchor.row, -1, rows), column: clamp(state.anchor.column, -1, columns) })
+        if (state.from !== null) state.from = clamp(state.from, 0, lines)
     }
     /** The picked cells as { sceneId, characterId, job }. In the table an empty cell has no job; in the list every row is a job. */
     const picked = () => {
@@ -64,15 +70,19 @@
             state.at = clamp(state.at + rows, 0, Math.max(0, listJobs().length - 1))
         } else {
             state.anchor = extend ? state.anchor ?? { row: state.row, column: state.column } : null
-            state.row = clamp(state.row + rows, -1, store.planRows().length - 1)
-            state.column = clamp(state.column + columns, -1, store.planColumns().length - 1)
+            state.row += rows
+            state.column += columns
+            fit()
         }
         moved()
     }
     /** Puts the cursor on a table cell by ids; '' for either is the head of that row or column. */
     const pick = (sceneId, characterId, extend = false) => {
+        fit()
         const row = sceneId === '' ? -1 : store.planRows().findIndex(entry => entry.id === sceneId)
         const column = characterId === '' ? -1 : store.planColumns().findIndex(entry => (entry?.id ?? null) === characterId)
+        // 표에 없는 것을 가리키면 머리 칸(전부 고르기)으로 읽히지 않게 그만둔다.
+        if ((sceneId !== '' && row < 0) || (characterId !== '' && column < 0)) return
         state.anchor = extend ? state.anchor ?? { row: state.row, column: state.column } : null
         Object.assign(state, { row, column })
         moved()
@@ -80,6 +90,7 @@
     const pickJob = (id, extend = false) => {
         const index = listJobs().findIndex(job => job.id === id)
         if (index < 0) return
+        fit()
         state.from = extend ? state.from ?? state.at : null
         state.at = index
         moved()
@@ -96,7 +107,12 @@
         if (isList()) {
             if (!listJobs().includes(job)) state.filter = 'all'
             Object.assign(state, { from: null, at: listJobs().indexOf(job) })
-        } else Object.assign(state, { anchor: null, row: store.planRows().findIndex(entry => entry.id === job.sceneId), column: store.planColumns().findIndex(entry => (entry?.id ?? null) === job.characterId) })
+        } else {
+            const row = store.planRows().findIndex(entry => entry.id === job.sceneId)
+            const column = store.planColumns().findIndex(entry => (entry?.id ?? null) === job.characterId)
+            // 표에 자리가 없는 작업(씬이나 캐릭터가 없어진 것)은 머리 칸을 잡지 않고 그대로 둔다.
+            if (row >= 0 && column >= 0) Object.assign(state, { anchor: null, row, column })
+        }
         moved()
     }
     const setView = view => {

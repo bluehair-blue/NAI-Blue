@@ -97,7 +97,9 @@
                 typed = now - typedAt < 900 && on === typedOn ? (typed + key).slice(-4) : key
                 typedAt = now
                 typedOn = on
-                if (!Number(typed)) { typed = ''; remove(); return }
+                // 0 하나만 쳤을 때만 뺀다(이어 친 끝이 0000이 되었다고 빼지 않는다).
+                if (typed === '0') { typed = ''; remove(); return }
+                if (!Number(typed)) return
                 if (!factory.fill(Number(typed))) NB.toast('고른 칸이 없어요')
             }
             const arrow = (key, extend) => factory.move(key.endsWith('Down') ? 1 : key.endsWith('Up') ? -1 : 0, key.endsWith('Right') ? 1 : key.endsWith('Left') ? -1 : 0, extend)

@@ -20,7 +20,9 @@
                 name: 'runset', title: '설정', letter: 'S', page: 'production', el: () => el,
                 focus() {
                     // 편집 시트가 나와 있으면 이 자리를 시트가 차지하고 있다. 시트를 닫고 들어온다.
-                    if (store.session.sheet.open) { store.closeSheet(); store.flush() }
+                    if (store.session.sheet.open) store.closeSheet()
+                    // 방금 바뀐 고른 칸(결과 창에서 넘어올 때)이 칸의 값과 쓸 수 있음에 먼저 반영되어야, 옛 값이 든 칸에 들어가지 않는다.
+                    store.flush()
                     const want = factory.state.want ? $(`[data-job="${factory.state.want}"]`, el) : null
                     factory.want('')
                     ;(want ?? fields()[0])?.focus()
@@ -66,7 +68,10 @@
             }
 
             const busy = field => field === document.activeElement
-            const put = (field, value) => { if (!busy(field) && field.value !== String(value)) field.value = value }
+            // 적는 중인 칸은 건드리지 않는다. 다만 고른 작업이 바뀌었으면(force) 그 칸의 글은 이제 다른 작업의 것이므로 바꾼다.
+            let pickedKey = ''
+            let force = false
+            const put = (field, value) => { if ((force || !busy(field)) && field.value !== String(value)) field.value = value }
             /** The value every item shares, or null when they differ (or there is none). */
             const same = (list, read) => list.length && list.every(item => read(item) === read(list[0])) ? read(list[0]) : null
             const sync = () => {
@@ -75,6 +80,9 @@
                 const { db } = store
                 const cells = factory.picked()
                 const jobs = cells.map(entry => entry.job).filter(Boolean)
+                const key = jobs.map(job => job.id).join('|')
+                force = key !== pickedKey
+                pickedKey = key
                 const pictures = jobs.reduce((sum, job) => sum + job.count, 0)
                 $('[data-picked-scope]', el).textContent = jobs.length ? `${NB.count(jobs.length)}개 · ${NB.count(pictures)}장` : cells.length ? `빈칸 ${NB.count(cells.length)}` : '없음'
                 $('[data-picked-name]', el).textContent = jobs.length === 1 ? store.jobName(jobs[0]) : jobs.length ? `${store.jobName(jobs[0])} 외 ${NB.count(jobs.length - 1)}` : cells.length ? '숫자를 적거나 Space로 작업을 넣는다' : '표에서 칸을 고른다'
@@ -94,6 +102,7 @@
                 NB.fitText(extraField)
                 extraField.placeholder = jobs.length > 1 && extra === null ? '작업마다 다르다. 적으면 고른 작업 전부에 같은 글이 들어간다' : '씬과 캐릭터는 그대로 두고 이 칸에만 더한다'
                 for (const field of $$('[data-job]', el)) field.disabled = !jobs.length
+                force = false
 
                 // 캐릭터 레퍼런스: 표의 열이 된 캐릭터마다 한 줄. 줄의 구성이 바뀔 때만 다시 만든다.
                 const characters = store.planColumns().filter(Boolean)
@@ -161,7 +170,11 @@
             el.addEventListener('focusout', () => queueMicrotask(sync))
             NB.on('run-choice', arg => store.setRun(...arg.split(':')))
             NB.on('ref-choice', arg => { const [id, value] = arg.split(':'); store.setCharacterRef(id, 'precise', value === 'on') })
-            NB.on('job-count', direction => { for (const job of factory.pickedJobs()) store.countJob(job.id, +direction) })
+            NB.on('job-count', direction => {
+                for (const job of factory.pickedJobs()) store.countJob(job.id, +direction)
+                // 장수 칸에 포커스가 있어도 버튼으로 바꾼 값은 칸에 보여야 한다.
+                pickedKey = ''
+            })
             NB.on('job-folder', pickFolder)
             NB.on('job-folder-clear', () => store.patchJobs(ids(), { folder: null }))
             const active = selector => document.activeElement?.matches(selector) ? document.activeElement : null
@@ -180,7 +193,13 @@
                 { on: 'Enter', caps: ['Enter'], label: '표로', run: () => { if (!active('input, textarea')) return false; NB.go('jobs') } },
                 { on: 'Escape', run: () => { NB.go('jobs') } },
             ])
-            store.watch(['queue', 'factory', 'data', 'page'], sync)
+            // 포커스가 있던 칸이 쓸 수 없게 되거나 숨으면(작업을 뺐을 때, 쉬기를 '없음'으로 바꿨을 때) 포커스가 블록 밖으로 떨어진다. 첫 칸으로 되돌린다.
+            const keepFocus = () => {
+                if (NB.currentZone() !== 'runset' || NB.overlayOpen() || store.session.page !== 'production') return
+                const active = document.activeElement
+                if (!el.contains(active) || active.disabled || active.offsetParent === null) fields()[0]?.focus()
+            }
+            store.watch(['queue', 'factory', 'data', 'page'], () => { sync(); keepFocus() })
         },
     }
 })(window.NB)

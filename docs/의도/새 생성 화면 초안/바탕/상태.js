@@ -194,7 +194,13 @@
         scene().characterIds = scene().characterIds.filter(entry => entry !== id)
         const character = db.characters.find(entry => entry.id === id)
         // 내용 없이 만들어지기만 한 캐릭터는 라이브러리에도 남기지 않는다.
-        if (character && !character.prompt.trim() && !db.scenes.some(entry => entry.characterIds.includes(id))) db.characters = db.characters.filter(entry => entry.id !== id)
+        if (character && !character.prompt.trim() && !db.scenes.some(entry => entry.characterIds.includes(id))) {
+            db.characters = db.characters.filter(entry => entry.id !== id)
+            // 생산의 재료로 골라 두었으면 그 열과, 그 캐릭터로 만들 작업도 함께 빠진다.
+            db.plan.characterIds = db.plan.characterIds.filter(entry => entry !== id)
+            session.queue.items = db.jobs = db.jobs.filter(item => item.characterId !== id)
+            touch('queue')
+        }
     }
     /** Characters left without a prompt are dropped whenever the scene is left, queued or closed. */
     const pruneCharacters = () => {
@@ -427,7 +433,7 @@
             stats.done += Math.min(item.done, item.count)
             if (item.state === 'done') stats.finished++
             else if (item.state === 'error') stats.errors++
-            else stats.left += item.count - item.done
+            else stats.left += Math.max(0, item.count - item.done)
         }
         stats.leftMs = stats.left * ((queue.averageMs || NB.backend.typicalMs) + delayAverage())
         return stats
@@ -461,15 +467,20 @@
     const saved = (...topics) => { save(); touch('queue', ...topics) }
     // 도는 작업은 다음 장을 고를 때 끝남으로 넘어간다(nextJob). 그 밖의 작업은 장수와 만든 수가 바뀔 때 여기서 맞춘다.
     const settle = job => {
+        // 만든 수가 장수를 넘으면(못 씀 표시를 풀었을 때) 장수가 따라 는다: 만든 것은 만든 것이다.
+        if (job.done > job.count) job.count = job.done
         if (job.state === 'run') return
-        if (job.done >= job.count) job.state = 'done'
+        if (job.done >= job.count) Object.assign(job, { state: 'done', error: '', tries: 0 })
         else if (job.state === 'done') job.state = 'wait'
     }
+    // 쉬는 동안(다음 장을 기다리는 타이머만 도는 동안) 남은 작업이 모두 빠졌으면 그 자리에서 끝낸다.
+    const endIfIdle = () => { if (queue.running && !queue.job && !nextJob()) { halt(); finish() } }
     /** Sets how many pictures a scene (as linked, or with a character swapped in) should end up with. Returns the job, or null when it cannot be queued. */
     const setJob = (sceneId, characterId, count) => {
         let job = jobOf(sceneId, characterId)
         if (!job) {
             const entry = sceneOf(sceneId)
+            if (characterId && !characterOf(characterId)) return null
             if (!entry || !resolve(entry).prompt) { notice('프롬프트가 비어 있어요'); return null }
             // done은 쓸 만한 장수(못 쓸 것으로 표시하면 준다), made는 이제까지 만든 장수다.
             job = { id: uid('q'), sceneId, characterId, count: 0, done: 0, made: 0, state: 'wait', folder: null, extra: '', error: '', tries: 0 }
@@ -498,11 +509,16 @@
         if (live) halt()
         setItems(queue.items.filter(item => !dropped.includes(item)))
         saved()
-        if (live) runQueue()
+        if (live) runQueue(); else endIfIdle()
         return dropped
     }
     const restoreJobs = jobs => {
-        for (const job of jobs) if (!jobOf(job.sceneId, job.characterId)) queue.items.push({ ...job, state: job.state === 'run' ? 'wait' : job.state })
+        for (const job of jobs) {
+            if (jobOf(job.sceneId, job.characterId)) continue
+            const back = { ...job, state: job.state === 'run' ? 'wait' : job.state }
+            settle(back)
+            queue.items.push(back)
+        }
         arrange()
         saved()
     }
@@ -547,6 +563,7 @@
         const job = queue.items.find(item => item.id === result.jobId)
         if (job) { job.done = Math.max(0, job.done + (bad ? -1 : 1)); settle(job); arrange() }
         saved('results')
+        endIfIdle()
     }
     /** Run settings: `order` ('character' | 'scene' | 'manual'), `delay` ('none' | 'fixed' | 'random') with `fixed`, `min`, `max` in seconds,
      *  `retry` (tries again per job), `streak` (failures in a row that pause the run), `sub` (sub-folder: 'none' | 'character' | 'scene'). */
@@ -588,31 +605,34 @@
         }
         arrange()
         saved()
+        endIfIdle()
     }
 
     const addQueue = id => {
         if (id === db.sceneId) pruneCharacters()
         const job = jobOf(id)
+        if (job?.state === 'error') { retryJobs([job.id]); return true }
         if (job && job.state !== 'done') return true
         // 이미 다 만든 씬을 또 올리면 그만큼 더 만든다.
         return Boolean(setJob(id, null, (job?.done ?? 0) + (Math.round(Number(db.count)) || 1)))
     }
-    /** Takes a scene's own job off the queue: removed when nothing was made yet, otherwise cut down to what is already made. */
-    const lowerJob = job => {
-        if (!job.done) { dropJobs([job.id]); return }
-        const live = queue.running && job.state === 'run'
+    /** Takes jobs off the queue: removed when nothing was made yet, otherwise cut down to what is already made. */
+    const lowerJobs = jobs => {
+        // 한 번만 멈추고, 다 내린 뒤 한 번만 이어 간다(하나씩 하면 곧 내릴 다음 작업이 잠깐 시작된다).
+        const live = queue.running && jobs.some(job => job.state === 'run')
         if (live) halt()
-        Object.assign(job, { count: job.done, state: 'done', error: '' })
+        for (const job of jobs) if (job.done) Object.assign(job, { count: job.done, state: 'done', error: '', tries: 0 })
+        setItems(queue.items.filter(item => item.done || !jobs.includes(item)))
         saved()
-        if (live) runQueue()
+        if (live) runQueue(); else endIfIdle()
     }
     const toggleQueue = id => {
         const job = jobOf(id)
         if (!job || job.state === 'done') return addQueue(id)
-        lowerJob(job)
+        lowerJobs([job])
         return false
     }
-    const unqueue = ids => { for (const id of ids) { const job = jobOf(id); if (job && job.state !== 'done') lowerJob(job) } }
+    const unqueue = ids => lowerJobs(ids.map(id => jobOf(id)).filter(job => job && job.state !== 'done'))
 
     const nextJob = () => {
         for (const item of queue.items) if (item.state === 'run' && item.done >= item.count) item.state = 'done'
@@ -663,6 +683,8 @@
             queue.shots.set(item.id, [...shotsOf(item.id), result])
             item.done++
             item.made++
+            // 만드는 사이에 못 씀 표시가 풀려 장수가 이미 찼더라도, 나온 장은 센다.
+            if (item.done > item.count) item.count = item.done
             item.tries = 0
             queue.streak = 0
             queue.made++
@@ -689,7 +711,8 @@
         if (!queue.running) return false
         halt()
         queue.running = false
-        for (const item of queue.items) if (item.state === 'run') item.state = 'wait'
+        // 만들던 작업은 기다리는 것으로 돌아간다. 그사이 장수가 이미 찼으면(못 씀 표시를 풀었을 때) 끝난 것이 된다.
+        for (const item of queue.items) { item.tries = 0; if (item.state === 'run') { item.state = 'wait'; settle(item) } }
         arrange()
         saved()
         notice(why)
@@ -712,7 +735,7 @@
             db.plan ??= { sceneIds: [], characterIds: [] }
             db.run ??= { order: 'character', delay: 'none', fixed: 3, min: 2, max: 8, retry: 1, streak: 3, sub: 'none' }
             db.jobs ??= []
-            for (const job of db.jobs) { job.made ??= job.done; if (job.state === 'run') job.state = 'wait' }
+            for (const job of db.jobs) { job.made ??= job.done; job.tries = 0; if (job.state === 'run') { job.state = 'wait'; settle(job) } }
             session.queue.items = db.jobs
             session.results = await NB.backend.results(db.scenes.map(entry => ({ snapshot: resolve(entry), label: entry.name })))
         },

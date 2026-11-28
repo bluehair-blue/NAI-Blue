@@ -9,7 +9,11 @@
             const store = NB.store
             const queue = store.session.queue
             let cursor = ''     // 고른 결과의 id
-            const recent = () => store.session.results.filter(result => result.jobId).slice(0, RECENT)
+            // 표에서 빼거나 비운 작업의 이미지는 여기서도 빠진다(결과 창이 그 작업을 열 수 없다).
+            const recent = () => {
+                const ids = new Set(queue.items.map(job => job.id))
+                return store.session.results.filter(result => ids.has(result.jobId)).slice(0, RECENT)
+            }
             NB.zone({ name: 'monitor', title: '진행', letter: 'V', page: 'production', el: () => el, focus() { el.focus(); store.touch('monitor') } })
 
             const status = stats => {

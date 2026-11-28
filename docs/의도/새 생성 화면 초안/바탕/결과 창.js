@@ -8,8 +8,8 @@
         const store = NB.store
         const factory = store.factory
         let list = factory.shots()
-        let index = Math.max(0, list.findIndex(entry => resultId ? entry.result.id === resultId : entry.job.id === jobId))
-        if (!list.length) return
+        let index = list.findIndex(entry => resultId ? entry.result.id === resultId : entry.job.id === jobId)
+        if (index < 0) return
         const el = NB.openOverlay('<div class="panel viewer"></div>', event => {
             const key = NB.keyName(event)
             const run = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), ArrowUp: () => hop(-1), ArrowDown: () => hop(1), X: mark, F2: () => leave('extra'), E: () => leave('scene') }[key]
@@ -20,11 +20,14 @@
         })
         el.classList.add('wide')
         const panel = $('.viewer', el)
-        const draw = () => {
-            // 보는 동안에도 대기열은 돈다. 새로 나온 장이 끼어들어도 보던 장을 놓치지 않는다.
+        // 보는 동안에도 대기열은 돈다. 넘기거나 그리기 전에 목록을 새로 읽고, 보던 장의 자리를 다시 찾는다.
+        const refresh = () => {
             const seen = list[index]?.result.id
             list = factory.shots()
             index = Math.max(0, list.findIndex(entry => entry.result.id === seen))
+        }
+        const draw = () => {
+            refresh()
             const { job, result } = list[index]
             const jobs = [...new Set(list.map(entry => entry.job))]
             const mine = list.filter(entry => entry.job === job)
@@ -47,9 +50,10 @@
                 </div>`
             $('[data-current]', panel)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         }
-        const step = direction => { index = NB.clamp(index + direction, 0, list.length - 1); draw() }
+        const step = direction => { refresh(); index = NB.clamp(index + direction, 0, list.length - 1); draw() }
         // 이웃 작업의 첫 장으로 건너뛴다.
         const hop = direction => {
+            refresh()
             const job = list[index].job
             const next = direction > 0 ? list.findIndex((entry, at) => at > index && entry.job !== job) : list.findLastIndex((entry, at) => at < index && entry.job !== job)
             if (next < 0) return
