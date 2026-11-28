@@ -12,7 +12,7 @@
 
             /** Closing always lands on the gallery, where the scene that was open stays selected. */
             // 기록을 보던 중이면 기록에 남는다(갤러리로 가면 기록까지 닫힌다).
-            NB.closeSheet = () => { store.closeSheet(); NB.go(store.session.history.open ? 'history' : 'gallery') }
+            NB.closeSheet = () => { store.closeSheet(); if (store.session.history.open) NB.go('history'); else NB.goHome() }
             const draw = topics => {
                 // 보는 기록만 바뀌었으면 머리줄을 다시 만들지 않고 표시만 옮긴다(누르는 사이에 썸네일이 바뀌지 않게).
                 if (!['sheet', 'data', 'select', 'results'].some(topic => topics.has(topic)) && store.session.sheet.open) {

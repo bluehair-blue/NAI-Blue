@@ -8,6 +8,12 @@ window.NB = { blocks: {} }
     NB.clamp = (value, min, max) => Math.max(min, Math.min(max, value))
     NB.uid = prefix => `${prefix}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`
     NB.esc = text => String(text).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
+    NB.count = value => Number(value).toLocaleString('ko-KR')
+    /** A rough duration for people: "약 40초", "약 12분", "약 2시간 5분". */
+    NB.span = ms => {
+        const minutes = Math.round(ms / 60000)
+        return ms < 60000 ? `약 ${Math.max(1, Math.round(ms / 1000))}초` : minutes < 60 ? `약 ${minutes}분` : `약 ${Math.floor(minutes / 60)}시간${minutes % 60 ? ` ${minutes % 60}분` : ''}`
+    }
     NB.cut = (text, length = 56) => {
         const flat = String(text).trim().replace(/\s+/g, ' ')
         return flat.length > length ? `${flat.slice(0, length)}…` : flat
@@ -37,6 +43,8 @@ window.NB = { blocks: {} }
         left: '<path d="M10 3.5 5.5 8 10 12.5"/>',
         up: '<path d="M3.5 10 8 5.5 12.5 10"/>',
         down: '<path d="M3.5 6 8 10.5 12.5 6"/>',
+        check: '<path d="M3 8.5l3.2 3.2L13 5"/>',
+        retry: '<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3"/>',
     }
     /** `label` makes the icon speak for itself to screen readers and on hover; without it the icon is decoration. */
     NB.icon = (name, label) => `<svg class="icon" viewBox="0 0 16 16" ${label ? `role="img" aria-label="${NB.esc(label)}"` : 'aria-hidden="true"'}>${label ? `<title>${NB.esc(label)}</title>` : ''}${ICONS[name]}</svg>`

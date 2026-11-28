@@ -21,6 +21,9 @@
 .history-keys { display: flex; flex: none; gap: 4px; visibility: hidden; }
 body:is([data-zone="board"], [data-zone="editor"]) .history-keys { visibility: visible; }
 .history-open { flex: none; }
+/* 생산 화면에는 기록 블록이 없다. 그 화면에서 연 시트의 머리줄에는 씬 이름과 닫기만 남는다. */
+.app[data-page="production"] .sheet-head :is(.history, .history-keys, .history-open) { display: none; }
+.app[data-page="production"] .sheet-head > b { margin-right: auto; }
 /* 기록이 열려 있는 동안에는 켜진 모양이다: 다시 누르면 닫힌다. */
 body[data-history-open] .history-open { border-color: oklch(var(--primary)); background-color: oklch(var(--accent)); }
 .history-open .icon { font-size: 14px; }

@@ -1,6 +1,7 @@
 // 화면이 읽고 고치는 상태 한 곳. 블록은 여기의 읽기 함수와 동작만 부르고, 서로를 직접 부르지 않는다.
 // 앱에서는 scene·preset·character·queue 저장소(src/stores)와 그 셀렉터가 이 자리를 맡는다.
-// 개체: 글로벌 베이스(모든 씬 앞에 붙는다), 프리셋(프롬프트 조각), 캐릭터, 씬(프리셋·캐릭터 연결 + 파라미터 값), 폴더(씬이 놓인 로컬 경로).
+// 개체: 글로벌 베이스(모든 씬 앞에 붙는다), 프리셋(프롬프트 조각), 캐릭터, 씬(프리셋·캐릭터 연결 + 파라미터 값), 폴더(씬이 놓인 로컬 경로),
+//       작업(씬 × 캐릭터를 몇 장, 대기열의 한 줄).
 ;(NB => {
     const { clone, uid, clamp } = NB
     const SAMPLERS = ['Euler Ancestral', 'Euler', 'DPM++ 2S Ancestral', 'DPM++ 2M', 'DPM++ 2M SDE', 'DPM++ SDE']
@@ -22,7 +23,9 @@
     let db = null
     const session = {
         results: [], shot: 0,
-        queue: { items: [], running: false, job: null },
+        // items는 저장되는 작업 목록(db.jobs)과 같은 배열이다. job은 지금 만드는 장, nextAt은 쉬는 중일 때 다음 장을 시작할 시각,
+        // shots는 작업마다 이번 실행에서 만든 결과, streak은 이어진 오류 수, made는 이번 시작 뒤에 만든 장수다.
+        queue: { items: [], running: false, job: null, timer: 0, nextAt: 0, streak: 0, made: 0, averageMs: 0, shots: new Map() },
         sheet: { open: false, view: 'editor' },
         // 기록 블록: 지금 씬의 결과를 크게 본다. view는 'one'(한 장) | 'all'(전부), actual은 원본 크기로 보는 중인가.
         history: { open: false, view: 'one', actual: false },
@@ -32,8 +35,8 @@
 
     // ---- 알림: 바뀐 주제를 모아 두었다가 한 번에 그린다 ---------------------
     // 주제: data(저장되는 내용), typing(글자를 치는 중), folders(폴더 구조), select(지금 씬·폴더), view(보기 설정),
-    //       queue, results(결과 목록), shot(보고 있는 결과), sheet, history(기록 블록), layout(끌어 바꾼 크기), step, page, zone.
-    //       블록이 자기 커서용으로 쓰는 주제도 있다(tree, board, tray).
+    //       queue(작업 목록과 실행 규칙), results(결과 목록), shot(보고 있는 결과), sheet, history(기록 블록), layout(끌어 바꾼 크기),
+    //       step, page, zone, factory(생산 화면의 커서·고른 칸·보기). 블록이 자기 커서용으로 쓰는 주제도 있다(tree, board, tray, mats).
     const watchers = []
     let dirty = new Set()
     let scheduled = false
@@ -120,11 +123,6 @@
     // 결과가 기억하는 값은 바뀌지 않으므로 그 열쇠는 한 번만 만든다(기록이 많을 때 그릴 때마다 다시 만들지 않게).
     const matchesEditor = (result, key) => (result.sourceKey ??= sourceKey(result.state)) === key
     const resultsOf = id => session.results.filter(item => item.state.sceneId === id)
-    const waiting = () => session.queue.items.filter(item => item.state !== 'done')
-    const queuedItem = id => waiting().find(item => item.sceneId === id)
-    const queueOrders = id => session.queue.items.flatMap((item, index) => item.sceneId === id && item.state !== 'done' ? [index + 1] : [])
-    const queueTotal = () => session.queue.items.reduce((sum, item) => sum + item.count, 0)
-    const queueDone = () => session.queue.items.reduce((sum, item) => sum + item.done, 0)
 
     // ---- 폴더 트리 -----------------------------------------------------------
     // 디스크를 읽지 않는다. 씬이 놓인 폴더와 사용자가 추가한 폴더, 그 조상만 줄이 된다.
@@ -384,111 +382,334 @@
     }
 
     // ---- 동작: 대기열 -------------------------------------------------------
+    // 작업 하나는 "씬 하나(와 갈아 끼울 캐릭터 하나)를 몇 장"이다. 같은 씬·캐릭터의 작업은 하나뿐이다.
+    // 값은 올릴 때가 아니라 만드는 순간에 읽는다: 도는 중에 씬을 고치면 아직 안 만든 장부터 고친 값으로 나온다. 결과는 만든 때의 값을 기억한다.
+    // 작업은 저장된다(db.jobs). 끝난 작업은 비울 때까지 남아, 무엇이 얼마나 만들어졌고 어디서 오류가 났는지 보인다.
+    const queue = session.queue
+    const COUNT_MAX = 9999
     const seedOf = () => { const text = String(db.seed).trim(); return text === '' || !Number.isFinite(Number(text)) ? null : Math.max(0, Math.floor(Number(text))) }
-    /** Values, count and seed are fixed at the moment a scene is queued, so the same scene can be queued again after an edit. */
-    const addQueue = id => {
-        if (id === db.sceneId) pruneCharacters()
-        const entry = db.scenes.find(candidate => candidate.id === id)
-        const snapshot = entry && resolve(entry)
-        if (!snapshot?.prompt) { notice('프롬프트가 비어 있어요'); return false }
-        session.queue.items.push({ id: uid('q'), sceneId: id, name: entry.name, snapshot, seed: seedOf(), count: clamp(Math.round(Number(db.count)) || 1, 1, 50), done: 0, state: 'wait' })
-        touch('queue')
+    const sceneOf = id => db.scenes.find(entry => entry.id === id)
+    const characterOf = id => db.characters.find(entry => entry.id === id)
+    /** `characterId` null is the scene as it is linked; an id swaps that character in for the scene's own. */
+    const jobOf = (sceneId, characterId = null) => queue.items.find(item => item.sceneId === sceneId && item.characterId === characterId)
+    const jobName = job => `${sceneOf(job.sceneId)?.name ?? '없어진 씬'}${job.characterId ? ` × ${characterOf(job.characterId)?.name ?? '없어진 캐릭터'}` : ''}`
+    /** Where a job's pictures go: its own folder or the scene's, plus the sub-folder rule of the run. */
+    const jobFolder = job => {
+        const base = job.folder ?? sceneOf(job.sceneId)?.folder ?? ''
+        const sub = db.run.sub === 'scene' ? sceneOf(job.sceneId)?.name : db.run.sub === 'character' ? characterOf(job.characterId)?.name : ''
+        return sub ? `${base}/${sub}` : base
+    }
+    /** The values a job generates with right now; null when its scene or character is gone. */
+    const jobSnapshot = job => {
+        const entry = sceneOf(job.sceneId)
+        const character = job.characterId ? characterOf(job.characterId) : null
+        if (!entry || (job.characterId && !character)) return null
+        const snapshot = resolve(entry)
+        if (character) {
+            snapshot.characters = [clone(character)]
+            // 캐릭터에 레퍼런스를 켜 두었으면 씬의 레퍼런스 값 대신 그것을 쓴다.
+            if (character.precise) Object.assign(snapshot, { precise: true, preciseStrength: character.preciseStrength ?? 0.6 })
+        }
+        if (job.extra.trim()) snapshot.prompt = join([snapshot.prompt, job.extra])
+        return Object.assign(snapshot, { jobId: job.id, folder: jobFolder(job) })
+    }
+    const shotsOf = jobId => queue.shots.get(jobId) ?? []
+    const waiting = () => queue.items.filter(item => item.state === 'wait' || item.state === 'run')
+    const unfinished = () => queue.items.filter(item => item.state !== 'done')
+    const queuedItem = id => queue.items.find(item => item.sceneId === id && item.state !== 'done')
+    const queueOrders = id => unfinished().flatMap((item, index) => item.sceneId === id ? [index + 1] : [])
+    const delayAverage = () => db.run.delay === 'fixed' ? db.run.fixed * 1000 : db.run.delay === 'random' ? (db.run.min + db.run.max) * 500 : 0
+    /** Counts over the whole queue. `leftMs` guesses the time the waiting pictures still take, pauses between them included. */
+    const queueStats = () => {
+        const stats = { jobs: queue.items.length, finished: 0, errors: 0, total: 0, done: 0, left: 0 }
+        for (const item of queue.items) {
+            stats.total += item.count
+            stats.done += Math.min(item.done, item.count)
+            if (item.state === 'done') stats.finished++
+            else if (item.state === 'error') stats.errors++
+            else stats.left += item.count - item.done
+        }
+        stats.leftMs = stats.left * ((queue.averageMs || NB.backend.typicalMs) + delayAverage())
+        return stats
+    }
+    const queueTotal = () => queueStats().total
+    const queueDone = () => queueStats().done
+
+    // 표의 행과 열: 재료로 고른 것과, 고르지 않았어도 작업이 걸려 있는 것.
+    const planRows = () => {
+        const chosen = db.plan.sceneIds.map(sceneOf).filter(Boolean)
+        return [...chosen, ...db.scenes.filter(entry => !chosen.includes(entry) && queue.items.some(item => item.sceneId === entry.id))]
+    }
+    /** The first column (null) is "the scene as it is linked". */
+    const planColumns = () => {
+        const chosen = db.plan.characterIds.map(characterOf).filter(Boolean)
+        return [null, ...chosen, ...db.characters.filter(entry => !chosen.includes(entry) && queue.items.some(item => item.characterId === entry.id))]
+    }
+    /** Puts the waiting jobs in the order of the run (by character or by scene). Finished, running and failed ones keep their place. */
+    const arrange = () => {
+        if (db.run.order === 'manual') return
+        const rows = planRows().map(entry => entry.id)
+        const columns = planColumns().map(entry => entry?.id ?? null)
+        const rank = item => { const row = rows.indexOf(item.sceneId), column = columns.indexOf(item.characterId); return db.run.order === 'scene' ? [row, column] : [column, row] }
+        const sorted = queue.items.filter(item => item.state === 'wait').map(item => ({ item, rank: rank(item) }))
+            .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]).map(entry => entry.item)
+        let next = 0
+        queue.items.forEach((item, index) => { if (item.state === 'wait') queue.items[index] = sorted[next++] })
+    }
+    const setItems = list => { queue.items = db.jobs = list }
+    /** A queue change: written back and redrawn, without the heavy `data` redraw. */
+    const saved = (...topics) => { save(); touch('queue', ...topics) }
+    // 도는 작업은 다음 장을 고를 때 끝남으로 넘어간다(nextJob). 그 밖의 작업은 장수와 만든 수가 바뀔 때 여기서 맞춘다.
+    const settle = job => {
+        if (job.state === 'run') return
+        if (job.done >= job.count) job.state = 'done'
+        else if (job.state === 'done') job.state = 'wait'
+    }
+    /** Sets how many pictures a scene (as linked, or with a character swapped in) should end up with. Returns the job, or null when it cannot be queued. */
+    const setJob = (sceneId, characterId, count) => {
+        let job = jobOf(sceneId, characterId)
+        if (!job) {
+            const entry = sceneOf(sceneId)
+            if (!entry || !resolve(entry).prompt) { notice('프롬프트가 비어 있어요'); return null }
+            job = { id: uid('q'), sceneId, characterId, count: 0, done: 0, state: 'wait', seed: seedOf(), folder: null, extra: '', error: '', tries: 0 }
+            queue.items.push(job)
+        }
+        // 이미 만든 장과 지금 만드는 장 아래로는 줄이지 못한다.
+        job.count = clamp(Math.round(count) || 1, Math.max(1, job.done + (job.state === 'run' ? 1 : 0)), COUNT_MAX)
+        if (job.state === 'error') Object.assign(job, { state: 'wait', error: '', tries: 0 })
+        settle(job)
+        arrange()
+        saved()
+        return job
+    }
+    // 지금 만드는 장과 다음 장을 기다리는 타이머를 거둔다. 늦게 도착하는 결과는 runQueue가 버린다.
+    const halt = () => {
+        clearTimeout(queue.timer)
+        const job = queue.job
+        Object.assign(queue, { timer: 0, nextAt: 0, job: null })
+        job?.cancel()
+    }
+    /** Takes jobs out of the queue (their pictures stay). Returns them so the caller can offer to put them back. */
+    const dropJobs = ids => {
+        const dropped = queue.items.filter(item => ids.includes(item.id))
+        if (!dropped.length) return []
+        const live = queue.running && dropped.some(item => item.state === 'run')
+        if (live) halt()
+        setItems(queue.items.filter(item => !dropped.includes(item)))
+        saved()
+        if (live) runQueue()
+        return dropped
+    }
+    const restoreJobs = jobs => {
+        for (const job of jobs) if (!jobOf(job.sceneId, job.characterId)) queue.items.push({ ...job, state: job.state === 'run' ? 'wait' : job.state })
+        arrange()
+        saved()
+    }
+    /** Failed jobs go back to waiting. Returns how many did. */
+    const retryJobs = ids => {
+        const failed = queue.items.filter(item => item.state === 'error' && (!ids || ids.includes(item.id)))
+        for (const job of failed) Object.assign(job, { state: 'wait', error: '', tries: 0 })
+        if (failed.length) { arrange(); saved() }
+        return failed.length
+    }
+    /** Writes `folder` (null is the scene's folder) or `extra` (text added to this job's prompt only) on the given jobs. */
+    const patchJobs = (ids, patch) => {
+        for (const job of queue.items) if (ids.includes(job.id)) Object.assign(job, patch)
+        saved()
+    }
+    const clearDone = () => {
+        const done = queue.items.filter(item => item.state === 'done')
+        if (done.length) { setItems(queue.items.filter(item => item.state !== 'done')); saved() }
+        return done
+    }
+    /** Moves a waiting job past its nearest waiting neighbour; from then on the order is the user's own. */
+    const moveJob = (id, direction) => {
+        const items = queue.items
+        const from = items.findIndex(item => item.id === id)
+        if (from < 0 || items[from].state !== 'wait') return false
+        let to = from + direction
+        while (items[to] && items[to].state !== 'wait') to += direction
+        if (!items[to]) return false
+        ;[items[from], items[to]] = [items[to], items[from]]
+        db.run.order = 'manual'
+        saved()
         return true
     }
+    const countJob = (id, direction) => {
+        const job = queue.items.find(item => item.id === id)
+        if (job) setJob(job.sceneId, job.characterId, job.count + direction)
+    }
+    /** A picture marked unusable no longer counts, so its job asks for one more. */
+    const markShot = (result, bad) => {
+        if (!result || Boolean(result.bad) === bad) return
+        result.bad = bad
+        const job = queue.items.find(item => item.id === result.jobId)
+        if (job) { job.done = Math.max(0, job.done + (bad ? -1 : 1)); settle(job); arrange() }
+        saved('results')
+    }
+    /** Run settings: `order` ('character' | 'scene' | 'manual'), `delay` ('none' | 'fixed' | 'random') with `fixed`, `min`, `max` in seconds,
+     *  `retry` (tries again per job), `streak` (failures in a row that pause the run), `sub` (sub-folder: 'none' | 'character' | 'scene'). */
+    const setRun = (name, value) => {
+        const run = db.run
+        const seconds = () => clamp(Math.round(Number(value) * 10) / 10 || 0, 0, 600)
+        if (name === 'fixed') run.fixed = seconds()
+        else if (name === 'min') { run.min = seconds(); run.max = Math.max(run.max, run.min) }
+        else if (name === 'max') { run.max = seconds(); run.min = Math.min(run.min, run.max) }
+        else if (name === 'retry') run.retry = clamp(Math.round(Number(value)) || 0, 0, 9)
+        else if (name === 'streak') run.streak = clamp(Math.round(Number(value)) || 1, 1, 99)
+        else run[name] = value
+        if (name === 'order') arrange()
+        saved()
+    }
+    /** A character's own reference, used whenever a job swaps that character in: `precise` on or off, `preciseStrength`. */
+    const setCharacterRef = (id, name, value) => {
+        const character = characterOf(id)
+        if (!character) return
+        character[name] = name === 'precise' ? Boolean(value) : clamp(Math.round(Number(value) * 100) / 100 || 0, 0, 1)
+        saved()
+    }
+    /**
+     * Picks a character or a scene as material for the table, or takes it back. Picking fills its row or column with jobs
+     * (every chosen scene × every chosen character; scenes alone go in as they are linked). Taking it back removes the jobs that have not started.
+     */
+    const togglePlan = (kind, id) => {
+        const key = kind === 'scene' ? 'sceneIds' : 'characterIds'
+        const mine = item => (kind === 'scene' ? item.sceneId : item.characterId) === id
+        if (db.plan[key].includes(id)) {
+            db.plan[key] = db.plan[key].filter(entry => entry !== id)
+            setItems(queue.items.filter(item => !(mine(item) && item.state === 'wait' && !item.done)))
+        } else {
+            db.plan[key].push(id)
+            const pairs = kind === 'scene'
+                ? (db.plan.characterIds.length ? db.plan.characterIds : [null]).map(characterId => [id, characterId])
+                : db.plan.sceneIds.map(sceneId => [sceneId, id])
+            for (const [sceneId, characterId] of pairs) if (!jobOf(sceneId, characterId)) setJob(sceneId, characterId, db.count)
+        }
+        arrange()
+        saved()
+    }
+
+    const addQueue = id => {
+        if (id === db.sceneId) pruneCharacters()
+        const job = jobOf(id)
+        if (job && job.state !== 'done') return true
+        // 이미 다 만든 씬을 또 올리면 그만큼 더 만든다.
+        return Boolean(setJob(id, null, (job?.done ?? 0) + (Math.round(Number(db.count)) || 1)))
+    }
+    /** Takes a scene's own job off the queue: removed when nothing was made yet, otherwise cut down to what is already made. */
+    const lowerJob = job => {
+        if (!job.done) { dropJobs([job.id]); return }
+        const live = queue.running && job.state === 'run'
+        if (live) halt()
+        Object.assign(job, { count: job.done, state: 'done', error: '' })
+        saved()
+        if (live) runQueue()
+    }
     const toggleQueue = id => {
-        const item = session.queue.items.findLast(entry => entry.sceneId === id && entry.state === 'wait')
-        if (!item) return addQueue(id)
-        session.queue.items.splice(session.queue.items.indexOf(item), 1)
-        touch('queue')
+        const job = jobOf(id)
+        if (!job || job.state === 'done') return addQueue(id)
+        lowerJob(job)
         return false
     }
-    /** Removes every waiting entry of the given scenes (running and finished ones stay). */
-    const unqueue = ids => {
-        session.queue.items = session.queue.items.filter(item => item.state !== 'wait' || !ids.includes(item.sceneId))
+    const unqueue = ids => { for (const id of ids) { const job = jobOf(id); if (job && job.state !== 'done') lowerJob(job) } }
+
+    const nextJob = () => {
+        for (const item of queue.items) if (item.state === 'run' && item.done >= item.count) item.state = 'done'
+        return queue.items.find(item => item.state === 'run') ?? queue.items.find(item => item.state === 'wait')
+    }
+    const finish = () => {
+        const errors = queueStats().errors
+        Object.assign(queue, { running: false, job: null, nextAt: 0 })
+        saved()
+        notice(`생산 끝 · ${queue.made}장${errors ? ` · 오류 ${errors}작업` : ''}`)
+    }
+    const fail = (item, message) => {
+        queue.streak++
+        item.tries++
+        if (item.tries > db.run.retry) Object.assign(item, { state: 'error', error: message, tries: 0 })
+        saved()
+        if (queue.streak >= db.run.streak) stopQueue(`오류가 ${queue.streak}번 이어져 멈췄어요`); else pause()
+    }
+    // 다음 장까지 쉰다(실행 규칙의 딜레이). 쉬는 동안 nextAt이 다음 장을 시작할 시각이다.
+    function pause() {
+        if (!nextJob()) { finish(); return }
+        const run = db.run
+        const ms = run.delay === 'fixed' ? run.fixed * 1000 : run.delay === 'random' ? (run.min + Math.random() * (run.max - run.min)) * 1000 : 0
+        queue.nextAt = ms ? Date.now() + ms : 0
+        queue.timer = setTimeout(runQueue, ms)
         touch('queue')
     }
-    const runQueue = () => {
-        const queue = session.queue
-        const item = queue.items.find(entry => entry.state !== 'done')
-        if (!item) {
-            const made = queueDone()
-            Object.assign(queue, { items: [], running: false, job: null })
-            touch('queue')
-            notice(`생산 끝 · ${made}장`)
-            return
-        }
+    function runQueue() {
+        const item = nextJob()
+        if (!item) { finish(); return }
+        Object.assign(queue, { running: true, timer: 0, nextAt: 0 })
         item.state = 'run'
-        queue.running = true
         touch('queue')
-        const job = queue.job = NB.backend.generate(item.snapshot, item.seed === null ? null : item.seed + item.done)
+        const snapshot = jobSnapshot(item)
+        if (!snapshot) { fail(item, '씬이나 캐릭터가 없어졌어요'); return }
+        const began = Date.now()
+        const job = queue.job = NB.backend.generate(snapshot, item.seed === null ? null : item.seed + item.done)
         job.done.then(result => {
             // 멈춘 뒤에 늦게 도착한 결과는 버린다.
             if (queue.job !== job) return
-            result.label = item.name
+            queue.job = null
+            const took = Date.now() - began
+            queue.averageMs = queue.averageMs ? queue.averageMs * 0.8 + took * 0.2 : took
+            Object.assign(result, { label: jobName(item), jobId: item.id })
             session.results.unshift(result)
+            queue.shots.set(item.id, [...shotsOf(item.id), result])
             item.done++
+            item.tries = 0
+            queue.streak = 0
+            queue.made++
             if (item.done >= item.count) item.state = 'done'
             if (item.sceneId === db.sceneId) session.shot = 0
-            touch('results', 'shot')
-            runQueue()
-        }, () => { /* 멈춤으로 취소된 생성은 결과를 남기지 않는다 */ })
+            saved('results', 'shot')
+            pause()
+        }, error => { if (queue.job === job) { queue.job = null; fail(item, error.message) } })
     }
+    /** Starts or resumes the queue. On the images screen an empty queue takes the scene being edited first. */
     const startQueue = () => {
-        if (!waiting().length && !addQueue(db.sceneId)) return
-        if (!session.queue.running) runQueue()
+        if (queue.running) return
+        if (!nextJob() && !(session.page === 'images' && addQueue(db.sceneId) && nextJob())) { notice('만들 작업이 없어요'); return }
+        Object.assign(queue, { streak: 0, made: 0 })
+        runQueue()
     }
-    /** "Make this scene now": queues it unless the very same values are already waiting or running, then starts the queue. */
+    /** "Make this scene now": queues it unless it is already waiting, then starts the queue. */
     const produceScene = id => {
-        const entry = db.scenes.find(candidate => candidate.id === id)
-        const last = session.queue.items.findLast(item => item.sceneId === id && item.state !== 'done')
-        const same = last && entry && JSON.stringify(last.snapshot) === JSON.stringify(resolve(entry))
-        if (!same && !addQueue(id)) return
-        if (!session.queue.running) runQueue()
+        if (!addQueue(id)) return
+        if (!queue.running) { Object.assign(queue, { streak: 0, made: 0 }); runQueue() }
     }
-    const stopQueue = () => {
-        const queue = session.queue
+    /** Pauses the run: the picture being made is dropped and everything not made yet stays queued. */
+    function stopQueue(why = '멈췄어요 · 남은 것은 대기열에 있어요') {
         if (!queue.running) return false
-        queue.job?.cancel()
-        Object.assign(queue, { running: false, job: null, items: waiting().map(item => ({ ...item, state: 'wait' })) })
-        touch('queue')
-        notice('멈췄어요 · 남은 것은 대기열에 있어요')
+        halt()
+        queue.running = false
+        for (const item of queue.items) if (item.state === 'run') item.state = 'wait'
+        arrange()
+        saved()
+        notice(why)
         return true
-    }
-    /** Swaps two neighbours; entries that already ran or are running keep their place. Returns the new index. */
-    const moveQueue = (index, direction) => {
-        const items = session.queue.items
-        const item = items[index]
-        const other = items[index + direction]
-        if (!item || !other || item.state !== 'wait' || other.state !== 'wait') return index
-        items[index] = other
-        items[index + direction] = item
-        touch('queue')
-        return index + direction
-    }
-    const countQueue = (index, direction) => {
-        const item = session.queue.items[index]
-        if (!item || item.state === 'done') return
-        item.count = clamp(item.count + direction, item.done + 1, 50)
-        touch('queue')
-    }
-    const removeQueue = index => {
-        const items = session.queue.items
-        if (!items[index]) return
-        if (items[index].state === 'run') { notice('지금 만드는 중이에요'); return }
-        items.splice(index, 1)
-        touch('queue')
     }
 
     NB.store = {
         SAMPLERS, SIZES, LISTS: { samplers: SAMPLERS, sizes: SIZES }, PARTS, PART_NAMES, params,
         get db() { return db },
-        session, watch, touch, flush,
+        session, watch, touch, flush, saved,
+        /** Shows a message the way the screen has chosen (a toast). */
+        say: message => notice(message),
         /** The screen decides how a message from the store is shown. */
         set onNotice(run) { notice = run },
         /** Loads what was saved, or the example data on a first run, then the results that already exist for those scenes. */
         async load() {
             db = (await NB.backend.load()) ?? NB.seed()
             db.layout ??= {}
+            // 생산: 표의 재료로 고른 것, 실행 규칙, 작업 목록. 돌던 작업은 다시 열면 멈춘 채 남아 있다.
+            db.plan ??= { sceneIds: [], characterIds: [] }
+            db.run ??= { order: 'character', delay: 'none', fixed: 3, min: 2, max: 8, retry: 1, streak: 3, sub: 'none' }
+            db.jobs ??= []
+            for (const job of db.jobs) if (job.state === 'run') job.state = 'wait'
+            session.queue.items = db.jobs
             session.results = await NB.backend.results(db.scenes.map(entry => ({ snapshot: resolve(entry), label: entry.name })))
         },
         scene, partOf, holder, presetList, presetsOf, charactersOf, resolve, read, under,
@@ -497,6 +718,8 @@
         selectScene, selectFolder, toggleFolder, addFolder, setView, setTreeRoot, setPage, setLayout, setStep, openSheet, closeSheet,
         showResult, openHistory, closeHistory, setHistory, restoreResult, undoRestore, useSeed,
         write, toggleLink, togglePart, setPart, addCharacter, removeCharacter, pruneCharacters, newScene, updateItem, presetFromScene,
-        addQueue, toggleQueue, unqueue, startQueue, produceScene, stopQueue, moveQueue, countQueue, removeQueue,
+        addQueue, toggleQueue, unqueue, startQueue, produceScene, stopQueue,
+        jobOf, jobName, jobFolder, jobSnapshot, shotsOf, unfinished, queueStats, planRows, planColumns,
+        setJob, dropJobs, restoreJobs, retryJobs, patchJobs, clearDone, moveJob, countJob, markShot, setRun, setCharacterRef, togglePlan,
     }
 })(window.NB)

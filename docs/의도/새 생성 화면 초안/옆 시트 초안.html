@@ -16,6 +16,11 @@
 <link rel="stylesheet" href="블록/시트.css">
 <link rel="stylesheet" href="블록/조합.css">
 <link rel="stylesheet" href="블록/편집.css">
+<link rel="stylesheet" href="블록/재료.css">
+<link rel="stylesheet" href="블록/작업.css">
+<link rel="stylesheet" href="블록/생산 설정.css">
+<link rel="stylesheet" href="블록/진행.css">
+<link rel="stylesheet" href="바탕/결과 창.css">
 </head>
 <body class="app">
 <header data-block="nav"></header>
@@ -23,6 +28,13 @@
 <div data-split="tree"></div>
 <main data-block="gallery"></main>
 <section data-block="history" tabindex="-1" aria-label="기록"></section>
+<!-- 생산 화면: 대기열을 크게 보는 자리. 이 묶음과 아래 스크립트·스타일 줄을 지우면 생산 화면만 빠진다(내비.js의 PAGES에서도 한 줄). -->
+<div class="factory">
+  <aside data-block="mats"></aside>
+  <main data-block="jobs" tabindex="-1" aria-label="작업"></main>
+  <aside data-block="runset" aria-label="설정"></aside>
+  <section data-block="monitor" tabindex="-1" aria-label="진행"></section>
+</div>
 <section class="page" data-page tabindex="-1"><h2 data-page-title></h2><p class="none">이 초안에서는 다루지 않는 화면</p></section>
 <div data-block="tray" tabindex="-1"></div>
 <footer class="legend" data-legend></footer>
@@ -43,6 +55,8 @@
 <script src="바탕/입력.js"></script>
 <script src="바탕/경계선.js"></script>
 <script src="바탕/고치기 창.js"></script>
+<script src="바탕/생산 상태.js"></script>
+<script src="바탕/결과 창.js"></script>
 <script src="블록/내비.js"></script>
 <script src="블록/폴더.js"></script>
 <script src="블록/갤러리.js"></script>
@@ -51,6 +65,10 @@
 <script src="블록/시트.js"></script>
 <script src="블록/조합.js"></script>
 <script src="블록/편집.js"></script>
+<script src="블록/재료.js"></script>
+<script src="블록/작업.js"></script>
+<script src="블록/생산 설정.js"></script>
+<script src="블록/진행.js"></script>
 <script src="바탕/시작.js"></script>
 <script>NB.start()</script>
 </body>

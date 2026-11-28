@@ -62,7 +62,7 @@
                     const attrs = `data-do="scene-open" data-arg="${entry.id}" data-card="${entry.id}" ${entry.id === db.sceneId ? 'data-current' : ''} ${queued ? `data-queued="${queued.state}"` : ''}`
                     const shot = shots.length ? `<img src="${shots[0].image}" alt="">` : icon('noimage', '이미지 없음')
                     // 대기열 표시는 그대로 버튼이다: 올린 씬은 순번을 눌러 내리고, 올리지 않은 씬은 포인터를 올리면 나오는 ＋로 올린다.
-                    const mark = `<button type="button" tabindex="-1" class="${queued ? 'q-badge' : 'card-queue'}" data-do="scene-queue" data-arg="${entry.id}" data-keep-focus title="${queued ? '대기열에서 내리기' : '대기열에 올리기'}">${queued ? store.queueOrders(entry.id).join('·') : icon('plus')}</button>`
+                    const mark = `<button type="button" tabindex="-1" class="${queued ? 'q-badge' : 'card-queue'}" data-do="scene-queue" data-arg="${entry.id}" data-keep-focus title="${queued ? '대기열에서 내리기' : '대기열에 올리기'}">${queued ? orders(store.queueOrders(entry.id)) : icon('plus')}</button>`
                     const count = shots.length ? `<button type="button" tabindex="-1" class="shot-count" data-do="history-open" data-arg="${entry.id}" title="이 씬의 기록을 크게 보기">${icon('expand')}${shots.length}</button>` : ''
                     const heading = folder !== group ? `<h3 class="group">${icon('folder')}${esc((group = folder).replaceAll('/', ' › '))}</h3>` : ''
                     if (view === 'list') {
@@ -108,6 +108,8 @@
                 store.selectScene(next)
                 if (sweep && !store.queuedItem(next)) store.addQueue(next)
             }
+            // 한 씬에 작업이 여럿이면(생산 화면에서 캐릭터를 갈아 끼운 것) 첫 순번과 개수만 보인다.
+            const orders = list => list.length > 2 ? `${list[0]} +${list.length - 1}` : list.join('·')
             const queueAll = () => {
                 const scenes = store.sceneList().map(item => item.scene)
                 const missing = scenes.filter(entry => !store.queuedItem(entry.id))

@@ -27,28 +27,35 @@
     /** A result is the snapshot it was made from plus its seed; the picture is drawn only when something shows it. */
     const sample = (snapshot, seed, label = '') => ({ id: NB.uid('run'), seed, state: snapshot, label, get image() { return (this.cached ??= fakeImage(seed, snapshot)) } })
 
+    const FAILURES = ['429 · 요청이 너무 잦아요', '500 · 서버 오류', '네트워크가 끊겼어요']
     NB.backend = {
+        // 한 장에 걸리는 시간(ms)과 실패할 확률. 화면은 typicalMs를 남은 시간의 첫 어림에 쓴다. 콘솔에서 바꿔 가며 시험할 수 있다.
+        typicalMs: 900,
+        failRate: 0.03,
         async load() { try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') } catch { return null } },
         save(db) { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)) } catch { /* 저장소를 못 쓰면 이번 실행 동안만 유지한다 */ } },
         /** Results that already exist for the given scenes. The draft invents one per scene so the gallery is not empty. */
         async results(scenes) { return scenes.map((entry, index) => sample(entry.snapshot, 418203377 + index * 7919, entry.label)) },
         /** Asks for a folder; resolves with its path, or null when cancelled. The app opens the system folder dialog here. */
-        pickFolder(start) {
+        pickFolder(start, title = '폴더 추가') {
             return new Promise(resolve => NB.editWindow({
-                title: '폴더 추가',
+                title,
                 note: '앱에서는 폴더 고르기 창이 뜬다. 초안에서는 경로를 직접 적는다.',
                 fields: [{ key: 'path', label: '경로', value: `${start.replaceAll('/', '\\')}\\` }],
                 save: values => resolve(values.path),
                 cancel: () => resolve(null),
             }))
         },
-        /** `seed` null means random. `done` resolves with a result; `cancel` rejects it so a stopped job leaves nothing behind. */
+        /** `seed` null means random. `done` resolves with a result, or rejects with an Error whose message is shown on the job; `cancel` rejects it so a stopped job leaves nothing behind. */
         generate(snapshot, seed) {
             let timer = 0
             let reject = null
             const done = new Promise((resolve, fail) => {
                 reject = fail
-                timer = setTimeout(() => resolve(sample(snapshot, seed ?? Math.floor(Math.random() * 4294967295))), 900)
+                timer = setTimeout(() => {
+                    if (Math.random() < this.failRate) fail(new Error(FAILURES[Math.floor(Math.random() * FAILURES.length)]))
+                    else resolve(sample(snapshot, seed ?? Math.floor(Math.random() * 4294967295)))
+                }, this.typicalMs)
             })
             return { done, cancel() { clearTimeout(timer); reject(new Error('cancelled')) } }
         },

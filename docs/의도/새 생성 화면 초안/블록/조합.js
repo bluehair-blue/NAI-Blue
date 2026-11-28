@@ -10,7 +10,7 @@
             const store = NB.store
             const cursor = { col: 1, index: [0, 0, 0] }
             NB.zone({
-                name: 'board', title: '조합', letter: 'X', el: () => el,
+                name: 'board', title: '조합', letter: 'X', page: '*', el: () => el,
                 focus() {
                     store.openSheet('board')
                     store.flush()

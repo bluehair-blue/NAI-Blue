@@ -1,0 +1,25 @@
+/* 결과 창: 왼쪽에 큰 그림, 오른쪽에 그 작업과 그 장의 값, 아래에 할 수 있는 일. */
+.overlay.wide { padding-top: 5vh; }
+.viewer { flex-direction: row; gap: 20px; width: min(1280px, calc(100vw - 48px)); height: 88vh; max-height: 88vh; padding: 20px; overflow: hidden; }
+.viewer-stage { flex: 1 1 0; display: flex; min-width: 0; min-height: 0; border-radius: var(--radius-control); background: oklch(var(--scrim)); }
+.viewer-stage img { margin: auto; max-width: 100%; max-height: 100%; }
+.viewer-stage img[data-bad] { opacity: .35; }
+.viewer-side { flex: none; display: flex; flex-direction: column; gap: 8px; width: min(360px, 38%); min-height: 0; }
+.viewer-side h2 { font-size: var(--text-title); line-height: 1.35; }
+.viewer-where { display: flex; gap: 8px; align-items: center; }
+.viewer-strip { display: flex; flex-wrap: wrap; gap: 6px; max-height: 148px; overflow: auto; }
+.viewer-strip button { flex: none; height: 64px; border-radius: var(--radius-control); overflow: hidden; opacity: .6; }
+.viewer-strip img { display: block; height: 100%; }
+.viewer-strip [data-current] { opacity: 1; outline: 2px solid oklch(var(--primary)); outline-offset: 1px; }
+.viewer-strip [data-bad] { opacity: .25; }
+.viewer-folder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.viewer-prompt { flex: 1 1 0; min-height: 48px; overflow: auto; font-size: var(--text-label); line-height: 1.5; color: oklch(var(--muted-foreground)); }
+.viewer-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.viewer-acts .act { min-height: 36px; padding-left: 12px; cursor: pointer; }
+.viewer-acts .act:hover { background-image: linear-gradient(oklch(var(--foreground) / .07), oklch(var(--foreground) / .07)); }
+.viewer-mark { border-color: oklch(var(--destructive)); color: oklch(var(--destructive-text)); }
+.viewer-mark[data-current] { background-color: oklch(var(--destructive) / .3); }
+@media (max-width: 900px) {
+  .viewer { flex-direction: column; }
+  .viewer-side { width: auto; flex: 0 1 46%; overflow: auto; }
+}

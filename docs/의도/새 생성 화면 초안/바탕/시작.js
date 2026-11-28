@@ -7,7 +7,7 @@
         for (const el of NB.$$('[data-block]')) NB.blocks[el.dataset.block]?.mount(el)
         NB.startInput()
         NB.startSplits()
-        NB.store.touch('data', 'select', 'view', 'queue', 'results', 'sheet', 'history', 'layout', 'step', 'page', 'zone')
+        NB.store.touch('data', 'select', 'view', 'queue', 'results', 'sheet', 'history', 'layout', 'step', 'page', 'zone', 'factory', 'mats')
         NB.store.flush()
         NB.go('gallery')
     }

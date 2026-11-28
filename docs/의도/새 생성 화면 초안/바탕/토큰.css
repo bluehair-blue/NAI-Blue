@@ -13,6 +13,9 @@
   --border: 0.380 0.041 265;
   --input: 0.475 0.047 265;
   --scrim: 0.100 0.010 262;
+  --destructive: 0.540 0.205 25;
+  --destructive-text: 0.740 0.150 25;
+  --success: 0.690 0.160 150;
   --radius-control: 4px;
   /* 글자 크기는 이 여섯 단계만 쓴다. 앱의 DESIGN.md 눈금(11·12·14·16)보다 2px씩 크다: 화면을 옮길 때 DESIGN.md에 먼저 넣는다. */
   --text-meta: 13px;     /* 개수, 키 배지, 경로 같은 곁다리 */
@@ -38,6 +41,9 @@
   --accent: 0.875 0.050 265;
   --border: 0.820 0.025 265;
   --input: 0.735 0.035 265;
+  --destructive: 0.550 0.215 26;
+  --destructive-text: 0.520 0.215 26;
+  --success: 0.520 0.140 150;
   color-scheme: light;
 }
 

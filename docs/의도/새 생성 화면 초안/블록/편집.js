@@ -48,7 +48,7 @@
             const sheet = el.closest('[data-block="sheet"]') ?? el
             let lastField = null
             NB.zone({
-                name: 'editor', title: '편집', letter: 'C', el: () => sheet,
+                name: 'editor', title: '편집', letter: 'C', page: '*', el: () => sheet,
                 focus() {
                     store.openSheet('editor')
                     store.flush()

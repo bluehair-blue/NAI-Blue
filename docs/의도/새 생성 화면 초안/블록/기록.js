@@ -72,12 +72,14 @@
                         : `<button type="button" tabindex="-1" class="act rec-load" data-do="result-load" data-arg="${result.id}" data-keep-focus>이 값으로 편집<kbd data-zone-only="history">Enter</kbd></button>`}
                     <p class="rec-prompt" data-select title="${esc(made.prompt)}">${esc(cut(made.prompt, 200))}</p>`
             }
+            const undoLoad = () => { if (store.undoRestore()) NB.toast('싣기 전으로 되돌렸어요') }
             const draw = topics => {
                 // 갤러리와 폴더 트리는 이 블록에 가려지므로 그리로 가면 닫는다. 이 블록이 시트와 대기열 줄까지 덮는 좁은 창에서는 그리로 갈 때도 닫는다.
                 const zone = NB.currentZone()
                 if (state.open && topics.has('zone') && (zone === 'gallery' || zone === 'folders' || (['board', 'editor', 'tray'].includes(zone) && getComputedStyle(el).position === 'fixed'))) store.closeHistory()
                 // 값을 실은 뒤 무엇이든 바뀌면 되돌리기는 더 설 자리가 없다(상태.js가 지운다). 알림의 버튼도 거둔다.
-                if (!store.session.undo) NB.dropUndo()
+                // 다른 블록이 띄운 되돌리기(생산 화면의 작업 빼기)는 건드리지 않는다.
+                if (!store.session.undo && NB.toast.undo === undoLoad) NB.dropUndo()
                 el.toggleAttribute('data-open', state.open)
                 // 기록을 여는 버튼(시트 머리줄)이 "지금 열려 있다"로 보이게 한다.
                 document.body.toggleAttribute('data-history-open', state.open)
@@ -130,7 +132,7 @@
                 // 누르는 사이 새 결과가 생겨 순서가 밀려도 처음 누른 그 기록을 싣는다. 그사이 씬이 바뀌었으면 싣지 않는다.
                 const result = shots()[byId(id)]
                 if (!result) return
-                if (store.restoreResult(result)) NB.toast('기록의 값을 편집 칸에 실었어요', () => { if (store.undoRestore()) NB.toast('싣기 전으로 되돌렸어요') })
+                if (store.restoreResult(result)) NB.toast('기록의 값을 편집 칸에 실었어요', undoLoad)
                 NB.go('editor')
             }
             const useSeed = () => {

@@ -17,7 +17,8 @@ kbd { flex: none; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(v
 .zone-head > b { font-size: var(--text-title); font-weight: 700; line-height: 1.35; color: oklch(var(--foreground)); white-space: nowrap; }
 .zone-key[data-current] { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 /* 그 블록에 있을 때만 듣는 키는 그 블록에 있을 때만 보인다(같은 키가 블록마다 다른 일을 하므로). */
-body:not([data-zone="folders"]) [data-zone-only="folders"], body:not([data-zone="gallery"]) [data-zone-only="gallery"], body:not([data-zone="history"]) [data-zone-only="history"] { display: none; }
+body:not([data-zone="folders"]) [data-zone-only="folders"], body:not([data-zone="gallery"]) [data-zone-only="gallery"], body:not([data-zone="history"]) [data-zone-only="history"],
+body:not([data-zone="mats"]) [data-zone-only="mats"], body:not([data-zone="jobs"]) [data-zone-only="jobs"], body:not([data-zone="runset"]) [data-zone-only="runset"] { display: none; }
 
 /* 포인터: 누를 수 있는 것(data-do)은 올리면 밝아진다. 바탕색이 무엇이든 그 위에 얇게 덮는다. */
 [data-do] { cursor: pointer; }

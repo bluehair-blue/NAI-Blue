@@ -4,16 +4,21 @@
 // 앱에서는 shortcut 저장소와 useShortcuts 훅이 이 자리를 맡는다.
 ;(NB => {
     const { $, $$ } = NB
-    const zones = []        // 키보드로 들어갈 수 있는 블록: { name, title, letter, el(), focus(), rest() }
+    const zones = []        // 키보드로 들어갈 수 있는 블록: { name, title, letter, page, el(), focus(), rest(), leave() }
     const bindings = []     // { zones, on, run, caps, label, when }
     const actions = {}      // data-do="이름" 을 누르면(data-dbl은 두 번 누르면) 도는 함수
     let current = ''
 
-    /** `el()` is the element whose focus means "the user is in this block"; `focus()` moves there (opening what it must).
+    /** `page` is the screen the block lives on (default 'images'; '*' is every screen that has blocks, which is what the edit sheet uses).
+     *  `el()` is the element whose focus means "the user is in this block"; `focus()` moves there (opening what it must).
      *  `rest()` is a plain focus with no side effect: used when a click lands on an empty spot of the block, and, for the
      *  one zone marked `home`, when focus has fallen out of every block.
      *  `leave()` is for a block that opens over something: going to it again while already in it closes it (return false when there is nothing to close). */
     NB.zone = def => zones.push(def)
+    const onPage = zone => zone.page === '*' ? NB.blockPages.includes(NB.store.session.page) : (zone.page ?? 'images') === NB.store.session.page
+    const homeZone = () => zones.find(zone => zone.home && onPage(zone))
+    /** Screens that have blocks. The others are empty in this draft. */
+    NB.blockPages = ['images', 'production']
     // 블록이 다른 블록 안에 있으면(조합은 시트 안) 가장 안쪽 블록이 이긴다.
     NB.zoneOf = el => {
         const inside = zones.filter(zone => zone.el()?.contains(el))
@@ -30,7 +35,7 @@
      *  does asking for the block one is already in close it. Code that just needs to be in a block never closes it. */
     NB.go = (name, again = false) => {
         const zone = zones.find(entry => entry.name === name)
-        if (!zone || NB.store.session.page !== 'images') return false
+        if (!zone || !onPage(zone)) return false
         // 연 것을 다시 누르면 닫힌다: 이미 그 블록에 있는데 또 가라고 하면, 그 블록이 무언가를 덮고 떠 있는 것일 때 닫는다.
         if (again && name === current && zone.leave && zone.leave() !== false) return true
         // 블록이 "지금 블록" 표시가 붙어야 화면에 나오는 창 크기가 있다(겹쳐 뜨는 폴더 트리). 보이지 않는 것은 포커스를 받지 못한다.
@@ -39,6 +44,8 @@
         syncZone()
         return true
     }
+    /** Goes to the block that is the keyboard's resting place on this screen. False when the screen has none. */
+    NB.goHome = () => { const zone = homeZone(); return zone ? NB.go(zone.name) : false }
     /**
      * `on` is a key name such as 'Enter', 'Ctrl+A', 'Alt+ArrowUp', 'Shift+Tab', 'Space', 'V', or a RegExp over that name.
      * `run(event, key)` may return false to say "not mine", which lets the next binding or the browser have the key.
@@ -76,8 +83,13 @@
             }).join('')
         }
     }
+    // 포커스가 지금 화면의 어느 블록에 있는가('' = 어디에도 없다).
+    const here = () => {
+        const zone = zones.find(entry => entry.name === NB.zoneOf(document.activeElement))
+        return zone && onPage(zone) ? zone.name : ''
+    }
     function syncZone() {
-        const name = NB.store.session.page === 'images' ? NB.zoneOf(document.activeElement) : ''
+        const name = here()
         document.body.dataset.zone = name
         if (name === current) return
         current = name
@@ -94,8 +106,11 @@
         NB.on('go', name => NB.go(name, true))
         NB.on('legend', index => { const binding = bindings[+index]; binding?.run({ shiftKey: false, preventDefault() {} }, binding.on[0]) })
         NB.on('toast-undo', NB.undoToast)
-        // 블록마다 구석에 적힌 Alt+글자로 어디서든 그 블록에 간다.
-        NB.bind('*', zones.map(zone => ({ on: `Alt+${zone.letter}`, run: () => NB.go(zone.name, true) })))
+        // 블록마다 구석에 적힌 Alt+글자로 어디서든 그 블록에 간다. 같은 글자를 화면마다 다른 블록이 쓴다(Alt+A는 이미지의 폴더, 생산의 재료).
+        NB.bind('*', [...new Set(zones.map(zone => zone.letter))].map(letter => ({ on: `Alt+${letter}`, run: () => {
+            const zone = zones.find(entry => entry.letter === letter && onPage(entry))
+            return zone ? NB.go(zone.name, true) : false
+        } })))
         NB.bind('*', [{ on: 'Ctrl+Z', when: () => Boolean(NB.toast.undo), run: NB.undoToast }])
         NB.store.watch(['zone', 'sheet', 'history', 'page'], renderLegend)
 
@@ -103,7 +118,7 @@
             if (NB.overlayOpen()) return
             if (event.isComposing || event.keyCode === 229) return
             // 포커스가 블록 밖에 있으면 기본 블록에 조용히 돌려놓고 키를 받는다. 시트를 닫는 등의 부수 동작은 하지 않는다.
-            if (NB.store.session.page === 'images' && !NB.zoneOf(document.activeElement)) rest(zones.find(zone => zone.home)?.name)
+            if (!here() && homeZone()) rest(homeZone().name)
             const key = keyName(event)
             for (const binding of [...matching(current || 'page', key), ...matching('*', key)]) {
                 if (binding.run(event, key) === false) continue

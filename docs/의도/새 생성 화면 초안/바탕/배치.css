@@ -25,11 +25,20 @@
 .app > [data-split="tree"] { position: relative; grid-row: 2; grid-column: 1; justify-self: end; margin-right: -5px; }
 [data-block="sheet"] > [data-split="sheet"] { position: absolute; left: -4px; top: 0; bottom: 0; }
 
-/* 이미지 밖의 화면은 이 초안에서 비어 있다. */
+/* 이미지와 생산 밖의 화면은 이 초안에서 비어 있다. */
 .page { display: none; padding: 40px; outline: none; }
 .page p { margin-top: 8px; }
-.app:not([data-page="images"]) > :is([data-block="folders"], [data-block="gallery"], [data-block="history"], [data-block="tray"], [data-split], .legend) { display: none; }
-.app:not([data-page="images"]) > .page { display: block; }
+.app:not([data-page="images"]) > :is([data-block="folders"], [data-block="gallery"], [data-block="history"], [data-block="tray"], [data-split]) { display: none; }
+.app:not([data-page="images"], [data-page="production"]) > .legend { display: none; }
+.app:not([data-page="images"], [data-page="production"]) > .page { display: block; }
+
+/* 생산 화면: 재료 | 작업 | 설정, 그 아래 진행. 대기열 줄의 자리까지 쓴다(진행이 그 일을 한다).
+   편집 시트가 나오면 설정의 자리를 시트가 차지한다. */
+.factory { display: none; grid-row: 2 / 4; grid-column: 1 / -1; grid-template-columns: var(--tree) minmax(0, 1fr) clamp(300px, 26vw, 380px); grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.app[data-page="production"] > .factory { display: grid; }
+.factory > [data-block="monitor"] { grid-column: 1 / -1; }
+body[data-sheet-open] .factory { margin-right: var(--sheet); grid-template-columns: var(--tree) minmax(0, 1fr); }
+body[data-sheet-open] .factory > [data-block="runset"] { display: none; }
 
 /* 편집 시트: 갤러리가 보이는 채로 오른쪽에서 나온다. 안내 줄은 가리지 않는다(--legend는 입력.js가 잰다). */
 [data-block="sheet"] { display: none; }
@@ -46,6 +55,11 @@ body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-
 
 /* 중간 폭에서 시트가 열리면 갤러리 자리가 모자라므로 트리를 접는다. 폴더 블록으로 들어가면 갤러리 위에 겹쳐 뜬다. */
 @media (max-width: 1200px) {
+  /* 생산 화면: 시트가 나오면 재료도 접힌다. 재료 블록으로 들어가면 표 위에 겹쳐 뜬다. */
+  body[data-sheet-open] .factory { grid-template-columns: minmax(0, 1fr); }
+  body[data-sheet-open] .factory > [data-block="mats"] { display: none; }
+  body[data-sheet-open][data-zone="mats"] .factory > [data-block="mats"] { display: flex; position: fixed; inset: var(--nav) var(--sheet) var(--legend, 40px) 0; z-index: 12; }
+  body[data-sheet-open] :is(.jobs-open[data-arg="mats"], [data-block="mats"] .float-close) { display: inline-flex; }
   body[data-sheet-open].app { grid-template-columns: minmax(0, 1fr); }
   body[data-sheet-open] > [data-block="gallery"] { grid-column: 1; }
   body[data-sheet-open] > :is([data-block="folders"], [data-split="tree"]) { display: none; }
@@ -53,6 +67,12 @@ body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-
   body[data-sheet-open] .tree-close { display: grid; }
 }
 @media (max-width: 900px) {
+  /* 생산 화면: 표와 진행만 남고, 재료와 설정은 그 블록으로 들어갈 때 표 위에 겹쳐 뜬다. */
+  .factory { grid-template-columns: minmax(0, 1fr); }
+  .factory > :is([data-block="mats"], [data-block="runset"]) { display: none; }
+  body[data-zone="mats"] .factory > [data-block="mats"], body[data-zone="runset"] .factory > [data-block="runset"] { display: flex; position: fixed; inset: var(--nav) 0 var(--legend, 40px) 0; z-index: 12; }
+  body[data-sheet-open] .factory { margin-right: 0; }
+  .jobs-open, .factory .float-close { display: inline-flex; }
   .app { --sheet: 100vw; }
   body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-block="tray"]) { margin-right: 0; }
   body[data-sheet-open][data-zone="folders"] > [data-block="folders"] { right: 0; }
