@@ -4,60 +4,47 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>초안 · 옆 시트</title>
-<link rel="stylesheet" href="공통.css">
-<style>
-  /* 이미지 목록이 살아 있는 채로 오른쪽에서 시트가 나온다. 조합 블록 위, 편집 블록 아래. */
-  :root { --sheet: clamp(480px, 46vw, 860px); }
-  /* 세로로 쌓는 칸이 숨겨져도 남는 높이는 편집 블록만 가져간다. */
-  .sheet[data-open] { position: fixed; inset: var(--nav) 0 var(--keys, 40px) auto; width: var(--sheet); display: flex; flex-direction: column; background: var(--card); border-left: 1px solid var(--input); z-index: 10; }
-  /* 갤러리는 가장 어두운 바탕, 편집 시트는 가장 밝은 바탕이라 두 영역이 톤으로 갈린다. */
-  .sheet .board-item { background: var(--card); }
-  .sheet .board-item[data-linked] { background: var(--accent); }
-  .sheet .board-item[data-current] { background: var(--primary); }
-  .sheet > * { flex: none; }
-  .sheet .board { height: clamp(190px, 30%, 320px); }
-  .sheet .editor { flex: 1 1 0; min-height: 0; }
-  .sheet [data-links] { display: none; padding: 8px 16px; background: var(--canvas); cursor: pointer; }
-  body:has(.sheet[data-open]) :is(.main, .tray) { margin-right: var(--sheet); }
-  /* 좁은 창에서는 시트가 화면 전체가 된다 */
-  @media (max-width: 900px) {
-    :root { --sheet: 100vw; }
-    body:has(.sheet[data-open]) :is(.main, .tray) { margin-right: 0; }
-  }
-  /* 낮은 창에서는 한 블록씩: 조합은 칩 한 줄로 접히고 Alt+B로 맞바꾼다 */
-  @media (max-height: 640px) {
-    .sheet [data-links] { display: flex; }
-    .sheet .board { display: none; }
-    .sheet[data-view="board"] .board { display: grid; flex: 1 1 0; height: auto; min-height: 0; }
-    .sheet[data-view="board"] :is(.editor, [data-links]) { display: none; }
-  }
-</style>
+<!-- 바탕: 토큰, 공용 부품, 화면 뼈대. 블록: 자리(data-block) 하나에 스크립트 하나, 스타일 하나. -->
+<link rel="stylesheet" href="바탕/토큰.css">
+<link rel="stylesheet" href="바탕/부품.css">
+<link rel="stylesheet" href="바탕/배치.css">
+<link rel="stylesheet" href="블록/내비.css">
+<link rel="stylesheet" href="블록/폴더.css">
+<link rel="stylesheet" href="블록/갤러리.css">
+<link rel="stylesheet" href="블록/대기열.css">
+<link rel="stylesheet" href="블록/시트.css">
+<link rel="stylesheet" href="블록/조합.css">
+<link rel="stylesheet" href="블록/편집.css">
 </head>
 <body class="app">
-<header class="nav">
-  <span class="nav-brand">NAI <span>Blue</span></span>
-  <nav data-nav></nav>
-  <div data-queue-status></div>
-</header>
-<aside class="folders" data-folders></aside>
-<main class="main"><div class="gallery-head" data-gallery-head></div><div class="gallery" data-gallery></div></main>
-<section class="page" data-page><h2 data-page-title></h2><p class="none">이 초안에서는 다루지 않는 화면</p></section>
-<div class="tray" data-tray></div>
-<footer class="app-keys" data-keys></footer>
+<header data-block="nav"></header>
+<aside data-block="folders"></aside>
+<main data-block="gallery"></main>
+<section class="page" data-page tabindex="-1"><h2 data-page-title></h2><p class="none">이 초안에서는 다루지 않는 화면</p></section>
+<div data-block="tray" tabindex="-1"></div>
+<footer class="legend" data-legend></footer>
 
-<div class="sheet" data-popup>
-  <header class="pop-head"><small>씬</small><b data-scene-name></b><div data-history></div></header>
-  <div data-links></div>
-  <section data-board></section>
-  <div class="editor"><div class="editor-grid">
-    <section data-step="prompt"><button class="line" tabindex="-1" data-go="prompt"><i>1</i><b>프롬프트</b><span data-summary="prompt"></span></button><div data-body></div></section>
-    <section data-step="uc"><button class="line" tabindex="-1" data-go="uc"><i>2</i><b>UC</b><span data-summary="uc"></span></button><div data-body></div></section>
-    <section data-step="chars"><button class="line" tabindex="-1" data-go="chars"><i>3</i><b>캐릭터</b><span data-summary="chars"></span></button><div data-body></div></section>
-    <section data-step="refs"><button class="line" tabindex="-1" data-go="refs"><i>4</i><b>레퍼런스</b><span data-summary="refs"></span></button><div data-body></div></section>
-    <section data-step="go"><button class="line" tabindex="-1" data-go="go"><i>5</i><b>생산</b><span data-summary="go"></span></button><div data-body></div></section>
-  </div></div>
+<div data-block="sheet">
+  <header class="sheet-head" data-sheet-head></header>
+  <div class="sheet-links" data-sheet-links data-do="go" data-arg="board"></div>
+  <section data-block="board" tabindex="0" aria-label="조합"></section>
+  <div data-block="editor"></div>
 </div>
-<script src="공통.js"></script>
-<script>NaiDraft.init({ mode: 'pair' })</script>
+
+<script src="바탕/부품.js"></script>
+<script src="바탕/상태.js"></script>
+<script src="바탕/흉내 어댑터.js"></script>
+<script src="바탕/예시 데이터.js"></script>
+<script src="바탕/입력.js"></script>
+<script src="바탕/고치기 창.js"></script>
+<script src="블록/내비.js"></script>
+<script src="블록/폴더.js"></script>
+<script src="블록/갤러리.js"></script>
+<script src="블록/대기열.js"></script>
+<script src="블록/시트.js"></script>
+<script src="블록/조합.js"></script>
+<script src="블록/편집.js"></script>
+<script src="바탕/시작.js"></script>
+<script>NB.start()</script>
 </body>
 </html>

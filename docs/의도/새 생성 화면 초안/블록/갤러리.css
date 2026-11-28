@@ -1,0 +1,66 @@
+/* 갤러리: 가장 어두운 바탕 위에 씬 카드. 머리줄은 스크롤해도 남는다. */
+[data-block="gallery"] { container: gallery-block / inline-size; min-width: 0; overflow: auto; background: oklch(var(--canvas)); scrollbar-gutter: stable; }
+.gallery-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: oklch(var(--canvas)); min-width: 0; }
+.gallery-head > .meta { flex: none; white-space: nowrap; }
+.gallery-head > b { flex: none; max-width: 40%; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 지금 폴더가 어디에 있는지. 좁은 창에서는 트리가 접혀 있으므로 이것이 트리를 여는 손잡이다. */
+.crumb { display: flex; flex: 0 1 auto; gap: 8px; align-items: center; min-width: 0; font-size: 12px; color: oklch(var(--muted-foreground)); }
+.crumb span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb:not(:has(span:empty))::after { content: '›'; opacity: .5; }
+/* PgUp·PgDn은 지금 블록에 따라 넘기는 것이 달라서, 그 키가 듣는 블록에 있을 때만 보인다. */
+.folder-keys { display: flex; flex: none; gap: 4px; visibility: hidden; }
+body[data-zone="gallery"] .folder-keys { visibility: visible; }
+.head-new { margin-left: auto; }
+.head-new .icon { font-size: 12px; }
+/* Alt+N은 폴더 블록에서 폴더 추가가 되므로, 거기 있는 동안에는 새 씬의 키를 가린다. */
+body[data-zone="folders"] .head-new kbd { visibility: hidden; }
+.view-toggle button { width: 32px; min-height: 24px; padding: 0; font-size: 16px; }
+
+.gallery { container-type: inline-size; display: grid; grid-template-columns: repeat(auto-fill, minmax(192px, 1fr)); gap: 16px; padding: 8px 24px 24px; outline: none; align-content: start; }
+.gallery:focus-visible { outline: none; }
+.gallery-empty { grid-column: 1 / -1; padding: 24px 0; font-size: 14px; }
+/* 하위 폴더의 씬은 폴더 이름 소제목 아래에 이어진다. */
+.group { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; margin-top: 8px; padding-top: 12px; border-top: 1px solid oklch(var(--background)); }
+.card { display: grid; gap: 8px; padding: 8px; border-radius: var(--radius-control); background: oklch(var(--card)); cursor: pointer; align-content: start; }
+.card-shot { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 5; background: oklch(var(--canvas)); border-radius: var(--radius-control); overflow: hidden; }
+.card-shot img { width: 100%; height: 100%; object-fit: cover; }
+.card-shot .icon { font-size: 32px; color: oklch(var(--muted-foreground)); opacity: .55; }
+.card-shot i { position: absolute; right: 8px; top: 8px; padding: 0 4px; border-radius: var(--radius-control); background: oklch(var(--scrim) / .78); font: 600 11px/1.5 var(--font-mono); font-style: normal; }
+.card > b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-chips { display: flex; flex-wrap: wrap; gap: 4px; font-size: 12px; }
+.card[data-current] { background: oklch(var(--accent)); }
+.gallery:focus .card[data-current] { outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
+/* 대기열에 올린 씬: 테두리와 순번. 도는 중이면 아래에 진행 막대. */
+.card[data-queued] { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
+.card[data-queued="run"] .card-shot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: oklch(var(--primary)); transform-origin: left; animation: busy 900ms linear infinite; }
+@keyframes busy { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.q-badge { position: absolute; left: 8px; top: 8px; padding: 0 8px; border-radius: var(--radius-control); background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font: 700 14px/1.5 var(--font-mono); font-style: normal; }
+
+/* 리스트 보기: 한 줄에 씬, 프리셋, 캐릭터, 파라미터. 칸마다 넘치는 글은 말줄임으로 자른다. */
+.gallery[data-view="list"] { display: flex; flex-direction: column; gap: 4px; }
+.row { display: grid; grid-template-columns: 40px minmax(0, 1.5fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.7fr) 44px; gap: 12px; align-items: center; padding: 4px 12px; }
+.row > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .card-shot { width: 40px; }
+.row .card-shot .icon { font-size: 16px; }
+.row-name { display: flex; gap: 12px; align-items: baseline; }
+.row-name b { flex: none; max-width: 60%; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.row-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: oklch(var(--muted-foreground)); }
+.row-cell { font-size: 12px; }
+.row-params, .row-count { font: 500 12px/1.35 var(--font-mono); color: oklch(var(--muted-foreground)); }
+.row-count { text-align: right; }
+.q-order { padding: 0 8px; border-radius: var(--radius-control); background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font-style: normal; font-weight: 700; }
+.list-head { font-size: 11px; font-weight: 550; color: oklch(var(--muted-foreground)); }
+@container (max-width: 720px) {
+  .row { grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 40px; grid-template-rows: auto auto; row-gap: 0; }
+  .row .card-shot, .row-count { grid-row: 1 / 3; }
+  .row-params { grid-column: 2 / 5; grid-row: 2; }
+  .row-name span, .list-head { display: none; }
+  .row-name b { max-width: 100%; }
+}
+/* 갤러리 자리가 좁으면 머리줄은 폴더 이름과 조작만 남긴다(경로는 손잡이 아이콘으로 줄고, 넘치면 다음 줄로 내려간다). */
+@container gallery-block (max-width: 560px) {
+  .gallery-head { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .gallery-head > b { max-width: 60%; }
+  .crumb span, .crumb::after, .folder-keys, .head-new kbd { display: none; }
+  .gallery { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; padding: 4px 12px 12px; }
+}

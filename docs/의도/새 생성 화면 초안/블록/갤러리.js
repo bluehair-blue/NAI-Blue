@@ -1,0 +1,141 @@
+// 갤러리: 고른 폴더의 씬을 카드(그리드)나 줄(리스트)로 보인다. 카드 하나가 씬 하나다.
+// 상위 폴더를 고르면 그 폴더의 씬이 먼저, 하위 폴더의 씬이 폴더 이름 소제목 아래에 이어서 보인다.
+;(NB => {
+    const { $, $$, esc, cut, icon } = NB
+    const MAX_LISTED = 2
+    /** At most two names, then "..." so a row never grows with the number of links. The full list stays in the title. */
+    const shortList = names => names.length ? `${names.slice(0, MAX_LISTED).join(', ')}${names.length > MAX_LISTED ? ' ...' : ''}` : '—'
+
+    NB.blocks.gallery = {
+        mount(el) {
+            const store = NB.store
+            el.innerHTML = '<div class="gallery-head"></div><div class="gallery" tabindex="0" aria-label="갤러리"></div>'
+            const head = $('.gallery-head', el)
+            const list = $('.gallery', el)
+            NB.zone({
+                name: 'gallery', title: '갤러리', letter: 'Z', home: true, el: () => list,
+                focus() {
+                    // 시트가 창을 다 덮는 좁은 창에서는 갤러리가 보이지 않으므로 시트를 닫고 간다.
+                    const sheet = $('[data-block="sheet"]')
+                    if (store.session.sheet.open && sheet && sheet.offsetWidth >= innerWidth) store.closeSheet(); else store.pruneCharacters()
+                    store.flush()
+                    list.focus()
+                },
+            })
+
+            const paramText = entry => {
+                const value = name => store.holder(entry, name)[name]
+                return `${value('steps')} · ${Number(value('guidance')).toFixed(1)} · ${esc(value('sampler'))} · ${Number(value('rescale')).toFixed(2)} · ${String(value('size')).split(' ')[0]}`
+            }
+            const drawHead = () => {
+                const db = store.db
+                const parts = db.folder.split('/')
+                const view = db.view
+                head.innerHTML = `${NB.zoneKey('gallery')}
+                    <button type="button" tabindex="-1" class="crumb" data-do="go" data-arg="folders" title="${esc(db.folder.replaceAll('/', '\\'))}">${icon('folder')}<span>${esc(parts.slice(0, -1).join(' › '))}</span></button>
+                    <b>${esc(parts.at(-1))}</b><span class="folder-keys">${NB.kbd('PgUp', 'PgDn')}</span><span class="meta">${store.sceneList().length}개</span>
+                    <button type="button" tabindex="-1" class="act dashed head-new" data-do="scene-new">${icon('plus')}새 씬<kbd>Alt+N</kbd></button>
+                    <div class="switch view-toggle">
+                        <button type="button" tabindex="-1" data-do="view" data-arg="grid" data-keep-focus ${view === 'grid' ? 'data-current' : ''} aria-pressed="${view === 'grid'}">${icon('grid', '그리드')}</button>
+                        <button type="button" tabindex="-1" data-do="view" data-arg="list" data-keep-focus ${view === 'list' ? 'data-current' : ''} aria-pressed="${view === 'list'}">${icon('list', '리스트')}</button>
+                        ${icon('swap')}<kbd>V</kbd></div>`
+            }
+            const drawList = topics => {
+                const db = store.db
+                const view = db.view
+                list.dataset.view = view
+                let group = ''
+                const rows = store.sceneList().map(({ scene: entry, group: folder }) => {
+                    const shots = store.resultsOf(entry.id)
+                    const queued = store.queuedItem(entry.id)
+                    const presets = store.presetsOf(entry).map(preset => preset.name)
+                    const characters = store.charactersOf(entry).map(character => character.name)
+                    const attrs = `data-do="scene-open" data-arg="${entry.id}" data-card="${entry.id}" ${entry.id === db.sceneId ? 'data-current' : ''} ${queued ? `data-queued="${queued.state}"` : ''}`
+                    const shot = shots.length ? `<img src="${shots[0].image}" alt="">` : icon('noimage', '이미지 없음')
+                    const heading = folder !== group ? `<h3 class="group">${icon('folder')}${esc((group = folder).replaceAll('/', ' › '))}</h3>` : ''
+                    if (view === 'list') {
+                        return `${heading}<div class="card row" ${attrs}>
+                            <div class="card-shot">${shot}</div>
+                            <div class="row-name"><b>${esc(entry.name)}</b><span>${esc(cut(entry.prompt, 80)) || '—'}</span></div>
+                            <div class="row-cell" title="${esc(presets.join(', '))}">${esc(shortList(presets))}</div>
+                            <div class="row-cell" title="${esc(characters.join(', '))}">${esc(shortList(characters))}</div>
+                            <div class="row-params" title="Steps · Guidance · Sampler · Rescale · 해상도">${paramText(entry)}</div>
+                            <div class="row-count">${queued ? `<em class="q-order">${store.queueOrders(entry.id).join('·')}</em>` : `${shots.length}장`}</div></div>`
+                    }
+                    const chips = [
+                        ...presets.map(name => `<span class="chip">${esc(name)}</span>`),
+                        ...characters.map(name => `<span class="chip who">${esc(name)}</span>`),
+                    ].join('')
+                    return `${heading}<div class="card" ${attrs}>
+                        <div class="card-shot">${queued ? `<em class="q-badge">${store.queueOrders(entry.id).join('·')}</em>` : ''}${shot}${shots.length > 1 ? `<i>${shots.length}</i>` : ''}</div>
+                        <b>${esc(entry.name)}</b><p class="card-chips">${chips || '<span class="none">조합 없음</span>'}</p></div>`
+                }).join('')
+                const columns = view === 'list' ? '<div class="row list-head"><span></span><span>씬</span><span>프리셋</span><span>캐릭터</span><span>파라미터</span><span></span></div>' : ''
+                list.innerHTML = rows ? columns + rows : '<p class="none gallery-empty">이 폴더에 씬이 없어요 · Alt+N으로 새 씬</p>'
+                if (topics.has('select') || topics.has('view')) $('[data-current]', list)?.scrollIntoView({ block: 'nearest' })
+            }
+
+            /** Up and down look for the nearest card in the next visual row, so they work across subfolder headings and in both views. */
+            const neighbour = key => {
+                const cards = $$('[data-card]', list)
+                const index = cards.findIndex(card => card.dataset.card === store.db.sceneId)
+                if (index < 0) return cards[0]
+                if (key === 'ArrowLeft' || key === 'ArrowRight') return cards[index + (key === 'ArrowRight' ? 1 : -1)]
+                const box = cards[index].getBoundingClientRect()
+                const down = key === 'ArrowDown'
+                const beyond = cards.map(card => ({ card, box: card.getBoundingClientRect() })).filter(item => down ? item.box.top > box.top + 4 : item.box.top < box.top - 4)
+                if (!beyond.length) return null
+                const edge = down ? Math.min(...beyond.map(item => item.box.top)) : Math.max(...beyond.map(item => item.box.top))
+                return beyond.filter(item => Math.abs(item.box.top - edge) < 4).sort((a, b) => Math.abs(a.box.left - box.left) - Math.abs(b.box.left - box.left))[0].card
+            }
+            const move = (key, sweep) => {
+                const next = neighbour(key.replace('Shift+', ''))?.dataset.card
+                if (!next || next === store.db.sceneId) return
+                // 파일 고르듯 Shift로 훑으면 지나간 씬이 차례로 올라간다.
+                if (sweep && !store.queuedItem(store.db.sceneId)) store.addQueue(store.db.sceneId)
+                store.selectScene(next)
+                if (sweep && !store.queuedItem(next)) store.addQueue(next)
+            }
+            const queueAll = () => {
+                const scenes = store.sceneList().map(item => item.scene)
+                const missing = scenes.filter(entry => !store.queuedItem(entry.id))
+                if (missing.length) {
+                    const added = missing.filter(entry => store.addQueue(entry.id)).length
+                    NB.toast(`보이는 씬 ${added}개를 올렸어요 · 다시 누르면 내려요`)
+                } else store.editQueue(items => {
+                    for (let index = items.length - 1; index >= 0; index--) if (items[index].state === 'wait' && scenes.some(entry => entry.id === items[index].sceneId)) items.splice(index, 1)
+                })
+            }
+            const stepFolder = direction => {
+                const paths = store.folderRows('', true).map(row => row.path)
+                const index = paths.indexOf(store.db.folder)
+                if (paths.length) store.selectFolder(paths[(Math.max(0, index) + direction + paths.length) % paths.length])
+            }
+            const newScene = () => {
+                const entry = store.newScene()
+                // 새 씬은 첫 단계부터 쓴다. 다른 씬을 열 때는 보던 단계가 이어진다.
+                store.setStep('prompt')
+                NB.go('editor')
+                NB.toast(`새 씬 · ${entry.name} · 갤러리에서 F2로 이름 바꾸기`)
+            }
+
+            NB.on('scene-open', id => { store.selectScene(id); NB.go('editor') })
+            NB.on('scene-new', newScene)
+            NB.on('view', view => store.setView(view))
+            NB.bind('gallery', [
+                { on: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], caps: ['← → ↑ ↓'], label: '고르기', run: (event, key) => move(key, false) },
+                { on: 'Enter', label: '열기', run: () => NB.go('editor') },
+                { on: 'Space', label: '대기열에 올리기·내리기', run: () => { store.toggleQueue(store.db.sceneId) } },
+                { on: ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp', 'Shift+ArrowDown'], caps: ['Shift+방향키'], label: '이어서 올리기', run: (event, key) => move(key, true) },
+                { on: 'Ctrl+A', label: '보이는 씬 전부', run: queueAll },
+                { on: 'F2', label: '이름', run: () => NB.editItem('scene', store.scene()) },
+                { on: 'Escape', caps: ['Esc'], label: '시트 닫기', when: () => store.session.sheet.open, run: () => store.closeSheet() },
+                { on: ['PageUp', 'PageDown'], run: (event, key) => stepFolder(key === 'PageDown' ? 1 : -1) },
+                { on: 'V', run: () => store.setView(store.db.view === 'grid' ? 'list' : 'grid') },
+            ])
+            NB.bind(['gallery', 'board', 'editor', 'tray'], [{ on: 'Alt+N', run: newScene }])
+            store.watch(['data', 'select', 'view'], drawHead)
+            store.watch(['data', 'select', 'view', 'queue', 'results'], drawList)
+        },
+    }
+})(window.NB)

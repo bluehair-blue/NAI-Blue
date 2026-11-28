@@ -1,0 +1,20 @@
+/* 위쪽 내비: 다른 기능으로 가는 줄, 오른쪽 끝에 대기열 상태 */
+[data-block="nav"] { display: flex; align-items: center; gap: 12px; padding: 0 12px; background: oklch(var(--card)); min-width: 0; }
+.nav-brand { font-weight: 650; white-space: nowrap; }
+.nav-brand span { color: oklch(var(--primary)); }
+.nav-pages { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; }
+.nav-pages button { display: flex; gap: 8px; align-items: center; height: 36px; padding: 0 12px; border-radius: var(--radius-control); color: oklch(var(--muted-foreground)); white-space: nowrap; }
+.nav-pages button kbd { font-size: 11px; background: none; padding: 0; opacity: .7; }
+.nav-pages button[data-current] { background: oklch(var(--accent)); color: oklch(var(--foreground)); font-weight: 600; }
+.nav-pages button .icon { font-size: 18px; }
+/* 아이콘뿐인 항목은 글자 탭과 섞이지 않게 내비 오른쪽 끝으로 뗀다. */
+.nav-pages .nav-util { margin-left: auto; }
+.nav-queue { display: flex; flex: none; gap: 8px; align-items: center; padding: 4px 8px; border-radius: var(--radius-control); font-size: 14px; color: oklch(var(--muted-foreground)); white-space: nowrap; }
+.nav-queue[data-on] { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
+.nav-queue b { font-weight: 650; }
+.nav-queue .icon { font-size: 14px; }
+.q-act { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: var(--radius-control); background: oklch(var(--primary-foreground) / .16); }
+.q-act kbd { padding: 0; background: none; color: oklch(var(--primary-foreground)); }
+@media (max-width: 900px) {
+  .nav-pages button kbd, .nav-brand { display: none; }
+}

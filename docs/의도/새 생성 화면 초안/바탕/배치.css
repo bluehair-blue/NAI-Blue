@@ -1,0 +1,50 @@
+/* 화면의 뼈대: 블록이 놓이는 자리와 창 크기에 따른 바뀜. 블록 안의 모양은 블록/ 의 각 파일이 맡는다.
+   넓은 창: 내비 / 폴더 | 갤러리 (+ 오른쪽 시트) / 대기열 / 안내. 좁은 창(720px 이하): 폴더는 겹쳐 뜨고, 시트는 화면 전체가 된다. */
+.app { --nav: 48px; --tree: 248px; --sheet: clamp(480px, 46vw, 860px); display: grid; grid-template-columns: var(--tree) minmax(0, 1fr); grid-template-rows: var(--nav) minmax(0, 1fr) auto auto; }
+.app > :is([data-block="nav"], [data-block="tray"], .legend, .page) { grid-column: 1 / -1; }
+.app > [data-block="folders"] { grid-row: 2; }
+.app > [data-block="gallery"] { grid-row: 2; grid-column: 2; }
+
+/* 이미지 밖의 화면은 이 초안에서 비어 있다. */
+.page { display: none; padding: 40px; outline: none; }
+.page p { margin-top: 8px; }
+.app:not([data-page="images"]) > :is([data-block="folders"], [data-block="gallery"], [data-block="tray"], .legend) { display: none; }
+.app:not([data-page="images"]) > .page { display: block; }
+
+/* 편집 시트: 갤러리가 보이는 채로 오른쪽에서 나온다. 안내 줄은 가리지 않는다(--legend는 입력.js가 잰다). */
+[data-block="sheet"] { display: none; }
+[data-block="sheet"][data-open] { position: fixed; inset: var(--nav) 0 var(--legend, 40px) auto; width: var(--sheet); display: flex; flex-direction: column; z-index: 10; }
+body[data-sheet-open] :is([data-block="gallery"], [data-block="tray"]) { margin-right: var(--sheet); }
+
+/* 안내 줄: 창 맨 아래 한 줄. 지금 블록의 이름과 그 블록에서만 쓰는 키. */
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 8px 16px; background: oklch(var(--background)); border-top: 1px solid oklch(var(--card)); font-size: 12px; line-height: 1.35; color: oklch(var(--muted-foreground)); }
+.legend b { min-width: 44px; font-weight: 650; color: oklch(var(--foreground)); }
+.legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.legend span kbd:last-of-type { margin-right: 4px; }
+
+/* 중간 폭에서 시트가 열리면 갤러리 자리가 모자라므로 트리를 접는다. 폴더 블록으로 들어가면 갤러리 위에 겹쳐 뜬다. */
+@media (max-width: 1200px) {
+  body[data-sheet-open].app { grid-template-columns: minmax(0, 1fr); }
+  body[data-sheet-open] > [data-block="gallery"] { grid-column: 1; }
+  body[data-sheet-open] > [data-block="folders"] { display: none; }
+  body[data-sheet-open][data-zone="folders"] > [data-block="folders"] { display: flex; position: fixed; inset: var(--nav) var(--sheet) var(--legend, 40px) 0; z-index: 12; }
+}
+@media (max-width: 900px) {
+  .app { --sheet: 100vw; }
+  body[data-sheet-open] :is([data-block="gallery"], [data-block="tray"]) { margin-right: 0; }
+  body[data-sheet-open][data-zone="folders"] > [data-block="folders"] { right: 0; }
+}
+@media (max-width: 720px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .app > [data-block="gallery"] { grid-column: 1; }
+  /* 폴더 트리는 접혀 있다가 폴더 블록으로 들어가면(Alt+A, 또는 갤러리 머리줄의 경로) 갤러리 위에 겹쳐 뜬다. */
+  .app > [data-block="folders"] { display: none; }
+  body[data-zone="folders"] > [data-block="folders"] { display: flex; position: fixed; inset: var(--nav) 0 var(--legend, 40px) 0; z-index: 12; }
+}
+/* 낮은 창에서는 시트가 한 블록씩 보인다: 조합은 칩 한 줄로 접히고 Alt+X로 맞바꾼다. */
+@media (max-height: 640px) {
+  [data-block="sheet"] [data-sheet-links] { display: flex; }
+  [data-block="sheet"] [data-block="board"] { display: none; }
+  [data-block="sheet"][data-view="board"] [data-block="board"] { display: grid; flex: 1 1 0; height: auto; min-height: 0; }
+  [data-block="sheet"][data-view="board"] :is([data-block="editor"], [data-sheet-links]) { display: none; }
+}

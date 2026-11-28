@@ -1,0 +1,73 @@
+// 모든 블록이 함께 쓰는 작은 부품: DOM 찾기, 글자 다듬기, 아이콘, 알림, 겹쳐 뜨는 창.
+// 앱에서는 src/components/ui의 부품과 lucide 아이콘이 이 자리를 맡는다.
+window.NB = { blocks: {} }
+;(NB => {
+    NB.$ = (selector, root = document) => root.querySelector(selector)
+    NB.$$ = (selector, root = document) => [...root.querySelectorAll(selector)]
+    NB.clone = value => JSON.parse(JSON.stringify(value))
+    NB.clamp = (value, min, max) => Math.max(min, Math.min(max, value))
+    NB.uid = prefix => `${prefix}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`
+    NB.esc = text => String(text).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
+    NB.cut = (text, length = 56) => {
+        const flat = String(text).trim().replace(/\s+/g, ' ')
+        return flat.length > length ? `${flat.slice(0, length)}…` : flat
+    }
+
+    // 글자 없이도 뜻이 통하는 것만 아이콘으로 둔다. 앱의 고유 낱말(씬, 프리셋, 대기열)은 글자로 남긴다.
+    const ICONS = {
+        grid: '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
+        list: '<path d="M6 4h7.5M6 8h7.5M6 12h7.5M2.6 4h.4M2.6 8h.4M2.6 12h.4"/>',
+        folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
+        drive: '<rect x="2" y="4" width="12" height="8" rx="1.5"/><path d="M4.5 9.5h.4M7 9.5h4.5"/>',
+        chevron: '<path d="M6 3.5 10.5 8 6 12.5"/>',
+        search: '<circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/>',
+        gear: '<circle cx="8" cy="8" r="4.2"/><circle cx="8" cy="8" r="1.5"/><path stroke-width="2.2" stroke-linecap="butt" d="M8 1.6v2.2M8 12.2v2.2M1.6 8h2.2M12.2 8h2.2M3.47 3.47l1.56 1.56M10.97 10.97l1.56 1.56M12.53 3.47l-1.56 1.56M5.03 10.97l-1.56 1.56"/>',
+        play: '<path fill="currentColor" stroke="none" d="M4.5 2.8v10.4L13 8z"/>',
+        stop: '<rect fill="currentColor" stroke="none" x="3.5" y="3.5" width="9" height="9" rx="1.2"/>',
+        noimage: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.6" cy="6.5" r="1"/><path d="M2.5 11.5l3.2-3 2.3 2 2.2-2.3 3.3 3.3"/>',
+        portrait: '<rect x="4.5" y="2" width="7" height="12" rx="1"/>',
+        landscape: '<rect x="2" y="4.5" width="12" height="7" rx="1"/>',
+        square: '<rect x="3" y="3" width="10" height="10" rx="1"/>',
+        plus: '<path d="M8 3v10M3 8h10"/>',
+        swap: '<path d="M3 5.5h10l-2.5-2.5M13 10.5H3l2.5 2.5"/>',
+    }
+    /** `label` makes the icon speak for itself to screen readers and on hover; without it the icon is decoration. */
+    NB.icon = (name, label) => `<svg class="icon" viewBox="0 0 16 16" ${label ? `role="img" aria-label="${NB.esc(label)}"` : 'aria-hidden="true"'}>${label ? `<title>${NB.esc(label)}</title>` : ''}${ICONS[name]}</svg>`
+    NB.kbd = (...keys) => keys.map(key => `<kbd>${key}</kbd>`).join('')
+
+    NB.toast = message => {
+        const el = NB.$('#toast') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast' }))
+        el.textContent = message
+        el.dataset.show = ''
+        clearTimeout(NB.toast.timer)
+        NB.toast.timer = setTimeout(() => delete el.dataset.show, 2200)
+    }
+
+    // 겹쳐 뜨는 창은 하나만 뜬다. 떠 있는 동안 블록의 키는 듣지 않는다(키.js가 NB.overlayOpen을 본다).
+    let overlay = null
+    NB.overlayOpen = () => Boolean(overlay)
+    NB.closeOverlay = () => {
+        if (!overlay) return
+        overlay.el.remove()
+        const back = overlay.back
+        overlay = null
+        back?.focus()
+    }
+    /** `onKey(event)` receives every key pressed inside the overlay except Escape, which always closes it. */
+    NB.openOverlay = (html, onKey) => {
+        NB.closeOverlay()
+        const el = document.createElement('div')
+        el.className = 'overlay'
+        el.innerHTML = html
+        el.addEventListener('mousedown', event => { if (event.target === el) NB.closeOverlay() })
+        el.addEventListener('keydown', event => {
+            event.stopPropagation()
+            if (event.isComposing || event.keyCode === 229) return
+            if (event.key === 'Escape') { NB.closeOverlay(); return }
+            onKey?.(event)
+        })
+        overlay = { el, back: document.activeElement }
+        document.body.append(el)
+        return el
+    }
+})(window.NB)

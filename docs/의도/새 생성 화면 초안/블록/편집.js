@@ -1,0 +1,323 @@
+// 편집 블록: NAI로 이미지를 뽑는 순서 그대로 1 프롬프트(+세팅) → 2 UC → 3 캐릭터 → 4 레퍼런스 → 5 생산.
+// 한 번에 한 단계가 펼쳐지고, Enter로 다음 단계로 간다. 칸의 값은 data-field 이름으로 상태.js의 read·write와 이어진다.
+;(NB => {
+    const { $, $$, esc, cut, icon } = NB
+    const STEPS = [['prompt', '프롬프트'], ['uc', 'UC'], ['chars', '캐릭터'], ['refs', '레퍼런스'], ['go', '생산']]
+    const SIZE_ICONS = { 세로: 'portrait', 가로: 'landscape', 정사각: 'square' }
+    const pin = part => `<button type="button" tabindex="-1" class="switch" data-pin="${part}" data-do="pin" data-arg="${part}" data-keep-focus></button>`
+    const number = (label, name, min, max, inc, mode = 'decimal') =>
+        `<div class="field"><span>${label}</span><input data-field="${name}" data-num data-min="${min}" data-max="${max}" data-inc="${inc}" inputmode="${mode}"></div>`
+    const BODIES = {
+        prompt: `
+            <div class="field"><span>글로벌 베이스 <em class="scope">모든 씬</em></span><textarea data-field="base" rows="2" spellcheck="false"></textarea></div>
+            <div class="field"><span>프리셋 <em class="scope">이 씬에 연결</em></span><div class="linked" data-linked data-do="go" data-arg="board"></div></div>
+            <div class="field"><span>씬 프롬프트<button type="button" tabindex="-1" class="act" data-do="preset-save" data-keep-focus>프리셋으로 저장<kbd>Ctrl+S</kbd></button></span><textarea data-field="scene" data-primary rows="3" placeholder="이 씬에만 붙는 프롬프트" spellcheck="false"></textarea></div>
+            <div class="part-head"><span>세팅</span>${pin('settings')}</div>
+            <div class="settings">
+                ${number('Steps', 'steps', 1, 50, 1)}${number('Guidance', 'guidance', 0, 10, 0.1)}
+                <div class="field"><span>Sampler</span><button type="button" data-field="sampler" data-cycle="samplers" data-do="field-cycle"></button></div>
+                ${number('Rescale', 'rescale', 0, 1, 0.02)}
+            </div>
+            <div class="field"><span>최종 프롬프트</span><p class="final" data-final="prompt"></p></div>`,
+        uc: `
+            <div class="field"><span>글로벌 UC <em class="scope">모든 씬</em></span><textarea data-field="uc" data-primary rows="3" spellcheck="false"></textarea></div>
+            <div class="field"><span>최종 UC</span><p class="final" data-final="uc"></p></div>`,
+        chars: '<div class="chars" data-characters></div>',
+        refs: `<div class="part-head"><span>레퍼런스</span>${pin('refs')}</div>` + [['precise', 'Precise Reference'], ['vibe', 'Vibe'], ['i2i', 'i2i']].map(([key, name]) =>
+            `<div class="ref"><button type="button" data-field="${key}" data-toggle data-do="field-toggle">${name}</button>${number('강도', `${key}Strength`, 0, 1, 0.05)}</div>`).join(''),
+        go: `
+            <div class="part-head"><span>해상도</span>${pin('size')}</div>
+            <div class="settings go">
+                <div class="field"><span>해상도</span><button type="button" data-field="size" data-cycle="sizes" data-do="field-cycle"></button></div>
+                ${number('장수', 'count', 1, 50, 1, 'numeric')}
+                <div class="field"><span>Seed</span><input data-field="seed" placeholder="무작위" inputmode="numeric" spellcheck="false"></div>
+            </div>
+            <button type="button" class="primary" data-generate data-do="generate">이 씬 생산 <kbd>Enter</kbd></button>`,
+    }
+
+    NB.blocks.editor = {
+        mount(el) {
+            const store = NB.store
+            const sheet = el.closest('[data-block="sheet"]') ?? el
+            NB.zone({
+                name: 'editor', title: '편집', letter: 'C', el: () => sheet,
+                focus() {
+                    store.openSheet('editor')
+                    store.flush()
+                    enterStep(currentStep())
+                },
+            })
+            el.innerHTML = `<div class="zone-head">${NB.zoneKey('editor')}<b>편집</b></div><div class="editor-grid">${STEPS.map(([key, title], index) =>
+                `<section data-step="${key}"><button type="button" class="line" tabindex="-1" data-do="step" data-arg="${key}"><i>${index + 1}</i><b>${title}</b><span data-summary="${key}"></span></button><div data-body>${BODIES[key]}</div></section>`).join('')}</div>`
+            const box = $('[data-characters]', el)
+            let charSignature = ''
+
+            // ---- 칸 ---------------------------------------------------------
+            const decimals = field => (field.dataset.inc.split('.')[1] ?? '').length
+            const focused = () => { const active = document.activeElement; return el.contains(active) && active.matches('[data-field], [data-generate]') ? active : null }
+            const grow = field => {
+                if (field.tagName !== 'TEXTAREA' || field.offsetParent === null) return
+                field.style.height = 'auto'
+                field.style.height = `${field.scrollHeight + 2}px`
+            }
+            const sizeLabel = value => {
+                const [dims, shape] = String(value).split(' ')
+                return `${SIZE_ICONS[shape] ? icon(SIZE_ICONS[shape], shape) : ''}${esc(dims)}`
+            }
+            const paint = field => {
+                const value = store.read(field.dataset.field)
+                if (field.hasAttribute('data-toggle')) field.setAttribute('aria-pressed', String(Boolean(value)))
+                else if (field.dataset.cycle === 'sizes') field.innerHTML = sizeLabel(value)
+                else if (field.hasAttribute('data-cycle')) field.textContent = value
+                else if (field.hasAttribute('data-num')) field.value = Number(value).toFixed(decimals(field))
+                else { field.value = value; grow(field) }
+            }
+            const adjust = (field, direction, big) => {
+                if (field.hasAttribute('data-num')) {
+                    const step = Number(field.dataset.inc) * (big ? 5 : 1)
+                    const value = NB.clamp((Number(store.read(field.dataset.field)) || 0) + direction * step, Number(field.dataset.min), Number(field.dataset.max))
+                    store.write(field.dataset.field, Number(value.toFixed(decimals(field))))
+                } else {
+                    const list = store.LISTS[field.dataset.cycle]
+                    store.write(field.dataset.field, list[(list.indexOf(store.read(field.dataset.field)) - direction + list.length) % list.length])
+                }
+                paint(field)
+                if (field.tagName === 'INPUT') field.select()
+            }
+
+            // ---- 캐릭터 줄: 마지막 빈 줄에 쓰기 시작하면 캐릭터가 생긴다 -------
+            const characterCount = () => store.charactersOf(store.scene()).length
+            const signature = () => `${store.db.sceneId}:${store.scene().characterIds.join(',')}`
+            const labelRow = row => {
+                const index = +row.dataset.index
+                const character = store.charactersOf(store.scene())[index]
+                $('.char-name', row).textContent = character?.name ?? '새 캐릭터'
+                row.classList.toggle('ghost', index >= characterCount())
+            }
+            const charRow = index => {
+                const row = document.createElement('div')
+                row.className = 'char'
+                row.dataset.index = index
+                row.innerHTML = `<span class="char-name"></span>
+                    <textarea data-field="char.${index}.prompt" data-part="prompt" rows="1" placeholder="캐릭터 프롬프트" spellcheck="false"></textarea>
+                    <textarea data-field="char.${index}.uc" data-part="uc" rows="1" placeholder="캐릭터 UC" spellcheck="false"></textarea>`
+                labelRow(row)
+                $$('textarea', row).forEach(paint)
+                return row
+            }
+            const buildCharacters = () => {
+                box.replaceChildren()
+                for (let index = 0; index <= characterCount(); index++) box.append(charRow(index))
+                $$('textarea', box).forEach(grow)
+                charSignature = signature()
+            }
+
+            // ---- 단계 -------------------------------------------------------
+            const stepEl = key => $(`[data-step="${key}"]`, el)
+            const currentStep = () => stepEl(store.session.step)
+            const stepOf = field => field.closest('[data-step]')
+            const stepFields = step => $$('[data-field], [data-generate]', step).filter(field => !field.closest('.ghost [data-part="uc"]') && field.offsetParent !== null)
+            /** Shows a step at once (not on the next redraw), because its fields must be visible before they can take focus. */
+            const showStep = step => { store.setStep(step.dataset.step); store.flush() }
+            const focusField = field => {
+                showStep(stepOf(field))
+                field.focus()
+                if (field.tagName === 'TEXTAREA' || (field.tagName === 'INPUT' && !field.hasAttribute('data-num'))) field.setSelectionRange(field.value.length, field.value.length)
+                field.scrollIntoView({ block: 'nearest' })
+            }
+            const enterStep = (step, edge = 'first') => {
+                showStep(step)
+                const fields = stepFields(step)
+                if (!fields.length) return false
+                focusField(edge === 'first' ? fields.find(field => field.hasAttribute('data-primary')) ?? fields[0] : fields.at(-1))
+                return true
+            }
+            const moveStep = (from, direction, edge = 'first') => {
+                const all = $$('[data-step]', el)
+                for (let index = all.indexOf(from) + direction; index >= 0 && index < all.length; index += direction) if (enterStep(all[index], edge)) return true
+                return false
+            }
+            const generate = () => { if (store.addQueue(store.db.sceneId)) store.startQueue() }
+            const forward = from => { if (!moveStep(from, 1)) generate() }
+
+            // ---- 늘 보이는 표시: 단계 요약, 이은 프리셋, 최종 프롬프트 --------
+            const summaries = () => {
+                const entry = store.scene()
+                const value = name => store.holder(entry, name)[name]
+                const refs = [['precise', 'Precise'], ['vibe', 'Vibe'], ['i2i', 'i2i']]
+                    .filter(([key]) => value(key)).map(([key, name]) => `${name} ${Number(value(`${key}Strength`)).toFixed(2)}`)
+                return {
+                    prompt: cut([...store.presetsOf(entry).map(preset => `[${preset.name}]`), entry.prompt].join(' ')),
+                    uc: cut(store.db.uc),
+                    chars: store.charactersOf(entry).map(character => character.name).join(', '),
+                    refs: refs.join(' · '),
+                    go: `${String(value('size')).split(' ')[0]} · ${store.db.count}장 · ${String(store.db.seed).trim() || '무작위'}`,
+                }
+            }
+            const segment = (kind, title, text, name) => `<span class="seg ${kind}" title="${esc(title)}">${name ? `<b>${esc(name)}</b>` : ''}${esc(text.trim())}</span>`
+            const drawSummary = () => {
+                const db = store.db
+                const entry = store.scene()
+                const linked = store.presetsOf(entry)
+                const text = summaries()
+                for (const span of $$('[data-summary]', el)) {
+                    span.textContent = text[span.dataset.summary] || '—'
+                    span.toggleAttribute('data-empty', !text[span.dataset.summary])
+                }
+                for (const button of $$('[data-pin]', el)) {
+                    const on = db.pins.includes(button.dataset.pin)
+                    button.innerHTML = `<i ${on ? 'data-current' : ''}>공통</i><i ${on ? '' : 'data-current'}>이 씬만</i>${icon('swap')}<kbd>Alt+L</kbd>`
+                }
+                $('[data-linked]', el).innerHTML = linked.length ? linked.map(preset => `<span class="chip">${esc(preset.folder)}/${esc(preset.name)}</span>`).join('') : '<span class="none">연결한 프리셋 없음</span>'
+                $('[data-final="prompt"]', el).innerHTML = [
+                    db.base.trim() && segment('base', '글로벌 베이스', db.base),
+                    ...linked.filter(preset => preset.prompt.trim()).map(preset => segment('preset', `프리셋 ${preset.name}`, preset.prompt, preset.name)),
+                    entry.prompt.trim() && segment('scene', '씬 프롬프트', entry.prompt),
+                ].filter(Boolean).join('') || '<span class="none">비어 있음</span>'
+                $('[data-final="uc"]', el).innerHTML = [
+                    db.uc.trim() && segment('base', '글로벌 UC', db.uc),
+                    ...linked.filter(preset => preset.uc.trim()).map(preset => segment('preset', `프리셋 ${preset.name}`, preset.uc, preset.name)),
+                ].filter(Boolean).join('') || '<span class="none">비어 있음</span>'
+            }
+            const draw = topics => {
+                if (!store.session.sheet.open) return
+                const step = store.session.step
+                for (const section of $$('[data-step]', el)) section.toggleAttribute('data-current', section.dataset.step === step)
+                if (signature() !== charSignature) buildCharacters()
+                // 쓰고 있는 칸은 건드리지 않는다(커서가 튄다). 그 칸의 값은 쓰는 쪽이 이미 알고 있다.
+                for (const field of $$('[data-field]', el)) if (field !== document.activeElement) paint(field)
+                if (topics.has('step') || topics.has('sheet')) $$('textarea', currentStep()).forEach(grow)
+                drawSummary()
+            }
+
+            // ---- 칸에서의 키 -------------------------------------------------
+            const onEnter = () => {
+                const field = focused()
+                if (!field) return enterStep(currentStep())
+                const step = stepOf(field)
+                if (field.hasAttribute('data-generate')) return generate()
+                if (field.dataset.field === 'base') return focusField($('[data-field="scene"]', step))
+                const part = field.dataset.part
+                if (!part) return forward(step)
+                const row = field.closest('.char')
+                // 빈 캐릭터 줄에서 Enter는 "캐릭터는 여기까지"다.
+                if (part === 'prompt' && !field.value.trim()) return forward(step)
+                if (part === 'prompt') return focusField($('[data-part="uc"]', row))
+                const nextRow = row.nextElementSibling
+                return nextRow ? focusField($('textarea', nextRow)) : forward(step)
+            }
+            const onTab = back => {
+                const field = focused()
+                if (!field) return false
+                const fields = stepFields(stepOf(field))
+                if (field !== (back ? fields[0] : fields.at(-1))) return false
+                // 첫 단계의 첫 칸에서 뒤로 가면 조합 블록이다(시트 안은 위에서 아래로 한 줄기).
+                if (!moveStep(stepOf(field), back ? -1 : 1, back ? 'last' : 'first') && back) NB.go('board')
+            }
+            const onArrow = (event, key) => {
+                const field = focused()
+                const direction = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[key.replace('Shift+', '')]
+                if (field?.matches('[data-num], [data-cycle]')) return adjust(field, direction, event.shiftKey)
+                if (field?.matches('[data-toggle]') && !event.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
+                    const toggles = $$('[data-toggle]', stepOf(field))
+                    toggles[NB.clamp(toggles.indexOf(field) - direction, 0, toggles.length - 1)].focus()
+                    return
+                }
+                return false
+            }
+            const onBackspace = () => {
+                const field = focused()
+                if (field?.dataset.part !== 'prompt' || field.value !== '') return false
+                const index = +field.closest('.char').dataset.index
+                const character = store.charactersOf(store.scene())[index]
+                if (!character && index === 0) return
+                if (character) { store.removeCharacter(character.id); buildCharacters() }
+                const fields = $$('textarea', box.children[Math.max(0, index - 1)]).filter(other => !other.closest('.ghost') || other.dataset.part === 'prompt')
+                focusField(fields.at(-1))
+            }
+            const savePreset = () => {
+                const entry = store.scene()
+                const text = entry.prompt.trim()
+                if (!text) { NB.toast('씬 프롬프트 칸이 비어 있어요'); return }
+                const preset = { id: NB.uid('p'), folder: store.db.presets.at(-1)?.folder ?? '미분류', name: '', prompt: text, uc: '' }
+                NB.editItem('preset', preset, saved => {
+                    store.addPreset(saved)
+                    entry.presetIds.push(saved.id)
+                    // 같은 글이 두 번 붙지 않게 씬 프롬프트는 비운다.
+                    entry.prompt = ''
+                    const field = $('[data-field="scene"]', el)
+                    field.value = ''
+                    grow(field)
+                    NB.toast(`프리셋 저장 · ${saved.folder}/${saved.name} · 이 씬에 연결`)
+                })
+            }
+            const togglePin = () => {
+                const part = store.partOf(focused()?.dataset.field)
+                if (part) store.togglePart(part); else NB.toast('세팅, 레퍼런스, 해상도 칸에서 누르세요')
+            }
+            const goStep = index => {
+                const step = $$('[data-step]', el)[index]
+                if (!step) return
+                store.openSheet('editor')
+                store.flush()
+                if (!enterStep(step)) showStep(step)
+            }
+
+            el.addEventListener('input', event => {
+                const field = event.target
+                if (!field.matches('[data-field]')) return
+                const row = field.closest('.char')
+                if (row && +row.dataset.index === characterCount()) {
+                    if (field.dataset.part !== 'prompt' || !field.value.trim()) return
+                    store.addCharacter(field.value)
+                    // 쓰고 있는 줄을 다시 만들지 않고 이름만 붙인 뒤, 그 아래에 다음 빈 줄을 단다.
+                    labelRow(row)
+                    box.append(charRow(+row.dataset.index + 1))
+                    charSignature = signature()
+                } else if (field.hasAttribute('data-num')) {
+                    let value = Number(field.value)
+                    if (field.value.trim() === '' || !Number.isFinite(value)) return
+                    // 65 → 0.65, 55 → 5.5: 범위를 넘는 정수는 소수로 읽어 누르는 횟수를 줄인다.
+                    if (!field.value.includes('.')) while (value > Number(field.dataset.max)) value /= 10
+                    store.write(field.dataset.field, value)
+                } else store.write(field.dataset.field, field.value)
+                grow(field)
+            })
+            el.addEventListener('focusout', event => {
+                const field = event.target
+                if (!field.matches('[data-num]')) return
+                store.write(field.dataset.field, NB.clamp(Number(store.read(field.dataset.field)) || 0, Number(field.dataset.min), Number(field.dataset.max)))
+                paint(field)
+            })
+            el.addEventListener('focusin', event => {
+                const field = event.target
+                if (!field.matches('[data-field], [data-generate]')) return
+                store.setStep(stepOf(field).dataset.step)
+                if (field.matches('[data-num]')) field.select()
+            })
+
+            NB.on('step', key => { if (!enterStep(stepEl(key))) showStep(stepEl(key)) })
+            NB.on('pin', part => store.togglePart(part))
+            NB.on('preset-save', savePreset)
+            NB.on('generate', generate)
+            NB.on('field-toggle', (arg, field) => { store.write(field.dataset.field, !store.read(field.dataset.field)); paint(field) })
+            NB.on('field-cycle', (arg, field) => adjust(field, -1, false))
+            NB.bind('editor', [
+                { on: 'Tab', caps: ['Tab', 'Shift+Tab'], label: '다음·이전 칸', run: () => onTab(false) },
+                { on: 'Shift+Tab', run: () => onTab(true) },
+                { on: 'Enter', label: '다음 단계', run: onEnter },
+                { on: /^Alt\+[1-9]$/, caps: ['Alt+숫자'], label: '단계로 바로', run: (event, key) => goStep(+key.slice(-1) - 1) },
+                { on: ['Alt+ArrowDown', 'Alt+ArrowUp'], run: (event, key) => { if (!moveStep(currentStep(), key.endsWith('Down') ? 1 : -1) && key.endsWith('Up')) NB.go('board') } },
+                { on: /^(Shift\+)?Arrow(Up|Down|Left|Right)$/, run: onArrow },
+                { on: 'Backspace', run: onBackspace },
+                { on: 'Ctrl+Enter', run: generate },
+                { on: 'Ctrl+S', run: savePreset },
+                { on: 'Alt+L', run: togglePin },
+                { on: 'Escape', caps: ['Esc'], label: '닫기', run: () => NB.closeSheet() },
+            ])
+            // 조합에 있을 때도 단계 번호로 바로 내려간다.
+            NB.bind('board', [{ on: /^Alt\+[1-9]$/, run: (event, key) => goStep(+key.slice(-1) - 1) }])
+            store.watch(['data', 'select', 'step', 'sheet'], draw)
+        },
+    }
+})(window.NB)

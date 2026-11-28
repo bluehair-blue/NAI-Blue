@@ -1,0 +1,44 @@
+// 앱 바깥과 닿는 자리를 흉내 낸다: 저장, 이미지 생성, 폴더 고르기. 화면을 실제 앱에 연결할 때 바꿔 끼우는 곳은 이 파일뿐이다.
+// 저장은 브라우저 저장소에, 생성은 0.9초 뒤 그림 한 장을 지어내는 것으로 대신한다. NovelAI를 부르지 않는다.
+;(NB => {
+    const STORE_KEY = 'nai-blue-draft-v5'
+    const hash = text => [...text].reduce((value, char) => (Math.imul(value, 31) + char.charCodeAt(0)) | 0, 7)
+    const random = seed => () => {
+        seed = (seed + 0x6D2B79F5) | 0
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    const fakeImage = (seed, snapshot) => {
+        const [width, height] = snapshot.size.match(/\d+/g).map(Number)
+        const next = random(seed ^ hash(snapshot.prompt))
+        const hue = Math.round(190 + next() * 150)
+        const blobs = Array.from({ length: 7 }, () =>
+            `<circle cx="${Math.round(next() * width)}" cy="${Math.round(next() * height)}" r="${Math.round(120 + next() * 320)}" fill="hsl(${Math.round(hue + next() * 70 - 35)} ${Math.round(35 + next() * 35)}% ${Math.round(28 + next() * 40)}%)" opacity="${(0.35 + next() * 0.4).toFixed(2)}"/>`).join('')
+        const figures = snapshot.characters.length
+        const people = Array.from({ length: figures }, (_, index) => {
+            const x = Math.round(width * (index + 1) / (figures + 1))
+            return `<g fill="hsl(${hue + 150 + index * 40} 30% 82%)" opacity=".82"><circle cx="${x}" cy="${Math.round(height * 0.38)}" r="${Math.round(width * 0.09)}"/><path d="M${x - width * 0.16} ${height} Q${x} ${height * 0.42} ${x + width * 0.16} ${height}Z"/></g>`
+        }).join('')
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="100%" height="100%" fill="hsl(${hue} 32% 16%)"/>${blobs}${people}<text x="24" y="${height - 28}" font-family="monospace" font-size="30" fill="#fff" opacity=".6">seed ${seed}</text></svg>`
+        return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+    }
+    /** A result is the snapshot it was made from plus its seed; the picture is drawn only when something shows it. */
+    const sample = (snapshot, seed, label = '') => ({ id: NB.uid('run'), seed, state: snapshot, label, get image() { return (this.cached ??= fakeImage(seed, snapshot)) } })
+
+    NB.backend = {
+        load() { try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') } catch { return null } },
+        save(db) { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)) } catch { /* 저장소를 못 쓰면 이번 실행 동안만 유지한다 */ } },
+        sample,
+        /** `seed` null means random. `done` resolves with a result; `cancel` rejects it so a stopped job leaves nothing behind. */
+        generate(snapshot, seed) {
+            let timer = 0
+            let reject = null
+            const done = new Promise((resolve, fail) => {
+                reject = fail
+                timer = setTimeout(() => resolve(sample(snapshot, seed ?? Math.floor(Math.random() * 4294967295))), 900)
+            })
+            return { done, cancel() { clearTimeout(timer); reject(new Error('cancelled')) } }
+        },
+    }
+})(window.NB)

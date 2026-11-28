@@ -1,0 +1,50 @@
+/* 편집 블록: 자기 폭이 좁으면 아코디언(단계 줄 아래에 그 단계가 펼쳐진다), 넓으면 단계 목록 + 큰 편집 */
+[data-block="editor"] { container-type: inline-size; min-width: 0; padding: 0 20px 20px; overflow: auto; scrollbar-gutter: stable; }
+[data-block="editor"] > .zone-head { position: sticky; top: 0; z-index: 2; padding: 12px 0 8px; background: oklch(var(--card)); }
+.line { display: grid; grid-template-columns: 20px 84px minmax(0, 1fr); gap: 12px; align-items: baseline; width: 100%; padding: 12px 0; text-align: left; border-top: 1px solid oklch(var(--input) / .4); }
+[data-step]:first-child .line { border-top: 0; }
+.line i { font: 500 12px/1.35 var(--font-mono); font-style: normal; color: oklch(var(--muted-foreground)); }
+.line b { font-size: 14px; font-weight: 600; color: oklch(var(--muted-foreground)); }
+.line span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.line span[data-empty] { color: oklch(var(--muted-foreground)); opacity: .6; }
+[data-step][data-current] .line b { color: oklch(var(--primary)); }
+[data-step][data-current] .line span { visibility: hidden; }
+[data-body] { display: none; padding: 0 0 20px 32px; }
+[data-step][data-current] [data-body] { display: block; }
+@container (min-width: 760px) {
+  .editor-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: repeat(5, auto) 1fr; column-gap: 24px; padding-top: 4px; }
+  .editor-grid [data-step] { display: contents; }
+  .line { grid-column: 1; grid-template-columns: 20px minmax(0, 1fr); gap: 4px 8px; padding: 8px 12px; border-top: 0; border-radius: var(--radius-control); }
+  .line span { grid-column: 2; color: oklch(var(--muted-foreground)); }
+  [data-step][data-current] .line { background: oklch(var(--accent)); }
+  [data-step][data-current] .line b { color: oklch(var(--foreground)); }
+  [data-step][data-current] .line span { visibility: visible; }
+  [data-body] { grid-column: 2; grid-row: 1 / -1; padding: 0; }
+}
+
+/* 단계 안의 칸들 */
+[data-body] .field + .field, [data-body] .field + .part-head, [data-body] .settings + .field { margin-top: 12px; }
+.settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.8fr) minmax(0, 1fr); gap: 12px; }
+.settings.go { grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, 1.2fr); max-width: 560px; }
+.settings .field + .field { margin-top: 0; }
+.part-head { display: flex; gap: 8px; align-items: center; margin: 16px 0 8px; font-size: 12px; font-weight: 550; color: oklch(var(--muted-foreground)); }
+/* 이은 프리셋은 조합에서 고친다. 이 줄을 누르면 조합으로 간다. */
+.linked { display: flex; flex-wrap: wrap; gap: 8px; min-height: 28px; align-items: center; font-size: 12px; cursor: pointer; }
+.final { padding: 8px 12px; border-radius: var(--radius-control); background: oklch(var(--canvas)); font-size: 12px; line-height: 2; overflow-wrap: anywhere; }
+.seg { padding: 2px 8px; margin-right: 4px; border-radius: var(--radius-control); }
+.seg.base { color: oklch(var(--muted-foreground)); }
+.seg.preset { background: oklch(var(--accent)); }
+.seg.preset b { margin-right: 8px; font-size: 11px; font-weight: 600; color: oklch(var(--primary)); }
+.chars { display: grid; gap: 8px; }
+.char { display: grid; grid-template-columns: 96px minmax(0, 3fr) minmax(0, 2fr); gap: 8px; align-items: start; }
+.char-name { height: var(--touch-target); display: flex; align-items: center; font-size: 12px; font-weight: 550; color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.char.ghost [data-part="uc"] { display: none; }
+.char.ghost .char-name { opacity: .5; }
+.ref { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 12px; align-items: end; padding: 8px 0; }
+.ref + .ref { border-top: 1px solid oklch(var(--input) / .45); }
+[data-toggle] { height: var(--touch-target); padding: 0 12px; text-align: left; border-radius: var(--radius-control); background: oklch(var(--canvas)); border: 1px solid oklch(var(--input)); color: oklch(var(--muted-foreground)); }
+[data-toggle]::before { content: '○  '; }
+[data-toggle][aria-pressed="true"] { color: oklch(var(--foreground)); background: oklch(var(--accent)); border-color: oklch(var(--primary)); }
+[data-toggle][aria-pressed="true"]::before { content: '●  '; color: oklch(var(--primary)); }
+[data-toggle][aria-pressed="false"] + .field { opacity: .35; }
+[data-body] .primary { margin-top: 16px; }
