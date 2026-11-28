@@ -19,6 +19,59 @@ window.NB = { blocks: {} }
         return flat.length > length ? `${flat.slice(0, length)}…` : flat
     }
 
+    // ---- 긴 글을 적는 칸 --------------------------------------------------------
+    // 평소에는 글이 짧으면 글만큼, 길면 네 줄까지만 보이고 몇 줄이 더 있는지 칸 구석에 적힌다. 여러 칸이 한 화면에 놓여도 서로를 밀어내지 않게.
+    // 편집하려고 들어가면 그 칸이 제자리에서 글 전체만큼 펼쳐진다(아래 칸들이 밀려 내려간다. 위에 겹쳐 뜨지 않으므로 무엇도 가리지 않는다).
+    // 칸 안의 스크롤은 펼친 높이가 스크롤 영역의 대부분을 넘을 때만 생긴다.
+    const IDLE_LINES = 4
+    // 칸의 폭이 바뀌면(시트를 끌어 넓히거나 창 크기가 바뀌면) 줄 수가 달라지므로 다시 잰다. 높이만 바뀐 것은 스스로 바꾼 것이라 넘긴다.
+    const widths = new WeakMap()
+    const watcher = new ResizeObserver(entries => {
+        for (const { target } of entries) if (widths.get(target) !== target.offsetWidth) NB.fitText(target)
+    })
+    /** Sizes a text box to its text; `editing` says whether it holds the focus (pass it when the focus is just about to leave). */
+    NB.fitText = (field, editing = document.activeElement === field) => {
+        if (field.tagName !== 'TEXTAREA') return
+        if (!widths.has(field)) watcher.observe(field)
+        widths.set(field, field.offsetWidth)
+        if (field.offsetParent === null) return
+        const style = getComputedStyle(field)
+        const line = parseFloat(style.lineHeight) || 24
+        const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
+        const frame = border + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+        // 몇 줄이 더 있는지는 칸을 감싼 .field에 적는다. 감싼 것이 없는 칸(캐릭터 줄)은 줄이지 않고 늘 글만큼 보인다.
+        const holder = field.parentElement.closest('.field')
+        const room = Math.max(line * 6 + frame, (field.closest('[data-block], .panel')?.clientHeight ?? innerHeight) * 0.7)
+        field.style.height = 'auto'
+        const full = field.scrollHeight + border
+        const height = Math.min(full, editing ? room : holder ? line * IDLE_LINES + frame : full)
+        field.style.height = `${height}px`
+        field.style.overflowY = editing && full > room ? 'auto' : 'hidden'
+        if (!editing) field.scrollTop = 0
+        const more = Math.round((full - height) / line)
+        if (holder) { if (!editing && more > 0) holder.dataset.more = more; else delete holder.dataset.more }
+    }
+    let byPointer = false
+    document.addEventListener('mousedown', () => { byPointer = true; setTimeout(() => { byPointer = false }) }, true)
+    document.addEventListener('input', event => NB.fitText(event.target))
+    document.addEventListener('focusin', event => {
+        const field = event.target
+        if (field.tagName !== 'TEXTAREA') return
+        NB.fitText(field, true)
+        // 키로 들어왔을 때는 펼쳐진 칸이 보이는 자리로 온다. 포인터로 누른 것은 누른 자리가 움직이지 않게 그대로 둔다.
+        if (!byPointer) field.scrollIntoView({ block: 'nearest' })
+    })
+    document.addEventListener('focusout', event => {
+        const field = event.target
+        if (field.tagName !== 'TEXTAREA') return
+        const before = field.offsetHeight
+        NB.fitText(field, false)
+        // 위 칸이 접히며 줄어든 만큼 스크롤을 당겨, 아래에서 새로 포커스를 받는 칸이 보던 자리에 그대로 있게 한다.
+        const next = event.relatedTarget
+        const scroller = field.closest('[data-block="editor"], [data-block="runset"], .panel')
+        if (scroller && next && field.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING) scroller.scrollTop -= before - field.offsetHeight
+    })
+
     // 글자 없이도 뜻이 통하는 것만 아이콘으로 둔다. 앱의 고유 낱말(씬, 프리셋, 대기열)은 글자로 남긴다.
     const ICONS = {
         grid: '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',

@@ -43,9 +43,11 @@ body:not([data-zone="mats"]) [data-zone-only="mats"], body:not([data-zone="jobs"
 
 /* 입력 칸 */
 textarea, input { width: 100%; font: inherit; color: inherit; background: oklch(var(--canvas)); border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); padding: 8px 12px; outline: none; }
-textarea { display: block; resize: none; overflow: hidden; min-height: var(--touch-target); font-size: var(--text-body); line-height: 1.5; }
+textarea { display: block; resize: none; overflow: hidden; min-height: var(--touch-target); font-size: var(--text-body); line-height: 1.5; scroll-margin: 16px 0; }
 textarea::placeholder, input::placeholder { color: oklch(var(--muted-foreground)); opacity: .7; }
-.field { display: grid; gap: var(--gap-pair); min-width: 0; }
+.field { position: relative; display: grid; gap: var(--gap-pair); min-width: 0; }
+/* 긴 글 칸이 평소에 네 줄로 접혀 있을 때, 보이지 않는 줄 수를 칸 구석에 적는다(부품.js의 fitText). 들어가면 칸이 펼쳐지고 이 표시는 사라진다. */
+.field[data-more]::after { content: '+' attr(data-more) '줄'; position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: var(--radius-control); background: oklch(var(--muted)); font: 500 var(--text-meta)/1.4 var(--font-mono); color: oklch(var(--muted-foreground)); pointer-events: none; }
 .field > span { font-size: var(--text-label); font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
 .field > span .act { margin-left: var(--gap-inline); vertical-align: 1px; }
 .field > :is(input, button) { height: var(--touch-target); font: 500 var(--text-body)/1 var(--font-mono); }

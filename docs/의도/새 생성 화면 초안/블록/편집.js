@@ -67,11 +67,7 @@
             // ---- 칸 ---------------------------------------------------------
             const decimals = field => (field.dataset.inc.split('.')[1] ?? '').length
             const focused = () => { const active = document.activeElement; return el.contains(active) && active.matches('[data-field], [data-generate]') ? active : null }
-            const grow = field => {
-                if (field.tagName !== 'TEXTAREA' || field.offsetParent === null) return
-                field.style.height = 'auto'
-                field.style.height = `${field.scrollHeight + 2}px`
-            }
+            const grow = field => NB.fitText(field)
             const sizeLabel = value => {
                 const [dims, shape] = String(value).split(' ')
                 return `${SIZE_ICONS[shape] ? icon(SIZE_ICONS[shape], shape) : ''}${esc(dims)}`

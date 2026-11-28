@@ -91,6 +91,7 @@
                 const extra = same(jobs, job => job.extra)
                 const extraField = $('[data-job="extra"]', el)
                 put(extraField, extra ?? '')
+                NB.fitText(extraField)
                 extraField.placeholder = jobs.length > 1 && extra === null ? '작업마다 다르다. 적으면 고른 작업 전부에 같은 글이 들어간다' : '씬과 캐릭터는 그대로 두고 이 칸에만 더한다'
                 for (const field of $$('[data-job]', el)) field.disabled = !jobs.length
 

@@ -31,7 +31,7 @@
             else if (event.target.closest('[data-edit-cancel]')) NB.closeOverlay()
         })
         const inputs = $$('[data-edit]', el)
-        inputs.forEach((input, index) => { input.value = fields[index].value ?? '' })
+        inputs.forEach((input, index) => { input.value = fields[index].value ?? ''; NB.fitText(input) })
         inputs[0].focus()
         inputs[0].setSelectionRange(inputs[0].value.length, inputs[0].value.length)
     }

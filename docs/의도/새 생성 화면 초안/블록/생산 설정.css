@@ -24,7 +24,7 @@
 .set-summary { flex: 1 1 0; min-width: 0; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
 .set-acts { display: flex; flex-wrap: wrap; gap: 10px; }
 [data-block="runset"] .field > span kbd { margin-left: 8px; }
-[data-block="runset"] textarea { overflow: auto; min-height: 64px; font-size: var(--text-label); }
+[data-block="runset"] textarea { font-size: var(--text-label); }
 /* 캐릭터 레퍼런스: 캐릭터마다 한 줄. */
 .set-ref { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; min-width: 0; }
 .set-ref b { flex: 1 1 96px; min-width: 0; font-size: var(--text-label); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
