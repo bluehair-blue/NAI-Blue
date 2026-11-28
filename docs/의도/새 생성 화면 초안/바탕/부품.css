@@ -17,7 +17,16 @@ kbd { flex: none; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(v
 .zone-head > b { font-size: var(--text-title); font-weight: 700; line-height: 1.35; color: oklch(var(--foreground)); white-space: nowrap; }
 .zone-key[data-current] { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 /* 그 블록에 있을 때만 듣는 키는 그 블록에 있을 때만 보인다(같은 키가 블록마다 다른 일을 하므로). */
-body:not([data-zone="folders"]) [data-zone-only="folders"], body:not([data-zone="gallery"]) [data-zone-only="gallery"] { display: none; }
+body:not([data-zone="folders"]) [data-zone-only="folders"], body:not([data-zone="gallery"]) [data-zone-only="gallery"], body:not([data-zone="history"]) [data-zone-only="history"] { display: none; }
+
+/* 포인터: 누를 수 있는 것(data-do)은 올리면 밝아진다. 바탕색이 무엇이든 그 위에 얇게 덮는다. */
+[data-do] { cursor: pointer; }
+@media (hover: hover) {
+  [data-do]:hover { background-image: linear-gradient(oklch(var(--foreground) / .07), oklch(var(--foreground) / .07)); }
+}
+/* 아이콘뿐인 작은 버튼(닫기, 이름 바꾸기, 빼기 등) */
+.icon-btn { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: var(--radius-control); font-size: 16px; color: oklch(var(--muted-foreground)); }
+.icon-btn:hover { color: oklch(var(--foreground)); }
 
 /* 무언가를 하는 키는 그 일의 이름과 한 틀 안에 둔다. 틀 밖에 키만 있으면 그 요소로 가는 키로 읽힌다. */
 .act:not(:has(kbd:not([data-zone-only]))) { padding-right: 8px; }
@@ -45,8 +54,9 @@ textarea::placeholder, input::placeholder { color: oklch(var(--muted-foreground)
 .primary kbd { margin-left: 8px; background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }
 
 /* 알림 */
-#toast { position: fixed; left: 50%; bottom: 64px; transform: translate(-50%, 8px); padding: 8px 16px; border-radius: var(--radius-control); background: oklch(var(--card)); font-size: var(--text-body); opacity: 0; transition: opacity 180ms, transform 180ms; pointer-events: none; z-index: 40; }
+#toast { position: fixed; left: 50%; bottom: 64px; transform: translate(-50%, 8px); display: flex; gap: 12px; align-items: center; padding: 8px 16px; border-radius: var(--radius-control); background: oklch(var(--card)); border: 1px solid oklch(var(--input)); font-size: var(--text-body); white-space: nowrap; opacity: 0; transition: opacity 180ms, transform 180ms; pointer-events: none; z-index: 40; }
 #toast[data-show] { opacity: 1; transform: translate(-50%, 0); }
+#toast[data-show] .act { pointer-events: auto; }
 
 /* 겹쳐 뜨는 창 */
 .overlay { position: fixed; inset: 0; display: grid; place-items: start center; padding-top: 12vh; background: oklch(var(--scrim) / .72); z-index: 30; }
@@ -54,5 +64,9 @@ textarea::placeholder, input::placeholder { color: oklch(var(--muted-foreground)
 .panel-title { font-weight: 600; }
 .panel-note { font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
 .panel input { height: 48px; }
-.panel-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
-.panel-foot span { display: inline-flex; gap: 8px; align-items: center; }
+.panel-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
+.panel-foot span { display: inline-flex; gap: 8px; align-items: center; margin-right: auto; }
+.panel-foot .act { min-height: 36px; padding-left: 12px; cursor: pointer; }
+.panel-foot .act:hover { background-image: linear-gradient(oklch(var(--foreground) / .07), oklch(var(--foreground) / .07)); }
+.panel-foot .act[data-edit-save] { background-color: oklch(var(--primary)); border-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
+.panel-foot .act[data-edit-save] kbd { background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }

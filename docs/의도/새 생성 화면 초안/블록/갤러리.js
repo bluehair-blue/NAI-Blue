@@ -1,5 +1,6 @@
 // 갤러리: 고른 폴더의 씬을 카드(그리드)나 줄(리스트)로 보인다. 카드 하나가 씬 하나다.
 // 상위 폴더를 고르면 그 폴더의 씬이 먼저, 하위 폴더의 씬이 폴더 이름 소제목 아래에 이어서 보인다.
+// 포인터: 카드를 누르면 열리고, Ctrl+누르기는 대기열에 올리기·내리기, Shift+누르기는 지금 씬부터 누른 씬까지 올리기다(키보드의 Space, Shift+방향키와 같다).
 ;(NB => {
     const { $, $$, esc, cut, icon } = NB
     const MAX_LISTED = 2
@@ -34,7 +35,7 @@
                 const view = db.view
                 head.innerHTML = `<div class="zone-head"><b>이미지</b>${NB.zoneKey('gallery')}</div>
                     <button type="button" tabindex="-1" class="crumb" data-do="go" data-arg="folders" title="${esc(db.folder.replaceAll('/', '\\'))}">${icon('folder')}<span>${esc(parts.slice(0, -1).join(' › '))}</span></button>
-                    <b>${esc(parts.at(-1))}</b><span class="folder-keys" data-zone-only="gallery">${NB.kbd('PgUp', 'PgDn')}</span><span class="meta">${store.sceneList().length}개</span>
+                    <b>${esc(parts.at(-1))}</b><span class="folder-keys" data-zone-only="gallery"><kbd data-do="folder-step" data-arg="-1" data-keep-focus>PgUp</kbd><kbd data-do="folder-step" data-arg="1" data-keep-focus>PgDn</kbd></span><span class="meta">${store.sceneList().length}개</span>
                     <button type="button" tabindex="-1" class="act dashed head-new" data-do="scene-new">${icon('plus')}새 씬<kbd>Alt+N</kbd></button>
                     <div class="switch view-toggle">
                         <button type="button" tabindex="-1" data-do="view" data-arg="grid" data-keep-focus ${view === 'grid' ? 'data-current' : ''} aria-pressed="${view === 'grid'}">${icon('grid', '그리드')}</button>
@@ -60,22 +61,25 @@
                     const characters = store.charactersOf(entry).map(character => character.name)
                     const attrs = `data-do="scene-open" data-arg="${entry.id}" data-card="${entry.id}" ${entry.id === db.sceneId ? 'data-current' : ''} ${queued ? `data-queued="${queued.state}"` : ''}`
                     const shot = shots.length ? `<img src="${shots[0].image}" alt="">` : icon('noimage', '이미지 없음')
+                    // 대기열 표시는 그대로 버튼이다: 올린 씬은 순번을 눌러 내리고, 올리지 않은 씬은 포인터를 올리면 나오는 ＋로 올린다.
+                    const mark = `<button type="button" tabindex="-1" class="${queued ? 'q-badge' : 'card-queue'}" data-do="scene-queue" data-arg="${entry.id}" data-keep-focus title="${queued ? '대기열에서 내리기' : '대기열에 올리기'}">${queued ? store.queueOrders(entry.id).join('·') : icon('plus')}</button>`
+                    const count = shots.length ? `<button type="button" tabindex="-1" class="shot-count" data-do="history-open" data-arg="${entry.id}" title="이 씬의 기록을 크게 보기">${icon('expand')}${shots.length}</button>` : ''
                     const heading = folder !== group ? `<h3 class="group">${icon('folder')}${esc((group = folder).replaceAll('/', ' › '))}</h3>` : ''
                     if (view === 'list') {
                         return `${heading}<div class="card row" ${attrs}>
-                            <div class="card-shot">${shot}</div>
+                            <div class="card-shot">${mark}${shot}</div>
                             <div class="row-name"><b>${esc(entry.name)}</b><span>${esc(cut(entry.prompt, 80)) || '—'}</span></div>
                             <div class="row-cell" title="${esc(presets.join(', '))}">${esc(shortList(presets))}</div>
                             <div class="row-cell" title="${esc(characters.join(', '))}">${esc(shortList(characters))}</div>
                             <div class="row-params" title="Steps · Guidance · Sampler · Rescale · 해상도">${paramText(entry)}</div>
-                            <div class="row-count">${queued ? `<em class="q-order">${store.queueOrders(entry.id).join('·')}</em>` : `${shots.length}장`}</div></div>`
+                            <div class="row-count">${count || '—'}</div></div>`
                     }
                     const chips = [
                         ...presets.map(name => `<span class="chip">${esc(name)}</span>`),
                         ...characters.map(name => `<span class="chip who">${esc(name)}</span>`),
                     ].join('')
                     return `${heading}<div class="card" ${attrs}>
-                        <div class="card-shot">${queued ? `<em class="q-badge">${store.queueOrders(entry.id).join('·')}</em>` : ''}${shot}${shots.length > 1 ? `<i>${shots.length}</i>` : ''}</div>
+                        <div class="card-shot">${mark}${shot}${count}</div>
                         <b>${esc(entry.name)}</b><p class="card-chips">${chips || '<span class="none">조합 없음</span>'}</p></div>`
                 }).join('')
                 const columns = view === 'list' ? '<div class="row list-head"><span></span><span>씬</span><span>프리셋</span><span>캐릭터</span><span>파라미터</span><span></span></div>' : ''
@@ -112,6 +116,13 @@
                     NB.toast(`보이는 씬 ${added}개를 올렸어요 · 다시 누르면 내려요`)
                 } else store.unqueue(scenes.map(entry => entry.id))
             }
+            /** Queues every scene from the current one to the clicked one, the way Shift+click picks a run of files. */
+            const queueRange = id => {
+                const ids = store.sceneList().map(item => item.scene.id)
+                const [from, to] = [ids.indexOf(store.db.sceneId), ids.indexOf(id)].sort((a, b) => a - b)
+                for (const each of ids.slice(Math.max(0, from), to + 1)) if (!store.queuedItem(each)) store.addQueue(each)
+                store.selectScene(id)
+            }
             const stepFolder = direction => {
                 const paths = store.folderRows('', true).map(row => row.path)
                 const index = paths.indexOf(store.db.folder)
@@ -125,7 +136,14 @@
                 NB.toast(`새 씬 · ${entry.name} · 갤러리에서 F2로 이름 바꾸기`)
             }
 
-            NB.on('scene-open', id => { store.selectScene(id); NB.go('editor') })
+            NB.on('scene-open', (id, card, event) => {
+                if (event.ctrlKey || event.metaKey) return store.toggleQueue(id)
+                if (event.shiftKey) return queueRange(id)
+                store.selectScene(id)
+                NB.go('editor')
+            })
+            NB.on('scene-queue', id => { store.toggleQueue(id) })
+            NB.on('folder-step', direction => stepFolder(+direction))
             NB.on('scene-new', newScene)
             NB.on('view', view => store.setView(view))
             NB.bind('gallery', [

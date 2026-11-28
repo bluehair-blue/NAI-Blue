@@ -1,6 +1,7 @@
 // 폴더 트리: 씬이 놓인 로컬 폴더를 접고 펼치고 찾는다. 디스크 전체가 아니라 씬이 있는 폴더와 그 조상만 줄이 된다.
 // 줄을 옮기는 동안에는 갤러리가 바뀌지 않고, Enter나 누르기로 고를 때 바뀐다(큰 폴더를 스치기만 해도 불러오지 않게).
 // 이 블록을 빼도 갤러리의 PgUp·PgDn으로 폴더를 넘길 수 있다.
+// 포인터: 줄을 누르면 그 폴더를 고르고, 화살표를 누르거나 줄을 두 번 누르면 접고 펼친다.
 ;(NB => {
     const { $, esc, icon } = NB
 
@@ -19,13 +20,16 @@
             })
             el.innerHTML = `
                 <div class="zone-head"><b>폴더</b>${NB.zoneKey('folders')}
-                    <button type="button" tabindex="-1" class="act dashed tree-add" data-do="folder-add">${icon('plus')}폴더 추가<kbd data-zone-only="folders">Alt+N</kbd></button></div>
-                <label class="tree-search">${icon('search')}<input placeholder="폴더 찾기" spellcheck="false" aria-label="폴더 찾기"><kbd>/</kbd></label>
+                    <button type="button" tabindex="-1" class="act dashed tree-add" data-do="folder-add">${icon('plus')}폴더 추가<kbd data-zone-only="folders">Alt+N</kbd></button>
+                    <button type="button" tabindex="-1" class="icon-btn tree-close" data-do="go" data-arg="gallery">${icon('close', '폴더 트리 닫기')}</button></div>
+                <label class="tree-search">${icon('search')}<input placeholder="폴더 찾기" spellcheck="false" aria-label="폴더 찾기">
+                    <button type="button" tabindex="-1" class="icon-btn tree-clear" data-do="folder-clear" data-keep-focus hidden>${icon('close', '찾는 말 지우기')}</button><kbd>/</kbd></label>
                 <div class="tree" tabindex="0" role="tree" aria-label="폴더"></div>
                 <div class="tree-foot"><div class="switch" data-tree-root></div></div>`
             const tree = $('.tree', el)
             const search = $('input', el)
             const rootSwitch = $('[data-tree-root]', el)
+            const clear = $('.tree-clear', el)
 
             const rows = () => store.folderRows(query)
             // 커서와 찾는 말은 이 블록만의 상태다. 바뀌면 자기 주제를 알려, 같은 순간의 다른 변경과 한 번에 그려지게 한다.
@@ -50,13 +54,14 @@
                 tree.innerHTML = list.map(row => {
                     const here = row.path === store.db.folder
                     const inside = !here && store.under(store.db.folder, row.path)
-                    return `<div class="tree-row" role="treeitem" data-do="folder" data-arg="${esc(row.path)}" style="--depth:${row.depth}" title="${esc(row.path.replaceAll('/', '\\'))}"
+                    return `<div class="tree-row" role="treeitem" data-do="folder" ${row.branch && !query ? 'data-dbl="folder-twist"' : ''} data-arg="${esc(row.path)}" style="--depth:${row.depth}" title="${esc(row.path.replaceAll('/', '\\'))}"
                         ${row.depth === 0 ? 'data-root' : ''} ${here ? 'data-current' : ''} ${inside ? 'data-inside' : ''} ${focused && row.path === cursor ? 'data-cursor' : ''}>
                         ${row.branch ? `<button type="button" tabindex="-1" class="tree-twist" data-do="folder-twist" data-arg="${esc(row.path)}" data-keep-focus ${row.open ? 'data-open' : ''} aria-label="${row.open ? '접기' : '펼치기'}">${icon('chevron')}</button>` : '<i class="tree-twist"></i>'}
                         ${icon(row.drive ? 'drive' : 'folder')}<span class="tree-name">${label(row)}${row.hint ? `<small>${esc(row.hint)}</small>` : ''}</span>
                         <i class="tree-count">${row.total || ''}</i></div>`
                 }).join('') || '<p class="none tree-empty">맞는 폴더 없음</p>'
                 $('[data-cursor]', tree)?.scrollIntoView({ block: 'nearest' })
+                clear.hidden = !query
                 rootSwitch.innerHTML = [['drive', '드라이브부터'], ['parent', '생성한 폴더부터']].map(([key, text]) =>
                     `<button type="button" tabindex="-1" data-do="tree-root" data-arg="${key}" data-keep-focus ${store.db.treeRoot === key ? 'data-current' : ''}>${text}</button>`).join('') + `${icon('swap')}<kbd data-zone-only="folders">V</kbd>`
             }
@@ -103,6 +108,7 @@
             NB.on('folder', choose)
             NB.on('folder-twist', path => store.toggleFolder(path))
             NB.on('folder-add', addFolder)
+            NB.on('folder-clear', () => { query = search.value = ''; redraw() })
             NB.on('tree-root', root => store.setTreeRoot(root))
             NB.bind('folders', [
                 { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '옮기기', run: (event, key) => step(key === 'ArrowDown' ? 1 : -1) },

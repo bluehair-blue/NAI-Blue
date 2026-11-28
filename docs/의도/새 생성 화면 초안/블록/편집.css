@@ -24,6 +24,11 @@
 }
 
 /* 단계 안의 칸들 */
+/* 줄이고 늘리는 버튼 한 쌍: 포인터를 올린 칸의 오른쪽 끝에만 나온다. */
+[data-body] .field { position: relative; }
+.nudge { position: absolute; right: 4px; bottom: 6px; display: none; gap: 2px; }
+.field:hover > .nudge { display: flex; }
+.nudge button { display: grid; place-items: center; width: 28px; height: 32px; border-radius: 3px; background-color: oklch(var(--card)); font-size: 14px; color: oklch(var(--foreground)); }
 [data-body] .field + .field, [data-body] .field + .part-head, [data-body] .settings + .field { margin-top: 12px; }
 .settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.8fr) minmax(0, 1fr); gap: 12px; }
 .settings.go { grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, 1.2fr); max-width: 560px; }
@@ -34,14 +39,17 @@
 [data-body] > .part-head:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 /* 이은 프리셋은 조합에서 고친다. 이 줄을 누르면 조합으로 간다. */
 .linked { display: flex; flex-wrap: wrap; gap: 8px; min-height: 28px; align-items: center; font-size: var(--text-label); cursor: pointer; }
-.final { padding: 8px 12px; border-radius: var(--radius-control); background: oklch(var(--canvas)); font-size: var(--text-label); line-height: 2; overflow-wrap: anywhere; }
+.final { padding: 8px 12px; border-radius: var(--radius-control); background: oklch(var(--canvas)); font-size: var(--text-label); line-height: 2; overflow-wrap: anywhere; cursor: text; }
 .seg { padding: 2px 8px; margin-right: 4px; border-radius: var(--radius-control); }
 .seg.base { color: oklch(var(--muted-foreground)); }
 .seg.preset { background: oklch(var(--accent)); }
 .seg.preset b { margin-right: 8px; font-size: var(--text-meta); font-weight: 600; color: oklch(var(--primary)); }
 .chars { display: grid; gap: 8px; }
 .char { display: grid; grid-template-columns: 112px minmax(0, 3fr) minmax(0, 2fr); gap: 8px; align-items: start; }
-.char-name { height: var(--touch-target); display: flex; align-items: center; font-size: var(--text-label); font-weight: 550; color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.char-name { height: var(--touch-target); display: flex; gap: 4px; align-items: center; min-width: 0; font-size: var(--text-label); font-weight: 550; color: oklch(var(--muted-foreground)); }
+.char-name b { flex: 1; min-width: 0; font-weight: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.char-remove { visibility: hidden; width: 24px; height: 24px; font-size: 14px; }
+.char:not(.ghost):hover .char-remove { visibility: visible; }
 .char.ghost [data-part="uc"] { display: none; }
 .char.ghost .char-name { opacity: .5; }
 .ref { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 12px; align-items: end; padding: 8px 0; }

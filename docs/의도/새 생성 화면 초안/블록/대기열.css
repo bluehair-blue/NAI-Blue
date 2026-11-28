@@ -5,11 +5,14 @@
 [data-block="tray"]:focus-visible { outline: none; }
 
 .tray-items { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; overflow-x: auto; padding: 4px; }
-.tray-item { display: flex; gap: 8px; align-items: baseline; padding: 4px 12px; border-radius: var(--radius-control); background: oklch(var(--background)); white-space: nowrap; cursor: pointer; }
+.tray-item { display: flex; gap: 8px; align-items: baseline; padding: 4px 12px; border-radius: var(--radius-control); background-color: oklch(var(--background)); white-space: nowrap; cursor: pointer; }
+/* 고른 항목에만 나오는 순서·장수·빼기 버튼 */
+.tray-item .icon-btn { align-self: center; width: 24px; height: 24px; font-size: 14px; color: inherit; }
+.tray-item[data-cursor] { padding: 4px; }
 .tray-item i { font: 600 var(--text-label)/1.35 var(--font-mono); font-style: normal; color: oklch(var(--primary)); }
 .tray-item b { font-size: var(--text-body); font-weight: 600; }
 .tray-item span { font: 500 var(--text-label)/1.35 var(--font-mono); color: oklch(var(--muted-foreground)); }
-.tray-item[data-state="run"] { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
+.tray-item[data-state="run"] { background-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .tray-item[data-state="run"] :is(i, span) { color: oklch(var(--primary-foreground)); }
 .tray-item[data-state="done"] { opacity: .45; }
 .tray-item[data-cursor] { outline: 2px solid oklch(var(--foreground)); outline-offset: 1px; }

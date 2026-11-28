@@ -1,5 +1,6 @@
 // 조합 블록: 프리셋 | 씬 | 캐릭터를 세 열로 놓고 이은 것을 선으로 보인다. 배지 글자를 치면 바로 잇는다.
 // 씬 열은 갤러리에 보이는 씬과 같다. 이 블록을 빼도 편집 블록은 그대로 돈다(프리셋 줄을 눌러 여기로 오는 길만 없어진다).
+// 포인터: 줄을 누르면 고르거나 잇고, 줄에 올리면 나오는 연필로 고친다. 씬 줄의 Ctrl+누르기는 대기열에 올리기·내리기다.
 ;(NB => {
     const { $, $$, esc, cut, icon } = NB
     const KINDS = ['preset', 'scene', 'character']
@@ -63,7 +64,8 @@
                 const focused = el.contains(document.activeElement)
                 const row = (kind, item, index, badge, state, text) => {
                     const col = KINDS.indexOf(kind)
-                    return `<div class="board-item" data-do="board-item" data-arg="${col}:${index}" data-kind="${kind}" data-id="${item.id}" ${state} ${focused && cursor.col === col && cursor.index[col] === index ? 'data-cursor' : ''}><kbd>${badge}</kbd><b>${esc(item.name)}</b><span>${esc(cut(text, 34))}</span></div>`
+                    return `<div class="board-item" data-do="board-item" data-arg="${col}:${index}" data-kind="${kind}" data-id="${item.id}" ${state} ${focused && cursor.col === col && cursor.index[col] === index ? 'data-cursor' : ''}><kbd>${badge}</kbd><b>${esc(item.name)}</b><span>${esc(cut(text, 34))}</span>
+                        <button type="button" tabindex="-1" class="icon-btn item-edit" data-do="board-edit" data-arg="${col}:${index}" data-keep-focus>${icon('pencil', '고치기')}</button></div>`
                 }
                 let folder = null
                 const presetRows = presets.map((preset, index) =>
@@ -112,7 +114,16 @@
                 if (cursor.col === 1) store.toggleQueue(item.id); else store.toggleLink(KINDS[cursor.col], item.id)
             }
 
-            NB.on('board-item', arg => { const [col, index] = arg.split(':').map(Number); el.focus(); act(col, index) })
+            NB.on('board-item', (arg, row, event) => {
+                const [col, index] = arg.split(':').map(Number)
+                el.focus()
+                if (col === 1 && (event.ctrlKey || event.metaKey)) { const item = lists()[1][index]; if (item) store.toggleQueue(item.id) } else act(col, index)
+            })
+            NB.on('board-edit', arg => {
+                const [col, index] = arg.split(':').map(Number)
+                const item = lists()[col][index]
+                if (item) NB.editItem(KINDS[col], item)
+            })
             NB.bind('board', [
                 // 배지 글자를 치면 바로 잇는다: 숫자는 씬, 소문자는 프리셋, 대문자는 캐릭터.
                 { on: /^[1-9]$/, caps: ['1', 'a', 'A'], label: '배지 글자로 고르기·잇기', run: (event, key) => act(1, +key - 1) },

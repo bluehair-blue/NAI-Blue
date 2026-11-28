@@ -42,8 +42,13 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
 body { background: oklch(var(--background)); color: oklch(var(--foreground)); font: 450 var(--text-control)/1.5 var(--font-sans); overflow: hidden; }
+/* 화면의 글자는 끌거나 두 번 눌러도 선택되지 않는다. 적는 칸과 베껴 갈 글(data-select)만 선택된다. */
+body { user-select: none; -webkit-user-select: none; }
+input, textarea, [data-select] { user-select: text; -webkit-user-select: text; }
+img { -webkit-user-drag: none; }
 h2 { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.4; }
 h3 { margin: 0; font-size: var(--text-label); font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
 p { margin: 0; }

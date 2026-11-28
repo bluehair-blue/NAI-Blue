@@ -30,17 +30,37 @@ window.NB = { blocks: {} }
         square: '<rect x="3" y="3" width="10" height="10" rx="1"/>',
         plus: '<path d="M8 3v10M3 8h10"/>',
         swap: '<path d="M3 5.5h10l-2.5-2.5M13 10.5H3l2.5 2.5"/>',
+        minus: '<path d="M3 8h10"/>',
+        close: '<path d="M4 4l8 8M12 4l-8 8"/>',
+        expand: '<path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/>',
+        pencil: '<path d="M2.8 13.2l.7-3 7.2-7.2a1.5 1.5 0 0 1 2.2 2.2l-7.2 7.2zM9.6 4.1l2.3 2.3"/>',
+        left: '<path d="M10 3.5 5.5 8 10 12.5"/>',
+        up: '<path d="M3.5 10 8 5.5 12.5 10"/>',
+        down: '<path d="M3.5 6 8 10.5 12.5 6"/>',
     }
     /** `label` makes the icon speak for itself to screen readers and on hover; without it the icon is decoration. */
     NB.icon = (name, label) => `<svg class="icon" viewBox="0 0 16 16" ${label ? `role="img" aria-label="${NB.esc(label)}"` : 'aria-hidden="true"'}>${label ? `<title>${NB.esc(label)}</title>` : ''}${ICONS[name]}</svg>`
     NB.kbd = (...keys) => keys.map(key => `<kbd>${key}</kbd>`).join('')
 
-    NB.toast = message => {
+    const hideToast = () => {
+        clearTimeout(NB.toast.timer)
+        delete NB.$('#toast')?.dataset.show
+        NB.toast.undo = null
+    }
+    /** `undo` adds a "되돌리기" button (Ctrl+Z does the same while the message shows) and keeps the message up longer. */
+    NB.toast = (message, undo) => {
         const el = NB.$('#toast') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast' }))
-        el.textContent = message
+        el.innerHTML = NB.esc(message) + (undo ? '<button type="button" tabindex="-1" class="act" data-do="toast-undo">되돌리기<kbd>Ctrl+Z</kbd></button>' : '')
         el.dataset.show = ''
         clearTimeout(NB.toast.timer)
-        NB.toast.timer = setTimeout(() => delete el.dataset.show, 2200)
+        NB.toast.undo = undo ?? null
+        NB.toast.timer = setTimeout(hideToast, undo ? 7000 : 2200)
+    }
+    NB.undoToast = () => {
+        const run = NB.toast.undo
+        if (!run) return false
+        hideToast()
+        run()
     }
 
     // 겹쳐 뜨는 창은 하나만 뜬다. 떠 있는 동안 블록의 키는 듣지 않는다(키.js가 NB.overlayOpen을 본다).

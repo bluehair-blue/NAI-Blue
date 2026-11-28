@@ -29,31 +29,38 @@ body[data-zone="folders"] .head-new kbd { display: none; }
 .card { display: grid; gap: 8px; padding: 8px; border-radius: var(--radius-control); background: oklch(var(--card)); cursor: pointer; align-content: start; }
 .card-shot { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 5; background: oklch(var(--canvas)); border-radius: var(--radius-control); overflow: hidden; }
 .card-shot img { width: 100%; height: 100%; object-fit: cover; }
-.card-shot .icon { font-size: 34px; color: oklch(var(--muted-foreground)); opacity: .55; }
-.card-shot i { position: absolute; right: 8px; top: 8px; padding: 0 4px; border-radius: var(--radius-control); background: oklch(var(--scrim) / .78); font: 600 var(--text-meta)/1.5 var(--font-mono); font-style: normal; }
+.card-shot > .icon { font-size: 34px; color: oklch(var(--muted-foreground)); opacity: .55; }
+/* 장수 배지: 누르면 이 씬의 기록이 크게 뜬다. */
+.shot-count { display: inline-flex; gap: 4px; align-items: center; padding: 0 4px; border-radius: var(--radius-control); background-color: oklch(var(--scrim) / .78); font: 600 var(--text-meta)/1.5 var(--font-mono); }
+.card-shot .shot-count { position: absolute; right: 8px; top: 8px; }
+/* 대기열에 올리는 ＋: 포인터를 올린 카드에만 나온다. */
+.card-queue { position: absolute; left: 8px; top: 8px; display: none; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-control); background-color: oklch(var(--scrim) / .78); font-size: 16px; }
+.card:hover .card-queue { display: grid; }
 .card > b { font-size: var(--text-body); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-chips { display: flex; flex-wrap: wrap; gap: 4px; font-size: var(--text-label); }
-.card[data-current] { background: oklch(var(--accent)); }
+.card[data-current] { background-color: oklch(var(--accent)); }
 .gallery:focus .card[data-current] { outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
 /* 대기열에 올린 씬: 테두리와 순번. 도는 중이면 아래에 진행 막대. */
 .card[data-queued] { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
 .card[data-queued="run"] .card-shot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: oklch(var(--primary)); transform-origin: left; animation: busy 900ms linear infinite; }
 @keyframes busy { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-.q-badge { position: absolute; left: 8px; top: 8px; padding: 0 8px; border-radius: var(--radius-control); background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font: 700 var(--text-body)/1.5 var(--font-mono); font-style: normal; }
+.q-badge { position: absolute; left: 8px; top: 8px; padding: 0 8px; border-radius: var(--radius-control); background-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font: 700 var(--text-body)/1.5 var(--font-mono); }
 
 /* 리스트 보기: 한 줄에 씬, 프리셋, 캐릭터, 파라미터. 칸마다 넘치는 글은 말줄임으로 자른다. */
 .gallery[data-view="list"] { display: flex; flex-direction: column; gap: 4px; }
 .row { display: grid; grid-template-columns: 40px minmax(0, 1.5fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.7fr) 48px; gap: 12px; align-items: center; padding: 4px 12px; }
 .row > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .card-shot { width: 40px; }
-.row .card-shot .icon { font-size: 18px; }
+.row .card-shot > .icon { font-size: 18px; }
 .row-name { display: flex; gap: 12px; align-items: baseline; }
 .row-name b { flex: none; max-width: 60%; font-size: var(--text-body); overflow: hidden; text-overflow: ellipsis; }
 .row-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
 .row-cell { font-size: var(--text-label); }
 .row-params, .row-count { font: 500 var(--text-label)/1.35 var(--font-mono); color: oklch(var(--muted-foreground)); }
 .row-count { text-align: right; }
-.q-order { padding: 0 8px; border-radius: var(--radius-control); background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font-style: normal; font-weight: 700; }
+.row .q-badge { left: 0; top: 0; padding: 0 4px; font-size: var(--text-meta); }
+.row .card-queue { left: 6px; top: 50%; translate: 0 -50%; }
+.row-count .shot-count { background-color: transparent; color: inherit; }
 .list-head { font-size: var(--text-meta); font-weight: 500; color: oklch(var(--muted-foreground)); opacity: .8; }
 @container (max-width: 720px) {
   .row { grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 40px; grid-template-rows: auto auto; row-gap: 0; }

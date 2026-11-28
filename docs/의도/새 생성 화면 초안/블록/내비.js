@@ -32,8 +32,10 @@
             const queueButton = (glyph, label, key) => `<button type="button" tabindex="-1" class="q-act" data-do="queue-go" data-keep-focus>${icon(glyph, label)}<kbd>${key}</kbd></button>`
             const drawQueue = () => {
                 const { items, running } = store.session.queue
-                status.innerHTML = running ? `<b>생산 ${store.queueDone()}/${store.queueTotal()}</b>${queueButton('stop', '멈춤', 'Ctrl+.')}`
-                    : items.length ? `<b>대기열 ${store.waiting().length}씬 · ${store.queueTotal() - store.queueDone()}장</b>${queueButton('play', '시작', 'Ctrl+Enter')}`
+                // 상태 글자를 누르면 대기열 줄로 간다.
+                const label = text => `<button type="button" tabindex="-1" class="q-label" data-do="go" data-arg="tray"><b>${text}</b></button>`
+                status.innerHTML = running ? `${label(`생산 ${store.queueDone()}/${store.queueTotal()}`)}${queueButton('stop', '멈춤', 'Ctrl+.')}`
+                    : items.length ? `${label(`대기열 ${store.waiting().length}씬 · ${store.queueTotal() - store.queueDone()}장`)}${queueButton('play', '시작', 'Ctrl+Enter')}`
                     : '대기열 비어 있음'
                 status.toggleAttribute('data-on', items.length > 0)
             }

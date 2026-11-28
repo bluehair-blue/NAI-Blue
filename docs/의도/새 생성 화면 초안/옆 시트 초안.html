@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="블록/폴더.css">
 <link rel="stylesheet" href="블록/갤러리.css">
 <link rel="stylesheet" href="블록/대기열.css">
+<link rel="stylesheet" href="블록/기록.css">
 <link rel="stylesheet" href="블록/시트.css">
 <link rel="stylesheet" href="블록/조합.css">
 <link rel="stylesheet" href="블록/편집.css">
@@ -19,15 +20,19 @@
 <body class="app">
 <header data-block="nav"></header>
 <aside data-block="folders"></aside>
+<div data-split="tree"></div>
 <main data-block="gallery"></main>
+<section data-block="history" tabindex="-1" aria-label="기록"></section>
 <section class="page" data-page tabindex="-1"><h2 data-page-title></h2><p class="none">이 초안에서는 다루지 않는 화면</p></section>
 <div data-block="tray" tabindex="-1"></div>
 <footer class="legend" data-legend></footer>
 
 <div data-block="sheet">
+  <div data-split="sheet"></div>
   <header class="sheet-head" data-sheet-head></header>
   <div class="sheet-links" data-sheet-links data-do="go" data-arg="board"></div>
   <section data-block="board" tabindex="0" aria-label="조합"></section>
+  <div data-split="board"></div>
   <div data-block="editor"></div>
 </div>
 
@@ -36,11 +41,13 @@
 <script src="바탕/흉내 어댑터.js"></script>
 <script src="바탕/예시 데이터.js"></script>
 <script src="바탕/입력.js"></script>
+<script src="바탕/경계선.js"></script>
 <script src="바탕/고치기 창.js"></script>
 <script src="블록/내비.js"></script>
 <script src="블록/폴더.js"></script>
 <script src="블록/갤러리.js"></script>
 <script src="블록/대기열.js"></script>
+<script src="블록/기록.js"></script>
 <script src="블록/시트.js"></script>
 <script src="블록/조합.js"></script>
 <script src="블록/편집.js"></script>

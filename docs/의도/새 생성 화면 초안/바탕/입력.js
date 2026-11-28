@@ -1,15 +1,17 @@
 // 키와 누르기를 한 곳에서 받는다. 블록은 "어느 블록에서, 어떤 키가, 무엇을 하는지"를 표로 등록할 뿐이다.
 // 맨 아래 안내 줄은 같은 표에서 나오므로 안내와 실제 동작이 어긋나지 않는다.
+// 포인터도 같은 길로 다닌다: 누른 블록이 지금 블록이 되고, 키 배지와 안내 줄의 항목은 누르면 그 키와 같은 일을 한다.
 // 앱에서는 shortcut 저장소와 useShortcuts 훅이 이 자리를 맡는다.
 ;(NB => {
     const { $, $$ } = NB
-    const zones = []        // 키보드로 들어갈 수 있는 블록: { name, title, letter, el(), focus() }
+    const zones = []        // 키보드로 들어갈 수 있는 블록: { name, title, letter, el(), focus(), rest() }
     const bindings = []     // { zones, on, run, caps, label, when }
-    const actions = {}      // data-do="이름" 을 누르면 도는 함수
+    const actions = {}      // data-do="이름" 을 누르면(data-dbl은 두 번 누르면) 도는 함수
     let current = ''
 
     /** `el()` is the element whose focus means "the user is in this block"; `focus()` moves there (opening what it must).
-     *  The one zone marked `home` also gives `rest()`: a plain focus with no side effect, used when focus has fallen out of every block. */
+     *  `rest()` is a plain focus with no side effect: used when a click lands on an empty spot of the block, and, for the
+     *  one zone marked `home`, when focus has fallen out of every block. */
     NB.zone = def => zones.push(def)
     // 블록이 다른 블록 안에 있으면(조합은 시트 안) 가장 안쪽 블록이 이긴다.
     NB.zoneOf = el => {
@@ -37,6 +39,8 @@
      * A binding with `label` shows in the legend of its zone, drawn with `caps` (default: its `on` names).
      */
     NB.bind = (zone, list) => list.forEach(item => bindings.push({ ...item, zones: [].concat(zone), on: [].concat(item.on) }))
+    /** `run(arg, element, event)` runs when an element with `data-do="name"` is clicked, or one with `data-dbl="name"` is double-clicked
+     *  (the second click then runs the `data-dbl` action instead of `data-do`). */
     NB.on = (name, run) => { actions[name] = run }
 
     const keyName = event => {
@@ -53,11 +57,16 @@
         binding.zones.includes(zone) && (!binding.when || binding.when()) && binding.on.some(pattern => typeof pattern === 'string' ? pattern === key : pattern.test(key)))
 
     // ---- 지금 블록과 안내 줄 -------------------------------------------------
+    // 키 하나로 되는 항목은 눌러도 된다. 방향키처럼 여러 키가 한 항목인 것은 어느 쪽인지 알 수 없어 글자로만 둔다.
+    const pressable = binding => binding.on.length === 1 && typeof binding.on[0] === 'string'
     const renderLegend = () => {
         const zone = zones.find(entry => entry.name === current)
         const rows = bindings.filter(binding => binding.label && binding.zones.includes(current) && (!binding.when || binding.when()))
         for (const el of $$('[data-legend]')) {
-            el.innerHTML = `<b>${zone?.title ?? ''}</b>` + rows.map(binding => `<span>${NB.kbd(...(binding.caps ?? binding.on))}${binding.label}</span>`).join('')
+            el.innerHTML = `<b>${zone?.title ?? ''}</b>` + rows.map(binding => {
+                const text = `${NB.kbd(...(binding.caps ?? binding.on))}${binding.label}`
+                return pressable(binding) ? `<button type="button" tabindex="-1" data-do="legend" data-arg="${bindings.indexOf(binding)}">${text}</button>` : `<span>${text}</span>`
+            }).join('')
         }
     }
     function syncZone() {
@@ -68,18 +77,26 @@
         for (const el of $$('[data-zone-key]')) el.toggleAttribute('data-current', el.dataset.zoneKey === name)
         NB.store.touch('zone')
     }
+    const rest = name => {
+        const zone = zones.find(entry => entry.name === name)
+        ;(zone?.rest ?? zone?.focus)?.()
+        syncZone()
+    }
 
     NB.startInput = () => {
         NB.on('go', name => NB.go(name))
+        NB.on('legend', index => { const binding = bindings[+index]; binding?.run({ shiftKey: false, preventDefault() {} }, binding.on[0]) })
+        NB.on('toast-undo', NB.undoToast)
         // 블록마다 구석에 적힌 Alt+글자로 어디서든 그 블록에 간다.
         NB.bind('*', zones.map(zone => ({ on: `Alt+${zone.letter}`, run: () => NB.go(zone.name) })))
-        NB.store.watch(['zone', 'sheet', 'page'], renderLegend)
+        NB.bind('*', [{ on: 'Ctrl+Z', when: () => Boolean(NB.toast.undo), run: NB.undoToast }])
+        NB.store.watch(['zone', 'sheet', 'history', 'page'], renderLegend)
 
         document.addEventListener('keydown', event => {
             if (NB.overlayOpen()) return
             if (event.isComposing || event.keyCode === 229) return
-            // 포커스가 블록 밖(빈 곳을 누른 뒤 등)에 있으면 기본 블록에 조용히 돌려놓고 키를 받는다. 시트를 닫는 등의 부수 동작은 하지 않는다.
-            if (NB.store.session.page === 'images' && !NB.zoneOf(document.activeElement)) { zones.find(zone => zone.home)?.rest(); syncZone() }
+            // 포커스가 블록 밖에 있으면 기본 블록에 조용히 돌려놓고 키를 받는다. 시트를 닫는 등의 부수 동작은 하지 않는다.
+            if (NB.store.session.page === 'images' && !NB.zoneOf(document.activeElement)) rest(zones.find(zone => zone.home)?.name)
             const key = keyName(event)
             for (const binding of [...matching(current || 'page', key), ...matching('*', key)]) {
                 if (binding.run(event, key) === false) continue
@@ -88,13 +105,52 @@
             }
         })
         document.addEventListener('focusin', () => { if (!NB.overlayOpen()) syncZone() })
-        document.addEventListener('click', event => {
-            if (NB.overlayOpen()) return
-            const el = event.target.closest('[data-do]')
-            if (el) actions[el.dataset.do]?.(el.dataset.arg, el, event)
+
+        // ---- 포인터 -----------------------------------------------------------
+        document.addEventListener('mousedown', event => {
+            if (NB.overlayOpen() || event.button !== 0) return
+            const target = event.target
+            // 키가 든 버튼과 경계선은 눌러도 포커스가 쓰던 칸에 남아 키보드 조작이 이어진다.
+            if (target.closest('[data-keep-focus], [data-split]')) { event.preventDefault(); return }
+            if (target.closest('input, textarea, [data-select]')) return
+            const zone = NB.zoneOf(target)
+            // 블록 밖(내비, 안내 줄)이나 지금 블록의 빈 곳을 눌러도 포커스는 있던 자리에 남는다.
+            if (!zone || (zone === current && !target.closest('button, [tabindex]'))) event.preventDefault()
         })
-        // 키가 든 버튼을 포인터로 눌러도 포커스가 갤러리나 편집 칸에 남아 키보드 조작이 이어진다.
-        document.addEventListener('mousedown', event => { if (event.target.closest('[data-keep-focus]')) event.preventDefault() })
+        // 누르기는 브라우저의 click 대신 mousedown과 mouseup이 같은 것(같은 동작, 같은 인자)을 가리키는지로 안다.
+        // 다른 블록에 있다가 누르면 mousedown에서 지금 블록이 바뀌며 화면이 다시 그려지고, 그러면 요소가 바뀌어 click이 오지 않는다.
+        // 두 번 누르기도 같은 까닭으로 dblclick 대신 누른 횟수(event.detail)로 알고, 처음 누른 것에 한다(그사이 줄이 밀려도).
+        const pressOf = target => {
+            // 줄 안의 버튼을 누른 것은 그 버튼의 일이다. 줄의 두 번 누르기로 치지 않는다.
+            const el = target.closest?.('[data-do], [data-dbl]')
+            return el ? { el, name: el.dataset.do, twice: el.dataset.dbl, arg: el.dataset.arg } : null
+        }
+        const fire = (press, event) => { if (press?.name) actions[press.name]?.(press.arg, press.el, event) }
+        let down = null
+        let first = null
+        document.addEventListener('mousedown', event => { down = event.button === 0 && !NB.overlayOpen() ? pressOf(event.target) : null }, true)
+        document.addEventListener('mouseup', event => {
+            if (event.button !== 0 || NB.overlayOpen()) return
+            const zone = NB.zoneOf(event.target)
+            const up = pressOf(event.target)
+            const pressed = down && up && down.name === up.name && down.twice === up.twice && down.arg === up.arg ? up : null
+            down = null
+            if (pressed && event.detail === 2 && first && first.twice === pressed.twice) actions[first.twice]?.(first.arg, pressed.el, event)
+            else fire(pressed, event)
+            first = pressed?.twice && event.detail === 1 ? pressed : null
+            // 다른 블록의 빈 곳을 눌러 포커스가 어느 블록에도 없게 됐으면, 누른 블록에 넣는다.
+            if (zone && !NB.overlayOpen() && !NB.zoneOf(document.activeElement)) rest(zone)
+        })
+        // 키보드로 버튼을 누른 것(Enter, Space)은 포인터가 없으므로 click으로 받는다.
+        document.addEventListener('click', event => { if (event.detail === 0 && !NB.overlayOpen()) fire(pressOf(event.target), event) })
+        // 가로로 밀리는 한 줄(data-wheel-x)은 세로 휠로도 민다.
+        document.addEventListener('wheel', event => {
+            const row = event.target.closest('[data-wheel-x]')
+            if (!row || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || row.scrollWidth <= row.clientWidth) return
+            row.scrollLeft += event.deltaY
+            event.preventDefault()
+        }, { passive: false })
+
         // 안내 줄의 높이만큼 편집 시트의 아래를 비워, 줄이 접혀 두 줄이 되어도 시트가 안내를 가리지 않게 한다.
         const legend = $('[data-legend]')
         if (legend) new ResizeObserver(() => document.documentElement.style.setProperty('--legend', `${legend.offsetHeight}px`)).observe(legend)

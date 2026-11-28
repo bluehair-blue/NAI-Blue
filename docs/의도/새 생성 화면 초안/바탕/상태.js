@@ -24,12 +24,16 @@
         results: [], shot: 0,
         queue: { items: [], running: false, job: null },
         sheet: { open: false, view: 'editor' },
+        // 기록 블록: 지금 씬의 결과를 크게 본다. view는 'one'(한 장) | 'all'(전부), actual은 원본 크기로 보는 중인가.
+        history: { open: false, view: 'one', actual: false },
+        undo: null,
         step: 'prompt', page: 'images',
     }
 
     // ---- 알림: 바뀐 주제를 모아 두었다가 한 번에 그린다 ---------------------
     // 주제: data(저장되는 내용), typing(글자를 치는 중), folders(폴더 구조), select(지금 씬·폴더), view(보기 설정),
-    //       queue, results(결과 목록), shot(보고 있는 결과), sheet, step, page, zone. 블록이 자기 커서용으로 쓰는 주제도 있다(tree, board, tray).
+    //       queue, results(결과 목록), shot(보고 있는 결과), sheet, history(기록 블록), layout(끌어 바꾼 크기), step, page, zone.
+    //       블록이 자기 커서용으로 쓰는 주제도 있다(tree, board, tray).
     const watchers = []
     let dirty = new Set()
     let scheduled = false
@@ -80,6 +84,8 @@
         const values = Object.fromEntries(Object.values(PARTS).flat().map(name => [name, holder(entry, name)[name]]))
         return {
             sceneId: entry.id,
+            // 기록에서 편집 칸으로 되싣는 데 쓰는 것: 합치기 전의 씬 프롬프트와 이은 프리셋.
+            scenePrompt: entry.prompt, presetIds: [...entry.presetIds],
             prompt: join([db.base, ...linked.map(preset => preset.prompt), entry.prompt]),
             uc: join([db.uc, ...linked.map(preset => preset.uc)]),
             characters: clone(charactersOf(entry)),
@@ -102,6 +108,16 @@
         return [...own, ...below].map(entry => ({ scene: entry, group: entry.folder === db.folder ? '' : entry.folder.slice(db.folder.length + 1) }))
     }
     const sceneResults = () => session.results.filter(item => item.state.sceneId === db.sceneId)
+    /** What a result remembers of the scene it was made from: the scene's own prompt, its links and its parameter values. */
+    const sourceOf = state => ({
+        prompt: state.scenePrompt, presetIds: state.presetIds, characterIds: state.characters.map(character => character.id),
+        values: Object.fromEntries(Object.values(PARTS).flat().map(name => [name, state[name]])),
+    })
+    const sourceKey = state => JSON.stringify(sourceOf(state))
+    /** The current scene's editor values as one comparable key; `matchesEditor(result, key)` tells whether loading that result would change nothing. */
+    const editorKey = () => sourceKey(resolve(scene()))
+    // 결과가 기억하는 값은 바뀌지 않으므로 그 열쇠는 한 번만 만든다(기록이 많을 때 그릴 때마다 다시 만들지 않게).
+    const matchesEditor = (result, key) => (result.sourceKey ??= sourceKey(result.state)) === key
     const resultsOf = id => session.results.filter(item => item.state.sceneId === id)
     const waiting = () => session.queue.items.filter(item => item.state !== 'done')
     const queuedItem = id => waiting().find(item => item.sceneId === id)
@@ -227,7 +243,13 @@
     }
     const setView = view => { db.view = view; save(); touch('view') }
     const setTreeRoot = root => { db.treeRoot = root; save(); touch('view') }
-    const setPage = key => { session.page = key; touch('page') }
+    const setPage = key => { closeHistory(); session.page = key; touch('page') }
+    /** A size the user dragged (`tree`, `sheet`, `board`, in px); null puts the default back. */
+    const setLayout = (name, value) => {
+        if (value === null) delete db.layout[name]; else db.layout[name] = Math.round(value)
+        save()
+        touch('layout')
+    }
     const setStep = step => {
         if (session.step === step) return
         if (session.step === 'chars') pruneCharacters()
@@ -245,6 +267,13 @@
         session.shot = clamp(index, 0, Math.max(0, sceneResults().length - 1))
         touch('shot')
     }
+    const openHistory = () => { session.history.open = true; touch('history') }
+    function closeHistory() {
+        if (!session.history.open) return
+        Object.assign(session.history, { open: false, actual: false })
+        touch('history')
+    }
+    const setHistory = patch => { Object.assign(session.history, patch); touch('history') }
 
     // ---- 동작: 고치기 -------------------------------------------------------
     const write = (name, value) => {
@@ -273,6 +302,37 @@
         }
         changed()
         notice(`${PART_NAMES[part]} · ${db.pins.includes(part) ? '공통(모든 씬)' : '이 씬만'}`)
+    }
+    const setPart = (part, shared) => { if (db.pins.includes(part) !== shared) togglePart(part) }
+    /**
+     * Loads a result back into the editor: the scene's prompt, its links and its parameter values. The seed is not loaded
+     * (it is a production setting, not the scene's). Presets and characters that no longer exist cannot be linked again.
+     * Returns false when nothing would change. One step can be taken back with `undoRestore`.
+     */
+    const restoreResult = result => {
+        const entry = db.scenes.find(candidate => candidate.id === result?.state.sceneId)
+        if (!entry) return false
+        if (matchesEditor(result, sourceKey(resolve(entry)))) { notice('지금 편집 값과 같은 기록이에요'); return false }
+        const source = sourceOf(result.state)
+        session.undo = { sceneId: entry.id, prompt: entry.prompt, presetIds: entry.presetIds, characterIds: entry.characterIds, own: clone(entry.own), shared: clone(db.shared) }
+        entry.prompt = source.prompt
+        entry.presetIds = source.presetIds.filter(id => db.presets.some(preset => preset.id === id))
+        entry.characterIds = source.characterIds.filter(id => db.characters.some(character => character.id === id))
+        // 공통으로 둔 파트의 값은 공통 값에 실린다(그 칸에 직접 적는 것과 같다).
+        for (const [name, value] of Object.entries(source.values)) holder(entry, name)[name] = value
+        changed('select')
+        return true
+    }
+    const useSeed = seed => { db.seed = String(seed); changed() }
+    const undoRestore = () => {
+        const before = session.undo
+        const entry = before && db.scenes.find(candidate => candidate.id === before.sceneId)
+        session.undo = null
+        if (!entry) return false
+        Object.assign(entry, { prompt: before.prompt, presetIds: before.presetIds, characterIds: before.characterIds, own: before.own })
+        db.shared = before.shared
+        changed('select')
+        return true
     }
     const addCharacter = prompt => {
         const character = { id: uid('c'), name: `캐릭터 ${db.characters.length + 1}`, prompt, uc: '' }
@@ -425,13 +485,15 @@
         /** Loads what was saved, or the example data on a first run, then the results that already exist for those scenes. */
         async load() {
             db = (await NB.backend.load()) ?? NB.seed()
+            db.layout ??= {}
             session.results = await NB.backend.results(db.scenes.map(entry => ({ snapshot: resolve(entry), label: entry.name })))
         },
         scene, partOf, holder, presetList, presetsOf, charactersOf, resolve, read, under,
-        sceneList, sceneResults, resultsOf, waiting, queuedItem, queueOrders, queueTotal, queueDone,
+        sceneList, sceneResults, resultsOf, editorKey, matchesEditor, waiting, queuedItem, queueOrders, queueTotal, queueDone,
         folderPaths, folderTree, folderRows,
-        selectScene, selectFolder, toggleFolder, addFolder, setView, setTreeRoot, setPage, setStep, openSheet, closeSheet, showResult,
-        write, toggleLink, togglePart, addCharacter, removeCharacter, pruneCharacters, newScene, updateItem, presetFromScene,
+        selectScene, selectFolder, toggleFolder, addFolder, setView, setTreeRoot, setPage, setLayout, setStep, openSheet, closeSheet,
+        showResult, openHistory, closeHistory, setHistory, restoreResult, undoRestore, useSeed,
+        write, toggleLink, togglePart, setPart, addCharacter, removeCharacter, pruneCharacters, newScene, updateItem, presetFromScene,
         addQueue, toggleQueue, unqueue, startQueue, produceScene, stopQueue, moveQueue, countQueue, removeQueue,
     }
 })(window.NB)
