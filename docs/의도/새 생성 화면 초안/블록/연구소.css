@@ -16,20 +16,41 @@
 .lab-add input { flex: 1 1 0; max-width: 640px; height: var(--touch-target); font-size: var(--text-body); }
 .lab-add .note { flex: none; padding: 0; margin: 0; }
 .lab-add kbd { margin-left: 6px; }
-/* 겨루기: 두 그림이 남는 높이를 나눠 쓰고, 이름과 태그는 그림 바로 아래에 붙는다. */
-[data-step="duel"].pg-body { display: flex; flex-direction: column; gap: var(--gap-field); --hint-gap: var(--gap-field); }
-.duel { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
-.duel figure { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 14px; margin: 0; min-width: 0; min-height: 0; padding: 12px; border-radius: 6px; }
-/* 그림은 칸의 아래쪽에 맞춰 이름과 붙이고, 이름과 태그는 한 줄씩만 써서 두 칸의 높이가 어긋나지 않게 한다. */
-.duel-cell { container-type: size; min-height: 0; display: grid; place-items: end center; }
+/* 겨루기: 지금 판을 제목 바로 아래에 두고(남는 높이는 아래로 간다) 그 밑에 버튼, 더 남으면 다음 판을 흐리게 미리 보인다.
+   지금 판의 그림은 칸의 폭만큼 커지되, 창이 낮으면 버튼까지 한 화면에 들도록 높이를 줄인다
+   (--duel-rest: 내비·안내 줄 말고 그림이 쓸 수 없는 높이 = 제목 줄, 이름·태그, 버튼, 여백). */
+[data-step="duel"].pg-body { container: duel-body / inline-size; display: flex; flex-direction: column; gap: var(--gap-field); --hint-gap: var(--gap-field); }
+.duel { --duel-rest: 294px; flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+/* 태그가 한쪽만 두 줄이어도 두 그림은 같은 높이에서 시작한다. */
+.duel figure { display: grid; grid-template-rows: auto auto; align-content: start; gap: 14px; justify-items: center; margin: 0; min-width: 0; padding: 12px; border-radius: 6px; }
+.duel-cell { display: grid; place-items: center; min-width: 0; max-width: 100%; }
+/* 이름은 한 줄, 태그는 두 줄까지 쓴다(좁은 칸에서 셋째 작가가 잘려 안 보이지 않게). */
+.duel figcaption { width: 100%; }
 .duel figcaption > * { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.duel-cell img { display: block; width: auto; height: auto; max-width: 100cqw; max-height: 100cqh; border-radius: var(--radius-control); }
+.duel figcaption > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+.duel-cell img { display: block; width: auto; height: auto; max-width: 100%; max-height: max(140px, calc(100vh - var(--nav) - var(--legend, 43px) - var(--duel-rest))); border-radius: var(--radius-control); }
+/* 버튼은 지금 판 바로 아래다(다음 판 아래에 두면 다음 판의 버튼으로 읽힌다). 다음 판은 문서 순서로는 앞이지만 버튼 뒤에 놓는다. */
+.duel-votes { order: 1; }
+.duel-next { order: 2; flex: 1 1 0; min-height: 0; container: duel-next / size; overflow: hidden; }
+/* 버튼과는 버튼–지금 판 사이보다 넓게 띄우고 선으로 가른다. 이름표는 흐리게 하지 않는다(이 묶음이 무엇인지 알리는 유일한 글자다). */
+.duel-next-in { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; height: calc(100% - 32px); margin-top: 32px; padding-top: 22px; border-top: 1px solid oklch(var(--border)); }
+.duel-next-in > .meta { text-align: center; font-size: var(--text-label); font-weight: 600; }
+/* 그림이 알아볼 만한 크기로 들어갈 높이가 안 되면 다음 판을 보이지 않는다. */
+@container duel-next (max-height: 250px) { .duel-next-in { display: none; } }
+/* 그림과 조합 이름은 이름표 바로 아래에 붙인다(남는 높이는 아래로). 흐림은 그림과 이름에만 건다. */
+.duel-next .duel { min-height: 0; align-items: start; opacity: .5; }
+.duel-next figure { gap: 8px; padding: 0 12px; }
+/* 지금 판보다 작게 둬, 눈이 지금 판에 머물게 한다. 높이는 남은 자리에서 이름표와 조합 이름을 뺀 만큼까지만 쓴다. */
+.duel-next .duel-cell { width: 100%; }
+.duel-next .duel-cell img { max-width: 62%; max-height: calc(100cqh - 122px); }
+.duel-next figcaption b { font-size: var(--text-label); font-weight: 500; }
 .duel figcaption { display: grid; gap: 6px; justify-items: center; min-width: 0; text-align: center; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
 .duel figcaption b { font-size: var(--text-body); font-weight: 650; color: oklch(var(--foreground)); }
-/* 버튼은 그림의 좌우와 같은 쪽에 놓인다. 폭이 모자라면 왼쪽·오른쪽을 윗줄에, 비슷함·건너뛰기를 아랫줄에 둔다. */
+/* 버튼은 그림의 좌우와 같은 쪽에 놓인다. 본문의 폭이 모자라면 왼쪽·오른쪽을 윗줄에, 비슷함·건너뛰기를 아랫줄에 둔다. */
 .duel-votes { flex: none; display: grid; grid-template-areas: "left tie skip right"; justify-content: center; gap: 12px; }
-@media (max-width: 1280px) { .duel-votes { grid-template-areas: "left right" "tie skip"; } }
-.duel-votes .act { min-height: 38px; padding-left: 14px; }
+@container duel-body (max-width: 540px) { .duel-votes { grid-template-areas: "left right" "tie skip"; } .duel { --duel-rest: 344px; } }
+/* 두 줄로 접혀 버튼 폭이 같아질 때도 키 칩은 네 버튼 모두 오른쪽 끝에 놓인다. */
+.duel-votes .act { justify-content: space-between; min-height: 38px; padding-left: 14px; }
 .act.strong { border-color: oklch(var(--primary)); background-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .act.strong kbd { background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }
 .lab-shot { border-radius: var(--radius-control); overflow: hidden; background: oklch(var(--canvas)); max-height: 38vh; display: grid; place-items: center; }

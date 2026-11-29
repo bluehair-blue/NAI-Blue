@@ -21,7 +21,7 @@
             evo: { parents: 4, children: 4, mutation: 20 }, clean: { battles: 4, elo: 1470 } }
     }
     const db = () => NB.store.db.lab ??= seed()
-    const state = { help: false, duel: null, sampling: null, cursor: { artists: 0 } }
+    const state = { help: false, duel: null, next: null, last: [], sampling: null, cursor: { artists: 0 } }
     const touch = (...more) => NB.store.touch('lab', ...more)
     const save = (...more) => NB.store.changed('lab', ...more)
     const combo = (id = db().comboId) => db().combos.find(entry => entry.id === id)
@@ -79,17 +79,30 @@
         state.sampling = setTimeout(next, NB.backend.typicalMs)
         touch()
     }
-    /** The next two to compare: the least compared one against the nearest in rating, avoiding the pair just shown. */
-    const nextDuel = () => {
-        const pool = db().combos.filter(entry => entry.sampled).sort((a, b) => battles(a) - battles(b))
-        const last = state.duel ?? []
+    /** Two to compare: the least compared one against the nearest in rating. `skip` are ids to leave out, `last` is a pair not to show again. */
+    const pickPair = (skip = [], last = []) => {
+        const pool = db().combos.filter(entry => entry.sampled && !skip.includes(entry.id)).sort((a, b) => battles(a) - battles(b))
         for (const first of pool) {
             const second = pool.filter(entry => entry !== first && !(last.includes(first.id) && last.includes(entry.id))).sort((a, b) => Math.abs(a.elo - first.elo) - Math.abs(b.elo - first.elo))[0]
-            if (second) return state.duel = [first.id, second.id]
+            if (second) return [first.id, second.id]
         }
-        return state.duel = pool.length >= 2 ? [pool[0].id, pool[1].id] : null
+        return pool.length >= 2 ? [pool[0].id, pool[1].id] : null
     }
-    const duel = () => (state.duel?.every(id => combo(id)?.sampled) ? state.duel : nextDuel())?.map(id => combo(id)) ?? null
+    const usable = pair => pair?.every(id => combo(id)?.sampled) ? pair : null
+    /** Moves on: the pair shown as "next" becomes the one being judged, and a new next pair is drawn from the others. */
+    const nextDuel = () => {
+        state.last = state.duel ?? []
+        state.duel = usable(state.next) ?? pickPair([], state.last)
+        state.next = null
+    }
+    const duel = () => { if (!usable(state.duel)) nextDuel(); return state.duel?.map(id => combo(id)) ?? null }
+    /** The pair after this one, shown ahead of time. It shares nobody with the pair being judged, so there is none until four have samples. */
+    const upcoming = () => {
+        if (!state.duel) return null
+        // 방금 지나간 판(건너뛴 판 포함)이 곧바로 다음 판으로 돌아오지 않게 한다.
+        if (!usable(state.next) || state.next.some(id => state.duel.includes(id))) state.next = pickPair(state.duel, state.last)
+        return state.next?.map(id => combo(id)) ?? null
+    }
     /** `result` is 1 (left wins), 0 (right wins), 0.5 (about the same) or null (skip). */
     const vote = result => {
         const pair = duel()
@@ -136,7 +149,7 @@
         const gone = db().combos.filter(entry => ids.includes(entry.id) && !entry.locked)
         if (!gone.length) { NB.toast('잠근 조합은 지워지지 않아요'); return }
         db().combos = db().combos.filter(entry => !gone.includes(entry))
-        state.duel = null
+        state.duel = state.next = null
         save()
         // 되돌릴 때는 지운 것만 다시 넣는다(그사이 새로 만든 조합을 덮어쓰지 않게).
         NB.toast(`조합 ${gone.length}개를 지웠어요`, () => { for (const entry of gone) if (!combo(entry.id)) db().combos.push(entry); save() })
@@ -216,7 +229,10 @@
                     body() {
                         const pair = duel()
                         if (!pair) return `<p class="none lab-none">견본이 있는 조합이 둘 이상이어야 겨룰 수 있어요. <em>2 조합 만들기</em>와 <em>3 견본 뽑기</em>를 먼저 해요.</p>`
+                        const next = upcoming()
+                        // 지금 판 → 버튼 → 다음 판. 다음 판은 남는 높이에만 흐리게 보이고 누를 수 없다(키와 버튼은 늘 지금 판의 것이다).
                         return `<div class="duel">${pair.map((entry, side) => `<figure data-do="lab-vote" data-arg="${side ? 0 : 1}"><div class="duel-cell"><img src="${image(entry)}" alt=""></div><figcaption><b>조합 ${entry.no}</b><span>${esc(short(entry))}</span></figcaption></figure>`).join('')}</div>
+                            ${next ? `<div class="duel-next" data-after-votes><div class="duel-next-in"><p class="meta">다음 판</p><div class="duel">${next.map(entry => `<figure><div class="duel-cell"><img src="${image(entry)}" alt=""></div><figcaption><b>조합 ${entry.no}</b></figcaption></figure>`).join('')}</div></div></div>` : ''}
                             <div class="duel-votes">${[['1', '왼쪽이 낫다', '←', 'left'], ['0.5', '비슷함', '↑', 'tie'], ['skip', '건너뛰기', '↓', 'skip'], ['0', '오른쪽이 낫다', '→', 'right']].map(([value, label, key, area]) => `<button type="button" tabindex="-1" class="act" style="grid-area:${area}" data-do="lab-vote" data-arg="${value}" data-keep-focus>${label}<kbd data-zone-only="lab-main">${key}</kbd></button>`).join('')}</div>`
                     },
                 },
