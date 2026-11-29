@@ -33,19 +33,17 @@
 .pg-main.light { --surface: var(--surface-edit); }
 /* 진행 순서 안내가 떠 있는 동안 그 블록은 내비·고치는 자리와 같은 밝은 면이 되어, 처음 쓸 때 안내에 먼저 눈이 간다.
    안내가 닫히면 원래 면으로 돌아간다. 비어 있어서 뜬 안내는 본문 자리에 있고, 내용이 있는데 물음표로 연 안내는
-   내용 위에 겹쳐 뜬다(.guide-over, 화면 틀.js의 NB.guideOver). */
-.guide-over { z-index: 6; min-width: 0; min-height: 0; overflow: auto; padding: 0 24px 24px; --surface: var(--surface-edit); --hint-pad: 24px; background: oklch(var(--surface)); outline: none; }
+   내용 위에 겹쳐 뜬다(.guide-over, 화면 틀.js의 NB.guideOver). 겹쳐 뜬 안내는 뒤의 내용을 흐리게 비치게 하고 밝은 면을
+   얹어, 불투명한 오른쪽 고치는 자리와 결이 달라 경계가 드러난다(밝은 면으로 덮는 안과 견주어 사용자가 정했다). */
+.guide-over { z-index: 6; min-width: 0; min-height: 0; overflow: auto; padding: 0 24px 24px; --surface: var(--surface-edit); --hint-pad: 24px; background: oklch(var(--surface-edit) / .72); backdrop-filter: blur(17px); outline: none; }
 /* 겹쳐 뜬 안내는 본문과 같은 칸에 놓여 본문을 꼭 맞게 덮는다. */
 :is(.pg-main, [data-block="jobs"]):has(> .guide-over) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
 :is(.pg-main, [data-block="jobs"]):has(> .guide-over) > :is(.pg-body, .jobs-body, .guide-over) { grid-area: 2 / 1; }
 :is(.pg-main, [data-block="jobs"]):has(.guide, .jobs-guide):not(:has(> .guide-over)) { --surface: var(--surface-edit); }
-/* 시험(설정 › 화면 › 시험 중): 겹쳐 뜬 안내의 두 모습. edit는 밝은 면으로 덮고(블록 전체가 밝은 면), blur는 뒤의 내용을
-   흐리게 비치게 한다(제목 줄은 같은 빛깔의 불투명한 면). 정해지면 표시(data-guide-surface)를 없애고 한쪽만 남긴다. */
-body[data-guide-surface="edit"] :is(.pg-main, [data-block="jobs"]):has(> .guide-over) { --surface: var(--surface-edit); }
+/* 제목 줄은 뒤에 비칠 내용이 없으므로, 겹쳐 뜬 안내와 같은 빛깔의 불투명한 면으로 맞춘다. */
+:is(.pg-main, [data-block="jobs"]):has(> .guide-over) > :is(.pg-head, .jobs-head) { background: color-mix(in oklch, oklch(var(--surface-edit)) 72%, oklch(var(--surface-view))); }
 /* 안내는 스크롤 키를 받으려고 포커스를 갖지만 테두리는 보이지 않는다(블록 제목의 키 표시가 지금 블록을 알린다). */
 .guide-over:focus-visible { outline: none; }
-body[data-guide-surface="blur"] .guide-over { background: oklch(var(--surface-edit) / .72); backdrop-filter: blur(17px); }
-body[data-guide-surface="blur"] :is(.pg-main, [data-block="jobs"]):has(> .guide-over) > :is(.pg-head, .jobs-head) { background: color-mix(in oklch, oklch(var(--surface-edit)) 72%, oklch(var(--surface-view))); }
 .pg-main:focus-visible { outline: none; }
 .pg-head { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; padding: 14px 24px 16px; min-width: 0; }
 .pg-head > .zone-head { flex: none; }

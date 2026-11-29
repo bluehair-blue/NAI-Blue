@@ -14,7 +14,6 @@
         tokens: [{ id: 'k-1', name: '기본 토큰', on: true, checked: true }],
         paths: { output: 'C:/Users/User/Pictures/nai-blue', scenes: 'C:/Users/User/Pictures/nai-blue-scenes', style: 'C:/Users/User/Pictures/nai-blue-style', tools: 'C:/Users/User/Pictures/nai-blue-tools' },
         sceneFolders: true, autosave: true, format: 'png', metadata: 'embed', shortcuts: true,
-        guideLook: 'blur',
     })
     const db = () => NB.store.db.settings ??= seed()
     const state = { find: '' }
@@ -27,8 +26,6 @@
         const light = theme === 'light' || (theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches)
         if (light) document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme
         document.documentElement.style.setProperty('--prompt-size', `${promptSize}px`)
-        // 시험(도움말 바탕): 화면 틀.css의 규칙이 이 표시를 본다. 저장된 값이 없으면 뒤를 흐리는 쪽이다.
-        document.body.dataset.guideSurface = db().guideLook ?? 'blur'
     }
 
     NB.blocks['set-menu'] = {
@@ -50,7 +47,7 @@
             const store = NB.store
             el.classList.add('pg-main', 'light')
             const form = NB.form(el, {
-                read: key => key === 'guideLook' ? db().guideLook ?? 'blur' : key.startsWith('paths.') ? db().paths[key.slice(6)] : key.startsWith('token.') ? (db().tokens.find(token => token.id === key.slice(6))?.on ? 'on' : 'off') : BOOLS.includes(key) ? (db()[key] ? 'on' : 'off') : db()[key],
+                read: key => key.startsWith('paths.') ? db().paths[key.slice(6)] : key.startsWith('token.') ? (db().tokens.find(token => token.id === key.slice(6))?.on ? 'on' : 'off') : BOOLS.includes(key) ? (db()[key] ? 'on' : 'off') : db()[key],
                 write(key, value) {
                     if (key.startsWith('paths.')) db().paths[key.slice(6)] = value
                     else if (key.startsWith('token.')) { const token = db().tokens.find(entry => entry.id === key.slice(6)); if (token) token.on = value === 'on' }
@@ -77,9 +74,7 @@
                         <p class="note">대량 생산의 이미지 간 대기는 생산 화면의 실행 규칙에서 따로 정해요.</p></div>
                     <div class="sect"><h3>앱</h3><div class="f-row"><span class="set-version">NAI Blue 1.5.1</span>${tab('set-update', '업데이트 확인')}</div></div>`,
                 look: () => `<div class="sect">${F.choice('theme', '테마', [['dark', '어둡게'], ['light', '밝게'], ['system', '시스템']])}${F.number('promptSize', '프롬프트 글자 크기', { min: 12, max: 24, inc: 1, unit: 'px' })}
-                    <div class="field"><span>미리 보기</span><textarea rows="2" readonly tabindex="-1" spellcheck="false">masterpiece, very aesthetic, 1girl, silver hair, reading book</textarea></div></div>
-                    <div class="sect"><h3>시험 중<span class="meta">AB 테스트</span></h3>${F.choice('guideLook', '물음표로 연 진행 순서 안내', [['edit', '밝은 면으로 덮기'], ['blur', '뒤 화면을 흐리고 밝은 면']])}
-                        <p class="note">내용이 있는 블록에서 물음표나 F1로 안내를 열었을 때의 모습을 견주는 시험이에요. 비어 있어서 뜨는 안내는 어느 쪽이든 밝은 면이에요. 정해지면 이 칸은 없애요.</p></div>`,
+                    <div class="field"><span>미리 보기</span><textarea rows="2" readonly tabindex="-1" spellcheck="false">masterpiece, very aesthetic, 1girl, silver hair, reading book</textarea></div></div>`,
                 account: () => `<div class="sect"><h3>NovelAI API 토큰<span class="meta">${db().tokens.length}개</span></h3>
                         ${db().tokens.map(token => `<div class="set-token"><b>${esc(token.name)}</b><span class="note">${token.checked ? '확인됨' : '확인 필요'}</span>${F.choice(`token.${token.id}`, '', [['off', '쉬기'], ['on', '사용']])}${tab('set-token-check', '다시 확인', '', token.id)}${tab('set-token-drop', '삭제', 'danger', token.id)}</div>`).join('') || '<p class="none">저장된 토큰이 없어요</p>'}
                         <div class="acts">${tab('set-token-add', `${icon('plus')}토큰 추가`, 'strong')}<span class="note">토큰은 OS 보안 저장소에 두고 화면에 다시 보여 주지 않아요. 여러 개를 켜 두면 번갈아 써요.</span></div></div>`,
