@@ -127,7 +127,7 @@
                 $('[data-count]', el).textContent = `${NB.count(all.length)}${unit}${state.pick.picked.size ? ` · ${NB.count(state.pick.picked.size)}${unit} 고름` : ''}`
                 $('[data-do="lib-find-clear"]', el).hidden = !state.query
                 $('[data-view]', el).innerHTML = `<button type="button" tabindex="-1" data-do="lib-view" data-arg="${page}:list" data-keep-focus ${state.view === 'list' ? 'data-current' : ''}>${icon('list', '목록 보기')}</button><button type="button" tabindex="-1" data-do="lib-view" data-arg="${page}:card" data-keep-focus ${state.view === 'card' ? 'data-current' : ''}>${icon('grid', '카드 보기')}</button>${icon('swap')}<kbd data-zone-only="${name}">V</kbd>`
-                if (state.help || empty()) body.innerHTML = NB.guide(`${word} 다루는 순서`, GUIDE, empty() ? `아직 ${word}${kind === 'preset' ? '이' : '가'} 없어요. ${word}${kind === 'preset' ? '이' : '가'} 생기면 이 안내는 닫히고 제목 옆 물음표로 다시 볼 수 있어요.` : '')
+                if (empty()) body.innerHTML = NB.guide(`${word} 다루는 순서`, GUIDE, `아직 ${word}${kind === 'preset' ? '이' : '가'} 없어요. ${word}${kind === 'preset' ? '이' : '가'} 생기면 이 안내는 닫히고 제목 옆 물음표로 다시 볼 수 있어요.`)
                 else if (!all.length) body.innerHTML = `<p class="none lib-none">${state.query ? '찾는 이름이나 프롬프트가 없어요' : '이 폴더는 비어 있어요'}</p>`
                 else {
                     let group
@@ -135,6 +135,7 @@
                     body.innerHTML = `<div class="${state.view === 'card' ? 'tiles' : 'items'}">${all.map(item => heading(item) + row(item)).join('')}</div>`
                 }
                 $('.item[data-current], .tile[data-current]', body)?.scrollIntoView({ block: 'nearest' })
+                NB.guideOver(el, state.help && !empty() ? NB.guide(`${word} 다루는 순서`, GUIDE) : '', body)
             }
             const touch = () => store.touch('lib')
             const columns = () => state.view === 'card' ? Math.max(1, getComputedStyle($('.tiles', body) ?? body).gridTemplateColumns.split(' ').length) : 1

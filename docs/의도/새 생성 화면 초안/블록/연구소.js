@@ -301,6 +301,8 @@
                 const seen = visible()
                 if (!seen.some(entry => entry.id === lab.comboId)) lab.comboId = seen[0]?.id ?? (['pick', 'evolve'].includes(lab.step) ? '' : ranked()[0]?.id ?? '')
                 const guide = guiding()
+                // 볼 내용이 있는데 물음표로 연 안내는 본문 위에 겹치고, 조합이 없어 뜬 안내는 본문 자리에 둔다.
+                const over = guide && state.help && (lab.combos.length > 0 || ['artists', 'combos'].includes(lab.step))
                 const view = VIEWS[lab.step]
                 $('[data-title]', el).textContent = STEPS.find(([key]) => key === lab.step)[1]
                 $('[data-help]', el).innerHTML = NB.helpButton('lab-help', guide, 'lab-main')
@@ -310,8 +312,9 @@
                 if (!(typing() && body.contains(document.activeElement)) || body.dataset.step !== lab.step) {
                     if (body.dataset.step !== lab.step) queueMicrotask(() => { body.scrollTop = 0 })
                     body.dataset.step = lab.step
-                    body.innerHTML = guide ? NB.guide('그림체 찾는 순서', GUIDE, lab.combos.length ? '' : '아직 조합이 없어요. 조합이 생기면 이 안내는 닫히고 제목 옆 물음표로 다시 볼 수 있어요.') : view.body()
+                    body.innerHTML = guide && !over ? NB.guide('그림체 찾는 순서', GUIDE, lab.combos.length ? '' : '아직 조합이 없어요. 조합이 생기면 이 안내는 닫히고 제목 옆 물음표로 다시 볼 수 있어요.') : view.body()
                 }
+                NB.guideOver(el, over ? NB.guide('그림체 찾는 순서', GUIDE) : '', body)
                 form.paint()
                 // 커서가 옮겨 간 줄이나 카드만 따라간다(값 칸의 선택 표시도 data-current라 구분한다).
                 if (document.activeElement === body) $('.item[data-current], .tile[data-current]', body)?.scrollIntoView({ block: 'nearest' })

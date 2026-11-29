@@ -12,6 +12,27 @@
     NB.floating = (el, home) => () => getComputedStyle(el).position === 'fixed' ? NB.go(home) : false
     /** The how-to an empty block shows, in the order the work is done. `steps` is [[title, html]]. */
     NB.guide = (title, steps, note = '') => `<div class="guide"><h3>${title}</h3><ol>${steps.map(([name, text]) => `<li><b>${name}</b><p>${text}</p></li>`).join('')}</ol>${note ? `<p class="none">${note}</p>` : ''}</div>`
+    /**
+     * Shows a block's how-to over its content rather than in its place, so what was there stays drawn underneath
+     * (the look test blurs it). `html` empty takes the how-to away. The how-to takes the focus while it is up, so the
+     * scroll keys move it and not the hidden content, and gives it back to `back` when it goes.
+     */
+    NB.guideOver = (block, html, back) => {
+        let over = $(':scope > .guide-over', block)
+        if (!html) {
+            if (!over) return
+            const held = over === document.activeElement
+            over.remove()
+            if (held) back.focus()
+            return
+        }
+        if (!over) {
+            over = Object.assign(document.createElement('div'), { className: 'guide-over', tabIndex: -1 })
+            block.append(over)
+            if (block.contains(document.activeElement) && !document.activeElement.matches('input, textarea')) over.focus()
+        }
+        if (over.dataset.shown !== html) { over.innerHTML = html; over.dataset.shown = html }
+    }
     /** The "?" beside a block title; lit while the how-to is open (F1 does the same inside `zone`). */
     NB.helpButton = (action, on, zone, arg = '') => `<button type="button" tabindex="-1" class="act help-btn" data-do="${action}" data-arg="${arg}" data-keep-focus ${on ? 'data-current' : ''}>${icon('help', '진행 순서 안내 보기')}<kbd data-zone-only="${zone}">F1</kbd></button>`
 

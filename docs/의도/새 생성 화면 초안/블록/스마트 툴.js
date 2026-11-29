@@ -119,11 +119,12 @@
                 $('[data-views]', el).innerHTML = `${VIEWS.map(([key, text]) => `<button type="button" tabindex="-1" data-do="tool-view" data-arg="${key}" data-keep-focus ${key === state.view ? 'data-current' : ''}>${text}</button>`).join('')}${icon('swap')}<kbd data-zone-only="tool-stage">C</kbd>`
                 $('[data-views]', el).hidden = !entry
                 const focused = document.activeElement === body
-                if (!entry || state.help) {
+                NB.guideOver(el, entry && state.help ? NB.guide('스마트 툴 쓰는 순서', GUIDE) : '', body)
+                if (!entry) {
                     const list = recent()
                     state.recent = NB.clamp(state.recent, 0, Math.max(0, list.length - 1))
                     // 바로 열 수 있는 최근 생성 이미지를 안내보다 위에 둔다(안내가 길어도 화면 밖으로 밀리지 않게).
-                    body.innerHTML = (!entry && list.length ? `<div class="stage-recent"><h3>최근 생성 이미지</h3><div>${list.map((result, index) =>
+                    body.innerHTML = (list.length ? `<div class="stage-recent"><h3>최근 생성 이미지</h3><div>${list.map((result, index) =>
                         `<button type="button" tabindex="-1" data-do="tool-recent" data-arg="${index}" ${focused && index === state.recent ? 'data-cursor' : ''}><img src="${result.image}" alt="${esc(result.label)}"></button>`).join('')}</div></div>` : '') + NB.guide('스마트 툴 쓰는 순서', GUIDE)
                     return
                 }

@@ -91,7 +91,8 @@
                 drawHead()
                 const focused = document.activeElement === el
                 const [left, top] = [body.scrollLeft, body.scrollTop]
-                body.innerHTML = help || empty() ? guide() : state.view === 'list' ? drawList(focused) : drawTable(state.view === 'thumbs', focused)
+                body.innerHTML = empty() ? guide() : state.view === 'list' ? drawList(focused) : drawTable(state.view === 'thumbs', focused)
+                NB.guideOver(el, help && !empty() ? guide() : '', el)
                 Object.assign(body, { scrollLeft: left, scrollTop: top })
                 // 작업이 실행되는 동안 스크롤 위치가 튀지 않도록 커서가 실제로 이동했을 때만 자동 스크롤한다.
                 if (['factory', 'zone', 'page'].some(topic => topics.has(topic))) $('[data-cursor]', body)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
