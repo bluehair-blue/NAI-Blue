@@ -31,6 +31,9 @@
 /* ---- 가운데 본문 ---- */
 .pg-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; --surface: var(--surface-view); background: oklch(var(--surface)); outline: none; }
 .pg-main.light { --surface: var(--surface-edit); }
+/* AB 테스트(설정 › 화면 › 시험 중): 진행 순서 안내가 떠 있는 동안 그 블록을 내비·고치는 자리와 같은 밝은 면으로 올려,
+   처음 쓸 때 안내에 먼저 눈이 가게 한다. 안내가 닫히면 원래 면으로 돌아간다. 정해지면 표시(data-guide-surface)를 없애고 한쪽만 남긴다. */
+body[data-guide-surface="edit"] :is(.pg-main, [data-block="jobs"]):has(.guide, .jobs-guide) { --surface: var(--surface-edit); }
 .pg-main:focus-visible { outline: none; }
 .pg-head { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; padding: 14px 24px 16px; min-width: 0; }
 .pg-head > .zone-head { flex: none; }

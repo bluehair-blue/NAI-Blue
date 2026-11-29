@@ -14,6 +14,7 @@
         tokens: [{ id: 'k-1', name: '기본 토큰', on: true, checked: true }],
         paths: { output: 'C:/Users/User/Pictures/nai-blue', scenes: 'C:/Users/User/Pictures/nai-blue-scenes', style: 'C:/Users/User/Pictures/nai-blue-style', tools: 'C:/Users/User/Pictures/nai-blue-tools' },
         sceneFolders: true, autosave: true, format: 'png', metadata: 'embed', shortcuts: true,
+        guideSurface: 'edit',
     })
     const db = () => NB.store.db.settings ??= seed()
     const state = { find: '' }
@@ -26,6 +27,8 @@
         const light = theme === 'light' || (theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches)
         if (light) document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme
         document.documentElement.style.setProperty('--prompt-size', `${promptSize}px`)
+        // AB 테스트(도움말 바탕): 화면 틀.css의 규칙이 이 표시를 본다. 저장된 값이 없으면 B(밝은 면)다.
+        document.body.dataset.guideSurface = db().guideSurface ?? 'edit'
     }
 
     NB.blocks['set-menu'] = {
@@ -74,7 +77,9 @@
                         <p class="note">대량 생산의 이미지 간 대기는 생산 화면의 실행 규칙에서 따로 정해요.</p></div>
                     <div class="sect"><h3>앱</h3><div class="f-row"><span class="set-version">NAI Blue 1.5.1</span>${tab('set-update', '업데이트 확인')}</div></div>`,
                 look: () => `<div class="sect">${F.choice('theme', '테마', [['dark', '어둡게'], ['light', '밝게'], ['system', '시스템']])}${F.number('promptSize', '프롬프트 글자 크기', { min: 12, max: 24, inc: 1, unit: 'px' })}
-                    <div class="field"><span>미리 보기</span><textarea rows="2" readonly tabindex="-1" spellcheck="false">masterpiece, very aesthetic, 1girl, silver hair, reading book</textarea></div></div>`,
+                    <div class="field"><span>미리 보기</span><textarea rows="2" readonly tabindex="-1" spellcheck="false">masterpiece, very aesthetic, 1girl, silver hair, reading book</textarea></div></div>
+                    <div class="sect"><h3>시험 중<span class="meta">AB 테스트</span></h3>${F.choice('guideSurface', '진행 순서 안내가 떠 있을 때 그 블록의 바탕', [['view', 'A · 어두운 면 그대로'], ['edit', 'B · 내비와 같은 밝은 면']])}
+                        <p class="note">처음 쓸 때 안내에 먼저 눈이 가는지 견주는 시험이에요. 안내가 닫히면 어느 쪽이든 원래 바탕으로 돌아가요. 정해지면 이 칸은 없애요.</p></div>`,
                 account: () => `<div class="sect"><h3>NovelAI API 토큰<span class="meta">${db().tokens.length}개</span></h3>
                         ${db().tokens.map(token => `<div class="set-token"><b>${esc(token.name)}</b><span class="note">${token.checked ? '확인됨' : '확인 필요'}</span>${F.choice(`token.${token.id}`, '', [['off', '쉬기'], ['on', '사용']])}${tab('set-token-check', '다시 확인', '', token.id)}${tab('set-token-drop', '삭제', 'danger', token.id)}</div>`).join('') || '<p class="none">저장된 토큰이 없어요</p>'}
                         <div class="acts">${tab('set-token-add', `${icon('plus')}토큰 추가`, 'strong')}<span class="note">토큰은 OS 보안 저장소에 두고 화면에 다시 보여 주지 않아요. 여러 개를 켜 두면 번갈아 써요.</span></div></div>`,
