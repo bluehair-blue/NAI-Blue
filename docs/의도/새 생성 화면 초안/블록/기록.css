@@ -1,6 +1,6 @@
 /* 기록 블록: 현재 씬의 생성 결과 뷰어. 상단 헤더, 확대 이미지, 메타 정보, 썸네일 스트립 순서('전체' 보기에서는 썸네일 그리드).
    위치와 표시 전환은 바탕/배치.css에서 제어한다. */
-[data-block="history"] { flex-direction: column; background: oklch(var(--canvas)); outline: none; }
+[data-block="history"] { flex-direction: column; --surface: var(--surface-view); background: oklch(var(--surface)); outline: none; }
 [data-block="history"]:focus { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
 [data-block="history"]:focus-visible { outline: none; }
 .rec-head { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; padding: 14px 24px 12px; min-width: 0; }
@@ -42,4 +42,4 @@
 [data-block="history"][data-view="all"] .rec-list > .none { grid-column: 1 / -1; }
 [data-block="history"][data-view="all"] .shot { height: auto; aspect-ratio: 4 / 5; opacity: 1; }
 [data-block="history"][data-view="all"] .shot em { width: auto; height: auto; padding: 0 4px; color: oklch(var(--primary-foreground)); }
-[data-block="history"][data-view="all"] .shot i { display: block; position: absolute; inset: auto 0 0 0; padding: 2px 8px; background: oklch(var(--scrim) / .72); font: 500 var(--text-meta)/1.5 var(--font-mono); font-style: normal; text-align: left; }
+[data-block="history"][data-view="all"] .shot i { display: block; position: absolute; inset: auto 0 0 0; padding: 2px 8px; background: oklch(var(--scrim) / .72); color: oklch(var(--on-scrim)); font: 500 var(--text-meta)/1.5 var(--font-mono); font-style: normal; text-align: left; }

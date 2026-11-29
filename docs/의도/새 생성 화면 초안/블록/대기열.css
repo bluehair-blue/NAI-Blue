@@ -1,11 +1,12 @@
-/* 하단 대기열 바: 실행 순서대로 표시하고 현재 실행 중인 항목을 강조한다. 미완료 작업이 있을 때만 표시된다. */
-[data-block="tray"] { display: none; align-items: center; gap: 16px; padding: 10px 16px; background: oklch(var(--card)); min-width: 0; outline: none; }
+/* 하단 대기열 바: 실행 순서대로 표시하고 현재 실행 중인 항목을 강조한다. 미완료 작업이 있을 때만 표시된다.
+   아래 띠는 지켜보는 자리라 고치는 자리의 밝은 면을 쓰지 않는다(생산의 진행, 스마트 툴의 거쳐 온 길과 같은 면). */
+[data-block="tray"] { display: none; align-items: center; gap: 16px; padding: 10px 16px; --surface: var(--background); background: oklch(var(--surface)); border-top: 1px solid oklch(var(--card)); min-width: 0; outline: none; }
 [data-block="tray"][data-open] { display: flex; }
 [data-block="tray"]:focus { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
 [data-block="tray"]:focus-visible { outline: none; }
 
 .tray-items { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; overflow-x: auto; padding: 4px; }
-.tray-item { display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; border-radius: var(--radius-control); background-color: oklch(var(--background)); white-space: nowrap; cursor: pointer; }
+.tray-item { display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; border-radius: var(--radius-control); background-color: oklch(var(--card)); white-space: nowrap; cursor: pointer; }
 /* 선택한 항목에만 표시되는 순서·장수·제거 버튼 */
 .tray-item .icon-btn { align-self: center; width: 24px; height: 24px; font-size: 14px; color: inherit; }
 .tray-item[data-cursor] { padding: 6px; }

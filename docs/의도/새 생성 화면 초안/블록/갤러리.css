@@ -1,6 +1,6 @@
 /* 갤러리: 가장 어두운 배경 위에 씬 카드를 배치한다. 헤더는 스크롤 시 상단에 고정된다. */
-[data-block="gallery"] { container: gallery-block / inline-size; min-width: 0; overflow: auto; background: oklch(var(--canvas)); scrollbar-gutter: stable; }
-.gallery-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px 16px; padding: 14px 24px 12px; background: oklch(var(--canvas)); min-width: 0; }
+[data-block="gallery"] { container: gallery-block / inline-size; min-width: 0; overflow: auto; --surface: var(--surface-view); background: oklch(var(--surface)); scrollbar-gutter: stable; }
+.gallery-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px 16px; padding: 14px 24px 12px; background: oklch(var(--surface)); min-width: 0; }
 .gallery-head > .meta { flex: none; white-space: nowrap; }
 /* 블록 제목은 축소하지 않아 옆의 폴더명과 겹치지 않게 한다. 폭이 부족하면 경로가 먼저 줄고 그다음 줄바꿈된다. */
 .gallery-head > .zone-head { flex: none; }
@@ -10,12 +10,11 @@
 .crumb { display: flex; flex: 0 1 auto; gap: 8px; align-items: center; min-width: 0; margin-left: 4px; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
 .crumb span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crumb:not(:has(span:empty))::after { content: '›'; opacity: .5; }
-/* PgUp·PgDn은 활성 블록에 따라 대상이 달라지므로 해당 블록에 포커스가 있을 때만 표시한다. */
+/* PgUp·PgDn은 활성 블록에 따라 대상이 달라지므로 해당 블록에 포커스가 있을 때만 켜진다. */
 .folder-keys { display: flex; flex: none; gap: 6px; }
 
 .head-new { margin-left: auto; }
-/* Alt+N은 폴더 블록에서 폴더 추가 단축키로 동작하므로, 폴더 블록 활성 중에는 새 씬 단축키 배지를 숨긴다. */
-body[data-zone="folders"] .head-new kbd { display: none; }
+/* Alt+N은 폴더 블록에서 폴더 추가 단축키로 동작하므로, 폴더 블록 활성 중에는 새 씬 단축키 배지가 흐려진다(갤러리.js의 data-zone-off). */
 .head-new .icon { font-size: 14px; }
 
 
@@ -33,10 +32,10 @@ body[data-zone="folders"] .head-new kbd { display: none; }
 .card-shot img { width: 100%; height: 100%; object-fit: cover; }
 .card-shot > .icon { font-size: 34px; color: oklch(var(--muted-foreground)); opacity: .55; }
 /* 장수 배지: 클릭하면 이 씬의 기록 블록을 연다. */
-.shot-count { display: inline-flex; gap: 4px; align-items: center; padding: 0 4px; border-radius: var(--radius-control); background-color: oklch(var(--scrim) / .78); font: 600 var(--text-meta)/1.5 var(--font-mono); }
+.shot-count { display: inline-flex; gap: 4px; align-items: center; padding: 0 4px; border-radius: var(--radius-control); background-color: oklch(var(--scrim) / .78); font: 600 var(--text-meta)/1.5 var(--font-mono); color: oklch(var(--on-scrim)); }
 .card-shot .shot-count { position: absolute; right: 8px; top: 8px; }
 /* 대기열 추가 ＋ 버튼: 호버한 카드에만 표시된다. */
-.card-queue { position: absolute; left: 8px; top: 8px; display: none; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-control); background-color: oklch(var(--scrim) / .78); font-size: 16px; }
+.card-queue { position: absolute; left: 8px; top: 8px; display: none; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-control); background-color: oklch(var(--scrim) / .78); font-size: 16px; color: oklch(var(--on-scrim)); }
 .card:hover .card-queue { display: grid; }
 .card > b { font-size: var(--text-body); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: var(--text-label); }
@@ -74,7 +73,8 @@ body[data-zone="folders"] .head-new kbd { display: none; }
 /* 갤러리 폭이 좁아지면 헤더는 폴더명과 컨트롤만 남긴다(경로는 아이콘으로 축약되고 넘치면 줄바꿈된다). */
 @container gallery-block (max-width: 720px) {
   /* 헤더가 두 줄로 줄바꿈될 때 제목 행과 아래 컨트롤 행이 붙어 보이지 않도록 행 간격을 충분히 확보한다. */
-  .gallery-head { flex-wrap: wrap; gap: 14px 12px; padding: 12px 12px 10px; }
+  /* 위쪽 여백은 넓을 때와 같게 둬 옆 블록의 제목과 윗선이 맞게 한다. */
+  .gallery-head { flex-wrap: wrap; gap: 14px 12px; padding: 14px 12px 10px; }
   .gallery-head > b { max-width: 60%; }
   .crumb span, .crumb::after, .folder-keys, .head-new kbd { display: none; }
 }

@@ -84,15 +84,29 @@
     // ---- 현재 블록과 하단 단축키 안내 줄 --------------------------------------
     // 단일 키에 대응하는 항목은 클릭으로도 실행할 수 있고, 방향키 묶음처럼 복수 키인 항목은 텍스트로만 표시한다.
     const pressable = binding => binding.on.length === 1 && typeof binding.on[0] === 'string'
+    const legendHtml = zone => `<b>${zone?.title ?? ''}</b>` + bindings.filter(binding => binding.label && binding.zones.includes(zone?.name) && (!binding.when || binding.when())).map(binding => {
+        // 버튼·블록 제목과 동일하게 '동작 이름 → 단축키' 순서로 표시한다.
+        const text = `${binding.label}${NB.kbd(...(binding.caps ?? binding.on))}`
+        return pressable(binding) ? `<button type="button" tabindex="-1" data-do="legend" data-arg="${bindings.indexOf(binding)}">${text}</button>` : `<span>${text}</span>`
+    }).join('')
+    let probe = null
     const renderLegend = () => {
         const zone = zones.find(entry => entry.name === current)
-        const rows = bindings.filter(binding => binding.label && binding.zones.includes(current) && (!binding.when || binding.when()))
         for (const el of $$('[data-legend]')) {
-            el.innerHTML = `<b>${zone?.title ?? ''}</b>` + rows.map(binding => {
-                // 버튼·블록 제목과 동일하게 '동작 이름 → 단축키' 순서로 표시한다.
-                const text = `${binding.label}${NB.kbd(...(binding.caps ?? binding.on))}`
-                return pressable(binding) ? `<button type="button" tabindex="-1" data-do="legend" data-arg="${bindings.indexOf(binding)}">${text}</button>` : `<span>${text}</span>`
-            }).join('')
+            // 블록을 옮길 때 안내 줄의 줄 수가 달라지면 그 위의 블록 전체가 위아래로 밀린다.
+            // 지금 화면에 보이는 블록들의 안내 가운데 가장 긴 것에 맞춰 높이를 잡아 둔다.
+            probe ??= Object.assign(document.createElement('div'), { className: el.className, ariaHidden: 'true', style: 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none' })
+            if (!probe.isConnected) document.body.append(probe)
+            probe.style.width = `${el.offsetWidth}px`
+            let tallest = 0
+            for (const other of zones) {
+                if (!onPage(other) || !other.el()?.getClientRects().length) continue
+                probe.innerHTML = legendHtml(other)
+                tallest = Math.max(tallest, probe.offsetHeight)
+            }
+            probe.innerHTML = ''
+            el.style.minHeight = tallest ? `${tallest}px` : ''
+            el.innerHTML = legendHtml(zone)
         }
     }
     // 현재 포커스가 속한 화면 내 블록 이름(없으면 '')
@@ -115,9 +129,14 @@
     }
 
     NB.startInput = () => {
-        // 특정 블록이 활성일 때만 보이는 단축키 배지(data-zone-only="블록")의 숨김 규칙을 등록된 블록 목록에서 만든다.
+        // 특정 블록이 활성일 때만 켜지는 단축키 배지(data-zone-only="블록")의 흐림 규칙을 등록된 블록 목록에서 만든다(숨기면 배치가 밀린다).
+        // data-zone-off="블록"은 반대로 그 블록에 있는 동안만 흐려진다(같은 키가 그 블록에서는 다른 일을 할 때).
+        const idle = tail => zones.flatMap(zone => [
+            `body:not([data-zone="${zone.name}"]) ${tail.replace('*', `[data-zone-only="${zone.name}"]`)}`,
+            `body[data-zone="${zone.name}"] ${tail.replace('*', `[data-zone-off="${zone.name}"]`)}`,
+        ]).join(',')
         document.head.append(Object.assign(document.createElement('style'), {
-            textContent: `${zones.map(zone => `body:not([data-zone="${zone.name}"]) [data-zone-only="${zone.name}"]`).join(',')}{display:none}`,
+            textContent: `${idle('*')}{opacity:var(--key-idle)}${idle('kbd*')},${idle('* kbd')}{background-color:transparent}`,
         }))
         NB.on('go', name => NB.go(name, true))
         NB.on('legend', index => { const binding = bindings[+index]; binding?.run({ shiftKey: false, preventDefault() {} }, binding.on[0]) })
@@ -205,6 +224,13 @@
         // 하단 안내 줄이 줄바꿈되어 두 줄 이상이 되더라도 편집 시트가 안내 줄을 가리지 않도록 높이를 CSS 변수에 동기화한다.
         const legend = $('[data-legend]')
         if (legend) new ResizeObserver(() => document.documentElement.style.setProperty('--legend', `${legend.offsetHeight}px`)).observe(legend)
+        // 창 크기를 끄는 동안에는 프레임마다 한 번만 다시 잰다.
+        let measuring = false
+        window.addEventListener('resize', () => {
+            if (measuring) return
+            measuring = true
+            requestAnimationFrame(() => { measuring = false; renderLegend() })
+        })
         syncZone()
         renderLegend()
     }

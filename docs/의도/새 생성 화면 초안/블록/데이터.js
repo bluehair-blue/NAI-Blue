@@ -131,7 +131,7 @@
                     right: () => button('data-agent-add', `${icon('plus')}접속 등록`, 'Alt+N'),
                     body: () => `${db().pending.length ? `<div class="sect data-pending"><h3>승인 대기</h3>${db().pending.map(entry => `<div class="pick-row as-row"><b>${esc(entry.agent)}</b><small>${esc(entry.what)}</small>${tab('data-allow', '승인', 'strong', entry.id)}${tab('data-deny', '거절', '', entry.id)}</div>`).join('')}</div>` : ''}
                         ${db().agents.length ? rows('agents', db().agents, entry => `<i></i><b>${esc(entry.name)}</b><small>${entry.on ? '요청 받는 중' : '수신 중지됨'}</small><span class="meta">마지막 요청 ${esc(entry.last)}</span>`) : '<p class="none data-none">등록된 AI 접속이 없어요. 접속을 등록하면 에이전트가 MCP로 씬을 고치고 생성을 요청할 수 있어요.</p>'}
-                        <div class="sect"><h3>요청을 받았을 때</h3><div class="pair">${F.choice('policy.edit', '씬 · 프리셋 편집', [['ask', '매번 묻기'], ['always', '항상 승인']])}${F.choice('policy.generate', '이미지 생성', [['ask', '매번 묻기'], ['always', '항상 승인']])}</div></div>`,
+                        <div class="sect edit-strip"><h3>요청을 받았을 때</h3><div class="pair">${F.choice('policy.edit', '씬 · 프리셋 편집', [['ask', '매번 묻기'], ['always', '항상 승인']])}${F.choice('policy.generate', '이미지 생성', [['ask', '매번 묻기'], ['always', '항상 승인']])}</div></div>`,
                 },
                 logs: {
                     meta: () => `최근 ${db().logs.length}건 · 민감한 값은 지우고 남겨요`,

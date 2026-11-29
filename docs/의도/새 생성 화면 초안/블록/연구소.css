@@ -3,7 +3,7 @@
 .lab-none { padding: 24px 12px; font-size: var(--text-body); line-height: 1.8; }
 .lab-none em { font-style: normal; font-weight: 600; color: oklch(var(--foreground)); }
 /* 단계의 값 칸은 한 줄에 나란히 놓고, 아래 목록과는 섹션 간격으로 띄운다. */
-.lab-form { display: flex; flex-wrap: wrap; gap: var(--gap-field) 32px; margin-bottom: var(--gap-group); padding: 4px 12px 0; }
+.lab-form { display: flex; flex-wrap: wrap; gap: var(--gap-field) 32px; margin-bottom: var(--gap-group); }
 .lab-form.wide > .field:first-child { flex: 1 1 420px; }
 /* 최소·최대처럼 짝인 칸은 줄이 바뀌어도 함께 다닌다. */
 .range { display: inline-flex; gap: 24px; }
@@ -11,13 +11,13 @@
 .pg-main .sect { margin: var(--gap-group) 0 0; padding-left: 12px; padding-right: 12px; }
 .pg-main .sect > .items { margin: 0 -12px; }
 .pg-main .sect .note { padding: 0; margin-bottom: 0; }
-.pg-main .sect .lab-form { padding: 0; margin-bottom: 0; }
-.lab-add { display: flex; gap: 16px; align-items: center; margin-bottom: var(--gap-field); padding: 4px 12px 0; }
+.pg-main .sect .lab-form { margin-bottom: 0; }
+.lab-add { display: flex; gap: 16px; align-items: center; margin-bottom: var(--gap-field); padding-bottom: 16px; }
 .lab-add input { flex: 1 1 0; max-width: 640px; height: var(--touch-target); font-size: var(--text-body); }
 .lab-add .note { flex: none; padding: 0; margin: 0; }
 .lab-add kbd { margin-left: 6px; }
 /* 겨루기: 두 그림이 남는 높이를 나눠 쓰고, 이름과 태그는 그림 바로 아래에 붙는다. */
-[data-step="duel"].pg-body { display: flex; flex-direction: column; gap: var(--gap-field); }
+[data-step="duel"].pg-body { display: flex; flex-direction: column; gap: var(--gap-field); --hint-gap: var(--gap-field); }
 .duel { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
 .duel figure { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 14px; margin: 0; min-width: 0; min-height: 0; padding: 12px; border-radius: 6px; }
 /* 그림은 칸의 아래쪽에 맞춰 이름과 붙이고, 이름과 태그는 한 줄씩만 써서 두 칸의 높이가 어긋나지 않게 한다. */

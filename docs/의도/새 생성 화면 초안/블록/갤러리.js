@@ -36,7 +36,7 @@
                 head.innerHTML = `<div class="zone-head"><b>이미지</b>${NB.zoneKey('gallery')}</div>
                     <button type="button" tabindex="-1" class="crumb" data-do="go" data-arg="folders" title="${esc(db.folder.replaceAll('/', '\\'))}">${icon('folder')}<span>${esc(parts.slice(0, -1).join(' › '))}</span></button>
                     <b>${esc(parts.at(-1))}</b><span class="folder-keys" data-zone-only="gallery"><kbd data-do="folder-step" data-arg="-1" data-keep-focus>PgUp</kbd><kbd data-do="folder-step" data-arg="1" data-keep-focus>PgDn</kbd></span><span class="meta">${store.sceneList().length}개</span>
-                    <button type="button" tabindex="-1" class="act dashed head-new" data-do="scene-new">${icon('plus')}새 씬<kbd>Alt+N</kbd></button>
+                    <button type="button" tabindex="-1" class="act dashed head-new" data-do="scene-new">${icon('plus')}새 씬<kbd data-zone-off="folders">Alt+N</kbd></button>
                     <div class="switch view-toggle">
                         <button type="button" tabindex="-1" data-do="view" data-arg="grid" data-keep-focus ${view === 'grid' ? 'data-current' : ''} aria-pressed="${view === 'grid'}">${icon('grid', '그리드')}</button>
                         <button type="button" tabindex="-1" data-do="view" data-arg="list" data-keep-focus ${view === 'list' ? 'data-current' : ''} aria-pressed="${view === 'list'}">${icon('list', '리스트')}</button>

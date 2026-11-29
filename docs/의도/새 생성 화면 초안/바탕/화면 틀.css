@@ -1,12 +1,13 @@
 /* 이미지·생산 외 카테고리 화면들이 함께 쓰는 모양. 화면 묶음(.pg)의 격자는 배치.css가 정하고, 여기서는 칸 안의 공통 부품을 정한다.
-   왼쪽(.pg-left)과 가운데(.pg-main)는 고르는 자리라 어둡고, 오른쪽(.pg-side)은 고치는 자리라 가장 밝다(이미지·생산 화면과 같은 톤). */
+   왼쪽(.pg-left)과 가운데(.pg-main)는 보고 고르는 자리(--surface-view), 오른쪽(.pg-side)은 고른 것을 다루는 자리(--surface-edit)다.
+   가운데가 값을 적는 양식이면(.light) 가운데도 고치는 자리의 면을 쓴다. 이미지·생산 화면과 같은 규칙이다(토큰.css). */
 
 /* 한글 문장은 어절 단위로 줄을 바꾸고, 문장으로 된 보조 글은 본문 글꼴로 쓴다(고정폭은 숫자와 키 이름에만). */
 .pg { word-break: keep-all; overflow-wrap: break-word; }
 .pg .meta { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
 
 /* ---- 왼쪽 목록 ---- */
-.pg-left { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 14px 8px 8px; background: oklch(var(--canvas)); border-right: 1px solid oklch(var(--background)); }
+.pg-left { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 14px 8px 8px; --surface: var(--surface-view); background: oklch(var(--surface)); border-right: 1px solid oklch(var(--background)); }
 .pg-left > .zone-head { flex-wrap: wrap; row-gap: 8px; padding: 0 8px; }
 .head-acts { display: flex; gap: 10px; align-items: center; margin-left: auto; }
 .head-acts:empty { display: none; }
@@ -28,7 +29,8 @@
 .float-close { display: none; }
 
 /* ---- 가운데 본문 ---- */
-.pg-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: oklch(var(--canvas)); outline: none; }
+.pg-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; --surface: var(--surface-view); background: oklch(var(--surface)); outline: none; }
+.pg-main.light { --surface: var(--surface-edit); }
 .pg-main:focus-visible { outline: none; }
 .pg-head { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; padding: 14px 24px 16px; min-width: 0; }
 .pg-head > .zone-head { flex: none; }
@@ -39,9 +41,9 @@
 .pg-open { display: none; }
 /* 좁은 창에서 블록을 여는 버튼들은 제목 줄의 다른 버튼과 같은 간격으로 놓인다. */
 [data-openers] { display: contents; }
-/* 어두운 본문 안의 입력 칸은 바탕보다 한 단계 밝게 해 테두리 말고도 칸이 드러나게 한다. */
-.pg-main:not(.light) :is(input, textarea) { background: oklch(var(--background)); }
-.pg-body { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; padding: 0 24px 24px; outline: none; scrollbar-gutter: stable; }
+/* 보는 자리 안에 값 칸이 섞이면 그 묶음만 고치는 자리의 면에 올린다(값을 적는 곳은 어디서나 같은 밝은 면). */
+.edit-strip { --surface: var(--surface-edit); padding: 16px 20px 20px; border-radius: 6px; background: oklch(var(--surface)); }
+.pg-body { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; padding: 0 24px 24px; --hint-pad: 24px; outline: none; scrollbar-gutter: stable; }
 .pg-body:focus-visible { outline: none; }
 .pg-find { display: flex; gap: 8px; align-items: center; width: 220px; height: 36px; padding: 0 10px; border: 1px solid oklch(var(--border)); border-radius: var(--radius-control); color: oklch(var(--muted-foreground)); }
 .pg-find:focus-within { border-color: oklch(var(--primary)); }
@@ -74,17 +76,17 @@
 .tile-shot > .icon { font-size: 34px; color: oklch(var(--muted-foreground)); opacity: .55; }
 .tile > b { font-size: var(--text-body); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile > small { font-size: var(--text-meta); color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tile > .check { position: absolute; left: 16px; top: 16px; background: oklch(var(--scrim) / .7); }
+.tile > .check { position: absolute; left: 16px; top: 16px; background: oklch(var(--scrim) / .7); color: oklch(var(--on-scrim)); }
 .tile[data-current] { background-color: oklch(var(--accent)); }
 .tile[data-on] { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
 
 /* ---- 오른쪽: 편집 · 옵션 · 상세 ---- */
-.pg-side { display: flex; flex-direction: column; gap: var(--gap-field); min-width: 0; min-height: 0; padding: 14px 20px 24px; background: oklch(var(--card)); border-left: 1px solid oklch(var(--input)); overflow: auto; scrollbar-gutter: stable; }
+.pg-side { display: flex; flex-direction: column; gap: var(--gap-field); min-width: 0; min-height: 0; padding: 14px 20px 24px; --surface: var(--surface-edit); background: oklch(var(--surface)); --hint-gap: var(--gap-field); --hint-pad: 24px; border-left: 1px solid oklch(var(--input)); overflow: auto; scrollbar-gutter: stable; }
 .pg-side > .zone-head .float-close { margin-left: auto; }
 /* 안의 것이 넘치면 줄어들지 않고 칸이 스크롤된다(줄어들면 그림이 띠처럼 눌린다). */
 .pg-side > * { flex: none; }
 /* 그 칸의 주된 버튼은 스크롤과 따로 칸 바닥에 붙여 늘 보이게 한다. */
-.side-foot { position: sticky; bottom: -24px; z-index: 1; display: grid; gap: 12px; margin: auto -20px -24px; padding: 16px 20px 24px; background: oklch(var(--card)); border-top: 1px solid oklch(var(--input) / .4); }
+.side-foot { position: sticky; bottom: -24px; z-index: 1; display: grid; gap: 12px; margin: auto -20px -24px; padding: 16px 20px 24px; background: oklch(var(--surface)); border-top: 1px solid oklch(var(--input) / .4); }
 .side-foot .primary { justify-self: start; }
 /* 고른 대상의 이름을 먼저, 유형은 뒤에 작게(시트 헤더와 같은 순서). */
 .side-name { display: flex; gap: 10px; align-items: center; min-width: 0; }
@@ -95,6 +97,7 @@
 .sect { display: grid; gap: var(--gap-field); padding-top: var(--gap-field); border-top: 1px solid oklch(var(--border)); }
 .sect:first-child, .zone-head + .sect, .side-name + .sect { border-top: 0; padding-top: 0; }
 .sect + .sect { margin-top: 8px; }
+.pg-main .sect.edit-strip, .sect.edit-strip { padding: 16px 20px 20px; border-top: 0; }
 .sect > h3 { display: flex; gap: 10px; align-items: center; font-size: var(--text-body); font-weight: 700; color: oklch(var(--foreground)); }
 .sect > h3 i { font: 600 var(--text-label)/1 var(--font-mono); font-style: normal; color: oklch(var(--primary)); }
 .sect > h3 kbd { margin-left: auto; }
@@ -121,7 +124,7 @@
 input.f-num { width: 96px; height: 40px; padding: 0 10px; font: 500 var(--text-body)/1 var(--font-mono); text-align: right; }
 .f-row .nudge { position: static; display: inline-flex; gap: 4px; }
 .f-row .nudge button { display: grid; place-items: center; width: 34px; height: 40px; border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); font-size: 14px; }
-[data-form] .switch[tabindex]:focus-visible { outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
+[data-form] .switch[tabindex]:focus { outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
 [data-form] .field > button[data-folder] { font-size: var(--text-label); }
 [data-form] .field > button[data-folder][data-empty] { color: oklch(var(--muted-foreground)); }
 .pg-side [data-body] { padding-left: 32px; }
@@ -133,8 +136,8 @@ input.f-num { width: 96px; height: 40px; padding: 0 10px; font: 500 var(--text-b
 .pick-row > small { flex: 1 1 0; min-width: 0; font-size: var(--text-meta); color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pick-row > kbd { margin-left: auto; }
 
-/* ---- 아래 띠 ---- */
-.pg-band { display: flex; gap: 16px; align-items: center; min-width: 0; padding: 12px 16px; background: oklch(var(--background)); border-top: 1px solid oklch(var(--card)); outline: none; }
+/* ---- 아래 띠: 이미지의 대기열, 생산의 진행과 같은 자리, 같은 면이다(보는 자리이되 본문과 갈리는 화면 바탕). ---- */
+.pg-band { display: flex; gap: 16px; align-items: center; min-width: 0; padding: 12px 16px; --surface: var(--background); background: oklch(var(--surface)); border-top: 1px solid oklch(var(--card)); outline: none; }
 .pg-band:focus-visible { outline: none; }
 
 /* ---- 빈 블록의 진행 순서 안내 ---- */

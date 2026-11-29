@@ -1,5 +1,5 @@
 /* 스마트 툴 화면에만 쓰는 모양: 작업대의 그림 자리, 붓 칠, 거쳐 온 길. 목록·옵션 칸의 공통 모양은 바탕/화면 틀.css. */
-.stage { display: flex; flex-direction: column; gap: 16px; }
+.stage { display: flex; flex-direction: column; gap: 16px; --hint-gap: 16px; }
 .stage-view { flex: 1 1 0; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 32px; }
 /* 이름이 먼저, 그림이 그 아래다. 그림은 이름 바로 밑에 붙도록 칸의 위쪽에 맞춘다. */
 .stage-view figure { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; margin: 0; min-width: 0; min-height: 0; }

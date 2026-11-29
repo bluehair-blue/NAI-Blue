@@ -1,5 +1,5 @@
 /* 설정 블록: 선택한 작업 · 캐릭터 레퍼런스 · 실행 규칙. 편집 시트와 같은 우측 위치·밝은 표면색을 쓴다(시트가 열리면 시트가 대체). */
-[data-block="runset"] { display: flex; flex-direction: column; gap: var(--gap-field); min-width: 0; min-height: 0; padding: 14px 16px 20px; background: oklch(var(--card)); overflow: auto; }
+[data-block="runset"] { display: flex; flex-direction: column; gap: var(--gap-field); min-width: 0; min-height: 0; padding: 14px 16px 20px; --surface: var(--surface-edit); background: oklch(var(--surface)); --hint-gap: var(--gap-field); --hint-pad: 20px; overflow: auto; }
 [data-block="runset"] > .zone-head .float-close { margin-left: auto; }
 .set-group { display: grid; gap: var(--gap-field); padding-top: var(--gap-field); border-top: 1px solid oklch(var(--border)); }
 /* 섹션 제목은 블록 제목의 하위 위계, 필드 라벨의 상위 위계다. */
@@ -17,7 +17,7 @@
 .set-number[data-off] { opacity: .45; }
 [data-block="runset"] .nudge { position: static; display: inline-flex; gap: 4px; }
 [data-block="runset"] .nudge button { display: grid; place-items: center; width: 32px; height: 36px; border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); font-size: 14px; }
-[data-block="runset"] .switch[tabindex]:focus-visible { outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
+[data-block="runset"] .switch[tabindex]:focus { outline: 2px solid oklch(var(--primary)); outline-offset: 2px; }
 .set-folder { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .set-folder > button:first-child { flex: 1 1 0; min-width: 0; height: 40px; padding: 0 12px; text-align: left; background: oklch(var(--canvas)); border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); font: 500 var(--text-label)/1 var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
 .set-folder > button:first-child .icon { margin-left: 8px; font-size: 16px; color: oklch(var(--muted-foreground)); }

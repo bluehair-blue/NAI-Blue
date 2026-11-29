@@ -173,6 +173,19 @@
         ])
     }
 
+    // 바닥에 붙은 버튼 줄(.side-foot)은 스크롤 내용을 가린다. 키보드로 옮긴 칸이 그 밑에 들어가면 줄 위로 올린다.
+    // 부품.js의 focusin(칸 펼치기)보다 뒤에 등록돼 펼쳐진 크기로 잰다. 포인터로 누른 버튼은 건드리지 않는다
+    // (누르는 사이 버튼이 밀리면 누름이 버려진다). 칸의 머리가 위로 넘어가지 않을 만큼만 올린다.
+    document.addEventListener('focusin', event => {
+        const field = event.target
+        const side = field.closest?.('.pg-side')
+        const foot = side && $(':scope > .side-foot', side)
+        if (!foot || field === side || foot.contains(field) || !field.matches(':focus-visible')) return
+        const box = field.getBoundingClientRect()
+        const over = Math.min(box.bottom - foot.getBoundingClientRect().top + 40, box.top - side.getBoundingClientRect().top - 40)
+        if (over > 0) side.scrollTop += over
+    })
+
     /** Asks before something that cannot be undone: Enter does it, Esc leaves it. */
     NB.confirm = (title, note, label, run) => {
         const done = () => { NB.closeOverlay(); run() }

@@ -1,6 +1,6 @@
 /* 편집 블록: 폭이 좁으면 아코디언(단계 헤더 아래 본문 펼침), 넓으면 좌측 단계 목록 + 우측 편집 영역 */
-[data-block="editor"] { container-type: inline-size; min-width: 0; padding: 0 20px 20px; overflow: auto; scrollbar-gutter: stable; }
-[data-block="editor"] > .zone-head { position: sticky; top: 0; z-index: 2; padding: 14px 0 12px; background: oklch(var(--card)); }
+[data-block="editor"] { container-type: inline-size; min-width: 0; padding: 0 20px 20px; --hint-pad: 20px; overflow: auto; scrollbar-gutter: stable; }
+[data-block="editor"] > .zone-head { position: sticky; top: 0; z-index: 2; padding: 14px 0 12px; background: oklch(var(--surface)); }
 .line { display: grid; grid-template-columns: 20px 96px minmax(0, 1fr); gap: 12px; align-items: baseline; width: 100%; padding: 14px 0; text-align: left; border-top: 1px solid oklch(var(--input) / .4); }
 [data-step]:first-child .line { border-top: 0; }
 .line i { font: 500 var(--text-label)/1.35 var(--font-mono); font-style: normal; color: oklch(var(--muted-foreground)); }

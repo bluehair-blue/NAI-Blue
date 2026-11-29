@@ -193,20 +193,20 @@
                 artists: {
                     meta: () => `${db().artists.length}명`,
                     right: () => button('lab-extract', '이미지에서 뽑기', 'Ctrl+O'),
-                    body: () => `<div class="lab-add"><input data-add data-tab placeholder="작가 태그를 적거나 붙여 넣기 (쉼표나 줄바꿈으로 여러 명)" spellcheck="false" aria-label="작가 추가"><span class="note">추가${NB.kbd('Enter')}</span></div>
+                    body: () => `<div class="lab-add edit-strip"><input data-add data-tab placeholder="작가 태그를 적거나 붙여 넣기 (쉼표나 줄바꿈으로 여러 명)" spellcheck="false" aria-label="작가 추가"><span class="note">추가${NB.kbd('Enter')}</span></div>
                         <div class="items">${db().artists.map((name, index) => `<div class="item lab-item" data-do="lab-artist" data-arg="${index}" ${index === state.cursor.artists ? 'data-current' : ''}><i class="rank">${index + 1}</i><b>${esc(name)}</b><small></small><span class="meta">조합 ${db().combos.filter(entry => entry.tags.some(([tag]) => tag === name)).length}</span></div>`).join('') || '<p class="none lab-none">아직 작가가 없어요. 위 칸에 작가 태그를 적어 추가해요.</p>'}</div>`,
                 },
                 combos: {
                     meta: () => `${db().combos.length}개`,
                     right: () => button('lab-make', `랜덤으로 ${db().rules.count}개 만들기`, 'N', true),
-                    body: () => `<div class="lab-form">${F.number('rules.count', '한 번에 만들 수', { min: 1, max: 20, inc: 1, unit: '개' })}<span class="range">${F.number('rules.minArtists', '작가 수 최소', { min: 1, max: 6, inc: 1 })}${F.number('rules.maxArtists', '작가 수 최대', { min: 1, max: 6, inc: 1 })}</span>
+                    body: () => `<div class="lab-form edit-strip">${F.number('rules.count', '한 번에 만들 수', { min: 1, max: 20, inc: 1, unit: '개' })}<span class="range">${F.number('rules.minArtists', '작가 수 최소', { min: 1, max: 6, inc: 1 })}${F.number('rules.maxArtists', '작가 수 최대', { min: 1, max: 6, inc: 1 })}</span>
                         <span class="range">${F.number('rules.minWeight', '가중치 최소', { min: 0.5, max: 1.5, inc: 0.05 })}${F.number('rules.maxWeight', '가중치 최대', { min: 0.5, max: 1.5, inc: 0.05 })}</span></div>
                         <div class="items">${ranked().map((entry, index) => item(entry, index + 1)).join('') || '<p class="none lab-none">아직 조합이 없어요. 랜덤으로 만들기를 눌러 시작해요.</p>'}</div>`,
                 },
                 sample: {
                     meta: () => state.sampling ? `뽑는 중 · ${unsampled().length}개 남음` : unsampled().length ? `견본 없는 조합 ${unsampled().length}개` : '모든 조합에 견본이 있어요',
                     right: () => button('lab-sample', state.sampling ? '멈춤' : `견본 ${unsampled().length}장 뽑기`, 'Enter', true),
-                    body: () => `<div class="lab-form wide">${F.area('sample.prompt', '견본 프롬프트<em class="scope">{조합} 자리에 작가 태그가 들어가요</em>', { rows: 2 })}${F.number('sample.delay', '견본 사이 쉬기', { min: 0, max: 30, inc: 1, unit: '초' })}</div>
+                    body: () => `<div class="lab-form wide edit-strip">${F.area('sample.prompt', '견본 프롬프트<em class="scope">{조합} 자리에 작가 태그가 들어가요</em>', { rows: 2 })}${F.number('sample.delay', '견본 사이 쉬기', { min: 0, max: 30, inc: 1, unit: '초' })}</div>
                         <p class="note">모든 조합을 같은 프롬프트와 시드 규칙으로 한 장씩 뽑아 그림체만 비교해요. 견본 한 장마다 Anlas가 들어요(초안은 계산하지 않아요).</p>
                         <div class="tiles">${db().combos.map(tile).join('')}</div>`,
                 },
@@ -217,13 +217,13 @@
                         const pair = duel()
                         if (!pair) return `<p class="none lab-none">견본이 있는 조합이 둘 이상이어야 겨룰 수 있어요. <em>2 조합 만들기</em>와 <em>3 견본 뽑기</em>를 먼저 해요.</p>`
                         return `<div class="duel">${pair.map((entry, side) => `<figure data-do="lab-vote" data-arg="${side ? 0 : 1}"><div class="duel-cell"><img src="${image(entry)}" alt=""></div><figcaption><b>조합 ${entry.no}</b><span>${esc(short(entry))}</span></figcaption></figure>`).join('')}</div>
-                            <div class="duel-votes">${[['1', '왼쪽이 낫다', '←', 'left'], ['0.5', '비슷함', '↑', 'tie'], ['skip', '건너뛰기', '↓', 'skip'], ['0', '오른쪽이 낫다', '→', 'right']].map(([value, label, key, area]) => `<button type="button" tabindex="-1" class="act" style="grid-area:${area}" data-do="lab-vote" data-arg="${value}" data-keep-focus>${label}<kbd>${key}</kbd></button>`).join('')}</div>`
+                            <div class="duel-votes">${[['1', '왼쪽이 낫다', '←', 'left'], ['0.5', '비슷함', '↑', 'tie'], ['skip', '건너뛰기', '↓', 'skip'], ['0', '오른쪽이 낫다', '→', 'right']].map(([value, label, key, area]) => `<button type="button" tabindex="-1" class="act" style="grid-area:${area}" data-do="lab-vote" data-arg="${value}" data-keep-focus>${label}<kbd data-zone-only="lab-main">${key}</kbd></button>`).join('')}</div>`
                     },
                 },
                 evolve: {
                     meta: () => `${db().generation}세대`,
                     right: () => button('lab-evolve', '다음 세대 키우기', 'Enter', true),
-                    body: () => `<div class="lab-form">${F.number('evo.parents', '부모 후보 수', { min: 2, max: 12, inc: 1, unit: '개' })}${F.number('evo.children', '만들 자식 수', { min: 1, max: 20, inc: 1, unit: '개' })}${F.number('evo.mutation', '변이율', { min: 0, max: 100, inc: 5, unit: '%' })}</div>
+                    body: () => `<div class="lab-form edit-strip">${F.number('evo.parents', '부모 후보 수', { min: 2, max: 12, inc: 1, unit: '개' })}${F.number('evo.children', '만들 자식 수', { min: 1, max: 20, inc: 1, unit: '개' })}${F.number('evo.mutation', '변이율', { min: 0, max: 100, inc: 5, unit: '%' })}</div>
                         <p class="note">순위가 높은 조합 ${db().evo.parents}개를 부모로 삼아 둘씩 섞고, 변이율만큼 가중치를 흔들거나 작가를 바꿔 새 조합을 만들어요. 잠근 조합은 그대로 남아요.</p>
                         <div class="sect"><h3>부모가 될 조합</h3><div class="items">${parents().map((entry, index) => item(entry, index + 1)).join('') || '<p class="none lab-none">겨뤄 본 조합이 아직 없어요</p>'}</div></div>
                         <div class="sect"><h3>지난 세대</h3>${db().log.length ? `<dl class="kv">${db().log.map(entry => `<dt>${entry.gen}세대</dt><dd>부모 조합 ${entry.parents.join(' · ')} → 자식 ${entry.children}개</dd>`).join('')}</dl>` : '<p class="none">아직 키운 적이 없어요</p>'}</div>`,
@@ -244,7 +244,7 @@
                         return `<div class="sect"><h3>지금까지</h3><dl class="kv"><dt>전체 조합</dt><dd>${lab.combos.length}개 (견본 있음 ${lab.combos.length - unsampled().length})</dd><dt>가장 높은 순위</dt><dd>${best ? `조합 ${best.no} · ${best.elo}` : '—'}</dd>
                             <dt>더 겨뤄 봐야 할 조합</dt><dd>${lab.combos.filter(entry => battles(entry) < NEED).length}개</dd><dt>세대</dt><dd>${gens.join(' · ') || '—'}</dd><dt>많이 쓰인 작가</dt><dd>${uses.map(([name, count]) => `${esc(name)} ${count}`).join(' · ') || '—'}</dd></dl></div>
                             <div class="sect"><h3>자동 정리</h3><p class="note">충분히 겨뤄 봤는데 순위가 낮은 조합을 지워요. 잠그거나 즐겨찾기에 담은 조합은 남겨요.</p>
-                                <div class="lab-form">${F.number('clean.battles', '겨룬 횟수가 이 이상', { min: 1, max: 30, inc: 1, unit: '판' })}${F.number('clean.elo', '순위 점수가 이 아래', { min: 1000, max: 2000, inc: 10 })}</div></div>`
+                                <div class="lab-form edit-strip">${F.number('clean.battles', '겨룬 횟수가 이 이상', { min: 1, max: 30, inc: 1, unit: '판' })}${F.number('clean.elo', '순위 점수가 이 아래', { min: 1000, max: 2000, inc: 10 })}</div></div>`
                     },
                 },
             }

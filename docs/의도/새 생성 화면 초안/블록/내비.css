@@ -1,10 +1,11 @@
 /* 상단 내비게이션: 카테고리 탭 목록과 우측 끝 대기열 상태 */
-[data-block="nav"] { display: flex; align-items: center; gap: 12px; padding: 0 12px; background: oklch(var(--card)); min-width: 0; }
+[data-block="nav"] { display: flex; align-items: center; gap: 12px; padding: 0 12px; --surface: var(--surface-edit); background: oklch(var(--surface)); min-width: 0; }
 .nav-brand { font-weight: 700; white-space: nowrap; }
 .nav-brand span { color: oklch(var(--primary)); }
 .nav-pages { display: flex; flex: 1; gap: 6px; min-width: 0; overflow-x: auto; }
 .nav-pages button { display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 12px; border-radius: var(--radius-control); color: oklch(var(--muted-foreground)); white-space: nowrap; }
-.nav-pages button kbd { font-size: var(--text-meta); background: none; padding: 0; opacity: .7; }
+/* 화면 전환 키는 어디서나 통하므로 켜진 키와 같은 칩 모양이다(칩 없는 흐린 글자는 '지금 안 통함'의 표시다). */
+.nav-pages button kbd { padding: 2px 4px; font-size: var(--text-meta); }
 .nav-pages button[data-current] { background: oklch(var(--accent)); color: oklch(var(--foreground)); font-weight: 600; }
 .nav-pages button .icon { font-size: 20px; }
 /* 아이콘 전용 탭(설정)은 텍스트 탭과 구분되도록 우측 끝으로 분리한다. */

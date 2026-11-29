@@ -1,7 +1,8 @@
 /* 여러 블록이 공용으로 쓰는 컴포넌트 스타일. 실제 앱에서는 src/components/ui로 대체한다. */
 
 .icon { flex: none; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.14em; }
-kbd { flex: none; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(var(--muted-foreground)); padding: 4px; border-radius: var(--radius-control); background: oklch(var(--muted)); white-space: nowrap; }
+/* 키 칩의 바탕은 글자색을 옅게 얹어, 어느 면 위에서도 면과 한 단계 차이가 난다(켜진 키와 흐린 키가 칩의 유무로 갈린다). */
+kbd { flex: none; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(var(--muted-foreground)); padding: 4px; border-radius: var(--radius-control); background: oklch(var(--foreground) / .11); white-space: nowrap; }
 .none { color: oklch(var(--muted-foreground)); }
 .meta { font: 500 var(--text-label)/1.35 var(--font-mono); color: oklch(var(--muted-foreground)); }
 .label { font-size: var(--text-label); font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
@@ -16,7 +17,10 @@ kbd { flex: none; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(v
 .zone-head { position: relative; z-index: 1; display: flex; gap: 10px; align-items: center; min-width: 0; }
 .zone-head > b { font-size: var(--text-title); font-weight: 700; line-height: 1.35; color: oklch(var(--foreground)); white-space: nowrap; }
 .zone-key[data-current] { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
-/* 특정 블록에 포커스됐을 때만 동작하는 단축키 배지(data-zone-only)는 해당 블록이 활성일 때만 표시한다. 숨김 규칙은 입력.js가 등록된 블록 목록에서 만든다. */
+/* 특정 블록에 포커스됐을 때만 동작하는 단축키 배지(data-zone-only)는 그 블록이 활성일 때만 칩으로 켜지고, 아니면 제자리에서 칩 바탕 없이 글자만 흐리게 남는다.
+   숨기면 버튼 폭이 줄어 이웃이 밀리고, 자리만 남기면 버튼 안에 빈칸이 생긴다. 흐림 규칙은 입력.js가 등록된 블록 목록에서 만든다. */
+/* 블록 맨 위 제목 줄은 안에 든 것(버튼, 찾기 칸)과 상관없이 높이가 같아, 나란한 블록의 제목 글자 윗선이 맞는다. */
+:is([data-block="folders"], [data-block="mats"], [data-block="runset"], .pg-left, .pg-side, .pg-head, .gallery-head, .jobs-head, .rec-head) > .zone-head { min-height: var(--head-row); }
 
 /* 클릭 가능한 요소(data-do)는 배경색과 무관하게 호버 시 얇은 반투명 하이라이트를 얹는다. */
 [data-do] { cursor: pointer; }
@@ -28,7 +32,7 @@ kbd { flex: none; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(v
 .icon-btn:hover { color: oklch(var(--foreground)); }
 
 /* 실행 액션 단축키는 액션 라벨과 하나의 버튼 안에 묶는다(버튼 밖에 단축키만 두면 영역 이동 키로 읽힘). */
-.act:not(:has(kbd:not([data-zone-only]))) { padding-right: 10px; }
+.act:not(:has(kbd)) { padding-right: 10px; }
 .act { display: inline-flex; gap: 8px; align-items: center; padding: 0 6px 0 10px; min-height: 30px; border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); font: 550 var(--text-label)/1.35 var(--font-sans); color: oklch(var(--foreground)); white-space: nowrap; }
 .act.dashed { border-style: dashed; color: oklch(var(--muted-foreground)); }
 .act kbd, .switch kbd { padding: 2px 4px; font-size: var(--text-meta); }
@@ -38,6 +42,35 @@ kbd { flex: none; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(v
 .switch > [data-current] { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .switch > .icon { margin-left: 6px; font-size: 14px; color: oklch(var(--muted-foreground)); }
 .switch > kbd { margin: 0 2px 0 2px; }
+
+/* 아래로 더 있다는 표시: 스크롤되는 칸의 바닥에, 아래에 남은 것이 있을 때만 뜬다. 맨 아래 16px은 칸의 면으로 다 덮고
+   그 가운데에 아래쪽 세모 하나를 둔다(운영체제 메뉴가 넘칠 때 쓰는 표시). 그 위 한 줄 높이(28px)는 내용이 면으로 스며든다.
+   자리를 차지하지 않고(높이만큼 음수 여백) 포인터를 받지 않는다. 스크롤 위치를 따르는 애니메이션이 없는 엔진에서는 뜨지 않는다.
+   바닥에 버튼 줄(.side-foot)이 붙은 칸은 그 줄 바로 위에 뜬다. flex 칸은 자기 줄 간격을 --hint-gap으로,
+   아래 안쪽 여백이 있는 칸은 그 값을 --hint-pad로 알린다(sticky는 안쪽 여백 위에서 멈추므로 그만큼 내려 바닥에 붙인다). */
+@keyframes scroll-hint { from, to { opacity: 1; } }
+:is(.menu, .tree, .mats-list, .pg-body, .jobs-body, .board-col, .pg-side:not(:has(> .side-foot)), [data-block="gallery"], [data-block="editor"], [data-block="runset"])::after, .side-foot::before {
+  --face: oklch(var(--surface, var(--canvas)));
+  content: ''; display: block; flex: none; height: var(--more); pointer-events: none; opacity: 0;
+  background: conic-gradient(from -45deg at 50% 100%, oklch(var(--muted-foreground) / .85) 90deg, transparent 0) 50% calc(100% - 5px) / 12px 6px no-repeat,
+    linear-gradient(to bottom, oklch(var(--surface, var(--canvas)) / 0), var(--face) calc(100% - 16px));
+  animation: scroll-hint linear; animation-timeline: scroll(nearest); animation-range: 0 max(1px, calc(100% - 2px));
+}
+:is(.menu, .tree, .mats-list, .pg-body, .jobs-body, .board-col, .pg-side, [data-block="gallery"], [data-block="editor"], [data-block="runset"])::after { position: sticky; left: 0; bottom: 0; z-index: 1; margin-top: calc(0px - var(--more) - var(--hint-gap, 0px)); transform: translateY(var(--hint-pad, 0px)); }
+.side-foot::before { position: absolute; left: 0; right: 0; bottom: 100%; }
+/* 좁은 열 셋이 나란히 스크롤되는 조합 블록은 흐림만 둔다(같은 높이에 세모 셋이 줄지으면 장식으로 읽힌다). */
+.board-cols > .board-col { --more: 28px; }
+.board-cols > .board-col::after { background: linear-gradient(to bottom, oklch(var(--surface, var(--canvas)) / 0), var(--face) 65%); }
+/* 위로 지나온 것이 있을 때는 위쪽 가장자리에 얕은 흐림만 둔다(높으면 조금 스크롤된 목록의 첫 묶음 이름을 지운다). 제목 줄이 위에 붙어 다니는 칸은 그 줄 아래에 둔다. */
+:is(.menu, .tree, .mats-list, .pg-body, .board-col, .pg-side, [data-block="runset"])::before, :is(.gallery-head, [data-block="editor"] > .zone-head)::after {
+  content: ''; display: block; flex: none; height: 12px; pointer-events: none; opacity: 0;
+  background: linear-gradient(to bottom, oklch(var(--surface, var(--canvas))), oklch(var(--surface, var(--canvas)) / 0));
+  animation: scroll-hint linear; animation-timeline: scroll(nearest); animation-range: 2px 100%; animation-fill-mode: forwards;
+}
+:is(.menu, .tree, .mats-list, .pg-body, .board-col, .pg-side, [data-block="runset"])::before { position: sticky; left: 0; top: 0; z-index: 1; margin-bottom: calc(-12px - var(--hint-gap, 0px)); }
+:is(.gallery-head, [data-block="editor"] > .zone-head)::after { position: absolute; left: 0; right: 0; top: 100%; }
+/* 키보드로 옮길 때 고른 줄이 표시 밑에 깔리지 않게 그만큼 띄워 따라간다. */
+:is(.menu, .tree, .mats-list, .pg-body, .jobs-body, .board-col, .pg-side, [data-block="gallery"], [data-block="editor"], [data-block="runset"]) { scroll-padding-bottom: var(--more); }
 
 /* 입력 칸 */
 textarea, input { width: 100%; font: inherit; color: inherit; background: oklch(var(--canvas)); border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); padding: 8px 12px; outline: none; }

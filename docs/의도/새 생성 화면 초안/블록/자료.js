@@ -98,7 +98,7 @@
                         <button type="button" tabindex="-1" class="act" data-do="lib-import" data-arg="${page}" data-keep-focus>가져오기<kbd data-zone-only="${name}">Ctrl+I</kbd></button>
                         <button type="button" tabindex="-1" class="act" data-do="lib-export" data-arg="${page}" data-keep-focus>내보내기<kbd data-zone-only="${name}">Ctrl+E</kbd></button>
                         <span class="switch view-toggle" data-view></span>
-                        <button type="button" tabindex="-1" class="act" data-do="lib-add" data-arg="${page}" data-keep-focus>${icon('plus')}새 ${word}<kbd>Alt+N</kbd></button></span></div>
+                        <button type="button" tabindex="-1" class="act" data-do="lib-add" data-arg="${page}" data-keep-focus>${icon('plus')}새 ${word}<kbd data-zone-off="${zoneOf(page, 'folders')}">Alt+N</kbd></button></span></div>
                 <div class="pg-body" tabindex="-1"></div>`
             const body = $('.pg-body', el)
             const find = $('[data-find]', el)

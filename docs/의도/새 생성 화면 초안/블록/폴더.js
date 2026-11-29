@@ -25,7 +25,7 @@
                     <button type="button" tabindex="-1" class="act dashed tree-add" data-do="folder-add">${icon('plus')}폴더 추가<kbd data-zone-only="folders">Alt+N</kbd></button>
                     <button type="button" tabindex="-1" class="icon-btn tree-close" data-do="go" data-arg="gallery">${icon('close', '폴더 트리 닫기')}</button></div>
                 <label class="tree-search">${icon('search')}<input placeholder="폴더 검색" spellcheck="false" aria-label="폴더 검색">
-                    <button type="button" tabindex="-1" class="icon-btn tree-clear" data-do="folder-clear" data-keep-focus hidden>${icon('close', '검색어 지우기')}</button><kbd>/</kbd></label>
+                    <button type="button" tabindex="-1" class="icon-btn tree-clear" data-do="folder-clear" data-keep-focus hidden>${icon('close', '검색어 지우기')}</button><kbd data-zone-only="folders">/</kbd></label>
                 <div class="tree" tabindex="0" role="tree" aria-label="폴더"></div>
                 <div class="tree-foot"><div class="switch" data-tree-root></div></div>`
             const tree = $('.tree', el)

@@ -4,15 +4,15 @@
 
 | 파일 | 역할 | 실제 앱 이식 대상 | 상태 |
 |---|---|---|---|
-| [토큰.css](토큰.css) | 색상·글꼴·모서리 토큰(앱과 이름·값 동일), 6단계 글자 크기(`--text-meta`~`--text-head`, 앱 기준보다 +2px), 4단계 간격(`--gap-pair`·`--gap-inline`·`--gap-field`·`--gap-group`), 기본 스타일, 스크롤바 | `src/styles/globals.css` (글자 크기는 DESIGN.md에 먼저 반영) | 검증중 |
-| [부품.css](부품.css) | 키 배지, 아이콘, 칩, 버튼(액션·스위치), 입력 필드, 토스트 알림, 모달 오버레이 스타일 | `src/components/ui` | 검증중 |
+| [토큰.css](토큰.css) | 색상·글꼴·모서리 토큰(앱과 이름·값 동일), 면의 범주(`--surface-view` 보는 자리, `--surface-edit` 고치는 자리), 제목 줄 높이·흐린 키·스크롤 표시의 수치, 6단계 글자 크기(`--text-meta`~`--text-head`, 앱 기준보다 +2px), 4단계 간격(`--gap-pair`·`--gap-inline`·`--gap-field`·`--gap-group`), 기본 스타일, 스크롤바 | `src/styles/globals.css` (글자 크기는 DESIGN.md에 먼저 반영) | 검증중 |
+| [부품.css](부품.css) | 키 배지, 아이콘, 칩, 버튼(액션·스위치), 입력 필드, 토스트 알림, 모달 오버레이 스타일, 블록 제목 줄 높이, 아래로 더 있다는 스크롤 표시 | `src/components/ui` | 검증중 |
 | [배치.css](배치.css) | 블록 배치 레이아웃(이미지 화면, 생산 화면 `.factory`, 그 밖의 화면 묶음 `.pg`), 반응형 전환 규칙, 하단 단축키 안내 줄 | 새 생성 화면 페이지 컴포넌트 | 검증중 |
 | [부품.js](부품.js) | DOM 유틸리티, 텍스트 포맷, SVG 아이콘, 토스트 알림(되돌리기 지원), 모달 오버레이, 멀티라인 텍스트 자동 높이 조절(`fitText`: 기본 4줄, 편집 시 전체 펼침) | `src/components/ui`, lucide 아이콘, toast | 검증중 |
 | [상태.js](상태.js) | 영속 데이터(`db`)와 세션 상태(`session`), 조회 셀렉터, 액션, 폴더 트리 계산, 변경 토픽 배치 렌더링, 대기열 전체 로직(작업 CRUD, 실행, 이미지 간 대기, 오류·재시도, 실행 규칙, 표 행·열), 자료 액션(프리셋·캐릭터의 추가·복제·수정·폴더·삭제)과 휴지통(되살리기·영구 삭제) | `src/stores`의 scene·preset·character·queue 스토어와 셀렉터, 휴지통 스토어 | 검증중 |
 | [생산 상태.js](생산%20상태.js) | 생산 화면 전용 UI 상태: 작업 표 커서·선택 셀, 보기 모드(표·이미지·목록), 필터. `store.factory`로 결합 | 생산 화면 선택·보기 스토어(생산 화면 제외 시 함께 제거) | 검증중 |
 | [흉내 어댑터.js](흉내%20어댑터.js) | 외부 연동 더미 구현: `load`·`save`(localStorage), `results`(초기 더미 결과), `generate`(`typicalMs` 후 더미 SVG 반환 및 `failRate` 확률 오류 시뮬레이션, 취소 가능), `pickFolder`(경로 입력 모달), `picture`(씬이 아닌 것의 대신 그림), `pickImage`·`readImage`·`thumb`(그림 파일 고르기·읽기·줄이기), `pickText`·`saveText`(글 파일 읽기·내려받기), `tool`(스마트 툴 흉내: 캔버스로 색·흐림·모자이크만 입힘). `typicalMs`·`failRate`는 콘솔에서 조정 가능 | 영속 저장소, 생성 서비스, 스마트 툴 서비스, 시스템 폴더·파일 대화상자. 이식 시 교체 지점이며 `load`·`results`·`pickFolder`·`pickImage`·`pickText`는 `Promise`, `generate`·`tool`은 `{ done: Promise, cancel() }`을 반환한다 | 검증중 |
 | [예시 데이터.js](예시%20데이터.js) | 초기 실행용 프리셋·캐릭터·씬·폴더 더미 데이터 | 영속 스토어 초기 로드 데이터 | 검증중 |
-| [입력.js](입력.js) | 블록 포커스 영역 등록, 단일 키맵(`NB.keymap`으로 설정 화면의 단축키 목록도 여기서 뽑는다), 클릭(`data-do`)·더블클릭(`data-dbl`) 디스패치, 포인터 포커스 유지, 활성 블록 추적과 표시(`body[data-zone]`, 블록의 `data-here`), 블록별 키 배지(`data-zone-only`) 숨김 규칙 생성, 하단 단축키 안내 줄 렌더링 | shortcut 스토어와 `useShortcuts` (클릭은 React `onClick`으로 대체하며, 아래 커스텀 클릭 판정 우회는 React DOM diff에서 불필요해짐) | 검증중 |
+| [입력.js](입력.js) | 블록 포커스 영역 등록, 단일 키맵(`NB.keymap`으로 설정 화면의 단축키 목록도 여기서 뽑는다), 클릭(`data-do`)·더블클릭(`data-dbl`) 디스패치, 포인터 포커스 유지, 활성 블록 추적과 표시(`body[data-zone]`, 블록의 `data-here`), 블록별 키 배지(`data-zone-only`)를 흐리게 하는 규칙 생성, 하단 단축키 안내 줄 렌더링(보이는 블록 가운데 가장 긴 안내에 높이를 맞춘다) | shortcut 스토어와 `useShortcuts` (클릭은 React `onClick`으로 대체하며, 아래 커스텀 클릭 판정 우회는 React DOM diff에서 불필요해짐) | 검증중 |
 | [경계선.js](경계선.js) | 경계선(`data-split`) 드래그 리사이즈(폴더 트리 폭, 시트 폭, 조합 블록 높이). 더블클릭 시 기본값 복원 | 레이아웃 스토어(저장 값은 `db.layout`) | 검증중 |
 | [고치기 창.js](고치기%20창.js) | 이름·프롬프트·UC·폴더 경로 입력용 공용 편집 모달 | `src/components/ui/dialog` | 검증중 |
 | [화면 틀.js](화면%20틀.js) · [화면 틀.css](화면%20틀.css) | 이미지·생산 외 화면들이 함께 쓰는 틀: 왼쪽 목록 블록(`NB.menuBlock`), 값 입력 칸 묶음(`NB.fields`·`NB.form`·`NB.formKeys`), 커서와 여러 개 고르기(`NB.picker`), 진행 순서 안내(`NB.guide`·`NB.helpButton`), 좁은 창에서 겹쳐 뜨는 블록의 여닫기(`NB.openers`·`NB.floatClose`·`NB.floating`), 확인 창(`NB.confirm`). 스타일은 왼쪽 목록·가운데 본문·오른쪽 칸·아래 띠·목록 줄·카드·양식의 공통 모양 | 공용 React 컴포넌트(목록, 폼 필드, 다이얼로그)와 폼 훅 | 검증중 |

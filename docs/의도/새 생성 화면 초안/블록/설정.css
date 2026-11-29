@@ -1,5 +1,4 @@
-/* 설정 화면에만 쓰는 모양. 본문은 값을 고치는 자리라 편집 시트와 같은 밝은 바탕을 쓴다. 양식 칸의 공통 모양은 바탕/화면 틀.css. */
-.pg-main.light { background: oklch(var(--card)); }
+/* 설정 화면에만 쓰는 모양. 본문은 값을 고치는 자리라 편집 시트와 같은 면을 쓴다(.light, 바탕/화면 틀.css). 양식 칸의 공통 모양도 거기 있다. */
 .set-form { max-width: 760px; padding: 4px 12px 0; }
 .set-form .sect { margin: 0 0 var(--gap-group); padding: 0 0 var(--gap-group); border-top: 0; border-bottom: 1px solid oklch(var(--border) / .6); }
 .set-form .sect:last-child { border-bottom: 0; }
