@@ -21,7 +21,7 @@
             evo: { parents: 4, children: 4, mutation: 20 }, clean: { battles: 4, elo: 1470 } }
     }
     const db = () => NB.store.db.lab ??= seed()
-    const state = { help: false, duel: null, next: null, last: [], sampling: null, cursor: { artists: 0 } }
+    const state = { help: false, duel: null, next: null, last: [], rounds: [], sampling: null, cursor: { artists: 0 } }
     const touch = (...more) => NB.store.touch('lab', ...more)
     const save = (...more) => NB.store.changed('lab', ...more)
     const combo = (id = db().comboId) => db().combos.find(entry => entry.id === id)
@@ -108,6 +108,10 @@
         const pair = duel()
         if (!pair) return
         const [left, right] = pair
+        // 되돌릴 수 있게 이 판에서 바뀌는 것을 적어 둔다(건너뛴 판도 한 판이다). 창을 다시 열면 사라진다.
+        const kept = entry => ({ elo: entry.elo, wins: entry.wins, losses: entry.losses, ties: entry.ties, fresh: entry.fresh })
+        state.rounds.push({ pair: [left.id, right.id], result, before: [kept(left), kept(right)], comboId: db().comboId, last: state.last })
+        if (state.rounds.length > 50) state.rounds.shift()
         if (result !== null) {
             const expected = 1 / (1 + 10 ** ((right.elo - left.elo) / 400))
             left.elo = Math.round(left.elo + 32 * (result - expected))
@@ -118,7 +122,31 @@
             db().comboId = (result === 0 ? right : left).id
         }
         nextDuel()
-        save()
+        // 안내 줄의 되돌리기는 되돌릴 판이 있을 때만 보이므로 안내 줄도 다시 그린다.
+        save('legend')
+    }
+    /** Takes back the last round, a skipped one too: both get their numbers back and the round is shown again, while the round it had moved on to waits as the next. */
+    const unvote = () => {
+        const round = state.rounds.pop()
+        const pair = round?.pair.map(id => combo(id))
+        if (!pair || pair.some(entry => !entry)) { state.rounds = []; return false }
+        pair.forEach((entry, side) => Object.assign(entry, round.before[side]))
+        if (round.result !== null) db().votes--
+        db().comboId = round.comboId
+        const shown = state.duel
+        state.duel = round.pair
+        state.last = round.last
+        state.next = usable(shown) && !shown.some(id => round.pair.includes(id)) ? shown : null
+        save('legend')
+        return true
+    }
+    /** What the last round decided, for the line beside the undo button. */
+    const lastRound = () => {
+        const round = state.rounds.at(-1)
+        if (!round) return ''
+        if (round.result === null) return '방금 건너뜀'
+        if (round.result === 0.5) return '방금 비슷함'
+        return `방금 조합 ${combo(round.pair[round.result ? 0 : 1])?.no ?? ''} 승`
     }
     /** Breeds the top combinations: each child takes artists from two parents, then weights drift and an artist may be swapped. */
     const evolve = () => {
@@ -150,6 +178,7 @@
         if (!gone.length) { NB.toast('잠근 조합은 지워지지 않아요'); return }
         db().combos = db().combos.filter(entry => !gone.includes(entry))
         state.duel = state.next = null
+        state.rounds = []
         save()
         // 되돌릴 때는 지운 것만 다시 넣는다(그사이 새로 만든 조합을 덮어쓰지 않게).
         NB.toast(`조합 ${gone.length}개를 지웠어요`, () => { for (const entry of gone) if (!combo(entry.id)) db().combos.push(entry); save() })
@@ -225,7 +254,8 @@
                 },
                 duel: {
                     meta: () => `${db().votes}판 · 더 겨뤄 봐야 할 조합 ${db().combos.filter(entry => entry.sampled && battles(entry) < NEED).length}개`,
-                    right: () => '',
+                    // 키 한 번으로 판이 넘어가므로, 방금 무엇을 골랐는지와 되돌리는 버튼을 제목 줄에 늘 둔다(되돌릴 판이 없으면 흐리다).
+                    right: () => `<span class="meta">${lastRound()}</span><button type="button" tabindex="-1" class="act" data-do="lab-unvote" data-keep-focus ${state.rounds.length ? '' : 'aria-disabled="true"'}>되돌리기<kbd data-zone-only="lab-main">Ctrl+Z</kbd></button>`,
                     body() {
                         const pair = duel()
                         if (!pair) return `<p class="none lab-none">견본이 있는 조합이 둘 이상이어야 겨룰 수 있어요. <em>2 조합 만들기</em>와 <em>3 견본 뽑기</em>를 먼저 해요.</p>`
@@ -319,6 +349,7 @@
             NB.on('lab-clean', settled(clean))
             NB.on('lab-preset', settled(toPreset))
             NB.on('lab-vote', value => vote(value === 'skip' ? null : Number(value)))
+            NB.on('lab-unvote', () => { if (!unvote()) NB.toast('되돌릴 판이 없어요') })
             NB.on('lab-extract', async () => {
                 const picture = await NB.backend.pickImage()
                 if (!picture) return
@@ -354,6 +385,8 @@
                 { on: 'ArrowUp', caps: ['↑'], label: '비슷함', when: stepIs('duel'), run: () => vote(0.5) },
                 { on: 'ArrowDown', caps: ['↓'], label: '건너뛰기', when: stepIs('duel'), run: () => vote(null) },
                 { on: 'ArrowRight', caps: ['→'], label: '오른쪽이 낫다', when: stepIs('duel'), run: () => vote(0) },
+                // 되돌릴 판이 없으면 이 키를 잡지 않아, 알림의 되돌리기(공용 Ctrl+Z)가 받는다.
+                { on: 'Ctrl+Z', label: '되돌리기', when: () => stepIs('duel')() && state.rounds.length > 0, run: () => { unvote() } },
                 { on: 'N', label: '작가 추가', when: stepIs('artists'), run: () => { if (typing()) return false; $('[data-add]', body)?.focus() } },
                 { on: 'Delete', label: '빼기', when: stepIs('artists'), run: () => {
                     if (typing()) return false
