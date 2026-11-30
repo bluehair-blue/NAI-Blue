@@ -1,0 +1,6 @@
+/* 생산 팝업의 안쪽 모양. 자리(가운데 크게 뜬 창, 시트 옆 비우기, 좁은 창에서 덮기)는 바탕/배치.css가 정한다.
+   씬과 캐릭터를 고르는 자리라 보는 자리의 어두운 면을 쓴다. */
+[data-block="production"] { flex-direction: column; min-width: 0; min-height: 0; --surface: var(--surface-view); background: oklch(var(--surface)); outline: none; }
+[data-block="production"]:focus-visible { outline: none; }
+.prod-head { display: flex; gap: var(--gap-inline); align-items: center; justify-content: space-between; min-height: var(--head-row); padding: 14px 16px 10px 20px; }
+.prod-none { margin: auto; }

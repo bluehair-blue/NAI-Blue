@@ -1,63 +1,86 @@
-// 하단 대기열 바: 미완료 작업을 실행 순서대로 표시하고 현재 실행 중인 항목을 강조한다. 미완료 작업이 있을 때만 표시된다.
-// 이미지 화면의 축약 대기열 뷰이며, 작업이 많으면 앞 12건만 보여주고 나머지는 생산 화면으로 연결한다.
-// 마우스: 항목을 클릭해 선택하면 순서(‹ ›), 장수(− ＋), 제거(×) 버튼이 표시된다.
+// 대기열 바: 모든 화면의 맨 아래(안내 줄 바로 위)에 늘 있는 한 줄. 비었을 때 · 고른 것 · 생산 중 · 멈춤 · 끝남을 같은 높이 안에서 바꿔 보인다.
+// 대기열의 시작·일시정지 키(Ctrl+Enter, Ctrl+.)를 맡는다. 작업 하나하나의 순서와 장수는 생산 팝업(Alt+V)에서 고친다.
 ;(NB => {
     const { $, esc, icon } = NB
-    const LIMIT = 12
-    const tool = (action, id, direction, glyph, label) =>
-        `<button type="button" tabindex="-1" class="icon-btn" data-do="${action}" data-arg="${id}:${direction}" data-keep-focus>${icon(glyph, label)}</button>`
+    const RECENT = 4
 
     NB.blocks.tray = {
         mount(el) {
             const store = NB.store
-            const shown = () => store.unfinished().slice(0, LIMIT)
-            let cursor = ''     // 선택한 작업 ID
-            const index = () => Math.max(0, shown().findIndex(item => item.id === cursor))
-            NB.zone({
-                name: 'tray', title: '대기열', letter: 'V', el: () => el,
-                focus() {
-                    if (!store.unfinished().length) { NB.toast('대기열이 비어 있어요 · Space로 씬을 추가하세요'); return }
-                    el.focus()
-                    store.touch('tray')
-                },
-            })
-            const draw = () => {
-                const all = store.unfinished()
-                const list = all.slice(0, LIMIT)
-                const focused = document.activeElement === el
-                // 모든 작업이 끝나 대기열이 비워지면 포커스를 갤러리로 복귀시킨다.
-                if (!list.length && focused) NB.go('gallery')
-                cursor = list[index()]?.id ?? ''
-                const stats = store.queueStats()
-                el.toggleAttribute('data-open', list.length > 0)
-                el.innerHTML = !list.length ? '' : `<span class="zone-head"><b>대기열</b>${NB.zoneKey('tray')}</span><div class="tray-items no-bar" data-wheel-x>${list.map((item, order) => {
-                    const on = focused && item.id === cursor
-                    const count = item.state === 'error' ? `오류 ${item.done}/${item.count}` : item.state === 'wait' && !item.done ? `×${item.count}` : `${item.done}/${item.count}`
-                    // mousedown 시점에 포커스를 먼저 주면 조작 버튼이 삽입되며 항목이 밀려 mouseup 대상이 어긋나므로, 선택 완료 후 포커스를 부여한다.
-                    return `<div class="tray-item" data-do="tray-pick" data-arg="${item.id}" data-keep-focus data-state="${item.state}" ${item.error ? `title="${esc(item.error)}"` : ''} ${on ? 'data-cursor' : ''}>
-                        ${on ? tool('tray-move', item.id, -1, 'left', '앞으로 이동') : ''}<i>${order + 1}</i><b>${esc(store.jobName(item))}</b>
-                        ${on ? tool('tray-count', item.id, -1, 'minus', '1장 줄이기') : ''}<span>${count}</span>
-                        ${on ? tool('tray-count', item.id, 1, 'plus', '1장 늘리기') + tool('tray-move', item.id, 1, 'chevron', '뒤로 이동') + tool('tray-remove', item.id, 0, 'close', '대기열에서 제거') : ''}</div>`
-                }).join('<span class="tray-arrow">→</span>')}
-                    ${all.length > LIMIT ? `<button type="button" tabindex="-1" class="act" data-do="page" data-arg="production">외 ${NB.count(all.length - LIMIT)}건 · 생산 화면에서 보기</button>` : ''}</div>
-                    <span class="tray-total">${NB.count(stats.done)}/${NB.count(stats.total)}장</span>`
-                $('[data-cursor]', el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+            const queue = store.session.queue
+            const onImages = () => store.session.page === 'images'
+            // 다른 화면에서 바를 누르면 이미지 화면으로 건너간다(내비의 화면 전환과 같은 순서).
+            const toImages = () => { if (onImages()) return; store.closeSheet(); store.setPage('images'); store.flush() }
+            const recent = () => (store.recentShots ?? (count => store.session.results.filter(result => result.jobId).slice(0, count)))(RECENT)
+            const act = (action, text, key, extra = '') => `<button type="button" tabindex="-1" class="act ${extra}" data-do="${action}" data-keep-focus>${text}${key ? `<kbd>${key}</kbd>` : ''}</button>`
+            // 생산 팝업은 이미지 화면의 블록이라 Alt+V도 그 화면에서만 통한다. 다른 화면에서는 키 표기를 두지 않는다.
+            const setting = () => act('tray-production', '생산 세팅', onImages() ? 'Alt+V' : '', store.session.production.open ? 'tray-on' : '')
+            const summary = html => `<button type="button" tabindex="-1" class="tray-sum" data-do="tray-production" data-keep-focus>${html}</button>`
+
+            const running = stats => {
+                const job = queue.items.find(item => item.state === 'run')
+                const now = queue.stopping ? '<b>이 장까지 받고 멈춰요</b>'
+                    : queue.nextAt ? `다음 장까지 <b data-countdown></b>`
+                    : job ? `생성 중 · <b>${esc(store.jobName(job))}</b> ${NB.count(job.done + 1)}/${NB.count(job.count)}장째` : '생성 중'
+                const part = stats.total ? stats.done / stats.total : 0
+                return `${summary(`${now} · 전체 ${NB.count(stats.done)} / ${NB.count(stats.total)} · 남은 ${NB.span(stats.leftMs)}${stats.errors ? ` · <em>오류 ${NB.count(stats.errors)}</em>` : ''}`)}
+                    <span class="tray-bar"><i style="width:${(part * 100).toFixed(1)}%"></i></span>
+                    <span class="tray-acts">${setting()}${act('tray-stop', `${icon('stop')}일시정지`, 'Ctrl+.', 'tray-go')}</span>`
             }
-            const pair = arg => { const [id, direction] = arg.split(':'); return [id, +direction] }
-            const step = direction => { const list = shown(); cursor = list[NB.clamp(index() + direction, 0, list.length - 1)]?.id ?? ''; store.touch('tray') }
-            NB.on('tray-pick', id => { cursor = id; el.focus(); store.touch('tray') })
-            NB.on('tray-move', arg => { const [id, direction] = pair(arg); cursor = id; store.moveJob(id, direction) })
-            NB.on('tray-count', arg => { const [id, direction] = pair(arg); store.countJob(id, direction) })
-            NB.on('tray-remove', arg => store.dropJobs([pair(arg)[0]]))
-            NB.bind('tray', [
-                { on: ['ArrowLeft', 'ArrowRight'], caps: ['← →'], label: '항목 이동', run: (event, key) => step(key === 'ArrowRight' ? 1 : -1) },
-                { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '장수 조절', run: (event, key) => store.countJob(cursor, key === 'ArrowUp' ? 1 : -1) },
-                { on: ['Shift+ArrowLeft', 'Shift+ArrowRight'], caps: ['Shift+← →'], label: '순서 변경', run: (event, key) => { store.moveJob(cursor, key.endsWith('Right') ? 1 : -1) } },
-                { on: ['Delete', 'Backspace'], caps: ['Delete'], label: '제거', run: () => { store.dropJobs([cursor]) } },
-                { on: 'Enter', run: () => store.startQueue() },
-                { on: 'Escape', caps: ['Esc'], label: '갤러리로', run: () => NB.go('gallery') },
+            const waiting = stats => {
+                const scenes = stats.scenes ?? new Set(store.unfinished().map(job => job.sceneId)).size
+                const characters = stats.characters ?? 0
+                const paused = store.unfinished().some(job => job.done > 0)
+                const errors = stats.errors ? ` · <em>오류 ${NB.count(stats.errors)}</em>` : ''
+                const text = paused ? `일시정지 · ${NB.count(stats.done)} / ${NB.count(stats.total)} · 남은 ${NB.count(stats.left)}장${errors}`
+                    : `씬 ${NB.count(scenes)}개 · ${characters ? `캐릭터 ${NB.count(characters)}명 · ` : ''}${NB.count(stats.left)}장 · 예상 ${NB.count(stats.cost ?? 0)} Anlas${errors}`
+                return `${summary(text)}<span class="tray-acts">${setting()}${act('tray-start', `${icon('play')}${paused ? '이어서 시작' : '시작'}`, 'Ctrl+Enter', 'tray-go')}</span>`
+            }
+            const failed = stats => `${summary(`멈춤 · <em>오류 ${NB.count(stats.errors)}</em> · 남은 장은 다시 시도하면 이어서 만들어요`)}
+                <span class="tray-acts">${setting()}${act('tray-retry', `${icon('retry')}다시 시도`, '', 'tray-go')}</span>`
+            const finished = stats => {
+                const shots = recent()
+                return `${summary(`완료 ${NB.count(stats.done)}장`)}
+                    <span class="tray-shots">${shots.map(result => `<button type="button" tabindex="-1" data-do="tray-shot" data-arg="${result.id}" data-keep-focus title="${esc(result.label)} · 기록에서 보기"><img src="${result.image}" alt=""></button>`).join('')}</span>
+                    ${shots.length ? act('tray-shot', '새 결과 보기') : ''}
+                    <span class="tray-acts">${act('tray-clear', '비우기')}</span>`
+            }
+            const empty = () => summary(`비어 있음 · ${onImages() ? '씬에서 Space로 고르면 여기에 모여요' : '이미지 화면에서 씬을 고르면 여기에 모여요'}`)
+
+            const countdown = () => { const node = $('[data-countdown]', el); if (node) node.textContent = `${Math.max(0, Math.ceil((queue.nextAt - Date.now()) / 1000))}초` }
+            const draw = () => {
+                const stats = store.queueStats()
+                const body = queue.running ? running(stats) : stats.left ? waiting(stats) : stats.errors ? failed(stats) : stats.finished ? finished(stats) : empty()
+                el.innerHTML = `<b class="tray-title">대기열</b>${body}`
+                countdown()
+            }
+            setInterval(() => { if (queue.nextAt) countdown() }, 500)
+
+            /** Opens one picture in the history block: its scene is selected first, since the history shows one scene at a time. */
+            const openShot = id => {
+                const result = store.session.results.find(item => item.id === (id ?? recent()[0]?.id))
+                if (!result) return
+                toImages()
+                store.selectScene(result.state.sceneId)
+                store.showResult(store.sceneResults().indexOf(result))
+                store.setHistory({ view: 'one' })
+                store.flush()
+                NB.go('history')
+            }
+            NB.on('tray-production', () => { toImages(); NB.go('production', true) })
+            NB.on('tray-start', () => store.startQueue())
+            NB.on('tray-stop', () => store.stopQueue())
+            NB.on('tray-retry', () => { if (store.retryJobs()) store.startQueue() })
+            NB.on('tray-shot', openShot)
+            NB.on('tray-clear', () => {
+                const cleared = store.clearDone()
+                if (cleared.length) NB.toast(`완료된 작업 ${NB.count(cleared.length)}건을 비웠어요 · 만든 이미지는 그대로예요`, () => store.restoreJobs(cleared))
+            })
+            NB.bind('*', [
+                { on: 'Ctrl+Enter', run: () => store.startQueue() },
+                { on: 'Ctrl+.', run: () => { if (!store.stopQueue()) NB.toast('실행 중인 대기열이 없어요') } },
             ])
-            store.watch(['queue', 'results', 'zone', 'tray'], draw)
+            store.watch(['queue', 'results', 'page', 'production'], draw)
         },
     }
 })(window.NB)

@@ -1,18 +1,31 @@
 /* 페이지 레이아웃: 블록 배치와 반응형 전환. 각 블록 내부 스타일은 블록/*.css에서 정의한다.
-   넓은 창: 내비 / 폴더 | 갤러리 (+ 우측 시트) / 대기열 / 단축키 안내 줄. 좁은 창(720px 이하): 폴더는 오버레이 드로어, 시트는 전체 폭.
+   넓은 창: 내비 / 폴더 | 갤러리 (+ 우측 시트) / 대기열 바 / 단축키 안내 줄. 좁은 창(720px 이하): 폴더는 오버레이 드로어, 시트는 전체 폭.
    폴더 트리와 시트 폭은 드래그 리사이즈 값(--…-set, 경계선.js)을 뷰포트 허용 범위 내로 제한해 적용한다. */
 .app {
   --nav: 52px;
+  /* 대기열 바는 모든 화면에 늘 있고 높이가 같다. 겹쳐 뜨는 블록은 바와 안내 줄 위(--foot)에서 멈춘다. */
+  --bar: 52px;
+  --foot: calc(var(--legend, 40px) + var(--bar));
   --tree: clamp(200px, var(--tree-set, 288px), 40vw);
   --sheet: clamp(400px, var(--sheet-set, clamp(480px, 46vw, 860px)), max(400px, 100vw - 320px));
-  display: grid; grid-template-columns: var(--tree) minmax(0, 1fr); grid-template-rows: var(--nav) minmax(0, 1fr) auto auto;
+  display: grid; grid-template-columns: var(--tree) minmax(0, 1fr); grid-template-rows: var(--nav) minmax(0, 1fr) var(--bar) auto;
 }
 .app > :is([data-block="nav"], [data-block="tray"], .legend, .page) { grid-column: 1 / -1; }
+.app > [data-block="tray"] { grid-row: 3; }
+.app > .legend { grid-row: 4; }
 .app > [data-block="folders"] { grid-row: 2; grid-column: 1; }
 .app > [data-block="gallery"] { grid-row: 2; grid-column: 2; }
 /* 기록 블록은 폴더 트리와 갤러리 영역 위에 표시되며, 시트·대기열 바·단축키 안내 줄은 가리지 않는다. */
 .app > [data-block="history"] { display: none; grid-row: 2; grid-column: 1 / -1; z-index: 7; min-width: 0; min-height: 0; }
 .app > [data-block="history"][data-open] { display: flex; }
+
+/* 생산 팝업: 폴더·갤러리 자리 위에 가운데 크게 뜬 창. 둘레를 비우고 뒤를 어둡게 덮는다(그림자를 넓게 펴서 덮고,
+   내비 · 대기열 바 · 안내 줄은 그 위에 둔다). 편집 시트가 열리면 시트 폭만큼 오른쪽을 비우고 시트는 덮지 않는다. */
+.app > [data-block="production"] { display: none; position: fixed; inset: calc(var(--nav) + var(--gap-field)) var(--gap-field) calc(var(--foot) + var(--gap-field)); z-index: 9;
+  border: 1px solid oklch(var(--input)); border-radius: 8px; box-shadow: 0 16px 48px oklch(var(--scrim) / .5), 0 0 0 100vmax oklch(var(--scrim) / .55); }
+.app > [data-block="production"][data-open] { display: flex; }
+body[data-sheet-open] > [data-block="production"] { right: calc(var(--sheet) + var(--gap-field)); }
+.app > :is([data-block="nav"], [data-block="tray"], .legend) { position: relative; z-index: 11; }
 
 /* 리사이즈 경계선: 드래그로 인접 블록 크기를 조절한다. 평소에는 숨겨 두고 호버·드래그 중에만 강조선을 표시한다. */
 [data-split] { z-index: 6; touch-action: none; }
@@ -25,28 +38,24 @@
 .app > [data-split="tree"] { position: relative; grid-row: 2; grid-column: 1; justify-self: end; margin-right: -5px; }
 [data-block="sheet"] > [data-split="sheet"] { position: absolute; left: -4px; top: 0; bottom: 0; }
 
-.app:not([data-page="images"]) > :is([data-block="folders"], [data-block="gallery"], [data-block="history"], [data-block="tray"], [data-split]) { display: none; }
+.app:not([data-page="images"]) > :is([data-block="folders"], [data-block="gallery"], [data-block="history"], [data-block="production"], [data-split]) { display: none; }
 
 /* 그 밖의 카테고리 화면: 화면 묶음(.pg) 하나가 화면 하나다. 왼쪽 목록 | 가운데 본문 | 오른쪽(편집·옵션·상세), 필요하면 아래 띠.
-   이미지·생산 화면과 같은 자리·같은 폭을 쓴다(왼쪽은 폴더 트리 폭 --tree). 오른쪽이 없는 화면은 .two. 칸 안의 모양은 화면 틀.css. */
-.pg { display: none; grid-row: 2 / 4; grid-column: 1 / -1; grid-template-columns: var(--tree) minmax(0, 1fr) var(--side, clamp(340px, 32vw, 560px)); grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+   이미지 화면과 같은 자리·같은 폭을 쓴다(왼쪽은 폴더 트리 폭 --tree). 오른쪽이 없는 화면은 .two. 칸 안의 모양은 화면 틀.css. */
+.pg { display: none; grid-row: 2; grid-column: 1 / -1; grid-template-columns: var(--tree) minmax(0, 1fr) var(--side, clamp(340px, 32vw, 560px)); grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 .pg.two { grid-template-columns: var(--tree) minmax(0, 1fr); }
 .pg > .pg-band { grid-column: 1 / -1; }
 .app[data-page="presets"] > .pg[data-for="presets"], .app[data-page="characters"] > .pg[data-for="characters"], .app[data-page="tools"] > .pg[data-for="tools"],
 .app[data-page="stylelab"] > .pg[data-for="stylelab"], .app[data-page="data"] > .pg[data-for="data"], .app[data-page="settings"] > .pg[data-for="settings"] { display: grid; }
 
-/* 생산 화면: 재료 | 작업 | 설정, 하단에 진행 블록(대기열 바 영역까지 확장 사용).
-   편집 시트가 열리면 우측 설정 영역을 시트가 대체한다. */
-.factory { display: none; grid-row: 2 / 4; grid-column: 1 / -1; grid-template-columns: var(--tree) minmax(0, 1fr) clamp(300px, 26vw, 380px); grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
-.app[data-page="production"] > .factory { display: grid; }
-.factory > [data-block="monitor"] { grid-column: 1 / -1; }
-body[data-sheet-open] .factory { margin-right: var(--sheet); grid-template-columns: var(--tree) minmax(0, 1fr); }
-body[data-sheet-open] .factory > [data-block="runset"] { display: none; }
-
-/* 편집 시트: 갤러리를 유지한 채 우측에 고정 배치한다. 하단 안내 줄 높이는 입력.js가 --legend로 측정한다. */
+/* 편집 시트: 갤러리를 유지한 채 우측에 고정 배치한다. 대기열 바는 시트 밑으로 화면 폭 전체를 쓴다. 안내 줄 높이는 입력.js가 --legend로 측정한다. */
 [data-block="sheet"] { display: none; }
-[data-block="sheet"][data-open] { position: fixed; inset: var(--nav) 0 var(--legend, 40px) auto; width: var(--sheet); display: flex; flex-direction: column; z-index: 10; }
-body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-block="tray"]) { margin-right: var(--sheet); }
+[data-block="sheet"][data-open] { position: fixed; inset: var(--nav) 0 var(--foot) auto; width: var(--sheet); display: flex; flex-direction: column; z-index: 10; }
+body[data-sheet-open] :is([data-block="gallery"], [data-block="history"]) { margin-right: var(--sheet); }
+/* 시트 자리의 캐릭터 편집: 생산 팝업에서 캐릭터를 고칠 때(시트의 data-kind가 character)만 보이고, 그동안 씬의 조합·편집을 숨긴다. */
+[data-block="sheet"] > [data-block="lib-edit"] { display: none; }
+[data-block="sheet"][data-kind="character"] > [data-block="lib-edit"] { display: flex; flex: 1 1 0; min-height: 0; }
+[data-block="sheet"][data-kind="character"] > :is([data-block="board"], [data-split="board"], [data-block="editor"], [data-sheet-links]) { display: none; }
 
 /* 하단 단축키 안내 줄: 현재 활성 블록 이름과 해당 블록의 단축키를 표시한다. */
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; padding: 10px 16px; background: oklch(var(--background)); border-top: 1px solid oklch(var(--card)); font-size: var(--text-label); line-height: 1.35; color: oklch(var(--muted-foreground)); }
@@ -59,42 +68,33 @@ body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-
 
 /* 중간 폭에서 시트가 열리면 갤러리 공간을 확보하기 위해 폴더 트리를 접고, 진입 시 오버레이로 표시한다. */
 @media (max-width: 1200px) {
-  /* 생산 화면도 시트가 열리면 재료 패널을 접고, 진입 시 표 위에 오버레이로 표시한다. */
-  body[data-sheet-open] .factory { grid-template-columns: minmax(0, 1fr); }
-  body[data-sheet-open] .factory > [data-block="mats"] { display: none; }
-  body[data-sheet-open][data-zone="mats"] .factory > [data-block="mats"] { display: flex; position: fixed; inset: var(--nav) var(--sheet) var(--legend, 40px) 0; z-index: 12; }
-  body[data-sheet-open] :is(.jobs-open[data-arg="mats"], [data-block="mats"] .float-close) { display: inline-flex; }
   body[data-sheet-open].app { grid-template-columns: minmax(0, 1fr); }
   body[data-sheet-open] > [data-block="gallery"] { grid-column: 1; }
   body[data-sheet-open] > :is([data-block="folders"], [data-split="tree"]) { display: none; }
-  body[data-sheet-open][data-zone="folders"] > [data-block="folders"] { display: flex; position: fixed; inset: var(--nav) var(--sheet) var(--legend, 40px) 0; z-index: 12; }
+  body[data-sheet-open][data-zone="folders"] > [data-block="folders"] { display: flex; position: fixed; inset: var(--nav) var(--sheet) var(--foot) 0; z-index: 12; }
   body[data-sheet-open] .tree-close { display: grid; }
+  /* 생산 팝업은 화면을 덮고, 팝업에서 연 편집 시트는 그 위에 뜬다(시트의 z-index가 더 높다). */
+  .app > [data-block="production"], body[data-sheet-open] > [data-block="production"] { inset: var(--nav) 0 var(--foot); border: 0; border-radius: 0; box-shadow: none; }
 }
 @media (max-width: 900px) {
   /* 그 밖의 화면: 가운데 본문(과 아래 띠)만 상시 표시하고, 왼쪽 목록과 오른쪽은 들어갈 때 본문 위에 겹쳐 뜬다. */
   .pg, .pg.two { grid-template-columns: minmax(0, 1fr); }
   .pg > :is(.pg-left, .pg-side) { display: none; }
-  .pg > :is(.pg-left, .pg-side)[data-here] { display: flex; position: fixed; inset: var(--nav) 0 var(--legend, 40px) 0; z-index: 12; }
+  .pg > :is(.pg-left, .pg-side)[data-here] { display: flex; position: fixed; inset: var(--nav) 0 var(--foot) 0; z-index: 12; }
   .pg .pg-open, .pg .float-close { display: inline-flex; }
-  /* 생산 화면: 표와 진행만 상시 표시하고, 재료·설정은 진입 시 오버레이로 표시한다. */
-  .factory { grid-template-columns: minmax(0, 1fr); }
-  .factory > :is([data-block="mats"], [data-block="runset"]) { display: none; }
-  body[data-zone="mats"] .factory > [data-block="mats"], body[data-zone="runset"] .factory > [data-block="runset"] { display: flex; position: fixed; inset: var(--nav) 0 var(--legend, 40px) 0; z-index: 12; }
-  body[data-sheet-open] .factory { margin-right: 0; }
-  .jobs-open, .factory .float-close { display: inline-flex; }
   .app { --sheet: 100vw; }
-  body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-block="tray"]) { margin-right: 0; }
+  body[data-sheet-open] :is([data-block="gallery"], [data-block="history"]) { margin-right: 0; }
   body[data-sheet-open][data-zone="folders"] > [data-block="folders"] { right: 0; }
   [data-split="sheet"] { display: none; }
   /* 시트가 화면 전체를 덮는 폭에서는 기록 블록이 시트 위에 뜨며, 조합·편집으로 이동하면 닫힌다(기록.js). */
-  body[data-sheet-open] > [data-block="history"][data-open] { position: fixed; inset: var(--nav) 0 var(--legend, 40px) 0; z-index: 12; }
+  body[data-sheet-open] > [data-block="history"][data-open] { position: fixed; inset: var(--nav) 0 var(--foot) 0; z-index: 12; }
 }
 @media (max-width: 720px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .app > [data-block="gallery"] { grid-column: 1; }
   /* 폴더 트리는 기본으로 접혀 있다가 Alt+A 또는 갤러리 헤더 경로 클릭 시 오버레이로 열린다. */
   .app > :is([data-block="folders"], [data-split="tree"]) { display: none; }
-  body[data-zone="folders"] > [data-block="folders"] { display: flex; position: fixed; inset: var(--nav) 0 var(--legend, 40px) 0; z-index: 12; }
+  body[data-zone="folders"] > [data-block="folders"] { display: flex; position: fixed; inset: var(--nav) 0 var(--foot) 0; z-index: 12; }
   .tree-close { display: grid; }
 }
 /* 높이가 낮은 창에서는 시트에 한 블록씩만 표시한다: 조합은 요약 칩 한 줄로 접히며 Alt+X로 전환한다. */

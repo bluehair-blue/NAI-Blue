@@ -1,21 +1,19 @@
-/* 하단 대기열 바: 실행 순서대로 표시하고 현재 실행 중인 항목을 강조한다. 미완료 작업이 있을 때만 표시된다.
-   아래 띠는 지켜보는 자리라 고치는 자리의 밝은 면을 쓰지 않는다(생산의 진행, 스마트 툴의 거쳐 온 길과 같은 면). */
-[data-block="tray"] { display: none; align-items: center; gap: 16px; padding: 10px 16px; --surface: var(--background); background: oklch(var(--surface)); border-top: 1px solid oklch(var(--card)); min-width: 0; outline: none; }
-[data-block="tray"][data-open] { display: flex; }
-[data-block="tray"]:focus { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
-[data-block="tray"]:focus-visible { outline: none; }
-
-.tray-items { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; overflow-x: auto; padding: 4px; }
-.tray-item { display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; border-radius: var(--radius-control); background-color: oklch(var(--card)); white-space: nowrap; cursor: pointer; }
-/* 선택한 항목에만 표시되는 순서·장수·제거 버튼 */
-.tray-item .icon-btn { align-self: center; width: 24px; height: 24px; font-size: 14px; color: inherit; }
-.tray-item[data-cursor] { padding: 6px; }
-.tray-item i { font: 600 var(--text-label)/1.35 var(--font-mono); font-style: normal; color: oklch(var(--primary)); }
-.tray-item b { font-size: var(--text-body); font-weight: 600; }
-.tray-item span { font: 500 var(--text-label)/1.35 var(--font-mono); color: oklch(var(--muted-foreground)); }
-.tray-item[data-state="run"] { background-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
-.tray-item[data-state="run"] :is(i, span) { color: oklch(var(--primary-foreground)); }
-.tray-item[data-state="done"] { opacity: .45; }
-.tray-item[data-cursor] { outline: 2px solid oklch(var(--foreground)); outline-offset: 1px; }
-.tray-arrow { color: oklch(var(--muted-foreground)); opacity: .5; font-size: var(--text-label); }
-.tray-total { flex: none; font: 600 var(--text-label)/1.35 var(--font-mono); white-space: nowrap; }
+/* 대기열 바: 모든 화면의 맨 아래 한 줄. 높이(--bar, 바탕/배치.css)는 상태가 바뀌어도 같아 위의 블록이 밀리지 않는다.
+   아래 띠는 지켜보는 자리라 고치는 자리의 밝은 면을 쓰지 않는다(스마트 툴의 거쳐 온 길과 같은 면). */
+[data-block="tray"] { display: flex; align-items: center; gap: var(--gap-inline); height: var(--bar); padding: 0 16px; --surface: var(--background); background: oklch(var(--surface)); border-top: 1px solid oklch(var(--card)); min-width: 0; overflow: hidden; white-space: nowrap; }
+.tray-title { flex: none; font-size: var(--text-label); font-weight: 700; }
+/* 요약 글은 남는 폭만 쓰고 넘치면 말줄임한다(버튼이 밀려 줄이 바뀌지 않게). */
+.tray-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 4px 6px; border-radius: var(--radius-control); font-size: var(--text-label); line-height: 1.35; color: oklch(var(--muted-foreground)); text-align: left; }
+.tray-sum b { font-weight: 600; color: oklch(var(--foreground)); }
+.tray-sum em { font-style: normal; font-weight: 600; color: oklch(var(--destructive-text)); }
+.tray-bar { flex: 0 1 120px; min-width: 48px; height: 4px; border-radius: 2px; background: oklch(var(--muted)); overflow: hidden; }
+.tray-bar i { display: block; height: 100%; background: oklch(var(--primary)); transition: width 240ms; }
+.tray-shots { display: flex; flex: none; gap: 6px; }
+.tray-shots button { width: 28px; height: 28px; border-radius: var(--radius-control); overflow: hidden; background-color: oklch(var(--canvas)); }
+.tray-shots img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tray-acts { display: flex; flex: none; gap: 10px; margin-left: auto; }
+.tray-acts .icon { font-size: 14px; }
+.tray-go { background-color: oklch(var(--primary)); border-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
+.tray-go kbd { background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }
+/* 생산 팝업이 열려 있는 동안 여는 버튼을 켜 둔다(다시 누르면 닫힌다). */
+.tray-on { border-color: oklch(var(--primary)); background-color: oklch(var(--accent)); }

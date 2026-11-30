@@ -1,4 +1,4 @@
-/* 상단 내비게이션: 카테고리 탭 목록과 우측 끝 대기열 상태 */
+/* 상단 내비게이션: 카테고리 탭 목록과 오른쪽 끝의 Anlas 잔액 · Opus 사용 한도 */
 [data-block="nav"] { display: flex; align-items: center; gap: 12px; padding: 0 12px; --surface: var(--surface-edit); background: oklch(var(--surface)); min-width: 0; }
 .nav-brand { font-weight: 700; white-space: nowrap; }
 .nav-brand span { color: oklch(var(--primary)); }
@@ -10,16 +10,11 @@
 .nav-pages button .icon { font-size: 20px; }
 /* 아이콘 전용 탭(설정)은 텍스트 탭과 구분되도록 우측 끝으로 분리한다. */
 .nav-pages .nav-util { margin-left: auto; }
-.nav-queue { display: flex; flex: none; gap: 14px; align-items: center; padding: 4px 6px 4px 10px; border-radius: var(--radius-control); font-size: var(--text-body); color: oklch(var(--muted-foreground)); white-space: nowrap; }
-.nav-queue[data-on] { background-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
-.nav-queue b { font-weight: 650; }
-.q-label { padding: 4px 8px; margin: -4px -4px -4px -8px; border-radius: var(--radius-control); }
-.nav-queue .icon { font-size: 16px; }
-.q-act { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: var(--radius-control); background-color: oklch(var(--primary-foreground) / .16); }
-.q-act kbd { padding: 0; background: none; color: oklch(var(--primary-foreground)); }
-/* 화면 여덟 개가 한 줄에 다 보이도록, 탭 줄의 폭이 모자라면 키 표기부터 숨기고 더 좁으면 로고도 숨긴다.
-   창 폭이 아니라 탭 줄의 폭으로 잰다(오른쪽 대기열 표시가 길어지면 같은 창에서도 자리가 줄어든다). */
-@container nav-pages (max-width: 1140px) {
+/* 잔액은 고르는 것이 아니라 보는 값이라 버튼 모양 없이 면만 한 단계 띄운다. */
+.nav-wallet { flex: none; padding: 6px 10px; border-radius: var(--radius-control); background: oklch(var(--card)); font: 650 var(--text-label)/1.35 var(--font-sans); white-space: nowrap; }
+/* 화면 일곱 개가 한 줄에 다 보이도록, 탭 줄의 폭이 모자라면 키 표기부터 숨기고 더 좁으면 로고도 숨긴다.
+   창 폭이 아니라 탭 줄의 폭으로 잰다(오른쪽 잔액 표시의 폭만큼 같은 창에서도 자리가 줄어든다). */
+@container nav-pages (max-width: 1000px) {
   .nav-pages button kbd { display: none; }
 }
 @media (max-width: 900px) {

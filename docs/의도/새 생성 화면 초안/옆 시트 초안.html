@@ -16,11 +16,7 @@
 <link rel="stylesheet" href="블록/시트.css">
 <link rel="stylesheet" href="블록/조합.css">
 <link rel="stylesheet" href="블록/편집.css">
-<link rel="stylesheet" href="블록/재료.css">
-<link rel="stylesheet" href="블록/작업.css">
-<link rel="stylesheet" href="블록/생산 설정.css">
-<link rel="stylesheet" href="블록/진행.css">
-<link rel="stylesheet" href="바탕/결과 창.css">
+<link rel="stylesheet" href="블록/생산.css">
 <link rel="stylesheet" href="바탕/화면 틀.css">
 <link rel="stylesheet" href="블록/자료.css">
 <link rel="stylesheet" href="블록/스마트 툴.css">
@@ -34,13 +30,8 @@
 <div data-split="tree"></div>
 <main data-block="gallery"></main>
 <section data-block="history" tabindex="-1" aria-label="기록"></section>
-<!-- 생산 화면: 대기열을 크게 관리하는 화면. 이 영역과 아래 스크립트·스타일 줄을 지우면 생산 화면만 제외된다(내비.js의 PAGES에서도 한 줄 제거). -->
-<div class="factory">
-  <aside data-block="mats"></aside>
-  <main data-block="jobs" tabindex="-1" aria-label="작업"></main>
-  <aside data-block="runset" aria-label="설정"></aside>
-  <section data-block="monitor" tabindex="-1" aria-label="진행"></section>
-</div>
+<!-- 생산 팝업: 이미지 화면의 폴더·갤러리 자리 위에 가운데 크게 뜬다(Alt+V). 편집 시트와 대기열 바는 가리지 않는다. -->
+<section data-block="production" tabindex="-1" aria-label="생산"></section>
 <!-- 그 밖의 카테고리 화면: 화면 묶음(.pg) 하나가 화면 하나다. 묶음과 그 블록의 스크립트·스타일 줄, 내비.js의 PAGES 한 줄을 지우면 그 화면만 빠진다. -->
 <div class="pg" data-for="presets">
   <aside data-block="lib-folders" data-kind="presets"></aside>
@@ -72,7 +63,8 @@
   <aside data-block="set-menu"></aside>
   <main data-block="set-main" tabindex="-1" aria-label="설정"></main>
 </div>
-<div data-block="tray" tabindex="-1"></div>
+<!-- 대기열 바: 모든 화면의 맨 아래, 안내 줄 바로 위에 늘 있는 한 줄. -->
+<div data-block="tray"></div>
 <footer class="legend" data-legend></footer>
 
 <div data-block="sheet">
@@ -82,6 +74,8 @@
   <section data-block="board" tabindex="0" aria-label="조합"></section>
   <div data-split="board"></div>
   <div data-block="editor"></div>
+  <!-- 생산 팝업에서 캐릭터를 고칠 때 시트 자리에 뜨는 캐릭터 편집(session.sheet.kind가 character일 때만 보인다). -->
+  <aside data-block="lib-edit" data-kind="characters" data-embed aria-label="편집"></aside>
 </div>
 
 <script src="바탕/부품.js"></script>
@@ -92,8 +86,6 @@
 <script src="바탕/경계선.js"></script>
 <script src="바탕/고치기 창.js"></script>
 <script src="바탕/화면 틀.js"></script>
-<script src="바탕/생산 상태.js"></script>
-<script src="바탕/결과 창.js"></script>
 <script src="블록/내비.js"></script>
 <script src="블록/폴더.js"></script>
 <script src="블록/갤러리.js"></script>
@@ -102,10 +94,7 @@
 <script src="블록/시트.js"></script>
 <script src="블록/조합.js"></script>
 <script src="블록/편집.js"></script>
-<script src="블록/재료.js"></script>
-<script src="블록/작업.js"></script>
-<script src="블록/생산 설정.js"></script>
-<script src="블록/진행.js"></script>
+<script src="블록/생산.js"></script>
 <script src="블록/자료.js"></script>
 <script src="블록/스마트 툴.js"></script>
 <script src="블록/연구소.js"></script>
