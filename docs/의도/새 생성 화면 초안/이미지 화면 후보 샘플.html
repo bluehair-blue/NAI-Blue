@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>이미지 화면 후보 샘플</title>
-<!-- 한두 장만 가볍게 뽑을 때 이미지 화면이 무겁다는 문제의 방향 후보를 나란히 견주는 정적 샘플이다.
+<!-- 이미지 화면을 가볍게 만들고 생산 카테고리를 이미지 화면의 패널로 합치는 안을 그림으로 견주는 정적 샘플이다(2차).
+     1차의 후보 넷 가운데 `가`가 바탕으로 정해졌고, 큰 미리보기 자동 표시와 가볍게·자세히 전환은 버렸다.
      동작은 없다. 방향이 정해지면 이 파일은 지운다(기록은 Git). -->
 <style>
   /* 이 파일 하나만 다른 기기로 보내도 그대로 보이도록 바탕/토큰.css의 어두운 테마 값을 옮겨 적었다. */
@@ -12,6 +13,7 @@
     --background: 0.225 0.037 265; --canvas: 0.195 0.032 265; --card: 0.270 0.044 265; --foreground: 0.950 0.008 265;
     --primary: 0.700 0.155 264; --primary-foreground: 0.170 0.038 265; --muted: 0.300 0.045 265; --muted-foreground: 0.750 0.030 265;
     --accent: 0.315 0.077 264; --border: 0.380 0.041 265; --input: 0.475 0.047 265; --scrim: 0.100 0.010 262; --on-scrim: 0.950 0.008 265;
+    --new: 0.82 0.15 85;
     --font-sans: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
     color-scheme: dark;
   }
@@ -22,7 +24,8 @@
   .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 24px 64px; }
   h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; }
   .lead { margin: 0; color: oklch(var(--muted-foreground)); }
-  .lead b { color: oklch(0.82 0.15 85); font-weight: 600; }
+  .lead b { color: oklch(var(--foreground)); font-weight: 600; }
+  .lead b.y { color: oklch(var(--new)); }
   .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 14px; position: sticky; top: 0; padding: 10px 0; background: oklch(var(--background)); z-index: 2; }
   .tabs button { padding: 8px 14px; border: 1px solid oklch(var(--border)); border-radius: 6px; font-size: 15px; font-weight: 600; color: oklch(var(--muted-foreground)); }
   .tabs button[aria-pressed="true"] { background: oklch(var(--primary)); border-color: transparent; color: oklch(var(--primary-foreground)); }
@@ -39,7 +42,7 @@
   .screen { display: grid; grid-template-rows: 40px minmax(0, 1fr) auto; height: 680px; border: 1px solid oklch(var(--border)); border-radius: 8px; overflow: hidden; background: oklch(var(--background)); font-size: 13px; line-height: 1.4; }
   .cols { display: grid; min-height: 0; }
   .grow { flex: 1; }
-  .mark { outline: 2px dashed oklch(0.82 0.15 85); outline-offset: 2px; border-radius: 4px; }
+  .mark { outline: 2px dashed oklch(var(--new)); outline-offset: 2px; border-radius: 4px; }
   .m-nav { display: flex; align-items: center; gap: 12px; padding: 0 14px; background: oklch(var(--card)); white-space: nowrap; overflow: hidden; }
   .brand { font-weight: 800; } .brand i { font-style: normal; color: oklch(var(--primary)); }
   .tab { padding: 4px 8px; border-radius: 4px; font-weight: 600; color: oklch(var(--muted-foreground)); }
@@ -52,35 +55,39 @@
   .row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 4px; color: oklch(var(--muted-foreground)); white-space: nowrap; }
   .row.on { background: oklch(var(--accent)); color: oklch(var(--foreground)); font-weight: 600; }
   .row.in1 { padding-left: 20px; } .row.in2 { padding-left: 34px; }
-  .row.quick { margin-bottom: 8px; border: 1px dashed oklch(var(--border)); color: oklch(var(--foreground)); font-weight: 700; }
-  .row.quick.on { border-style: solid; border-color: oklch(var(--primary)); }
   .m-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 10px 14px; background: oklch(var(--canvas)); }
   .cards { display: flex; flex-wrap: wrap; gap: 10px; align-content: flex-start; }
   .card { width: 122px; padding: 6px; border: 2px solid transparent; border-radius: 6px; background: oklch(var(--card)); }
   .card.on { border-color: oklch(var(--primary)); }
+  .card.picked { background: oklch(var(--accent)); }
   .thumb { position: relative; height: 132px; border-radius: 4px; }
   .t1 { background: radial-gradient(circle at 35% 30%, #b84a8c 0 22%, transparent 23%), radial-gradient(circle at 78% 82%, #8a3f86 0 30%, transparent 31%), radial-gradient(circle at 55% 48%, #c9cdb4 0 6%, transparent 7%), #3a1d2e; }
   .t2 { background: radial-gradient(circle at 30% 40%, #c9cdb4 0 15%, transparent 16%), radial-gradient(circle at 74% 38%, #c9cdb4 0 15%, transparent 16%), radial-gradient(circle at 60% 10%, #a3466f 0 30%, transparent 31%), #5a2a5e; }
   .t3 { background: radial-gradient(circle at 50% 46%, #d9d9c8 0 8%, transparent 9%), radial-gradient(circle at 28% 30%, #c0457c 0 34%, transparent 35%), #6b1f6b; }
-  .plus, .count { position: absolute; top: 4px; padding: 0 5px; border-radius: 3px; background: oklch(var(--scrim) / .75); color: oklch(var(--on-scrim)); font-size: 11px; }
-  .plus { left: 4px; } .count { right: 4px; }
+  .plus, .count, .check { position: absolute; top: 4px; padding: 0 5px; border-radius: 3px; background: oklch(var(--scrim) / .75); color: oklch(var(--on-scrim)); font-size: 11px; }
+  .plus, .check { left: 4px; } .count { right: 4px; }
+  .check { min-width: 20px; height: 20px; border: 1.5px solid oklch(var(--on-scrim) / .7); border-radius: 10px; font-weight: 700; text-align: center; line-height: 17px; }
+  .check.on { border-color: transparent; background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
+  .fresh { position: absolute; left: 4px; bottom: 4px; padding: 1px 6px; border-radius: 3px; background: oklch(var(--new)); color: #221a00; font-size: 11px; font-weight: 700; }
   .card b { display: block; margin: 6px 2px 2px; }
   .chips { margin: 0 2px; overflow: hidden; color: oklch(var(--muted-foreground)); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
   .big { flex: 1; min-height: 0; border-radius: 6px; }
-  .big.empty { display: grid; place-items: center; border: 1px dashed oklch(var(--border)); color: oklch(var(--muted-foreground)); background: none; }
-  .strip { display: flex; gap: 6px; margin-top: 8px; }
+  .strip { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
   .strip span { width: 44px; height: 44px; border: 2px solid transparent; border-radius: 4px; }
   .strip .on { border-color: oklch(var(--primary)); }
-  .m-sheet { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid oklch(var(--border) / .5); background: oklch(var(--card)); }
+  .strip .out { opacity: .35; }
+  .m-sheet { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid oklch(var(--border) / .5); background: oklch(var(--card)); }
   .s-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px 6px; white-space: nowrap; }
   .scene { font-size: 18px; } .s-head em { font-style: normal; font-size: 12px; color: oklch(var(--muted-foreground)); }
   .b-line { display: flex; justify-content: space-between; margin: 0 14px 8px; padding: 6px 10px; border-radius: 4px; background: oklch(var(--canvas)); color: oklch(var(--muted-foreground)); }
   .b-full { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; padding: 8px 14px 10px; background: oklch(var(--canvas)); }
+  .b-full.over { position: absolute; left: 0; right: 0; top: 44px; z-index: 1; margin: 0; padding-bottom: 14px; box-shadow: 0 14px 24px oklch(var(--scrim) / .55); }
   .b-full div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .b-full h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: oklch(var(--muted-foreground)); }
   .b-full span { padding: 4px 8px; overflow: hidden; border-radius: 4px; background: oklch(var(--card)); white-space: nowrap; text-overflow: ellipsis; }
   .b-full span.on { background: oklch(var(--accent)); font-weight: 600; }
   .edit { flex: 1; min-height: 0; overflow: hidden; padding: 0 14px; }
+  .edit.dim { opacity: .45; }
   .step { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid oklch(var(--border) / .4); color: oklch(var(--muted-foreground)); white-space: nowrap; }
   .step i { width: 12px; font-style: normal; font-size: 12px; }
   .step b { color: oklch(var(--foreground)); } .step.open b { color: oklch(var(--primary)); }
@@ -91,121 +98,134 @@
   .order div.fix { background: none; color: oklch(var(--muted-foreground)); }
   .order small { overflow: hidden; color: oklch(var(--muted-foreground)); font-size: 12px; text-overflow: ellipsis; }
   .ta { position: relative; min-height: 50px; padding: 8px 10px; border: 1px solid oklch(var(--input) / .6); border-radius: 4px; background: oklch(var(--background) / .5); }
-  .ta.short { min-height: 30px; }
   .ta small { position: absolute; right: 8px; bottom: 4px; font-size: 11px; color: oklch(var(--muted-foreground)); }
   .set { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: 12.5px; color: oklch(var(--muted-foreground)); }
   .set b { color: oklch(var(--foreground)); }
   .gen { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid oklch(var(--border) / .5); white-space: nowrap; }
-  .primary { padding: 7px 14px; border-radius: 4px; background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font-weight: 700; }
+  .primary { padding: 6px 14px; border-radius: 4px; background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font-weight: 700; }
   .primary em { margin-left: 8px; font-style: normal; font-weight: 600; opacity: .85; }
-  .btn { padding: 5px 10px; border: 1px solid oklch(var(--border)); border-radius: 4px; font-size: 12.5px; }
+  .btn { padding: 5px 10px; border: 1px solid oklch(var(--border)); border-radius: 4px; font-size: 12.5px; color: oklch(var(--foreground)); }
   .btn.dashed { border-style: dashed; }
   .sw { display: inline-flex; border: 1px solid oklch(var(--border)); border-radius: 4px; overflow: hidden; font-size: 12.5px; }
   .sw span { padding: 4px 10px; } .sw .on { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font-weight: 700; }
+  /* 화면 맨 아래의 대기열 바와, 그것을 위로 펼친 패널 */
   .m-bottom { display: flex; align-items: center; gap: 12px; padding: 7px 14px; border-top: 1px solid oklch(var(--card)); background: oklch(var(--background)); color: oklch(var(--muted-foreground)); white-space: nowrap; }
   .m-bottom b { color: oklch(var(--foreground)); }
-  .tray { display: flex; gap: 6px; } .tray span { padding: 2px 8px; border-radius: 4px; background: oklch(var(--card)); }
+  .mini { display: inline-block; width: 24px; height: 24px; border-radius: 3px; }
+  .prog { display: inline-block; width: 110px; height: 6px; overflow: hidden; border-radius: 3px; background: oklch(var(--muted)); }
+  .prog i { display: block; height: 100%; background: oklch(var(--primary)); }
+  /* 패널은 폴더와 갤러리 위에만 겹쳐 뜨고 편집 시트는 가리지 않는다. */
+  .left { position: relative; display: grid; grid-template-columns: 170px minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .drawer { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 0; border-top: 1px solid oklch(var(--border)); background: oklch(var(--background)); box-shadow: 0 -14px 24px oklch(var(--scrim) / .5); }
+  .d-col { min-width: 0; padding: 10px 14px 12px; } .d-col + .d-col { border-left: 1px solid oklch(var(--border) / .5); }
+  .d-col h4 { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+  .d-col h4 em { margin-left: 6px; font-style: normal; font-weight: 500; font-size: 12px; color: oklch(var(--primary)); }
+  .jrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) 40px 64px; gap: 8px; padding: 4px 6px; border-radius: 4px; white-space: nowrap; color: oklch(var(--muted-foreground)); }
+  .jrow b { overflow: hidden; color: oklch(var(--foreground)); font-weight: 600; text-overflow: ellipsis; }
+  .jrow.on { background: oklch(var(--accent)); }
+  .jrow span:nth-child(3) { color: oklch(var(--foreground)); font-weight: 700; text-align: right; }
+  .kv { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 5px 10px; font-size: 12.5px; color: oklch(var(--muted-foreground)); }
+  .kv b { color: oklch(var(--foreground)); font-weight: 600; }
+  .pill { display: inline-block; margin: 0 6px 6px 0; padding: 3px 10px; border: 1px solid oklch(var(--border)); border-radius: 12px; font-size: 12.5px; }
+  .pill.on { border-color: transparent; background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font-weight: 700; }
   table.jobs { border-collapse: collapse; font-size: 12.5px; }
-  table.jobs th, table.jobs td { padding: 6px 14px; border: 1px solid oklch(var(--border) / .5); text-align: center; }
+  table.jobs th, table.jobs td { padding: 5px 14px; border: 1px solid oklch(var(--border) / .5); text-align: center; }
   table.jobs th { font-weight: 600; color: oklch(var(--muted-foreground)); } table.jobs th:first-child { text-align: left; }
   table.jobs td.on { background: oklch(var(--accent)); font-weight: 700; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>이미지 화면 후보 샘플</h1>
-  <p class="lead">한두 장만 가볍게 뽑을 때 이미지 화면이 무겁다는 문제의 방향 후보입니다. 동작하지 않는 그림이고, <b>노란 점선</b>이 지금 화면과 달라지는 부분입니다. 대기열 UI를 화면 맨 아래 한 줄로 옮기고 내비 오른쪽에 Anlas 잔액을 두는 것은 이미 정해진 내용이라 모든 후보에 똑같이 넣었습니다.</p>
+  <h1>이미지 화면 후보 샘플 · 2차</h1>
+  <p class="lead"><b>가</b>를 바탕으로, 생산 카테고리를 없애고 이미지 화면 아래의 대기열 바를 펼치는 패널로 합친 그림입니다. 동작하지 않는 그림이고, <b class="y">노란 점선</b>이 지금 화면과 달라지는 부분입니다. 내비에서 <b>생산</b> 탭이 빠져 7개가 됩니다.</p>
   <div class="tabs" id="tabs"></div>
   <div id="stage"></div>
 </div>
 <script>
-// 화면 조각을 문자열로 조립한다. 후보마다 같은 조각을 옵션만 바꿔 다시 쓴다.
-const PAGES = ['이미지', '생산', '프리셋', '캐릭터', '스마트 툴', '그림체 연구소', '데이터']
-const nav = (page = 0, old) => `<div class="m-nav"><b class="brand">NAI <i>Blue</i></b>${PAGES.map((name, index) => `<span class="tab ${index === page ? 'on' : ''}">${name}</span>`).join('')}<span class="grow"></span><span>⚙</span>${old ? '<span class="path">대기열 비어 있음</span>' : '<span class="anlas">Anlas 10,000 · Opus 100%</span>'}</div>`
-const tree = ({ quick = false, on = 'folder' } = {}) => `<div class="m-tree"><div class="head"><b>폴더</b></div>
-  ${quick ? `<div class="row quick mark ${on === 'quick' ? 'on' : ''}">⚡ 빠른 생성</div>` : ''}
-  <div class="row">▾ E:</div><div class="row in1">▾ assets</div><div class="row in2">backgrounds <em>2</em></div>
-  <div class="row in2 ${on === 'folder' ? 'on' : ''}">nais-output <em>3</em></div><div class="row in2">nais-scenes <em>2</em></div></div>`
-const card = (name, chips, look, on, queue) => `<div class="card ${on ? 'on' : ''}"><div class="thumb t${look}">${queue ? '<span class="plus">＋</span>' : ''}<span class="count">⤢ 1</span></div><b>${name}</b><p class="chips">${chips}</p></div>`
-const gallery = ({ queue = true, note = '' } = {}) => `<div class="m-main"><div class="head"><b>이미지</b><span class="path">nais-output · 3개</span><span class="grow"></span>${note}<span class="btn dashed">＋ 새 씬</span></div>
-  <div class="cards">${card('창가 독서', '수채화 · 상반신 +1', 1, true, queue)}${card('카페', '셀화 · 상반신 +2', 2, false, queue)}${card('옥상', '셀화 · 전신 +1', 3, false, queue)}</div></div>`
-const viewer = ({ title = '기록', label = '창가 독서 · 방금 생성', empty = false, mark = false, extra = '' } = {}) => `<div class="m-main ${mark ? 'mark' : ''}"><div class="head"><b>${title}</b><span class="path">${label}</span><span class="grow"></span>${extra}</div>
-  ${empty ? '<div class="big empty">프롬프트를 쓰고 Ctrl+Enter를 누르면 여기에 크게 떠요</div>' : '<div class="big t1"></div><div class="strip"><span class="t1 on"></span><span class="t3"></span></div>'}</div>`
-const boardLine = '<div class="b-line mark"><span>조합 · 프리셋 2 · 캐릭터 1</span><span>펼치기 ▸</span></div>'
-const boardFull = `<div class="b-full"><div><h4>프리셋</h4><span class="on">a 수채화</span><span>b 셀화</span><span>c 유화</span></div><div><h4>씬</h4><span class="on">1 창가 독서</span><span>2 카페</span><span>3 옥상</span></div><div><h4>캐릭터</h4><span class="on">A 은발 소녀</span><span>B 단발 소녀</span><span>C 트윈테일</span></div></div>`
+// 화면 조각을 문자열로 조립한다. 탭마다 같은 조각을 옵션만 바꿔 다시 쓴다.
+const nav = old => {
+  const pages = old ? ['이미지', '생산', '프리셋', '캐릭터', '스마트 툴', '그림체 연구소', '데이터'] : ['이미지', '프리셋', '캐릭터', '스마트 툴', '그림체 연구소', '데이터']
+  return `<div class="m-nav"><b class="brand">NAI <i>Blue</i></b>${pages.map((name, index) => `<span class="tab ${index === (old === 'production' ? 1 : 0) ? 'on' : ''}">${name}</span>`).join('')}<span class="grow"></span><span>⚙</span>${old ? '<span class="path">대기열 비어 있음</span>' : '<span class="anlas">Anlas 10,000 · Opus 100%</span>'}</div>`
+}
+const tree = `<div class="m-tree"><div class="head"><b>폴더</b></div><div class="row">▾ E:</div><div class="row in1">▾ assets</div><div class="row in2">backgrounds <em>2</em></div><div class="row in2 on">nais-output <em>3</em></div><div class="row in2">nais-scenes <em>2</em></div></div>`
+// state: plus(지금 화면의 호버 ＋) | idle(고를 수 있는 빈 동그라미) | 숫자(고른 씬의 장수)
+const card = (name, chips, look, { on = false, state = 'idle', fresh = 0, shots = 1 } = {}) => {
+  const badge = state === 'plus' ? '<span class="plus">＋</span>' : state === 'idle' ? '<span class="check"></span>' : `<span class="check on">✓ ${state}장</span>`
+  return `<div class="card ${on ? 'on' : ''} ${typeof state === 'number' ? 'picked' : ''}"><div class="thumb t${look}">${badge}<span class="count">⤢ ${shots}</span>${fresh ? `<span class="fresh">새 결과 ${fresh}</span>` : ''}</div><b>${name}</b><p class="chips">${chips}</p></div>`
+}
+const gallery = (cards, { note = '', mark = false } = {}) => `<div class="m-main"><div class="head"><b>이미지</b><span class="path">nais-output · 3개</span><span class="grow"></span>${note}<span class="btn dashed">＋ 새 씬</span></div><div class="cards ${mark ? 'mark' : ''}">${cards}</div></div>`
+const three = states => card('창가 독서', '수채화 · 상반신 +1', 1, { on: true, ...states[0] }) + card('카페', '셀화 · 상반신 +2', 2, states[1]) + card('옥상', '셀화 · 전신 +1', 3, states[2])
+const boardLine = '<div class="b-line mark"><span>조합 · 프리셋 2 · 캐릭터 1</span><span>Alt+X</span></div>'
+const boardCols = '<div><h4>프리셋</h4><span class="on">① 수채화</span><span>b 셀화</span><span>c 유화</span><span class="on">② 상반신</span></div><div><h4>씬</h4><span class="on">1 창가 독서</span><span>2 카페</span><span>3 옥상</span></div><div><h4>캐릭터</h4><span class="on">A 은발 소녀</span><span>B 단발 소녀</span><span>C 트윈테일</span></div>'
 const order = `<div class="lbl">조립 순서</div><div class="order"><div class="fix"><span>·</span><span>글로벌 베이스</span><small>masterpiece, very aesthetic…</small></div><div><span>1</span><span>그림체/수채화</span><small>watercolor, soft lighting…</small></div><div><span>2</span><span>씬 프롬프트</span><small>sitting by window, reading…</small></div><div><span>3</span><span>구도/상반신</span><small>upper body, looking at viewer…</small></div></div>`
 const promptBox = '<div class="lbl">씬 프롬프트</div><div class="ta">sitting by window, reading book, morning light<small>토큰 38 / 512</small></div>'
 const settings = '<div class="set"><span>모델 <b>V4.5 Full</b></span><span>Steps <b>23</b></span><span>Guidance <b>5</b></span><span>Sampler <b>Euler Ancestral</b></span></div>'
 const step = (index, name, summary, open) => `<div class="step ${open ? 'open' : ''}"><i>${index}</i><b>${name}</b><span>${summary}</span></div>`
-const sheet = ({ board, last = '생성', lastMark = false, pinned = true }) => `<div class="m-sheet"><div class="s-head"><b class="scene">창가 독서</b><em>씬</em></div>${board === 'full' ? boardFull : boardLine}
-  <div class="edit"><div class="head"><b>편집</b></div>${step(1, '프롬프트', '', true)}${order}${promptBox}${settings}
-  ${step(2, 'UC', 'lowres, bad anatomy…')}${step(3, '캐릭터', '은발 소녀')}${step(4, '레퍼런스', '없음')}<div class="${lastMark ? 'mark' : ''}">${step(5, last, '세로 832×1216 · 1장 · 무작위')}</div></div>
-  ${pinned ? '<div class="gen mark"><span class="primary">이 씬 생성 <em>0 Anlas</em></span><span class="path">Ctrl+Enter</span></div>' : ''}</div>`
-const quickPanel = ({ title = '빠른 생성', save = true, head = '' } = {}) => `<div class="m-sheet mark"><div class="s-head"><b class="scene">${title}</b>${head}</div>
-  <div class="edit"><div class="lbl">프롬프트</div><div class="ta">1girl, sitting by window, reading book, morning light<small>토큰 41 / 512</small></div>
-  <div class="lbl">UC</div><div class="ta short">lowres, bad anatomy…</div>
-  <div class="set"><span>모델 <b>V4.5 Full</b></span><span>크기 <b>세로 832×1216</b></span><span>장수 <b>1</b></span><span>Seed <b>무작위</b></span></div><div class="path">세부 설정 ▸</div></div>
-  <div class="gen"><span class="primary">생성 <em>0 Anlas</em></span>${save ? '<span class="btn">씬으로 저장</span>' : ''}</div></div>`
-const bottom = (text = '작업 없음', extra = '') => `<div class="m-bottom"><b>진행</b><span>${text}</span><span class="grow"></span>${extra}</div>`
+// board: old(지금처럼 늘 펼침) | line(한 줄) | over(포커스를 받아 편집 위에 겹쳐 펼침)
+const sheet = ({ board = 'line', old = false } = {}) => `<div class="m-sheet"><div class="s-head"><b class="scene">창가 독서</b><em>씬</em></div>
+  ${board === 'old' ? `<div class="b-full">${boardCols}</div>` : boardLine}${board === 'over' ? `<div class="b-full over mark">${boardCols}</div>` : ''}
+  <div class="edit ${board === 'over' ? 'dim' : ''}"><div class="head"><b>편집</b></div>${step(1, '프롬프트', '', true)}${order}${promptBox}${settings}
+  ${step(2, 'UC', 'lowres, bad anatomy…')}${step(3, '캐릭터', '은발 소녀')}${step(4, '레퍼런스', '없음')}${step(5, old ? '생산' : '생성', '세로 832×1216 · 1장 · 무작위')}</div>
+  ${old ? '' : `<div class="gen ${board === 'line' ? 'mark' : ''}"><span class="primary">이 씬 생성 <em>0 Anlas</em></span><span class="path">Ctrl+Enter</span></div>`}</div>`
+const bar = (html, mark = true) => `<div class="m-bottom ${mark ? 'mark' : ''}"><b>대기열</b>${html}</div>`
 const oldBottom = '<div class="m-bottom"><b>편집</b><span>다음·이전 칸 Tab · 다음 단계 Enter · 단계 바로 이동 Alt+숫자 · 닫기 Esc</span></div>'
-const screen = (navHtml, columns, body, bottomHtml) => `<div class="screen">${navHtml}<div class="cols" style="grid-template-columns:${columns}">${body}</div>${bottomHtml}</div>`
-const production = `<div class="m-tree"><div class="head"><b>재료</b></div><div class="lbl">캐릭터</div><div class="row">☐ 은발 소녀</div><div class="row">☐ 단발 소녀</div><div class="lbl">씬</div><div class="row on">☑ 창가 독서</div><div class="row on">☑ 카페</div><div class="row">☐ 옥상</div></div>
-  <div class="m-main"><div class="head"><b>작업</b><span class="path">씬 × 캐릭터</span></div><table class="jobs"><tr><th>씬</th><th>씬 그대로</th><th>은발 소녀</th><th>단발 소녀</th></tr><tr><th>창가 독서</th><td class="on">1</td><td>·</td><td>·</td></tr><tr><th>카페</th><td class="on">1</td><td>·</td><td>·</td></tr></table>
-  <p class="path" style="margin-top:14px">여러 씬을 대기열에 넣는 곳은 이 화면뿐입니다.</p></div>
-  <div class="m-sheet"><div class="s-head"><b style="font-size:15px">설정</b></div><div class="edit"><div class="lbl">선택한 작업</div><div class="set"><span>장수 <b>1</b></span><span>저장 폴더 <b>씬 기본</b></span></div><div class="lbl">실행 규칙</div><div class="set"><span>순서 <b>씬별</b></span><span>이미지 간 대기 <b>없음</b></span></div></div></div>`
+const screen = (navHtml, columns, body, bottomHtml) => `<div class="screen">${navHtml}<div class="cols" style="grid-template-columns:${columns}">${body}</div><div>${bottomHtml}</div></div>`
+const COLS = '170px minmax(0,1fr) 430px'
 
-const CANDIDATES = [
+const jobs = `<div class="jrow on"><span>1</span><b>창가 독서</b><span>3</span><span>대기</span></div><div class="jrow"><span>2</span><b>카페</b><span>1</span><span>대기</span></div>`
+const rules = `<div class="kv"><span>고를 때 기본 장수</span><b>1장</b><span>실행 순서</span><b>고른 순서</b><span>이미지 간 대기</span><b>랜덤 3~8초</b><span>오류 처리</span><b>작업당 재시도 2회 · 연속 5회면 일시정지</b><span>하위 폴더 분류</span><b>없음</b></div>`
+const pills = on => ['은발 소녀', '단발 소녀', '트윈테일', '백발 검사'].map((name, index) => `<span class="pill ${on.includes(index) ? 'on' : ''}">${name}</span>`).join('')
+const drawer = swap => `<div class="drawer mark" style="grid-template-columns:${swap ? 'minmax(0,1.5fr) minmax(0,1fr)' : 'minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,1fr)'}">
+  ${swap ? `<div class="d-col"><h4>생산 대상 <em>씬 2 × 캐릭터 2 · 8장</em></h4><table class="jobs"><tr><th>씬</th><th>은발 소녀</th><th>단발 소녀</th></tr><tr><th>창가 독서</th><td class="on">3</td><td class="on">3</td></tr><tr><th>카페</th><td class="on">1</td><td class="on">1</td></tr></table></div>`
+    : `<div class="d-col"><h4>생산 대상 <em>씬 2개 · 4장</em></h4>${jobs}<p class="path" style="margin-top:8px">장수 숫자 · 순서 Shift+↑ ↓ · 빼기 Delete · 이 작업에만 프롬프트 F2</p></div>
+       <div class="d-col"><h4>사전 세팅 <em>대기열 전체</em></h4>${rules}</div>`}
+  <div class="d-col"><h4>캐릭터를 바꿔 가며 <em>선택 사항</em></h4>${pills(swap ? [0, 1] : [])}<p class="path">${swap ? '고른 캐릭터마다 씬의 캐릭터를 바꿔 생성합니다. 표의 칸마다 장수를 따로 둘 수 있습니다.' : '고르지 않으면 씬에 연결된 캐릭터 그대로 생성합니다.'}</p></div></div>`
+const viewer = `<div class="m-main mark"><div class="head"><b>기록</b><span class="sw"><span>이 씬</span><span class="on">대기열 결과</span></span><span class="path">창가 독서 · 2/4</span><span class="grow"></span><span class="btn">제외하고 다시 생성 X</span><span class="btn">닫기 Esc</span></div>
+  <div class="big t1"></div><div class="strip"><span class="t1"></span><span class="t1 on"></span><span class="t1 out"></span><span class="t2"></span><span class="path" style="width:auto;height:auto;border:0">← → 이미지 · ↑ ↓ 씬 · 제외한 장은 흐리게</span></div></div>`
+const production = `<div class="m-tree"><div class="head"><b>재료</b></div><div class="lbl">캐릭터</div><div class="row">☐ 은발 소녀</div><div class="row">☐ 단발 소녀</div><div class="lbl">씬</div><div class="row on">☑ 창가 독서</div><div class="row on">☑ 카페</div><div class="row">☐ 옥상</div></div>
+  <div class="m-main"><div class="head"><b>작업</b><span class="path">씬 × 캐릭터</span></div><table class="jobs"><tr><th>씬</th><th>씬 그대로</th><th>은발 소녀</th><th>단발 소녀</th></tr><tr><th>창가 독서</th><td class="on">3</td><td>·</td><td>·</td></tr><tr><th>카페</th><td class="on">1</td><td>·</td><td>·</td></tr></table></div>
+  <div class="m-sheet"><div class="s-head"><b style="font-size:15px">설정</b></div><div class="edit"><div class="lbl">선택한 작업</div><div class="set"><span>장수 <b>3</b></span><span>저장 폴더 <b>씬 기본</b></span></div><div class="lbl">실행 규칙</div>${rules}</div></div>`
+
+const TABS = [
   { key: '지금', title: '지금 화면(비교용)',
-    changes: ['새 씬을 만들면 조합 보드와 5단계 편집이 한꺼번에 뜹니다.', '생성 버튼은 5단계 `생산` 안에 있습니다.', '결과는 시트 위쪽의 작은 썸네일과 카드에 뜨고, 크게 보려면 기록 블록을 따로 엽니다.'],
-    steps: ['Alt+N (새 씬)', '프롬프트 입력', 'Alt+5 (5단계로)', 'Enter (이 씬 생성)', 'Alt+S (크게 보기)'],
-    lose: ['비교 기준이라 잃는 것은 없습니다.'],
-    frames: [['새 씬을 만든 직후', '', screen(nav(0, true), '170px minmax(0,1fr) 430px', tree() + gallery() + sheet({ board: 'full', last: '생산', pinned: false }), oldBottom)]] },
-  { key: '가', title: '가. 지금 구조에서 덜어내기',
-    changes: ['조합 보드는 한 줄로 접힌 채 시작하고, 필요할 때 Alt+X로 펼칩니다.', '프리셋 연결과 순서는 편집 1단계의 `조립 순서` 목록에서 끝냅니다.', '생성 버튼이 시트 바닥에 늘 보이고, 5단계 이름은 `생성`입니다.', '생성하면 왼쪽에 큰 결과 이미지가 바로 뜹니다(Esc로 갤러리로 돌아감).', '갤러리의 대기열 추가(＋, Space)는 그대로 둡니다.'],
-    steps: ['Alt+N (새 씬)', '프롬프트 입력', 'Ctrl+Enter (생성, 결과가 크게 뜸)'],
-    lose: ['폴더와 씬을 먼저 두는 흐름은 남습니다.', '조합 보드를 늘 펼쳐 두고 쓰던 사람은 Alt+X를 한 번 더 누릅니다.'],
-    frames: [
-      ['새 씬을 만든 직후', '조합이 한 줄로 접혀 있고 생성 버튼이 바로 보입니다', screen(nav(), '170px minmax(0,1fr) 430px', tree() + gallery() + sheet({ board: 'line', lastMark: true }), bottom())],
-      ['생성한 뒤', '폴더와 갤러리 자리에 큰 결과가 뜹니다', screen(nav(), 'minmax(0,1fr) 430px', viewer({ mark: true, extra: '<span class="btn">닫기 Esc</span>' }) + sheet({ board: 'line' }), bottom('방금 1장 생성 · 창가 독서'))],
-    ] },
-  { key: '나', title: '나. 대량 기능을 생산으로 이동',
-    changes: ['`가`의 변경을 모두 포함합니다.', '갤러리 카드의 대기열 추가(＋, Space, Shift+방향키, Ctrl+A)와 대기열 바를 이미지 화면에서 뺍니다.', '여러 씬을 대기열에 넣는 일은 생산 화면의 재료 목록에서만 합니다.'],
-    steps: ['Alt+N (새 씬)', '프롬프트 입력', 'Ctrl+Enter (생성, 결과가 크게 뜸)'],
-    lose: ['폴더를 보면서 씬 두세 개만 골라 바로 돌리던 동선(Shift+→ 두 번, Ctrl+Enter)이 없어집니다.', '같은 일을 하려면 생산 화면으로 가서 씬을 다시 찾아 체크해야 합니다.'],
-    frames: [
-      ['이미지 화면', '카드에 대기열 표시가 없습니다', screen(nav(), '170px minmax(0,1fr) 430px', tree() + gallery({ queue: false, note: '<span class="path mark">대기열 추가 없음</span>' }) + sheet({ board: 'line', lastMark: true }), bottom())],
-      ['생산 화면', '여러 씬을 돌릴 때는 여기서 고릅니다', screen(nav(1), '170px minmax(0,1fr) 300px', production, bottom('시작 전 · 2건 2장', '<span class="primary">시작</span>'))],
-    ] },
-  { key: '다', title: '다. 빠른 생성 자리 신설',
-    changes: ['폴더 트리 맨 위에 `빠른 생성`을 고정 항목으로 둡니다(내비 탭은 8개 그대로).', '폴더와 씬 없이 프롬프트·UC·모델·크기·장수만으로 뽑습니다.', '결과가 마음에 들면 `씬으로 저장`으로 기존 흐름에 넘깁니다.', '씬을 다루는 지금 화면은 그대로 둡니다.'],
-    steps: ['(앱을 열면 여기서 시작)', '프롬프트 입력', 'Ctrl+Enter (생성)'],
-    lose: ['생성 화면이 둘이 되어 모델·크기 같은 설정 칸이 두 곳에 생깁니다.', '빠른 생성의 결과물을 저장할 폴더를 하나 정해야 합니다.', '프리셋·캐릭터를 쓰려면 결국 씬으로 넘어가야 합니다.'],
-    frames: [
-      ['앱을 열었을 때', '폴더 트리 맨 위의 `빠른 생성`이 골라져 있습니다', screen(nav(), '170px minmax(0,1fr) 360px', tree({ quick: true, on: 'quick' }) + viewer({ title: '빠른 생성', label: '', empty: true }) + quickPanel({ save: false }), bottom())],
-      ['생성한 뒤', '', screen(nav(), '170px minmax(0,1fr) 360px', tree({ quick: true, on: 'quick' }) + viewer({ title: '빠른 생성', label: '방금 생성 · 2장째' }) + quickPanel(), bottom('방금 1장 생성'))],
-    ] },
-  { key: '라', title: '라. 가볍게·자세히 전환 스위치',
-    changes: ['이미지 화면 제목 줄에 `가볍게 | 자세히` 스위치를 둡니다.', '`가볍게`는 폴더·갤러리·조합을 숨기고 프롬프트와 큰 결과만 보입니다.', '`자세히`는 지금 화면입니다.'],
-    steps: ['(가볍게 상태에서)', '프롬프트 입력', 'Ctrl+Enter (생성)'],
-    lose: ['모드에 따라 보이는 칸과 통하는 단축키(Alt+A, Alt+X 등)가 달라집니다.', '`가볍게`에서 숨은 설정(프리셋, 캐릭터, 레퍼런스)이 결과에 계속 영향을 줍니다. 지금 초안의 "숨겨진 설정을 두지 않는다"와 어긋납니다.'],
-    frames: [
-      ['가볍게', '', screen(nav(), 'minmax(0,1fr) 380px', viewer({ title: '이미지', label: '창가 독서', extra: '<span class="sw mark"><span class="on">가볍게</span><span>자세히</span></span>' }) + quickPanel({ title: '창가 독서', save: false, head: '<em>씬</em>' }), bottom())],
-      ['자세히', '지금 화면과 같습니다', screen(nav(), '170px minmax(0,1fr) 430px', tree() + gallery({ note: '<span class="sw mark"><span>가볍게</span><span class="on">자세히</span></span>' }) + sheet({ board: 'full', pinned: false }), bottom())],
-    ] },
+    notes: [['이미지 화면', ['새 씬을 만들면 조합 보드와 5단계 편집이 한꺼번에 뜹니다.', '생성 버튼은 5단계 `생산` 안에 있습니다.', '카드에 올리면 뜨는 `＋`나 `Space`로 대기열에 넣습니다.']],
+            ['생산 화면', ['재료에서 씬과 캐릭터를 다시 체크합니다.', '작업 표, 설정, 진행이 화면을 나눠 씁니다.', '아래 진행 블록은 작업이 없어도 떠 있습니다.']],
+            ['겹치는 것', ['씬 고르기: 갤러리와 재료 목록', '진행 표시: 내비, 대기열 바, 진행 블록', '결과 보기: 기록 블록과 결과 뷰어 창', '장수 조절: 대기열 바, 작업 표, 설정']]],
+    frames: [['이미지 화면', '', screen(nav('images'), COLS, tree + gallery(three([{ state: 'plus' }, { state: 'plus' }, { state: 'plus' }])) + sheet({ board: 'old', old: true }), oldBottom)],
+             ['생산 화면', '', screen(nav('production'), '170px minmax(0,1fr) 300px', production, '<div class="m-bottom" style="height:96px;align-items:flex-start"><b>진행</b><span>0 / 4장 · 시작 전</span><span class="grow"></span><span class="primary">시작</span></div>')]] },
+  { key: '한 장', title: '1. 한 장 뽑기',
+    notes: [['달라지는 점', ['조합 보드는 한 줄로 접혀 있다가 포커스를 받으면(`Alt+X` 또는 클릭) 펼쳐집니다.', '프리셋 연결과 순서는 편집 1단계의 `조립 순서` 목록에서 끝냅니다.', '생성 버튼이 시트 바닥에 늘 보이고 5단계 이름은 `생성`입니다.', '결과를 크게 보는 것은 지금처럼 `Alt+S`(기록)입니다.']],
+            ['조작', ['`Alt+N` 새 씬', '프롬프트 입력', '`Ctrl+Enter` 생성', '`Alt+S` 크게 보기']],
+            ['따져 볼 점', ['조합 보드를 펼칠 때 편집 칸을 밀어내지 않고 그 위에 겹쳐 펼치는 쪽을 그렸습니다. 밀어내면 포커스를 옮길 때마다 아래 칸이 위아래로 움직입니다.']]],
+    frames: [['새 씬을 만든 직후', '조합은 한 줄, 생성 버튼은 바닥에 고정', screen(nav(), COLS, tree + gallery(three([{}, {}, {}])) + sheet(), bar('<span>비어 있음 · 씬에서 Space로 고르면 여기에 모여요</span>'))],
+             ['조합에 포커스를 두었을 때', '편집 위에 겹쳐 펼쳐지고, 편집으로 돌아가면 다시 한 줄이 됩니다', screen(nav(), COLS, tree + gallery(three([{}, {}, {}])) + sheet({ board: 'over' }), bar('<span>비어 있음 · 씬에서 Space로 고르면 여기에 모여요</span>', false))]] },
+  { key: '여러 씬', title: '2. 여러 씬 돌리기',
+    notes: [['달라지는 점', ['갤러리에서 고른 씬이 곧 생산 대상입니다. 카드 왼쪽 위 동그라미가 고르는 자리이고, 고르면 장수가 함께 보입니다.', '아래 대기열 바가 "무엇이 몇 장 돌아가는지"와 시작 버튼을 보입니다.', '바를 펼치면(`Alt+V`) 생산 대상 목록, 사전 세팅, 캐릭터 바꾸기가 나옵니다. 생산 화면이 하던 일이 여기로 옵니다.']],
+            ['조작', ['`Space` 고르기 · `Shift+방향키` 이어서 고르기 · `Ctrl+A` 전부', '카드에서 숫자 = 그 씬의 장수', '`Ctrl+Enter` 시작 · `Ctrl+.` 일시정지', '`Alt+V` 패널 펼치기·접기', '`Enter` 그 씬의 편집 열기']],
+            ['따져 볼 점', ['씬 × 캐릭터 표를 남길지가 패널의 무게를 정합니다. 남기면 캐릭터를 골랐을 때만 표가 되고, 빼면 패널은 목록과 세팅 둘뿐입니다.', '패널은 갤러리 위로 겹쳐 뜨고 편집 시트는 가리지 않습니다.']]],
+    frames: [['씬을 고르는 중', '고른 카드에 장수가 붙고, 아래 바에 합계와 시작 버튼이 뜹니다', screen(nav(), COLS, tree + gallery(three([{ state: 3 }, { state: 1 }, {}]), { mark: true }) + sheet(), bar('<span>씬 2개 · 4장 · 예상 0 Anlas</span><span class="grow"></span><span class="btn">세팅 펼치기 Alt+V</span><span class="primary">시작 <em>Ctrl+Enter</em></span>'))],
+             ['패널을 펼쳤을 때', '생산 대상 · 사전 세팅 · 캐릭터 바꾸기', screen(nav(), 'minmax(0,1fr) 430px', `<div class="left">${tree}${gallery(three([{ state: 3 }, { state: 1 }, {}]))}${drawer(false)}</div>` + sheet(), bar('<span>씬 2개 · 4장 · 예상 0 Anlas</span><span class="grow"></span><span class="btn">접기 Alt+V</span><span class="primary">시작 <em>Ctrl+Enter</em></span>', false))],
+             ['캐릭터를 바꿔 가며 돌릴 때', '캐릭터를 고르면 생산 대상이 씬 × 캐릭터 표가 됩니다(남길지 정해야 하는 부분)', screen(nav(), 'minmax(0,1fr) 430px', `<div class="left">${tree}${gallery(three([{ state: 3 }, { state: 1 }, {}]))}${drawer(true)}</div>` + sheet(), bar('<span>씬 2 × 캐릭터 2 · 8장 · 예상 0 Anlas</span><span class="grow"></span><span class="btn">접기 Alt+V</span><span class="primary">시작 <em>Ctrl+Enter</em></span>', false))]] },
+  { key: '결과', title: '3. 결과 고르기',
+    notes: [['달라지는 점', ['생산이 끝난 씬의 카드에 `새 결과 N`이 붙습니다. 누르면 그 결과부터 기록이 열립니다.', '대기열 바에 방금 만든 이미지가 작게 줄지어 뜨고, 누르면 그 이미지가 기록에서 열립니다.', '기록 블록에 `이 씬 | 대기열 결과` 범위 전환을 둡니다. 생산 화면의 결과 뷰어 창이 하던 일(넘겨 보기, 제외하고 다시 생성)을 기록 블록이 맡습니다.']],
+            ['조작', ['`Alt+S` 기록 열기', '`← →` 이미지 · `↑ ↓` 씬', '`X` 제외하고 다시 생성', '`Enter` 이 설정으로 편집 · `S` 이 시드 적용 · `Z` 원본 크기']],
+            ['따져 볼 점', ['결과를 보는 창이 하나로 줄어 익힐 키가 한 벌이 됩니다.', '`새 결과` 표시는 한 번 열어 보면 사라지게 할지, 다음 생산 때까지 둘지 정해야 합니다.']]],
+    frames: [['생산이 끝난 뒤', '카드의 `새 결과`와 바의 최근 이미지가 결과로 가는 길입니다', screen(nav(), COLS, tree + gallery(three([{ fresh: 3, shots: 4 }, { fresh: 1, shots: 2 }, {}]), { mark: true }) + sheet(), bar('<span>완료 4장</span><span class="mini t1"></span><span class="mini t1"></span><span class="mini t1"></span><span class="mini t2"></span><span class="btn">새 결과 보기</span><span class="grow"></span><span class="btn">비우기</span>'))],
+             ['새 결과를 열었을 때', '기록 블록 하나로 넘겨 보고, 제외하고, 설정을 불러옵니다', screen(nav(), 'minmax(0,1fr) 430px', viewer + sheet(), bar('<span>완료 4장 · 제외 1장은 다시 생성 대기</span><span class="grow"></span><span class="primary">시작 <em>Ctrl+Enter</em></span>', false))]] },
 ]
 
 const bold = text => text.replace(/`([^`]+)`/g, '<b>$1</b>')
 const list = items => `<ul>${items.map(item => `<li>${bold(item)}</li>`).join('')}</ul>`
 const show = key => {
-  const item = CANDIDATES.find(entry => entry.key === key)
-  document.getElementById('tabs').innerHTML = CANDIDATES.map(entry => `<button type="button" data-key="${entry.key}" aria-pressed="${entry.key === key}">${entry.title}</button>`).join('')
-  document.getElementById('stage').innerHTML = `<div class="notes"><section><h3>달라지는 점</h3>${list(item.changes)}</section><section><h3>한 장을 뽑는 순서</h3>${list(item.steps)}</section><section><h3>잃는 것</h3>${list(item.lose)}</section></div>`
+  const item = TABS.find(entry => entry.key === key)
+  document.getElementById('tabs').innerHTML = TABS.map(entry => `<button type="button" data-key="${entry.key}" aria-pressed="${entry.key === key}">${entry.title}</button>`).join('')
+  document.getElementById('stage').innerHTML = `<div class="notes">${item.notes.map(([title, items]) => `<section><h3>${title}</h3>${list(items)}</section>`).join('')}</div>`
     + item.frames.map(([caption, note, html]) => `<p class="cap">${caption}${note ? `<em>${bold(note)}</em>` : ''}</p>${html}`).join('')
   history.replaceState(null, '', `#${encodeURIComponent(key)}`)
 }
 document.getElementById('tabs').addEventListener('click', event => { const button = event.target.closest('button'); if (button) show(button.dataset.key) })
 const initial = decodeURIComponent(location.hash.slice(1))
-show(CANDIDATES.some(entry => entry.key === initial) ? initial : '가')
+show(TABS.some(entry => entry.key === initial) ? initial : '한 장')
 </script>
 </body>
 </html>
