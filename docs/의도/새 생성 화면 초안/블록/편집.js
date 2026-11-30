@@ -52,8 +52,12 @@
                 },
             })
             const flow = NB.promptFlow({
-                name: 'scene-flow', kind: 'scene', id: () => store.db.sceneId, zone: 'editor',
+                name: 'scene-flow', kind: 'scene', channel: 'prompt', id: () => store.db.sceneId, zone: 'editor',
                 label: '프롬프트', savePresetAction: 'preset-save',
+            })
+            const ucFlow = NB.promptFlow({
+                name: 'scene-uc-flow', kind: 'scene', channel: 'uc', id: () => store.db.sceneId, zone: 'editor',
+                label: 'UC',
             })
             const BODIES = {
                 prompt: `
@@ -65,11 +69,9 @@
                     </div>
                     <div class="assist part-break">${flow.html()}${tokens('scene')}</div>`,
                 uc: `
+                    <div class="assist">${ucFlow.html()}${tokens('uc')}</div>
                     <div class="part-head"><span>UC 프리셋</span>${pin('settings')}</div>
-                    <div class="field-stack">${cycle('UC 프리셋', 'ucPreset')}</div>
-                    <div class="part-head"><span>제외 프롬프트</span></div>
-                    <div class="assist"><div class="field"><span>글로벌 UC <em class="scope">모든 씬</em></span><textarea data-field="uc" data-primary data-assist rows="3" spellcheck="false"></textarea></div>${tokens('uc')}</div>
-                    <div class="field"><span>최종 UC</span><p class="final" data-final="uc" data-select></p></div>`,
+                    <div class="field-stack">${cycle('UC 프리셋', 'ucPreset')}</div>`,
                 chars: '<div class="chars" data-characters></div>',
                 // 단계 전체가 하나의 범위 설정 그룹이면 단계 이름을 반복하지 않고 "적용 범위"만 표기한다.
                 refs: `<div class="part-head"><span>적용 범위</span>${pin('refs')}</div>` + REFS.map(([key, name]) =>
@@ -217,13 +219,20 @@
                 const entry = store.scene()
                 if (name === 'scene') {
                     const quality = table().quality.find(item => item.id === store.read('quality'))
-                    return [{ title: '글로벌 베이스', text: store.db.base }, ...store.orderRows('scene', entry.id).map(row => ({ title: row.kind === 'self' ? '씬 프롬프트' : `프리셋 ${row.name}`, text: row.prompt })),
+                    const hasBase = entry.flow.some(item => item.kind === 'base')
+                    return [...hasBase ? [{ title: '글로벌 베이스', text: store.db.base }] : [],
+                        ...store.orderRows('scene', entry.id).map(row => ({ title: row.kind === 'self' ? '씬 프롬프트' : `프리셋 ${row.name}`, text: row.prompt })),
                         ...quality?.prompt ? [{ title: `품질 태그 ${quality.name}`, text: quality.prompt }] : []]
                 }
                 if (name === 'uc') {
                     const preset = table().ucPresets.find(item => item.id === store.read('ucPreset'))
-                    return [...preset?.uc ? [{ title: `UC 프리셋 ${preset.name}`, text: preset.uc }] : [], { title: '글로벌 UC', text: store.db.uc },
-                        ...store.orderRows('scene', entry.id).filter(row => row.kind === 'preset' && row.uc.trim()).map(row => ({ title: `프리셋 ${row.name}`, text: row.uc }))]
+                    const hasGlobalUc = entry.ucFlow.some(item => item.kind === 'globalUc')
+                    const presetUcs = store.flowItems('scene', entry.id, 'uc').filter(item => item.kind === 'preset' && item.uc.trim())
+                        .map(item => ({ title: `프리셋 ${item.name}`, text: item.uc }))
+                    return [...preset?.uc ? [{ title: `UC 프리셋 ${preset.name}`, text: preset.uc }] : [],
+                        ...hasGlobalUc ? [{ title: '글로벌 UC', text: store.db.uc }] : [],
+                        ...presetUcs,
+                        ...entry.uc?.trim() ? [{ title: '이 씬 UC', text: entry.uc }] : []]
                 }
                 const character = store.charactersOf(entry)[+name.split('.')[1]]
                 return character ? store.orderRows('character', character.id).map(row => ({ title: row.kind === 'self' ? '캐릭터 프롬프트' : `프리셋 ${row.name}`, text: row.prompt })) : []
@@ -257,7 +266,7 @@
             }
             const tokenName = field => field?.dataset.field === 'scene' || field?.dataset.flowSeg === 'scene-flow' || field?.dataset.flow === 'scene-flow'
                 ? 'scene'
-                : field?.dataset.field === 'uc' ? 'uc'
+                : field?.dataset.field === 'uc' || field?.dataset.flowSeg === 'scene-uc-flow' || field?.dataset.flow === 'scene-uc-flow' ? 'uc'
                 : field?.dataset.part === 'prompt' ? field.dataset.field.replace(/\.prompt$/, '') : ''
             const assist = { ctx: null }
             const closeSuggest = () => { const ctx = assist.ctx; assist.ctx = null; ctx?.menu?.close() }
@@ -414,10 +423,13 @@
             const showStep = step => { store.setStep(step.dataset.step); store.flush() }
             const focusField = field => {
                 if (!field) return
-                showStep(stepOf(field))
-                field.focus()
+                const step = stepOf(field)
+                const switched = step && step.dataset.step !== store.session.step
+                showStep(step)
+                field.focus({ preventScroll: true })
                 if (field.tagName === 'TEXTAREA' || (field.tagName === 'INPUT' && !field.hasAttribute('data-num'))) field.setSelectionRange(field.value.length, field.value.length)
-                field.scrollIntoView({ block: 'nearest' })
+                if (switched && step) step.scrollIntoView({ block: 'start' })
+                ;(field.closest('.fp-field, .field') ?? field).scrollIntoView({ block: 'nearest' })
             }
             const enterStep = (step, edge = 'first') => {
                 showStep(step)
@@ -451,7 +463,7 @@
                 const { width, height } = store.sizeOf(store.read('size'))
                 return {
                     prompt: `${table().name} · ${cut(entry.prompt) || '씬 프롬프트 없음'}`,
-                    uc: [ucPreset !== 'none' && nameOf('ucPreset', ucPreset), cut(store.db.uc)].filter(Boolean).join(' · '),
+                    uc: [ucPreset !== 'none' && nameOf('ucPreset', ucPreset), cut(entry.uc) || cut(store.resolve(entry).uc)].filter(Boolean).join(' · '),
                     chars: store.charactersOf(entry).map(character => { const where = store.positionOf(entry.id, character.id); return where === 'auto' ? character.name : `${character.name} ${where}` }).join(', '),
                     refs: refs.join(' · '),
                     go: `${width}×${height} · ${store.db.count}장 · ${String(store.db.seed).trim() || '무작위'} · Steps ${store.read('steps')}`,
@@ -464,16 +476,9 @@
                 if (!text) return '<span class="none">비어 있음</span>'
                 return joined(parts.map(part => part.text)) === text ? parts.filter(part => part.text.trim()).map(part => segment(part.kind, part.title, part.text, part.name)).join('') : esc(text)
             }
-            const drawFinal = (typingOnly = false) => {
-                const entry = store.scene()
-                const resolved = store.resolve(entry)
-                const ucPreset = table().ucPresets.find(item => item.id === resolved.ucPreset)
-                flow.paint(el, typingOnly)
-                $('[data-final="uc"]', el).innerHTML = finalHtml(resolved.uc, [
-                    { kind: 'base', title: 'UC 프리셋', text: ucPreset?.uc ?? '', name: ucPreset?.uc ? ucPreset.name : '' },
-                    { kind: 'base', title: '글로벌 UC', text: store.db.uc },
-                    ...store.presetsOf(entry).map(preset => ({ kind: 'preset', title: `프리셋 ${preset.name}`, text: preset.uc, name: preset.name })),
-                ])
+            const drawFinal = () => {
+                flow.paint(el)
+                ucFlow.paint(el)
             }
             const drawFoot = () => {
                 if (!store.session.sheet.open) return

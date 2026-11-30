@@ -185,139 +185,192 @@
     }
     const syncOrderFromFlow = owner => {
         const presets = owner.flow.filter(item => item.kind === 'preset').map(item => item.presetId)
-        const firstOwn = owner.flow.findIndex(item => item.kind !== 'preset')
+        const firstOwn = owner.flow.findIndex(item => item.kind === 'tag' || item.kind === 'break')
         const before = firstOwn < 0 ? presets.length : owner.flow.slice(0, firstOwn).filter(item => item.kind === 'preset').length
         owner.order = [...presets.slice(0, before), SELF, ...presets.slice(before)]
     }
-    /** Updates owner.flow when the raw prompt textarea changes, keeping every linked preset in its relative slot. */
+    /** Updates owner.flow when the raw prompt textarea changes, keeping every chip (base/presets) in its relative slot. */
     const syncFlowFromPrompt = (owner, text) => {
         owner.prompt = text
         const oldFlow = owner.flow ?? []
-        const oldOwnCount = oldFlow.filter(item => item.kind !== 'preset').length
-        const presetSlots = []
+        const isOwn = item => item.kind === 'tag' || item.kind === 'break'
+        const oldOwnCount = oldFlow.filter(isOwn).length
+        const chipSlots = []
         let seenOwn = 0
         for (const item of oldFlow) {
-            if (item.kind === 'preset') presetSlots.push({ presetId: item.presetId, before: seenOwn, atEnd: oldOwnCount > 0 && seenOwn === oldOwnCount })
+            if (!isOwn(item)) chipSlots.push({ item, before: seenOwn, atEnd: oldOwnCount > 0 && seenOwn === oldOwnCount })
             else seenOwn++
         }
         const newOwn = parsePrompt(text)
         const buckets = Array.from({ length: newOwn.length + 1 }, () => [])
-        for (const slot of presetSlots) {
+        for (const slot of chipSlots) {
             const index = slot.atEnd ? newOwn.length : clamp(slot.before, 0, newOwn.length)
-            buckets[index].push({ kind: 'preset', presetId: slot.presetId })
+            buckets[index].push(slot.item)
         }
         const next = []
-        for (let i = 0; i < newOwn.length; i++) {
-            next.push(...buckets[i], newOwn[i])
-        }
+        for (let i = 0; i < newOwn.length; i++) next.push(...buckets[i], newOwn[i])
         next.push(...buckets[newOwn.length])
         owner.flow = next
         syncOrderFromFlow(owner)
     }
-    /** Assembles a flow array with optional prefix/suffix strings, keeping explicit line breaks intact. */
-    const assembleFlow = (flow, prefix = [], suffix = []) => {
+    const flowOf = (owner, channel = 'prompt') => channel === 'uc' ? owner.ucFlow : owner.flow
+    const isOwnEntry = entry => entry.kind === 'tag' || entry.kind === 'break'
+    const isVisibleEntry = (entry, channel = 'prompt') => {
+        if (entry.kind === 'base') return Boolean(db.base.trim())
+        if (entry.kind === 'globalUc') return Boolean(db.uc.trim())
+        if (entry.kind === 'preset') {
+            const preset = presetOf(entry.presetId)
+            return Boolean(preset) && (channel !== 'uc' || Boolean(preset.uc.trim()))
+        }
+        return true
+    }
+    /** Keeps owner.ucFlow's preset chips aligned with presets linked in owner.flow that actually have non-empty UC. */
+    const syncUcPresets = owner => {
+        if (!owner || !Array.isArray(owner.ucFlow)) return
+        const unpacked = new Set(owner.ucUnpacked ?? [])
+        const wanted = owner.flow.filter(e => e.kind === 'preset' && !unpacked.has(e.presetId) && presetOf(e.presetId)?.uc.trim()).map(e => e.presetId)
+        const wantedSet = new Set(wanted)
+        owner.ucFlow = owner.ucFlow.filter(e => e.kind !== 'preset' || wantedSet.has(e.presetId))
+        for (const presetId of wanted) {
+            if (owner.ucFlow.some(e => e.kind === 'preset' && e.presetId === presetId)) continue
+            const after = owner.ucFlow.findLastIndex(e => e.kind === 'preset' || e.kind === 'globalUc')
+            owner.ucFlow.splice(after >= 0 ? after + 1 : 0, 0, { kind: 'preset', presetId })
+        }
+    }
+    const syncAllUcFlows = () => {
+        for (const owner of [...db.scenes, ...db.characters]) syncUcPresets(owner)
+    }
+    /** Assembles a flow array (`prompt` or `uc` channel) with optional prefix/suffix strings, keeping explicit line breaks intact. */
+    const assembleFlow = (flow, channel = 'prompt', prefix = [], suffix = []) => {
         const lines = [[]]
         for (const piece of prefix) if (piece?.trim()) lines[0].push(piece.trim().replace(/,\s*$/, ''))
         for (const item of flow) {
             if (item.kind === 'break') lines.push([])
             else if (item.kind === 'tag' && item.text.trim()) lines.at(-1).push(item.text.trim().replace(/,\s*$/, ''))
+            else if (item.kind === 'base' && db.base.trim()) lines.at(-1).push(db.base.trim().replace(/,\s*$/, ''))
+            else if (item.kind === 'globalUc' && db.uc.trim()) lines.at(-1).push(db.uc.trim().replace(/,\s*$/, ''))
             else if (item.kind === 'preset') {
                 const preset = presetOf(item.presetId)
-                if (preset?.prompt.trim()) lines.at(-1).push(preset.prompt.trim().replace(/,\s*$/, ''))
+                const text = channel === 'uc' ? preset?.uc : preset?.prompt
+                if (text?.trim()) lines.at(-1).push(text.trim().replace(/,\s*$/, ''))
             }
         }
         for (const piece of suffix) if (piece?.trim()) lines.at(-1).push(piece.trim().replace(/,\s*$/, ''))
         return lines.map(parts => parts.filter(Boolean).join(', ')).join('\n')
     }
     /**
-     * Gives a scene or a character its prompt flow. Migrates older saves that only have `order` or `presetIds`.
-     * `presetIds` stays readable as a view of the linked presets in flow order.
+     * Gives a scene or a character its prompt flow (`flow`) and UC flow (`ucFlow`).
+     * Scenes carry movable `{ kind: 'base' }` in `flow` and `{ kind: 'globalUc' }` in `ucFlow` unless unpacked for that scene.
      */
     const adopt = item => {
+        const isScene = Boolean(item.own || Array.isArray(item.characterIds))
         if (Array.isArray(item.flow)) {
-            item.flow = item.flow.filter(entry => entry && (entry.kind === 'break' || (entry.kind === 'tag' && entry.text) || (entry.kind === 'preset' && presetOf(entry.presetId))))
+            item.flow = item.flow.filter(entry => entry && (entry.kind === 'break' || (entry.kind === 'base' && isScene) || (entry.kind === 'tag' && entry.text) || (entry.kind === 'preset' && presetOf(entry.presetId))))
+            if (isScene && !item.baseUnpacked && !item.flow.some(entry => entry.kind === 'base')) item.flow.unshift({ kind: 'base' })
         } else {
             const order = (Array.isArray(item.order) ? item.order : [...(item.presetIds ?? []), SELF]).filter(key => key === SELF || presetOf(key))
             if (!order.includes(SELF)) order.push(SELF)
-            item.flow = order.flatMap(key => key === SELF ? parsePrompt(item.prompt) : [{ kind: 'preset', presetId: key }])
+            item.flow = [
+                ...(isScene && !item.baseUnpacked ? [{ kind: 'base' }] : []),
+                ...order.flatMap(key => key === SELF ? parsePrompt(item.prompt) : [{ kind: 'preset', presetId: key }]),
+            ]
         }
+        item.uc ??= ''
+        item.ucUnpacked ??= []
+        if (Array.isArray(item.ucFlow)) {
+            item.ucFlow = item.ucFlow.filter(entry => entry && (entry.kind === 'break' || (entry.kind === 'globalUc' && isScene) || (entry.kind === 'tag' && entry.text) || (entry.kind === 'preset' && presetOf(entry.presetId))))
+            if (isScene && !item.globalUcUnpacked && !item.ucFlow.some(entry => entry.kind === 'globalUc')) item.ucFlow.unshift({ kind: 'globalUc' })
+        } else {
+            item.ucFlow = [
+                ...(isScene && !item.globalUcUnpacked ? [{ kind: 'globalUc' }] : []),
+                ...parsePrompt(item.uc),
+            ]
+        }
+        syncUcPresets(item)
         delete item.presetIds
         syncOrderFromFlow(item)
         Object.defineProperty(item, 'presetIds', { get() { return this.flow.filter(entry => entry.kind === 'preset').map(entry => entry.presetId) }, configurable: true, enumerable: false })
         return item
     }
-    /** Groups owner.flow into preset entries and non-empty text slots (between presets) for the unified write mode.
-     *  `openSlot` forces that slot index to render even when empty (e.g. pressing ↓ past the last preset to add a line). */
-    const flowSlots = (kind, id, openSlot = -1) => {
+    /** Enriched visible flow items for rendering (`prompt` or `uc` channel). */
+    const flowItems = (kind, id, channel = 'prompt') => {
         const owner = ownerOf(kind, id)
         if (!owner) return []
-        const presets = []
-        const slots = [[]]
-        for (let i = 0; i < owner.flow.length; i++) {
-            const entry = owner.flow[i]
-            if (entry.kind === 'preset') {
+        const out = []
+        const arr = flowOf(owner, channel)
+        for (let i = 0; i < arr.length; i++) {
+            const entry = arr[i]
+            if (!isVisibleEntry(entry, channel)) continue
+            if (entry.kind === 'base') out.push({ kind: 'base', flowIndex: i, text: db.base.trim() })
+            else if (entry.kind === 'globalUc') out.push({ kind: 'globalUc', flowIndex: i, text: db.uc.trim() })
+            else if (entry.kind === 'preset') {
                 const preset = presetOf(entry.presetId)
-                if (preset) { presets.push({ presetId: preset.id, name: preset.name, folder: preset.folder, prompt: preset.prompt, uc: preset.uc }); slots.push([]) }
-            } else slots.at(-1).push(entry)
+                out.push({ kind: 'preset', flowIndex: i, presetId: preset.id, name: preset.name, folder: preset.folder, prompt: preset.prompt, uc: preset.uc })
+            } else out.push({ ...entry, flowIndex: i })
+        }
+        return out
+    }
+    /** Groups visible flow into chip entries (`base`/`globalUc`/`preset`) and text slots between them for unified write mode.
+     *  `openSlot` forces that slot index to render even when empty (e.g. pressing ↓ past the last chip to add a line). */
+    const flowSlots = (kind, id, openSlot = -1, channel = 'prompt') => {
+        const list = flowItems(kind, id, channel)
+        const chips = []
+        const slots = [[]]
+        for (const entry of list) {
+            if (!isOwnEntry(entry)) { chips.push(entry); slots.push([]) }
+            else slots.at(-1).push(entry)
         }
         const blocks = []
         const hasAnyText = slots.some(run => run.length > 0)
         for (let s = 0; s < slots.length; s++) {
             const text = serializeOwn(slots[s])
             if (text || s === openSlot || (!hasAnyText && openSlot < 0 && s === slots.length - 1)) blocks.push({ kind: 'slot', slot: s, text })
-            if (s < presets.length) blocks.push({ kind: 'preset', slotIndex: s, ...presets[s] })
+            if (s < chips.length) blocks.push({ ...chips[s], slotIndex: s })
         }
         return blocks
     }
-    /** Replaces the own tags/breaks in slot `slot` (between preset slot-1 and preset slot) with parsed `text`. */
-    const setFlowSlot = (kind, id, slot, text, typing = false) => {
+    /** Replaces the own tags/breaks in slot `slot` (between visible chip slot-1 and visible chip slot) with parsed `text`. */
+    const setFlowSlot = (kind, id, slot, text, typing = false, channel = 'prompt') => {
         const owner = ownerOf(kind, id)
         if (!owner) return false
-        const presetPos = []
-        for (let i = 0; i < owner.flow.length; i++) if (owner.flow[i].kind === 'preset') presetPos.push(i)
-        const s = clamp(slot, 0, presetPos.length)
-        const start = s === 0 ? 0 : presetPos[s - 1] + 1
-        const end = s < presetPos.length ? presetPos[s] : owner.flow.length
-        owner.flow.splice(start, end - start, ...parsePrompt(text))
-        owner.prompt = serializeOwn(owner.flow.filter(entry => entry.kind !== 'preset'))
-        syncOrderFromFlow(owner)
+        const arr = flowOf(owner, channel)
+        const chipPos = []
+        for (let i = 0; i < arr.length; i++) if (!isOwnEntry(arr[i]) && isVisibleEntry(arr[i], channel)) chipPos.push(i)
+        const s = clamp(slot, 0, chipPos.length)
+        const start = s === 0 ? 0 : chipPos[s - 1] + 1
+        const end = s < chipPos.length ? chipPos[s] : arr.length
+        // 숨겨진 전역 칩(db.base/db.uc가 비었을 때)은 건드리지 않고 자기 태그·줄바꿈만 교체한다.
+        const hiddenChips = arr.slice(start, end).filter(e => !isOwnEntry(e))
+        arr.splice(start, end - start, ...hiddenChips, ...parsePrompt(text))
+        owner[channel === 'uc' ? 'uc' : 'prompt'] = serializeOwn(arr.filter(isOwnEntry))
+        if (channel === 'prompt') syncOrderFromFlow(owner)
         if (typing) typed(); else changed()
         return true
-    }
-    /** Enriched flow items for rendering: preset entries include name, folder, prompt, uc. */
-    const flowItems = (kind, id) => {
-        const owner = ownerOf(kind, id)
-        if (!owner) return []
-        return owner.flow.map(entry => {
-            if (entry.kind !== 'preset') return entry
-            const preset = presetOf(entry.presetId)
-            return preset ? { kind: 'preset', presetId: preset.id, name: preset.name, folder: preset.folder, prompt: preset.prompt, uc: preset.uc } : null
-        }).filter(Boolean)
     }
     /** Rows of an assembly order for callers expecting the coarser preset/self list. */
     const orderRows = (kind, id) => {
         const owner = ownerOf(kind, id)
         if (!owner) return []
         return owner.order.map(key => {
-            if (key === SELF) return { key, kind: 'self', presetId: null, name: kind === 'scene' ? '씬 프롬프트' : '캐릭터 프롬프트', folder: '', prompt: owner.prompt, uc: kind === 'scene' ? '' : owner.uc }
+            if (key === SELF) return { key, kind: 'self', presetId: null, name: kind === 'scene' ? '씬 프롬프트' : '캐릭터 프롬프트', folder: '', prompt: owner.prompt, uc: owner.uc ?? '' }
             const preset = presetOf(key)
             return preset ? { key, kind: 'preset', presetId: key, name: preset.name, folder: preset.folder, prompt: preset.prompt, uc: preset.uc } : null
         }).filter(Boolean)
     }
     const isLinked = (kind, id, presetId) => Boolean(ownerOf(kind, id)?.flow.some(entry => entry.kind === 'preset' && entry.presetId === presetId))
-    /** Where a preset linked without a chosen slot goes: after the last linked preset, or before the first own tag. */
-    const presetSlot = flow => { const last = flow.findLastIndex(entry => entry.kind === 'preset'); return last >= 0 ? last + 1 : 0 }
+    /** Where a preset linked without a chosen slot goes: after the last linked preset or base chip, or at index 0. */
+    const presetSlot = flow => { const last = flow.findLastIndex(entry => entry.kind === 'preset' || entry.kind === 'base'); return last >= 0 ? last + 1 : 0 }
     /** A character's own prompt and UC joined in its flow order. */
-    const characterText = character => {
-        const ucParts = [...character.flow.filter(entry => entry.kind === 'preset').map(entry => presetOf(entry.presetId)?.uc ?? ''), character.uc]
-        return { prompt: assembleFlow(character.flow), uc: join(ucParts) }
-    }
+    const characterText = character => ({
+        prompt: assembleFlow(character.flow, 'prompt'),
+        uc: assembleFlow(character.ucFlow, 'uc'),
+    })
     const positionOf = (sceneId, characterId) => sceneOf(sceneId)?.positions[characterId] ?? 'auto'
     /** What a picture remembers of a character: its joined prompt and UC and where it stands in the scene. */
     const characterSnapshot = (entry, character) => ({ id: character.id, name: character.name, ...characterText(character), position: entry.positions[character.id] ?? 'auto' })
     /**
-     * One scene resolves to one fixed set of generation values: base → the scene's flow → quality tags for the prompt,
-     * the UC preset → global UC → the presets' UC for the UC. Settings the scene's model does not have are left out.
+     * One scene resolves to one fixed set of generation values: the scene's prompt flow (including movable base) → quality tags,
+     * and the UC preset → the scene's UC flow (including movable global UC, preset UCs, and scene UC).
      */
     const resolve = entry => {
         const modelId = holder(entry, 'model').model
@@ -327,10 +380,12 @@
         const ucPreset = table.ucPresets.find(item => item.id === values.ucPreset)?.uc ?? ''
         return {
             sceneId: entry.id,
-            // 기록에서 편집기로 설정을 복원할 때 사용하는 원본 데이터(합치기 전 씬 프롬프트와 흐름)
-            scenePrompt: entry.prompt, presetIds: entry.presetIds, order: [...entry.order], flow: clone(entry.flow),
-            prompt: assembleFlow(entry.flow, [db.base], [quality]),
-            uc: join([ucPreset, db.uc, ...presetsOf(entry).map(preset => preset.uc)]),
+            // 기록에서 편집기로 설정을 복원할 때 사용하는 원본 데이터(합치기 전 씬 프롬프트·UC와 흐름)
+            scenePrompt: entry.prompt, sceneUc: entry.uc ?? '', presetIds: entry.presetIds, order: [...entry.order],
+            flow: clone(entry.flow), ucFlow: clone(entry.ucFlow),
+            baseUnpacked: Boolean(entry.baseUnpacked), globalUcUnpacked: Boolean(entry.globalUcUnpacked), ucUnpacked: [...(entry.ucUnpacked ?? [])],
+            prompt: assembleFlow(entry.flow, 'prompt', [], [quality]),
+            uc: assembleFlow(entry.ucFlow, 'uc', [ucPreset]),
             characters: charactersOf(entry).map(character => characterSnapshot(entry, character)),
             ...values,
         }
@@ -629,60 +684,83 @@
         values[field] = values[field].filter(image => image.id !== imageId)
         changed('queue')
     }
-    /** Links a preset into the flow right after index `after` (or at the default preset slot). Returns its new index, or -1. */
+    /** Links a preset into the flow right after visible index `after` (or at the default preset slot). Returns its new visible index, or -1. */
     const linkPreset = (kind, id, presetId, after) => {
         const owner = ownerOf(kind, id)
         if (!owner || !presetOf(presetId) || isLinked(kind, id, presetId)) return -1
-        const at = after === undefined ? presetSlot(owner.flow) : clamp(after + 1, 0, owner.flow.length)
-        owner.flow.splice(at, 0, { kind: 'preset', presetId })
+        const vis = flowItems(kind, id, 'prompt')
+        const at = after === undefined ? presetSlot(owner.flow)
+            : after < 0 ? 0
+            : after >= vis.length ? owner.flow.length
+            : vis[after].flowIndex + 1
+        owner.flow.splice(clamp(at, 0, owner.flow.length), 0, { kind: 'preset', presetId })
+        owner.ucUnpacked = (owner.ucUnpacked ?? []).filter(pid => pid !== presetId)
+        syncUcPresets(owner)
         syncOrderFromFlow(owner)
         changed()
-        return at
+        return flowItems(kind, id, 'prompt').findIndex(e => e.kind === 'preset' && e.presetId === presetId)
     }
     const unlinkPreset = (kind, id, presetId) => {
         const owner = ownerOf(kind, id)
         if (presetId === SELF || !isLinked(kind, id, presetId)) return false
         owner.flow = owner.flow.filter(entry => !(entry.kind === 'preset' && entry.presetId === presetId))
+        owner.ucUnpacked = (owner.ucUnpacked ?? []).filter(pid => pid !== presetId)
+        syncUcPresets(owner)
         syncOrderFromFlow(owner)
         changed()
         return true
     }
-    /** Moves a flow item (preset, tag or line break) from `from` to `to`, syncing the owner's prompt text immediately. */
-    const moveFlow = (kind, id, from, to) => {
+    /** Moves a visible flow item (`base`, `globalUc`, `preset`, `tag`, or `break`) from `from` to `to` on `channel` ('prompt' | 'uc'). */
+    const moveFlow = (kind, id, from, to, channel = 'prompt') => {
         const owner = ownerOf(kind, id)
-        if (!owner || from < 0 || from >= owner.flow.length) return -1
-        const dest = clamp(to, 0, owner.flow.length - 1)
+        if (!owner) return -1
+        const vis = flowItems(kind, id, channel)
+        if (from < 0 || from >= vis.length) return -1
+        const dest = clamp(to, 0, vis.length - 1)
         if (dest === from) return from
-        const [moved] = owner.flow.splice(from, 1)
-        owner.flow.splice(dest, 0, moved)
-        owner.prompt = serializeOwn(owner.flow.filter(entry => entry.kind !== 'preset'))
-        syncOrderFromFlow(owner)
+        const arr = flowOf(owner, channel)
+        const rawFrom = vis[from].flowIndex
+        const rawDest = vis[dest].flowIndex
+        const [moved] = arr.splice(rawFrom, 1)
+        arr.splice(rawDest, 0, moved)
+        owner[channel === 'uc' ? 'uc' : 'prompt'] = serializeOwn(arr.filter(isOwnEntry))
+        if (channel === 'prompt') syncOrderFromFlow(owner)
         changed('select')
         return dest
     }
-    /** Inserts a line break after index `at`, or removes it if `at` is already a line break. Returns the resulting cursor index. */
-    const toggleBreak = (kind, id, at) => {
+    /** Inserts a line break after visible index `at`, or removes it if `at` is already a line break. Returns the resulting visible cursor index. */
+    const toggleBreak = (kind, id, at, channel = 'prompt') => {
         const owner = ownerOf(kind, id)
         if (!owner) return -1
-        if (owner.flow[at]?.kind === 'break') {
-            owner.flow.splice(at, 1)
-            owner.prompt = serializeOwn(owner.flow.filter(entry => entry.kind !== 'preset'))
+        const vis = flowItems(kind, id, channel)
+        const arr = flowOf(owner, channel)
+        if (vis[at]?.kind === 'break') {
+            arr.splice(vis[at].flowIndex, 1)
+            owner[channel === 'uc' ? 'uc' : 'prompt'] = serializeOwn(arr.filter(isOwnEntry))
             changed('select')
-            return Math.min(at, owner.flow.length - 1)
+            return Math.min(at, Math.max(0, vis.length - 2))
         }
-        const pos = clamp(at + 1, 0, owner.flow.length)
-        owner.flow.splice(pos, 0, { kind: 'break' })
-        owner.prompt = serializeOwn(owner.flow.filter(entry => entry.kind !== 'preset'))
+        const rawPos = at >= 0 && at < vis.length ? vis[at].flowIndex + 1 : arr.length
+        arr.splice(clamp(rawPos, 0, arr.length), 0, { kind: 'break' })
+        owner[channel === 'uc' ? 'uc' : 'prompt'] = serializeOwn(arr.filter(isOwnEntry))
         changed('select')
-        return pos
+        return clamp(at + 1, 0, flowItems(kind, id, channel).length - 1)
     }
-    /** Removes a preset or line-break item at `index` from the flow (tags stay editable in the prompt box). */
-    const dropFlow = (kind, id, index) => {
+    /** Removes a preset or line-break item at visible `index` from `channel` ('prompt' unlinks preset; 'uc' removes it from UC only). */
+    const dropFlow = (kind, id, index, channel = 'prompt') => {
         const owner = ownerOf(kind, id)
-        const item = owner?.flow[index]
-        if (!item) return false
-        if (item.kind === 'preset') return unlinkPreset(kind, id, item.presetId)
-        if (item.kind === 'break') { toggleBreak(kind, id, index); return true }
+        const item = flowItems(kind, id, channel)[index]
+        if (!owner || !item) return false
+        if (item.kind === 'preset') {
+            if (channel === 'uc') {
+                owner.ucFlow = owner.ucFlow.filter(e => !(e.kind === 'preset' && e.presetId === item.presetId))
+                owner.ucUnpacked = [...new Set([...(owner.ucUnpacked ?? []), item.presetId])]
+                changed('select')
+                return true
+            }
+            return unlinkPreset(kind, id, item.presetId)
+        }
+        if (item.kind === 'break') { toggleBreak(kind, id, index, channel); return true }
         return false
     }
     /** Saves edited preset content as a brand-new preset and swaps the owner's link to it in place (original preset untouched). */
@@ -695,22 +773,64 @@
         const at = owner.flow.findIndex(entry => entry.kind === 'preset' && entry.presetId === oldPresetId)
         if (at >= 0) owner.flow[at] = { kind: 'preset', presetId: created.id }
         else owner.flow.splice(presetSlot(owner.flow), 0, { kind: 'preset', presetId: created.id })
+        const ucAt = owner.ucFlow.findIndex(entry => entry.kind === 'preset' && entry.presetId === oldPresetId)
+        if (ucAt >= 0) {
+            if (created.uc.trim()) owner.ucFlow[ucAt] = { kind: 'preset', presetId: created.id }
+            else owner.ucFlow.splice(ucAt, 1)
+        }
+        syncUcPresets(owner)
         syncOrderFromFlow(owner)
         changed('select')
         return created
     }
-    /** Unlinks a preset from owner.flow and expands its (optionally edited) tags directly into the owner's prompt at the same spot. */
-    const unpackPreset = (kind, id, presetId, customPrompt) => {
+    /** Expands a preset's (optionally edited) tags into `channel` at the same spot. On 'uc', leaves the positive prompt link intact. */
+    const unpackPreset = (kind, id, presetId, customText, channel = 'prompt') => {
         const owner = ownerOf(kind, id)
         const preset = presetOf(presetId)
         if (!owner || !preset) return false
-        const at = owner.flow.findIndex(entry => entry.kind === 'preset' && entry.presetId === presetId)
+        const arr = flowOf(owner, channel)
+        const at = arr.findIndex(entry => entry.kind === 'preset' && entry.presetId === presetId)
         if (at < 0) return false
-        const pieces = parsePrompt(customPrompt ?? preset.prompt)
-        owner.flow.splice(at, 1, ...pieces)
-        owner.prompt = serializeOwn(owner.flow.filter(entry => entry.kind !== 'preset'))
-        syncOrderFromFlow(owner)
+        const pieces = parsePrompt(customText ?? (channel === 'uc' ? preset.uc : preset.prompt))
+        arr.splice(at, 1, ...pieces)
+        owner[channel === 'uc' ? 'uc' : 'prompt'] = serializeOwn(arr.filter(isOwnEntry))
+        if (channel === 'uc') {
+            owner.ucUnpacked = [...new Set([...(owner.ucUnpacked ?? []), presetId])]
+        } else {
+            syncUcPresets(owner)
+            syncOrderFromFlow(owner)
+        }
         changed('select')
+        return true
+    }
+    /** Expands `base` (prompt) or `globalUc` (uc) directly into this scene's flow so only this scene diverges from the global value. */
+    const unpackGlobal = (kind, id, channel, customText) => {
+        const owner = ownerOf(kind, id)
+        if (!owner) return false
+        const targetKind = channel === 'uc' ? 'globalUc' : 'base'
+        const arr = flowOf(owner, channel)
+        const at = arr.findIndex(entry => entry.kind === targetKind)
+        if (at < 0) return false
+        const fallback = channel === 'uc' ? db.uc : db.base
+        arr.splice(at, 1, ...parsePrompt(customText ?? fallback))
+        if (channel === 'uc') { owner.globalUcUnpacked = true; owner.uc = serializeOwn(arr.filter(isOwnEntry)) }
+        else { owner.baseUnpacked = true; owner.prompt = serializeOwn(arr.filter(isOwnEntry)); syncOrderFromFlow(owner) }
+        changed('select')
+        return true
+    }
+    /** Expands the scene's active model UC preset (Heavy/Light/etc.) into scene UC tags and sets ucPreset to 'none'. */
+    const unpackUcPreset = (id, customText) => {
+        const entry = sceneOf(id)
+        if (!entry) return false
+        const table = modelOf(entry)
+        const presetId = holder(entry, 'ucPreset').ucPreset
+        const found = table?.ucPresets.find(item => item.id === presetId)
+        const text = customText ?? found?.uc ?? ''
+        if (!text.trim()) return false
+        holder(entry, 'ucPreset').ucPreset = 'none'
+        entry.ucFlow.splice(0, 0, ...parsePrompt(text))
+        entry.uc = serializeOwn(entry.ucFlow.filter(isOwnEntry))
+        changed('select', 'queue')
         return true
     }
     /** Moves a row in the legacy coarse order (kept for API compatibility). */
@@ -750,11 +870,20 @@
         if (!entry) return false
         if (matchesEditor(result, sourceKey(resolve(entry)))) { notice('현재 편집 중인 값과 같은 기록이에요'); return false }
         const source = sourceOf(result.state)
-        const before = { sceneId: entry.id, prompt: entry.prompt, order: [...entry.order], flow: clone(entry.flow), characterIds: entry.characterIds, positions: clone(entry.positions), own: clone(entry.own), shared: clone(db.shared) }
+        const before = { sceneId: entry.id, prompt: entry.prompt, uc: entry.uc ?? '', order: [...entry.order], flow: clone(entry.flow), ucFlow: clone(entry.ucFlow), baseUnpacked: Boolean(entry.baseUnpacked), globalUcUnpacked: Boolean(entry.globalUcUnpacked), ucUnpacked: [...(entry.ucUnpacked ?? [])], characterIds: entry.characterIds, positions: clone(entry.positions), own: clone(entry.own), shared: clone(db.shared) }
         entry.prompt = source.prompt
+        entry.uc = result.state.sceneUc ?? ''
+        entry.baseUnpacked = Boolean(result.state.baseUnpacked)
+        entry.globalUcUnpacked = Boolean(result.state.globalUcUnpacked)
+        entry.ucUnpacked = [...(result.state.ucUnpacked ?? [])]
         entry.flow = Array.isArray(result.state.flow)
             ? clone(result.state.flow).filter(item => item.kind !== 'preset' || presetOf(item.presetId))
-            : [...source.order.filter(key => key === SELF || presetOf(key)).flatMap(key => key === SELF ? parsePrompt(source.prompt) : [{ kind: 'preset', presetId: key }])]
+            : [...(entry.baseUnpacked ? [] : [{ kind: 'base' }]), ...source.order.filter(key => key === SELF || presetOf(key)).flatMap(key => key === SELF ? parsePrompt(source.prompt) : [{ kind: 'preset', presetId: key }])]
+        if (!entry.baseUnpacked && !entry.flow.some(item => item.kind === 'base')) entry.flow.unshift({ kind: 'base' })
+        entry.ucFlow = Array.isArray(result.state.ucFlow)
+            ? clone(result.state.ucFlow).filter(item => item.kind !== 'preset' || presetOf(item.presetId))
+            : [...(entry.globalUcUnpacked ? [] : [{ kind: 'globalUc' }]), ...parsePrompt(entry.uc)]
+        syncUcPresets(entry)
         syncOrderFromFlow(entry)
         entry.characterIds = source.characterIds.filter(id => characterOf(id))
         entry.positions = Object.fromEntries(Object.entries(source.positions).filter(([id, cell]) => characterOf(id) && cell !== 'auto'))
@@ -770,7 +899,7 @@
         const entry = before && db.scenes.find(candidate => candidate.id === before.sceneId)
         session.undo = null
         if (!entry) return false
-        Object.assign(entry, { prompt: before.prompt, order: before.order, flow: before.flow, characterIds: before.characterIds, positions: before.positions, own: before.own })
+        Object.assign(entry, { prompt: before.prompt, uc: before.uc, order: before.order, flow: before.flow, ucFlow: before.ucFlow, baseUnpacked: before.baseUnpacked, globalUcUnpacked: before.globalUcUnpacked, ucUnpacked: before.ucUnpacked, characterIds: before.characterIds, positions: before.positions, own: before.own })
         db.shared = before.shared
         changed('select', 'queue')
         return true
@@ -815,10 +944,11 @@
         const preset = { id: uid('p'), folder: db.presets.at(-1)?.folder ?? '미분류', name: '', prompt: entry.prompt.trim(), uc: '' }
         if (!preset.prompt || !namePreset(preset, name.trim())) return null
         db.presets.push(preset)
-        const firstOwn = entry.flow.findIndex(item => item.kind !== 'preset')
-        entry.flow = entry.flow.filter(item => item.kind === 'preset')
+        const firstOwn = entry.flow.findIndex(isOwnEntry)
+        entry.flow = entry.flow.filter(item => !isOwnEntry(item))
         entry.flow.splice(firstOwn < 0 ? entry.flow.length : Math.min(firstOwn, entry.flow.length), 0, { kind: 'preset', presetId: preset.id })
         entry.prompt = ''
+        syncUcPresets(entry)
         syncOrderFromFlow(entry)
         changed('select')
         return preset
@@ -869,6 +999,7 @@
             Object.assign(item, rest)
             syncFlowFromPrompt(item, prompt)
         } else Object.assign(item, patch)
+        if (kind === 'preset' && 'uc' in patch) syncAllUcFlows()
         if (typing) typed(); else changed('queue')
     }
     const moveItems = (kind, ids, folder) => {
@@ -907,6 +1038,7 @@
         db[list] = db[list].filter(entry => !ids.includes(entry.id))
         if (kind === 'preset') for (const owner of [...db.scenes, ...db.characters]) {
             owner.flow = owner.flow.filter(item => !(item.kind === 'preset' && ids.includes(item.presetId)))
+            syncUcPresets(owner)
             syncOrderFromFlow(owner)
         }
         else for (const entry of db.scenes) entry.characterIds = entry.characterIds.filter(id => !ids.includes(id))
@@ -931,6 +1063,7 @@
                     if (isLinked(link.kind, link.id, item.id)) continue
                     const at = clamp(link.at ?? presetSlot(owner.flow), 0, owner.flow.length)
                     owner.flow.splice(at, 0, { kind: 'preset', presetId: item.id })
+                    syncUcPresets(owner)
                     syncOrderFromFlow(owner)
                 } else if (!owner.characterIds.includes(item.id)) {
                     owner.characterIds.splice(Math.min(link.at ?? owner.characterIds.length, owner.characterIds.length), 0, item.id)
@@ -1333,7 +1466,7 @@
         selectScene, selectFolder, toggleFolder, addFolder, setView, setCols, setTreeRoot, setPage, setLayout, setStep, openSheet, closeSheet, editScene, editCharacter,
         showResult, openHistory, closeHistory, setHistory, restoreResult, undoRestore, useSeed,
         openProduction, closeProduction, setProductionView, freshOf, recentShots,
-        write, setModel, setSize, setPosition, addRefImage, removeRefImage, linkPreset, unlinkPreset, moveOrder, moveFlow, toggleBreak, dropFlow, setFlowSlot, forkPreset, unpackPreset,
+        write, setModel, setSize, setPosition, addRefImage, removeRefImage, linkPreset, unlinkPreset, moveOrder, moveFlow, toggleBreak, dropFlow, setFlowSlot, forkPreset, unpackPreset, unpackGlobal, unpackUcPreset,
         toggleLink, togglePart, setPart, addCharacter, removeCharacter, pruneCharacters, newScene, updateItem, presetFromScene,
         addQueue, toggleQueue, unqueue, startQueue, produceScene, stopQueue,
         pairState, togglePairs, folderPairState, toggleFolderPairs, setPairs,

@@ -299,8 +299,12 @@
                 leave: NB.floating(el, listZone),
             })
             const flow = kind === 'character' ? NB.promptFlow({
-                name: `${slot}-flow`, kind: 'character', id: () => item()?.id ?? '', zone: name,
+                name: `${slot}-flow`, kind: 'character', channel: 'prompt', id: () => item()?.id ?? '', zone: name,
                 label: '캐릭터 프롬프트',
+            }) : null
+            const ucFlow = kind === 'character' ? NB.promptFlow({
+                name: `${slot}-uc-flow`, kind: 'character', channel: 'uc', id: () => item()?.id ?? '', zone: name,
+                label: '캐릭터 UC',
             }) : null
             const form = NB.form(el, {
                 read: key => { const now = item(); return !now ? '' : key === 'precise' ? (now.precise ? 'on' : 'off') : key === 'refType' ? now.refType ?? 'both' : key === 'preciseStrength' || key === 'fidelity' ? now[key] ?? 0.6 : now[key] ?? '' },
@@ -333,25 +337,16 @@
                     return scenes.length ? `${scenes.slice(0, 2).map(entry => entry.name).join(' · ')}${scenes.length > 2 ? ` 외 ${scenes.length - 2}` : ''}` : '없음'
                 },
             })[key]()
-            const paintFinal = (now, typingOnly = false) => {
+            const paintFinal = now => {
                 if (kind !== 'character') return
-                flow?.paint(el, typingOnly)
-                const ucEl = $('[data-final="uc"]', el)
-                if (ucEl) {
-                    const seg = (isPreset, label, text) => `<span class="seg ${isPreset ? 'preset' : ''}">${isPreset ? `<b>${esc(label)}</b>` : ''}${esc(text)}</span>`
-                    const parts = [
-                        ...store.presetsOf(now).filter(p => p.uc.trim()).map(p => seg(true, p.name, p.uc)),
-                        ...(now.uc.trim() ? [seg(false, '', now.uc)] : []),
-                    ]
-                    ucEl.innerHTML = parts.join('') || '<span class="none">없음</span>'
-                }
+                flow?.paint(el)
+                ucFlow?.paint(el)
             }
             const bodies = {
                 prompt: now => `${F.text('name', '이름')}
                     <div class="field"><span>폴더</span><button type="button" tabindex="0" data-tab data-do="lib-move" data-arg="${slot}:one">${icon('folder')}${esc(folderOf(now))}</button></div>
                     ${flow ? flow.html() : F.area('prompt', '프롬프트', { primary: true, placeholder: '씬에 연결하면 글로벌 베이스 뒤, 씬 프롬프트 앞에 붙어요' })}`,
-                uc: () => `${F.area('uc', 'UC', { primary: true, placeholder: `이 ${word}${kind === 'preset' ? '을' : '를'} 쓸 때만 더할 UC` })}
-                    ${kind === 'character' ? '<div class="field"><span>최종 UC</span><p class="final" data-final="uc" data-select></p></div>' : ''}`,
+                uc: () => `${ucFlow ? ucFlow.html() : F.area('uc', 'UC', { primary: true, placeholder: `이 ${word}을 쓸 때만 더할 UC` })}`,
                 refs: now => `${F.choice('precise', 'Precise Reference', [['off', '끄기'], ['on', '켜기']])}
                     <div class="field"><span>레퍼런스 이미지<em class="scope">${(now.refImages ?? []).length}/${REF_MAX}</em></span><div class="ref-shots">${(now.refImages ?? []).map(shot =>
                         `<span class="ref-shot"><img src="${shot.src}" alt="${esc(shot.name)}" title="${esc(shot.name)}"><button type="button" tabindex="-1" class="icon-btn" data-do="lib-ref-drop" data-arg="${slot}:${shot.id}" data-keep-focus>${icon('close', '이 이미지 빼기')}</button></span>`).join('')}

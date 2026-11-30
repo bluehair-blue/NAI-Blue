@@ -31,7 +31,7 @@ window.NB = { blocks: {} }
     })
     /** Sizes a text box to its text; `editing` says whether it holds the focus (pass it when the focus is just about to leave). */
     NB.fitText = (field, editing = document.activeElement === field) => {
-        if (field.tagName !== 'TEXTAREA' || field.hasAttribute('data-flow-seg')) return
+        if (field.tagName !== 'TEXTAREA' || field.hasAttribute('data-flow-seg') || field.hasAttribute('data-pe')) return
         if (!widths.has(field)) watcher.observe(field)
         widths.set(field, field.offsetWidth)
         if (field.offsetParent === null) return
