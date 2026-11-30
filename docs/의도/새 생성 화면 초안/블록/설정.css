@@ -19,3 +19,11 @@ textarea { font-size: var(--prompt-size, var(--text-body)); }
 .keys-zone { margin: var(--gap-field) 0 10px; font-size: var(--text-label); font-weight: 650; color: oklch(var(--primary)); }
 .keys-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; min-height: 38px; padding: 0 12px; border-bottom: 1px solid oklch(var(--input) / .3); font-size: var(--text-label); }
 .keys-row > span:last-child { display: inline-flex; gap: 4px; flex: none; }
+
+/* 밝은 테마 조절 패널(임시): 값을 보면서 고르도록 오른쪽 아래에 떠서 다른 화면으로 가도 남는다. 고치는 자리의 면이다. */
+.light-tune { position: fixed; right: 24px; bottom: calc(var(--legend, 40px) + 16px); z-index: 20; display: grid; gap: var(--gap-field); width: min(400px, calc(100vw - 48px)); max-height: calc(100vh - var(--nav, 52px) - var(--legend, 40px) - 32px); overflow: auto; padding: 16px 20px 20px; --surface: var(--surface-edit); background: oklch(var(--surface)); border: 1px solid oklch(var(--input)); border-radius: 8px; box-shadow: 0 12px 32px oklch(var(--scrim) / .28); outline: none; }
+.light-tune > .zone-head .icon-btn { margin-left: auto; }
+.light-tune .f-row { flex-wrap: nowrap; }
+.light-tune input[type="range"] { flex: 1 1 0; min-width: 0; height: 40px; padding: 0; border: 0; background: none; accent-color: oklch(var(--primary)); }
+.light-tune output { flex: none; width: 48px; text-align: right; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(var(--foreground)); }
+.light-tune .act[data-current] { border-color: oklch(var(--primary)); background-color: oklch(var(--accent)); }

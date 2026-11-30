@@ -8,13 +8,14 @@
     const actions = {}      // data-do="이름" 클릭(data-dbl은 더블클릭) 핸들러
     let current = ''
 
-    /** `page` is the screen the block lives on (default 'images'; '*' is every screen that has blocks, which is what the edit sheet uses).
+    /** `page` is the screen the block lives on (default 'images'; '*' is every screen that has blocks, which is what the edit sheet uses;
+     *  'any' is a panel floating over every screen, which has no `letter` and so no Alt key of its own).
      *  `el()` is the element whose focus means "the user is in this block"; `focus()` moves there (opening what it must).
      *  `rest()` is a plain focus with no side effect: used when a click lands on an empty spot of the block, and, for the
      *  one zone marked `home`, when focus has fallen out of every block.
      *  `leave()` is for a block that opens over something: going to it again while already in it closes it (return false when there is nothing to close). */
     NB.zone = def => zones.push(def)
-    const onPage = zone => zone.page === '*' ? NB.blockPages.includes(NB.store.session.page) : (zone.page ?? 'images') === NB.store.session.page
+    const onPage = zone => zone.page === 'any' || (zone.page === '*' ? NB.blockPages.includes(NB.store.session.page) : (zone.page ?? 'images') === NB.store.session.page)
     const homeZone = () => zones.find(zone => zone.home && onPage(zone))
     /** Screens the edit sheet opens on (the blocks marked '*'). */
     NB.blockPages = ['images', 'production']
@@ -32,7 +33,7 @@
     NB.currentZone = () => current
     /** Every key the legend can show, for a list of shortcuts: [{ page, title, label, keys }] in block order. */
     NB.keymap = () => zones.flatMap(zone => [
-        { page: zone.page ?? 'images', title: zone.title, label: '이 블록으로 이동', keys: [`Alt+${zone.letter}`] },
+        ...zone.letter ? [{ page: zone.page ?? 'images', title: zone.title, label: '이 블록으로 이동', keys: [`Alt+${zone.letter}`] }] : [],
         ...bindings.filter(binding => binding.label && binding.zones.includes(zone.name)).map(binding => ({ page: zone.page ?? 'images', title: zone.title, label: binding.label, keys: binding.caps ?? binding.on.map(String) })),
     ])
     /** Blocks that do not use the number keys themselves, so a bare number can switch screens there (the browser keeps Ctrl+number). */
@@ -41,7 +42,7 @@
      *  (`press` false leaves the clicking to the button the badge sits in). */
     NB.zoneKey = (name, press = true) => {
         const zone = zones.find(entry => entry.name === name)
-        return zone ? `<kbd class="zone-key" data-zone-key="${name}" ${press ? `data-do="go" data-arg="${name}"` : ''} ${name === current ? 'data-current' : ''}>Alt+${zone.letter}</kbd>` : ''
+        return zone?.letter ?`<kbd class="zone-key" data-zone-key="${name}" ${press ? `data-do="go" data-arg="${name}"` : ''} ${name === current ? 'data-current' : ''}>Alt+${zone.letter}</kbd>` : ''
     }
     /** `again` is true when the user asked for it (the block's key, or a click on something that goes there): only then
      *  does asking for the block one is already in close it. Code that just needs to be in a block never closes it. */
@@ -81,6 +82,57 @@
     const matching = (zone, key) => bindings.filter(binding =>
         binding.zones.includes(zone) && (!binding.when || binding.when()) && binding.on.some(pattern => typeof pattern === 'string' ? pattern === key : pattern.test(key)))
 
+    // ---- 단축키 표기를 보이는 방식 ----------------------------------------------
+    // 늘 보임 · Alt를 누르는 동안 · 키보드를 쓸 때. 고른 방식은 설정 화면의 값과 같은 자리(db.settings.keyHints)에 저장된다.
+    // 숨은 동안은 html[data-keys-hidden]이 붙고, 표기의 모양은 부품.css가 자리를 그대로 둔 채 바꾼다(배치가 밀리지 않게).
+    NB.hintModes = [['always', '늘 보임'], ['alt', 'Alt 누르는 동안'], ['keyboard', '키보드 쓸 때']]
+    const hintMode = () => NB.store.db.settings?.keyHints ?? 'always'
+    let altPeek = false     // Alt를 0.5초 넘게 누르고 있는 중
+    let byKeyboard = false  // 마지막으로 쓴 것이 탐색 키(마우스 버튼이 아니라)
+    let altTimer = 0
+    const paintHints = () => {
+        const mode = hintMode()
+        const shown = mode === 'always' || (mode === 'alt' ? altPeek : byKeyboard)
+        document.documentElement.dataset.keys = mode
+        document.documentElement.toggleAttribute('data-keys-hidden', !shown)
+    }
+    NB.setHintMode = mode => {
+        ;(NB.store.db.settings ??= {}).keyHints = mode
+        paintHints()
+        NB.store.changed('settings', 'legend')
+    }
+    const typingIn = el => Boolean(el?.matches?.('input:not([type="range"]), textarea, [contenteditable="true"]'))
+    const steersByKeyboard = event => !['Alt', 'Control', 'Shift', 'Meta'].includes(event.key)
+        && (/^(Tab|Escape|F\d\d?)$/.test(event.key) || event.altKey || event.ctrlKey || (event.key.startsWith('Arrow') && !typingIn(document.activeElement)))
+    const watchHints = () => {
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Alt' && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
+                // Alt만 눌렀다 떼면 브라우저·창의 메뉴로 포커스가 빠진다.
+                event.preventDefault()
+                if (!event.repeat && !altTimer && hintMode() === 'alt') altTimer = setTimeout(() => { altPeek = true; paintHints() }, 500)
+                return
+            }
+            // Alt+문자를 곧바로 누른 것은 표기를 보려던 것이 아니다.
+            if (!altPeek) { clearTimeout(altTimer); altTimer = 0 }
+            if (steersByKeyboard(event) && !byKeyboard) { byKeyboard = true; paintHints() }
+        }, true)
+        const dropAlt = () => { clearTimeout(altTimer); altTimer = 0; if (altPeek) { altPeek = false; paintHints() } }
+        document.addEventListener('keyup', event => { if (event.key === 'Alt') { event.preventDefault(); dropAlt() } }, true)
+        window.addEventListener('blur', dropAlt)
+        document.addEventListener('mousedown', () => { if (byKeyboard) { byKeyboard = false; paintHints() } }, true)
+        NB.on('key-hints', NB.setHintMode)
+        NB.bind('*', [{ on: 'Ctrl+/', run: () => {
+            const modes = NB.hintModes.map(([mode]) => mode)
+            NB.setHintMode(modes[(modes.indexOf(hintMode()) + 1) % modes.length])
+        } }])
+        // 백업 복원처럼 설정이 통째로 바뀌어도 따라간다.
+        NB.store.watch(['settings'], paintHints)
+        paintHints()
+    }
+    // 안내 줄 오른쪽 끝의 방식 스위치는 어느 방식에서든 보인다.
+    const hintSwitch = () => `<span class="key-mode">키 표기<span class="switch">${NB.hintModes.map(([mode, text]) =>
+        `<button type="button" tabindex="-1" data-do="key-hints" data-arg="${mode}" data-keep-focus ${mode === hintMode() ? 'data-current' : ''}>${text}</button>`).join('')}${NB.icon('swap')}${NB.kbd('Ctrl+/')}</span></span>`
+
     // ---- 현재 블록과 하단 단축키 안내 줄 --------------------------------------
     // 단일 키에 대응하는 항목은 클릭으로도 실행할 수 있고, 방향키 묶음처럼 복수 키인 항목은 텍스트로만 표시한다.
     const pressable = binding => binding.on.length === 1 && typeof binding.on[0] === 'string'
@@ -88,7 +140,7 @@
         // 버튼·블록 제목과 동일하게 '동작 이름 → 단축키' 순서로 표시한다.
         const text = `${binding.label}${NB.kbd(...(binding.caps ?? binding.on))}`
         return pressable(binding) ? `<button type="button" tabindex="-1" data-do="legend" data-arg="${bindings.indexOf(binding)}">${text}</button>` : `<span>${text}</span>`
-    }).join('')
+    }).join('') + hintSwitch()
     let probe = null
     const renderLegend = () => {
         const zone = zones.find(entry => entry.name === current)
@@ -142,11 +194,12 @@
         NB.on('legend', index => { const binding = bindings[+index]; binding?.run({ shiftKey: false, preventDefault() {} }, binding.on[0]) })
         NB.on('toast-undo', NB.undoToast)
         // 각 블록 제목 옆의 Alt+문자 단축키로 이동한다. 같은 문자를 화면별로 공유한다(Alt+A: 이미지의 폴더, 생산의 재료).
-        NB.bind('*', [...new Set(zones.map(zone => zone.letter))].map(letter => ({ on: `Alt+${letter}`, run: () => {
+        NB.bind('*', [...new Set(zones.filter(zone => zone.letter).map(zone => zone.letter))].map(letter => ({ on: `Alt+${letter}`, run: () => {
             const zone = zones.find(entry => entry.letter === letter && onPage(entry))
             return zone ? NB.go(zone.name, true) : false
         } })))
         NB.bind('*', [{ on: 'Ctrl+Z', when: () => Boolean(NB.toast.undo), run: NB.undoToast }])
+        watchHints()
         // 블록 내부 상태로 표시할 단축키 조건(when)이 바뀌면 해당 블록이 `legend` 토픽을 알린다.
         NB.store.watch(['zone', 'sheet', 'history', 'page', 'legend'], renderLegend)
 

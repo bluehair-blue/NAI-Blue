@@ -3,6 +3,15 @@
 .icon { flex: none; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.14em; }
 /* 키 칩의 바탕은 글자색을 옅게 얹어, 어느 면 위에서도 면과 한 단계 차이가 난다(켜진 키와 흐린 키가 칩의 유무로 갈린다). */
 kbd { flex: none; font: 500 var(--text-label)/1 var(--font-mono); color: oklch(var(--muted-foreground)); padding: 4px; border-radius: var(--radius-control); background: oklch(var(--foreground) / .11); white-space: nowrap; }
+/* 단축키 표기가 숨은 동안(html[data-keys-hidden], 입력.js)은 칩 바탕을 빼고 글자를 거의 안 보이게 둔다. 자리는 그대로라 배치가 밀리지 않고,
+   완전히 지우면 버튼 안에 빈칸이 생긴다(모서리에 겹쳐 띄우는 안은 조합 보드 줄과 내비 탭을 깨뜨려 버렸다).
+   글 속의 키(진행 순서 안내, 단축키 목록)와 방식 스위치는 그대로 둔다. */
+:root[data-keys-hidden] kbd:not(.guide kbd, .jobs-guide kbd, .stage-busy kbd, .keys-row kbd, .legend kbd) { opacity: var(--key-ghost); background-color: transparent; }
+/* 안내 줄은 높이를 지킨 채 내용만 숨기고 방식 스위치만 남긴다. */
+:root[data-keys-hidden] .legend > :not(.key-mode) { visibility: hidden; }
+.legend > .key-mode { gap: 10px; margin-left: auto; }
+.legend > .key-mode .switch > button { margin: 0; padding: 0 10px; }
+.legend > .key-mode kbd { margin-left: 2px; }
 .none { color: oklch(var(--muted-foreground)); }
 .meta { font: 500 var(--text-label)/1.35 var(--font-mono); color: oklch(var(--muted-foreground)); }
 .label { font-size: var(--text-label); font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
