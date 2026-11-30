@@ -1,6 +1,6 @@
-/* 이미지·생산 외 카테고리 화면들이 함께 쓰는 모양. 화면 묶음(.pg)의 격자는 배치.css가 정하고, 여기서는 칸 안의 공통 부품을 정한다.
+/* 이미지 외 카테고리 화면들이 함께 쓰는 모양. 화면 묶음(.pg)의 격자는 배치.css가 정하고, 여기서는 칸 안의 공통 부품을 정한다.
    왼쪽(.pg-left)과 가운데(.pg-main)는 보고 고르는 자리(--surface-view), 오른쪽(.pg-side)은 고른 것을 다루는 자리(--surface-edit)다.
-   가운데가 값을 적는 양식이면(.light) 가운데도 고치는 자리의 면을 쓴다. 이미지·생산 화면과 같은 규칙이다(토큰.css). */
+   가운데가 값을 적는 양식이면(.light) 가운데도 고치는 자리의 면을 쓴다. 이미지 화면과 같은 규칙이다(토큰.css). */
 
 /* 한글 문장은 어절 단위로 줄을 바꾸고, 문장으로 된 보조 글은 본문 글꼴로 쓴다(고정폭은 숫자와 키 이름에만). */
 .pg { word-break: keep-all; overflow-wrap: break-word; }
@@ -37,11 +37,11 @@
    얹어, 불투명한 오른쪽 고치는 자리와 결이 달라 경계가 드러난다(밝은 면으로 덮는 안과 견주어 사용자가 정했다). */
 .guide-over { z-index: 6; min-width: 0; min-height: 0; overflow: auto; padding: 0 24px 24px; --surface: var(--surface-edit); --hint-pad: 24px; background: oklch(var(--surface-edit) / .72); backdrop-filter: blur(17px); outline: none; }
 /* 겹쳐 뜬 안내는 본문과 같은 칸에 놓여 본문을 꼭 맞게 덮는다. */
-:is(.pg-main, [data-block="jobs"]):has(> .guide-over) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
-:is(.pg-main, [data-block="jobs"]):has(> .guide-over) > :is(.pg-body, .jobs-body, .guide-over) { grid-area: 2 / 1; }
-:is(.pg-main, [data-block="jobs"]):has(.guide, .jobs-guide):not(:has(> .guide-over)) { --surface: var(--surface-edit); }
+.pg-main:has(> .guide-over) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+.pg-main:has(> .guide-over) > :is(.pg-body, .guide-over) { grid-area: 2 / 1; }
+.pg-main:has(.guide):not(:has(> .guide-over)) { --surface: var(--surface-edit); }
 /* 제목 줄은 뒤에 비칠 내용이 없으므로, 겹쳐 뜬 안내와 같은 빛깔의 불투명한 면으로 맞춘다. */
-:is(.pg-main, [data-block="jobs"]):has(> .guide-over) > :is(.pg-head, .jobs-head) { background: color-mix(in oklch, oklch(var(--surface-edit)) 72%, oklch(var(--surface-view))); }
+.pg-main:has(> .guide-over) > .pg-head { background: color-mix(in oklch, oklch(var(--surface-edit)) 72%, oklch(var(--surface-view))); }
 /* 안내는 스크롤 키를 받으려고 포커스를 갖지만 테두리는 보이지 않는다(블록 제목의 키 표시가 지금 블록을 알린다). */
 .guide-over:focus-visible { outline: none; }
 .pg-main:focus-visible { outline: none; }

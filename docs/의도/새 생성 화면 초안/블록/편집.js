@@ -54,10 +54,10 @@
             })
             const BODIES = {
                 prompt: `
-                    <div class="settings">${cycle('모델', 'model', true)}${cycle('Mode', 'mode')}<div class="field pin-field"><span>세팅 범위</span>${pin('settings')}</div></div>
+                    <div class="part-head"><span>모델 · 옵션</span>${pin('settings')}</div>
+                    <div class="settings prompt-opts">${cycle('모델', 'model', true)}${cycle('Mode', 'mode')}${cycle('품질 태그', 'quality')}${toggle('Transparent BG', 'transparent')}</div>
                     <div class="order-box">${order.html()}</div>
-                    <div class="assist"><div class="field"><span>씬 프롬프트<button type="button" tabindex="-1" class="act" data-do="preset-save" data-keep-focus>프리셋으로 저장<kbd>Ctrl+S</kbd></button></span><textarea data-field="scene" data-primary data-assist rows="3" placeholder="이 씬에만 적용되는 프롬프트" spellcheck="false"></textarea></div>${tokens('scene')}</div>
-                    <div class="settings">${cycle('품질 태그', 'quality')}${toggle('Transparent BG', 'transparent')}</div>
+                    <div class="assist"><div class="field"><span>씬 프롬프트<button type="button" tabindex="-1" class="act" data-do="preset-save" data-keep-focus>프리셋으로 저장<kbd>Ctrl+S</kbd></button></span><textarea data-field="scene" data-primary data-assist rows="1" placeholder="이 씬에만 적용되는 프롬프트" spellcheck="false"></textarea></div>${tokens('scene')}</div>
                     <div class="field"><span>최종 프롬프트</span><p class="final" data-final="prompt" data-select></p></div>`,
                 uc: `
                     <div class="settings">${cycle('UC 프리셋', 'ucPreset')}<div class="field pin-field"><span>세팅 범위</span>${pin('settings')}</div></div>

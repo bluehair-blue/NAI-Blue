@@ -68,7 +68,7 @@ window.NB = { blocks: {} }
         NB.fitText(field, false)
         // 위쪽 입력 칸이 접히며 높이가 줄어든 만큼 스크롤을 보정해, 아래에서 새로 포커스를 받는 칸이 화면에서 튀지 않게 한다.
         const next = event.relatedTarget
-        const scroller = field.closest('[data-block="editor"], [data-block="runset"], .panel')
+        const scroller = field.closest('[data-block="editor"], .panel')
         if (scroller && next && field.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING) scroller.scrollTop -= before - field.offsetHeight
     })
 

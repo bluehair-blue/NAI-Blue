@@ -101,7 +101,7 @@
             const BODIES = {
                 general: () => `<div class="sect">${F.choice('language', '언어', [['ko', '한국어'], ['en', 'English'], ['ja', '日本語']])}</div>
                     <div class="sect"><h3>생성</h3>${F.choice('streaming', '만드는 중인 그림 미리 보기(Streaming)', ON_OFF)}${F.number('delay', '요청 사이 기본 대기', { min: 0, max: 5000, inc: 100, unit: 'ms' })}
-                        <p class="note">대량 생산의 이미지 간 대기는 생산 화면의 실행 규칙에서 따로 정해요.</p></div>
+                        <p class="note">대량 생산의 이미지 간 대기는 생산 팝업의 실행 규칙에서 따로 정해요.</p></div>
                     <div class="sect"><h3>앱</h3><div class="f-row"><span class="set-version">NAI Blue 1.5.1</span>${tab('set-update', '업데이트 확인')}</div></div>`,
                 look: () => `<div class="sect">${F.choice('theme', '테마', [['dark', '어둡게'], ['light', '밝게'], ['system', '시스템']])}${F.number('promptSize', '프롬프트 글자 크기', { min: 12, max: 24, inc: 1, unit: 'px' })}
                     <div class="field"><span>미리 보기</span><textarea rows="2" readonly tabindex="-1" spellcheck="false">masterpiece, very aesthetic, 1girl, silver hair, reading book</textarea></div></div>

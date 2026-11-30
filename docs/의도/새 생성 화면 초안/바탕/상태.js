@@ -104,8 +104,8 @@
     // ---- 구독 알림: 변경된 토픽을 모아 마이크로태스크에서 한 번에 렌더링한다 ----
     // 토픽: data(저장 데이터), typing(텍스트 입력 중), folders(폴더 구조), select(현재 씬·폴더), view(보기 설정),
     //       queue(작업 목록과 실행 규칙), results(결과 목록), shot(현재 선택 결과), sheet, history(기록 블록), layout(리사이즈 크기),
-    //       step, page, zone, factory(생산 화면의 커서·선택 셀·보기), wallet(Anlas·Opus), production(생산 팝업), fresh(새 결과 수).
-    //       블록별 내부 커서용 토픽도 있다(tree, board, tray, mats).
+    //       step, page, zone, wallet(Anlas·Opus), production(생산 팝업), fresh(새 결과 수).
+    //       블록별 내부 커서용 토픽도 있다(tree, board, tray).
     const watchers = []
     let dirty = new Set()
     let scheduled = false
@@ -345,8 +345,6 @@
         // 프롬프트 없이 생성만 된 빈 캐릭터는 라이브러리에서도 제거한다.
         if (character && !character.prompt.trim() && !db.scenes.some(entry => entry.characterIds.includes(id))) {
             db.characters = db.characters.filter(entry => entry.id !== id)
-            // 생산 화면의 재료로 선택돼 있었다면 해당 열과 관련 작업도 함께 제거한다.
-            db.plan.characterIds = db.plan.characterIds.filter(entry => entry !== id)
             session.queue.items = db.jobs = db.jobs.filter(item => item.characterId !== id)
             touch('queue')
         }
@@ -706,19 +704,15 @@
         const gone = db[list].filter(entry => ids.includes(entry.id))
         if (!gone.length) return []
         // 지우는 캐릭터로 만들던 작업은 대기열의 제거 경로로 빼서(만드는 중인 1장은 받아 남긴다) 되살릴 때 함께 돌려놓는다.
-        const planned = kind === 'character' ? db.plan.characterIds.filter(id => ids.includes(id)) : []
         const jobs = kind === 'character' ? dropJobs(db.jobs.filter(job => ids.includes(job.characterId)).map(job => job.id)) : []
         const entries = gone.map(item => {
             const links = linksOf(kind, item.id)
             return { id: uid('t'), kind, name: item.name, where: item.folder || NO_FOLDER, at: Date.now(), item, links, sceneIds: links.filter(link => link.kind === 'scene').map(link => link.id),
-                planned: planned.includes(item.id), jobs: jobs.filter(job => job.characterId === item.id) }
+                jobs: jobs.filter(job => job.characterId === item.id) }
         })
         db[list] = db[list].filter(entry => !ids.includes(entry.id))
         if (kind === 'preset') for (const owner of [...db.scenes, ...db.characters]) owner.order = owner.order.filter(key => !ids.includes(key))
-        else {
-            for (const entry of db.scenes) entry.characterIds = entry.characterIds.filter(id => !ids.includes(id))
-            db.plan.characterIds = db.plan.characterIds.filter(id => !ids.includes(id))
-        }
+        else for (const entry of db.scenes) entry.characterIds = entry.characterIds.filter(id => !ids.includes(id))
         db.trash.unshift(...entries)
         changed('select', 'queue', 'trash')
         return entries
@@ -742,7 +736,6 @@
                 if (link.beforeSelf !== undefined) at = link.beforeSelf ? Math.min(at, into.indexOf(SELF)) : Math.max(at, into.indexOf(SELF) + 1)
                 into.splice(at, 0, item.id)
             }
-            if (entry.planned && !db.plan.characterIds.includes(item.id)) db.plan.characterIds.push(item.id)
             if (entry.jobs?.length) restoreJobs(entry.jobs.filter(job => sceneOf(job.sceneId)))
         }
         db.trash = db.trash.filter(entry => !ids.includes(entry.id))
@@ -823,21 +816,10 @@
     const queueTotal = () => queueStats().total
     const queueDone = () => queueStats().done
 
-    // 표의 행과 열: 재료에서 선택한 항목 + 선택 해제했더라도 작업이 남아 있는 항목.
-    const planRows = () => {
-        const chosen = db.plan.sceneIds.map(sceneOf).filter(Boolean)
-        return [...chosen, ...db.scenes.filter(entry => !chosen.includes(entry) && queue.items.some(item => item.sceneId === entry.id))]
-    }
-    /** The first column (null) is "the scene as it is linked". */
-    const planColumns = () => {
-        const chosen = db.plan.characterIds.map(characterOf).filter(Boolean)
-        return [null, ...chosen, ...db.characters.filter(entry => !chosen.includes(entry) && queue.items.some(item => item.characterId === entry.id))]
-    }
     /** Puts the waiting jobs in the order of the run (by character or by scene). Finished, running and failed ones keep their place. */
     const arrange = () => {
-        if (db.run.order === 'manual') return
-        const rows = planRows().map(entry => entry.id)
-        const columns = planColumns().map(entry => entry?.id ?? null)
+        const rows = db.scenes.map(entry => entry.id)
+        const columns = [null, ...db.characters.map(entry => entry.id)]
         const rank = item => { const row = rows.indexOf(item.sceneId), column = columns.indexOf(item.characterId); return db.run.order === 'scene' ? [row, column] : [column, row] }
         const sorted = queue.items.filter(item => item.state === 'wait').map(item => ({ item, rank: rank(item) }))
             .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]).map(entry => entry.item)
@@ -903,32 +885,10 @@
         if (failed.length) { arrange(); saved() }
         return failed.length
     }
-    /** Writes `folder` (null is the scene's folder) or `extra` (text added to this job's prompt only) on the given jobs. */
-    const patchJobs = (ids, patch) => {
-        for (const job of queue.items) if (ids.includes(job.id)) Object.assign(job, patch)
-        saved()
-    }
     const clearDone = () => {
         const done = queue.items.filter(item => item.state === 'done')
         if (done.length) { setItems(queue.items.filter(item => item.state !== 'done')); saved() }
         return done
-    }
-    /** Moves a waiting job past its nearest waiting neighbour; from then on the order is the user's own. */
-    const moveJob = (id, direction) => {
-        const items = queue.items
-        const from = items.findIndex(item => item.id === id)
-        if (from < 0 || items[from].state !== 'wait') return false
-        let to = from + direction
-        while (items[to] && items[to].state !== 'wait') to += direction
-        if (!items[to]) return false
-        ;[items[from], items[to]] = [items[to], items[from]]
-        db.run.order = 'manual'
-        saved()
-        return true
-    }
-    const countJob = (id, direction) => {
-        const job = queue.items.find(item => item.id === id)
-        if (job) setJob(job.sceneId, job.characterId, job.count + direction)
     }
     /** A picture marked unusable no longer counts, so its job asks for one more. */
     const markShot = (result, bad) => {
@@ -939,7 +899,7 @@
         saved('results')
         endIfIdle()
     }
-    /** Run settings: `order` ('character' | 'scene' | 'manual'), `delay` ('none' | 'fixed' | 'random') with `fixed`, `min`, `max` in seconds,
+    /** Run settings: `order` ('character' | 'scene'), `delay` ('none' | 'fixed' | 'random') with `fixed`, `min`, `max` in seconds,
      *  `retry` (tries again per job), `streak` (failures in a row that pause the run), `sub` (sub-folder: 'none' | 'character' | 'scene'). */
     const setRun = (name, value) => {
         const run = db.run
@@ -949,37 +909,10 @@
         else if (name === 'max') { run.max = seconds(); run.min = Math.min(run.min, run.max) }
         else if (name === 'retry') run.retry = clamp(Math.round(Number(value)) || 0, 0, 9)
         else if (name === 'streak') run.streak = clamp(Math.round(Number(value)) || 1, 1, 99)
+        else if (name === 'order') run.order = value === 'scene' ? 'scene' : 'character'
         else run[name] = value
         if (name === 'order') arrange()
         saved()
-    }
-    /** A character's own reference, used whenever a job swaps that character in: `precise` on or off, `preciseStrength`. */
-    const setCharacterRef = (id, name, value) => {
-        const character = characterOf(id)
-        if (!character) return
-        character[name] = name === 'precise' ? Boolean(value) : clamp(Math.round(Number(value) * 100) / 100 || 0, 0, 1)
-        saved()
-    }
-    /**
-     * Picks a character or a scene as material for the table, or takes it back. Picking fills its row or column with jobs
-     * (every chosen scene × every chosen character; scenes alone go in as they are linked). Taking it back removes the jobs that have not started.
-     */
-    const togglePlan = (kind, id) => {
-        const key = kind === 'scene' ? 'sceneIds' : 'characterIds'
-        const mine = item => (kind === 'scene' ? item.sceneId : item.characterId) === id
-        if (db.plan[key].includes(id)) {
-            db.plan[key] = db.plan[key].filter(entry => entry !== id)
-            setItems(queue.items.filter(item => !(mine(item) && item.state === 'wait' && !item.done)))
-        } else {
-            db.plan[key].push(id)
-            const pairs = kind === 'scene'
-                ? (db.plan.characterIds.length ? db.plan.characterIds : [null]).map(characterId => [id, characterId])
-                : db.plan.sceneIds.map(sceneId => [sceneId, id])
-            for (const [sceneId, characterId] of pairs) if (!jobOf(sceneId, characterId)) setJob(sceneId, characterId, db.count)
-        }
-        arrange()
-        saved()
-        endIfIdle()
     }
 
     /** Queues a scene (as linked, or with a character swapped in) unless it already waits; a failed job is retried, a finished one asks for `count` more. */
@@ -1157,9 +1090,10 @@
     /** Fills what an older save or the example data lacks, so every scene and character has the fields the screen reads. */
     const normalize = data => {
         data.layout ??= {}
-        // 생산 화면 영속 데이터: 선택한 재료, 실행 규칙, 작업 목록. 실행 중이던 작업은 재시작 시 대기 상태로 복원된다.
-        data.plan ??= { sceneIds: [], characterIds: [] }
+        // 대량 생산 영속 데이터: 실행 규칙과 작업 목록. 실행 중이던 작업은 재시작 시 대기 상태로 복원된다.
+        delete data.plan
         data.run ??= { order: 'character', delay: 'none', fixed: 3, min: 2, max: 8, retry: 1, streak: 3, sub: 'none' }
+        if (data.run.order !== 'scene') data.run.order = 'character'
         data.jobs ??= []
         data.wallet ??= { anlas: 10000, opus: 100 }
         // 자료 화면: 일부러 만든 빈 폴더, 휴지통. 캐릭터에는 폴더가 없던 저장본을 위해 기본 폴더를 채운다.
@@ -1202,8 +1136,8 @@
         toggleLink, togglePart, setPart, addCharacter, removeCharacter, pruneCharacters, newScene, updateItem, presetFromScene,
         addQueue, toggleQueue, unqueue, startQueue, produceScene, stopQueue,
         pairState, togglePairs, folderPairState, toggleFolderPairs, setPairs,
-        jobOf, jobName, jobFolder, jobSnapshot, shotsOf, unfinished, queueStats, planRows, planColumns,
-        setJob, dropJobs, restoreJobs, retryJobs, patchJobs, clearDone, moveJob, countJob, markShot, setRun, setCharacterRef, togglePlan,
+        jobOf, jobName, jobFolder, jobSnapshot, shotsOf, unfinished, queueStats,
+        setJob, dropJobs, restoreJobs, retryJobs, clearDone, markShot, setRun,
         NO_FOLDER, libItems, libItem, libFolders, usedBy, usedIn, addItem, copyItems, patchItem, moveItems, addLibFolder, renameLibFolder, removeItems, restoreTrash, purgeTrash, replaceAll,
     }
 })(window.NB)

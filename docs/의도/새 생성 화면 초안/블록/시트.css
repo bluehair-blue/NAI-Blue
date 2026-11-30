@@ -9,7 +9,7 @@
 [data-block="sheet"]:has(> [data-block="board"][data-open]) > [data-block="editor"] { opacity: .45; }
 
 /* 씬 이름(24px)의 글자 윗선이 옆 블록 제목(20px)과 맞도록 위 여백을 4px 줄여 아래로 넘긴다. */
-.sheet-head { display: flex; gap: 10px; align-items: center; padding: 10px 12px 18px 20px; min-width: 0; }
+.sheet-head { display: flex; gap: 10px; align-items: center; padding: 6px 12px 8px 20px; min-width: 0; }
 /* 씬 이름을 먼저 표기하고, 대상 유형(씬)은 편집 아이콘 뒤에 작게 표시한다. */
 .sheet-head small { flex: none; font-size: var(--text-meta); font-weight: 550; color: oklch(var(--muted-foreground)); }
 /* 씬 이름이 먼저 공간을 확보하고, 기록 썸네일 스트립은 남는 폭만 사용한다. */
@@ -28,9 +28,6 @@ body:not([data-zone="board"], [data-zone="editor"]) .history-keys kbd { backgrou
 /* 생산 팝업에서 연 시트: 돌아갈 길을 이름 옆에 적는다. 캐릭터 편집일 때는 썸네일 줄이 없으므로 닫기 버튼을 오른쪽 끝으로 민다. */
 .sheet-from { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 10px; border-radius: 12px; background: oklch(var(--accent)); font-size: var(--text-meta); font-weight: 600; color: oklch(var(--foreground)); }
 [data-block="sheet"][data-kind="character"] .sheet-head > [data-do="sheet-close"] { margin-left: auto; }
-/* 생산 화면에는 기록 블록이 없으므로, 생산 화면에서 연 시트 헤더에는 씬 이름과 닫기 버튼만 남긴다. */
-.app[data-page="production"] .sheet-head :is(.history, .history-keys, .history-open) { display: none; }
-.app[data-page="production"] .sheet-head > small { margin-right: auto; }
 /* 기록 블록이 열려 있는 동안 버튼을 활성 상태로 표시한다(다시 클릭하면 닫힘). */
 body[data-history-open] .history-open { border-color: oklch(var(--primary)); background-color: oklch(var(--accent)); }
 .history-open .icon { font-size: 14px; }

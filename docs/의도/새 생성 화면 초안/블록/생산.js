@@ -7,7 +7,7 @@
 // 대기열이 바뀔 때마다(이미지 한 장마다) 전체를 다시 그리지 않고 칩·줄·칸의 속성과 식 한 줄만 고친다(paint).
 ;(NB => {
     const { $, $$, esc, icon } = NB
-    const ORDER = [['character', '캐릭터별'], ['scene', '씬별'], ['manual', '수동']]
+    const ORDER = [['character', '캐릭터별'], ['scene', '씬별']]
     const DELAY = [['none', '없음'], ['fixed', '고정'], ['random', '랜덤']]
     const SUB = [['none', '없음'], ['character', '캐릭터 이름'], ['scene', '씬 이름']]
     const FILL = [['add', '그대로 더하기'], ['fill', '빼고 채우기']]

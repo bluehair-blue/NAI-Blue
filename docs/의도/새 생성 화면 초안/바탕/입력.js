@@ -18,7 +18,7 @@
     const onPage = zone => zone.page === 'any' || (zone.page === '*' ? NB.blockPages.includes(NB.store.session.page) : (zone.page ?? 'images') === NB.store.session.page)
     const homeZone = () => zones.find(zone => zone.home && onPage(zone))
     /** Screens the edit sheet opens on (the blocks marked '*'). */
-    NB.blockPages = ['images', 'production']
+    NB.blockPages = ['images']
     // 좁은 창에서 겹쳐 뜨는 블록은 자신이 활성일 때만 보인다. body[data-zone]과 블록의 data-here가 그 표시이며,
     // 포커스를 받으려면 먼저 보여야 하므로 이동 직전(NB.go)에도 붙인다.
     const mark = name => {
