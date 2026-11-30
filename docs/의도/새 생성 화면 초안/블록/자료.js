@@ -300,7 +300,7 @@
             })
             const flow = kind === 'character' ? NB.promptFlow({
                 name: `${slot}-flow`, kind: 'character', id: () => item()?.id ?? '', zone: name,
-                onFocusPrompt: () => $('[data-f="prompt"]', el)?.focus(),
+                label: '캐릭터 프롬프트',
             }) : null
             const form = NB.form(el, {
                 read: key => { const now = item(); return !now ? '' : key === 'precise' ? (now.precise ? 'on' : 'off') : key === 'refType' ? now.refType ?? 'both' : key === 'preciseStrength' || key === 'fidelity' ? now[key] ?? 0.6 : now[key] ?? '' },
@@ -333,9 +333,9 @@
                     return scenes.length ? `${scenes.slice(0, 2).map(entry => entry.name).join(' · ')}${scenes.length > 2 ? ` 외 ${scenes.length - 2}` : ''}` : '없음'
                 },
             })[key]()
-            const paintFinal = now => {
+            const paintFinal = (now, typingOnly = false) => {
                 if (kind !== 'character') return
-                flow?.paint(el)
+                flow?.paint(el, typingOnly)
                 const ucEl = $('[data-final="uc"]', el)
                 if (ucEl) {
                     const seg = (isPreset, label, text) => `<span class="seg ${isPreset ? 'preset' : ''}">${isPreset ? `<b>${esc(label)}</b>` : ''}${esc(text)}</span>`
@@ -349,8 +349,7 @@
             const bodies = {
                 prompt: now => `${F.text('name', '이름')}
                     <div class="field"><span>폴더</span><button type="button" tabindex="0" data-tab data-do="lib-move" data-arg="${slot}:one">${icon('folder')}${esc(folderOf(now))}</button></div>
-                    ${F.area('prompt', kind === 'character' ? '캐릭터 프롬프트' : '프롬프트', { primary: true, placeholder: kind === 'preset' ? '씬에 연결하면 글로벌 베이스 뒤, 씬 프롬프트 앞에 붙어요' : '외모와 의상처럼 이 캐릭터를 늘 따라다니는 프롬프트 (Shift+Enter로 줄바꿈)' })}
-                    ${flow ? flow.html() : ''}`,
+                    ${flow ? flow.html() : F.area('prompt', '프롬프트', { primary: true, placeholder: '씬에 연결하면 글로벌 베이스 뒤, 씬 프롬프트 앞에 붙어요' })}`,
                 uc: () => `${F.area('uc', 'UC', { primary: true, placeholder: `이 ${word}${kind === 'preset' ? '을' : '를'} 쓸 때만 더할 UC` })}
                     ${kind === 'character' ? '<div class="field"><span>최종 UC</span><p class="final" data-final="uc" data-select></p></div>' : ''}`,
                 refs: now => `${F.choice('precise', 'Precise Reference', [['off', '끄기'], ['on', '켜기']])}
@@ -373,8 +372,9 @@
                 },
             }
             let built = ''
-            const draw = () => {
+            const draw = topics => {
                 if (!active()) return
+                const typingOnly = Boolean(topics?.has?.('typing') && topics.size === 1)
                 const now = item()
                 if (embed && now && view.owner !== now.id) { view.owner = now.id; view.step = steps[0][0] }
                 if (!now) {
@@ -409,7 +409,7 @@
                 if (title) title.textContent = now.name
                 for (const span of $$('[data-summary]', el)) span.textContent = summary(span.dataset.summary, now)
                 form.paint()
-                paintFinal(now)
+                paintFinal(now, typingOnly)
             }
             const setStep = key => { view.step = key; store.touch('lib'); store.flush(); enterStep() }
             const nextStep = () => { const index = steps.findIndex(([key]) => key === view.step); if (index < steps.length - 1) setStep(steps[index + 1][0]) }
@@ -452,8 +452,8 @@
                 enter: (field, move) => { if (field.dataset.f === 'name') move(1); else nextStep() },
             })
             NB.bind(name, [
-                // 최종 프롬프트 보드에 있는 동안은 보드 키가 안내 줄에 더해지므로 안내 항목만 뺀다(키는 그대로 통한다).
-                { on: /^Alt\+[1-5]$/, caps: ['Alt+숫자'], label: '단계 바로 이동', when: () => !document.activeElement?.closest('[data-flow]'), run: (event, key) => { const step = steps[+key.slice(-1) - 1]; if (!step) return false; setStep(step[0]) } },
+                // 순서 보드에 있는 동안은 순서 이동 키가 안내 줄에 더해지므로 안내 항목만 뺀다(키는 그대로 통한다).
+                { on: /^Alt\+[1-5]$/, caps: ['Alt+숫자'], label: '단계 바로 이동', when: () => !document.activeElement?.closest('[data-flow][data-mode="order"]'), run: (event, key) => { const step = steps[+key.slice(-1) - 1]; if (!step) return false; setStep(step[0]) } },
                 { on: /^Alt\+[1-5]$/, run: (event, key) => { const step = steps[+key.slice(-1) - 1]; if (!step) return false; setStep(step[0]) } },
             ])
             store.watch(embed ? ['data', 'typing', 'lib', 'page', 'sheet', 'select', 'trash'] : ['data', 'typing', 'lib', 'page', 'select', 'trash'], draw)

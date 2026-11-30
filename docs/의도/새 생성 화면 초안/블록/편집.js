@@ -53,7 +53,7 @@
             })
             const flow = NB.promptFlow({
                 name: 'scene-flow', kind: 'scene', id: () => store.db.sceneId, zone: 'editor',
-                onFocusPrompt: () => focusField($('[data-field="scene"]', el)),
+                label: '프롬프트', savePresetAction: 'preset-save',
             })
             const BODIES = {
                 prompt: `
@@ -63,9 +63,7 @@
                         ${cycle('품질 태그', 'quality')}
                         ${toggle('Transparent BG', 'transparent')}
                     </div>
-                    <div class="part-head"><span>프롬프트</span></div>
-                    <div class="assist"><div class="field"><span>씬 프롬프트<button type="button" tabindex="-1" class="act" data-do="preset-save" data-keep-focus>프리셋으로 저장<kbd>Ctrl+S</kbd></button></span><textarea data-field="scene" data-primary data-assist rows="2" placeholder="이 씬에만 적용되는 프롬프트 (Shift+Enter로 줄바꿈)" spellcheck="false"></textarea></div>${tokens('scene')}</div>
-                    ${flow.html()}`,
+                    <div class="assist part-break">${flow.html()}${tokens('scene')}</div>`,
                 uc: `
                     <div class="part-head"><span>UC 프리셋</span>${pin('settings')}</div>
                     <div class="field-stack">${cycle('UC 프리셋', 'ucPreset')}</div>
@@ -257,7 +255,10 @@
                 overlay.addEventListener('click', event => { if (event.target.closest('[data-token-close]')) NB.closeOverlay() })
                 overlay.focus()
             }
-            const tokenName = field => field?.dataset.field === 'scene' || field?.dataset.field === 'uc' ? field.dataset.field : field?.dataset.part === 'prompt' ? field.dataset.field.replace(/\.prompt$/, '') : ''
+            const tokenName = field => field?.dataset.field === 'scene' || field?.dataset.flowSeg === 'scene-flow' || field?.dataset.flow === 'scene-flow'
+                ? 'scene'
+                : field?.dataset.field === 'uc' ? 'uc'
+                : field?.dataset.part === 'prompt' ? field.dataset.field.replace(/\.prompt$/, '') : ''
             const assist = { ctx: null }
             const closeSuggest = () => { const ctx = assist.ctx; assist.ctx = null; ctx?.menu?.close() }
             /** The tag being typed: from after the last comma or line break up to the caret. */
@@ -463,11 +464,11 @@
                 if (!text) return '<span class="none">비어 있음</span>'
                 return joined(parts.map(part => part.text)) === text ? parts.filter(part => part.text.trim()).map(part => segment(part.kind, part.title, part.text, part.name)).join('') : esc(text)
             }
-            const drawFinal = () => {
+            const drawFinal = (typingOnly = false) => {
                 const entry = store.scene()
                 const resolved = store.resolve(entry)
                 const ucPreset = table().ucPresets.find(item => item.id === resolved.ucPreset)
-                flow.paint(el)
+                flow.paint(el, typingOnly)
                 $('[data-final="uc"]', el).innerHTML = finalHtml(resolved.uc, [
                     { kind: 'base', title: 'UC 프리셋', text: ucPreset?.uc ?? '', name: ucPreset?.uc ? ucPreset.name : '' },
                     { kind: 'base', title: '글로벌 UC', text: store.db.uc },
@@ -479,7 +480,7 @@
                 $('[data-cost]', el).textContent = `${NB.count(store.pairCost(store.db.sceneId))} Anlas`
                 $('[data-opus]', el).textContent = store.supports('opus', modelId()) ? `Opus 남은 한도 ${store.db.wallet.opus}%` : ''
             }
-            const drawSummary = () => {
+            const drawSummary = (typingOnly = false) => {
                 const db = store.db
                 const text = summaries()
                 for (const span of $$('[data-summary]', el)) {
@@ -491,7 +492,7 @@
                     const side = (shared, text) => `<button type="button" tabindex="-1" data-do="pin" data-arg="${button.dataset.pin}:${shared ? 'shared' : 'own'}" data-keep-focus ${on === shared ? 'data-current' : ''}>${text}</button>`
                     button.innerHTML = `${side(true, '공통')}${side(false, '이 씬만')}${icon('swap')}<kbd>Alt+L</kbd>`
                 }
-                drawFinal()
+                drawFinal(typingOnly)
                 paintTokens()
                 drawFoot()
             }
@@ -504,15 +505,15 @@
                 if (signature() !== charSignature) buildCharacters()
                 // 편집 중인 필드는 커서 튐을 막기 위해 덮어쓰지 않는다. 씬 자체가 바뀐 경우에만 새 씬 값으로 갱신한다.
                 const whole = topics.has('select')
-                if (!topics.has('typing') || topics.size > 1) {
+                const typingOnly = topics.has('typing') && topics.size === 1
+                if (!typingOnly) {
                     for (const field of $$('[data-field]', el)) if (whole || field !== document.activeElement) paint(field)
                     for (const row of box.children) labelRow(row)
                     paintDims()
                     paintShots()
                 }
-                flow.paint(el)
                 if (whole || topics.has('step') || topics.has('sheet')) $$('textarea', currentStep()).forEach(grow)
-                drawSummary()
+                drawSummary(typingOnly)
             }
 
             // ---- 칸에서의 키 -------------------------------------------------
@@ -589,6 +590,10 @@
 
             el.addEventListener('input', event => {
                 const field = event.target
+                if (field.matches('[data-flow-seg]')) {
+                    if (field.hasAttribute('data-assist') && !event.isComposing) suggest(field)
+                    return
+                }
                 if (field.matches('[data-dim]')) return
                 if (!field.matches('[data-field]')) return
                 const row = field.closest('.char')
@@ -665,8 +670,8 @@
                 { on: 'Tab', caps: ['Tab', 'Shift+Tab'], label: '다음·이전 칸', run: () => onTab(false) },
                 { on: 'Shift+Tab', run: () => onTab(true) },
                 { on: 'Enter', label: '다음 단계', run: onEnter },
-                // 최종 프롬프트 보드에 있는 동안은 보드 키가 안내 줄에 더해지므로, 한 줄을 넘지 않게 이 항목만 안내에서 뺀다(키는 그대로 통한다).
-                { on: /^Alt\+[1-9]$/, caps: ['Alt+숫자'], label: '단계 바로 이동', when: () => !document.activeElement?.closest('[data-flow]'), run: (event, key) => goStep(+key.slice(-1) - 1) },
+                // 순서 보드에 있는 동안은 순서 이동 키가 안내 줄에 더해지므로, 한 줄을 넘지 않게 이 항목만 안내에서 뺀다(키는 그대로 통한다).
+                { on: /^Alt\+[1-9]$/, caps: ['Alt+숫자'], label: '단계 바로 이동', when: () => !document.activeElement?.closest('[data-flow][data-mode="order"]'), run: (event, key) => goStep(+key.slice(-1) - 1) },
                 { on: /^Alt\+[1-9]$/, run: (event, key) => goStep(+key.slice(-1) - 1) },
                 { on: ['Alt+ArrowDown', 'Alt+ArrowUp'], run: (event, key) => { if (!moveStep(currentStep(), key.endsWith('Down') ? 1 : -1) && key.endsWith('Up')) NB.go('board') } },
                 { on: /^(Shift\+)?Arrow(Up|Down|Left|Right)$/, run: onArrow },

@@ -61,7 +61,8 @@ body [data-block="editor"]:has(> .side-foot)::after { display: none; }
 .stepper-btn:hover { background: oklch(var(--accent)); }
 
 /* 섹션 헤더(모델·프롬프트·해상도·장수·AI 세팅·시드)는 하위 필드 라벨을 묶으므로 대비를 높이고 굵게 두며 상단 구분선과 넉넉한 여백을 넣는다. */
-[data-body] > .part-head { display: flex; gap: var(--gap-inline); align-items: center; margin-top: var(--gap-group); padding-top: 24px; border-top: 1px solid oklch(var(--input) / .38); }
+[data-body] > .part-head, [data-body] > .part-break { margin-top: var(--gap-group); padding-top: 24px; border-top: 1px solid oklch(var(--input) / .38); }
+[data-body] > .part-head { display: flex; gap: var(--gap-inline); align-items: center; }
 [data-body] > .part-head + * { margin-top: 18px; }
 .part-head > span { font-size: var(--text-label); font-weight: 700; color: oklch(var(--foreground)); }
 [data-body] > .part-head:first-child { margin-top: 0; padding-top: 0; border-top: 0; }

@@ -246,6 +246,43 @@
         Object.defineProperty(item, 'presetIds', { get() { return this.flow.filter(entry => entry.kind === 'preset').map(entry => entry.presetId) }, configurable: true, enumerable: false })
         return item
     }
+    /** Groups owner.flow into preset entries and non-empty text slots (between presets) for the unified write mode. */
+    const flowSlots = (kind, id) => {
+        const owner = ownerOf(kind, id)
+        if (!owner) return []
+        const presets = []
+        const slots = [[]]
+        for (let i = 0; i < owner.flow.length; i++) {
+            const entry = owner.flow[i]
+            if (entry.kind === 'preset') {
+                const preset = presetOf(entry.presetId)
+                if (preset) { presets.push({ presetId: preset.id, name: preset.name, folder: preset.folder, prompt: preset.prompt, uc: preset.uc }); slots.push([]) }
+            } else slots.at(-1).push(entry)
+        }
+        const blocks = []
+        const hasAnyText = slots.some(run => run.length > 0)
+        for (let s = 0; s < slots.length; s++) {
+            const text = serializeOwn(slots[s])
+            if (text || (!hasAnyText && s === slots.length - 1)) blocks.push({ kind: 'slot', slot: s, text })
+            if (s < presets.length) blocks.push({ kind: 'preset', slotIndex: s, ...presets[s] })
+        }
+        return blocks
+    }
+    /** Replaces the own tags/breaks in slot `slot` (between preset slot-1 and preset slot) with parsed `text`. */
+    const setFlowSlot = (kind, id, slot, text, typing = false) => {
+        const owner = ownerOf(kind, id)
+        if (!owner) return false
+        const presetPos = []
+        for (let i = 0; i < owner.flow.length; i++) if (owner.flow[i].kind === 'preset') presetPos.push(i)
+        const s = clamp(slot, 0, presetPos.length)
+        const start = s === 0 ? 0 : presetPos[s - 1] + 1
+        const end = s < presetPos.length ? presetPos[s] : owner.flow.length
+        owner.flow.splice(start, end - start, ...parsePrompt(text))
+        owner.prompt = serializeOwn(owner.flow.filter(entry => entry.kind !== 'preset'))
+        syncOrderFromFlow(owner)
+        if (typing) typed(); else changed()
+        return true
+    }
     /** Enriched flow items for rendering: preset entries include name, folder, prompt, uc. */
     const flowItems = (kind, id) => {
         const owner = ownerOf(kind, id)
@@ -646,6 +683,34 @@
         if (item.kind === 'preset') return unlinkPreset(kind, id, item.presetId)
         if (item.kind === 'break') { toggleBreak(kind, id, index); return true }
         return false
+    }
+    /** Saves edited preset content as a brand-new preset and swaps the owner's link to it in place (original preset untouched). */
+    const forkPreset = (kind, id, oldPresetId, { folder, name, prompt, uc }) => {
+        const owner = ownerOf(kind, id)
+        const cleanName = String(name ?? '').trim()
+        if (!owner || !cleanName) return null
+        const created = { id: uid('p'), folder: String(folder ?? '').trim() || NO_FOLDER, name: cleanName, prompt: String(prompt ?? ''), uc: String(uc ?? '') }
+        db.presets.push(created)
+        const at = owner.flow.findIndex(entry => entry.kind === 'preset' && entry.presetId === oldPresetId)
+        if (at >= 0) owner.flow[at] = { kind: 'preset', presetId: created.id }
+        else owner.flow.splice(presetSlot(owner.flow), 0, { kind: 'preset', presetId: created.id })
+        syncOrderFromFlow(owner)
+        changed('select')
+        return created
+    }
+    /** Unlinks a preset from owner.flow and expands its (optionally edited) tags directly into the owner's prompt at the same spot. */
+    const unpackPreset = (kind, id, presetId, customPrompt) => {
+        const owner = ownerOf(kind, id)
+        const preset = presetOf(presetId)
+        if (!owner || !preset) return false
+        const at = owner.flow.findIndex(entry => entry.kind === 'preset' && entry.presetId === presetId)
+        if (at < 0) return false
+        const pieces = parsePrompt(customPrompt ?? preset.prompt)
+        owner.flow.splice(at, 1, ...pieces)
+        owner.prompt = serializeOwn(owner.flow.filter(entry => entry.kind !== 'preset'))
+        syncOrderFromFlow(owner)
+        changed('select')
+        return true
     }
     /** Moves a row in the legacy coarse order (kept for API compatibility). */
     const moveOrder = (kind, id, index, direction) => moveFlow(kind, id, index, index + direction)
@@ -1261,13 +1326,13 @@
         },
         model, modelOf, supports, fieldSupported, cost, pairCost,
         scene, sceneOf, characterOf, presetOf, partOf, holder, presetList, presetsOf, charactersOf, resolve, read, under,
-        orderRows, flowItems, isLinked, characterText, positionOf,
+        orderRows, flowItems, flowSlots, isLinked, characterText, positionOf,
         sceneList, sceneResults, resultsOf, editorKey, matchesEditor, waiting, queuedItem, queueOrders, queueTotal, queueDone,
         folderPaths, folderTree, folderRows, imageList,
         selectScene, selectFolder, toggleFolder, addFolder, setView, setCols, setTreeRoot, setPage, setLayout, setStep, openSheet, closeSheet, editScene, editCharacter,
         showResult, openHistory, closeHistory, setHistory, restoreResult, undoRestore, useSeed,
         openProduction, closeProduction, setProductionView, freshOf, recentShots,
-        write, setModel, setSize, setPosition, addRefImage, removeRefImage, linkPreset, unlinkPreset, moveOrder, moveFlow, toggleBreak, dropFlow,
+        write, setModel, setSize, setPosition, addRefImage, removeRefImage, linkPreset, unlinkPreset, moveOrder, moveFlow, toggleBreak, dropFlow, setFlowSlot, forkPreset, unpackPreset,
         toggleLink, togglePart, setPart, addCharacter, removeCharacter, pruneCharacters, newScene, updateItem, presetFromScene,
         addQueue, toggleQueue, unqueue, startQueue, produceScene, stopQueue,
         pairState, togglePairs, folderPairState, toggleFolderPairs, setPairs,
