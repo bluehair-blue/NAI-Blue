@@ -1,8 +1,7 @@
 /* 갤러리: 가장 어두운 배경 위에 씬 카드(또는 이미지 파일)를 배치한다. 헤더는 위에, 페이지 넘김은 바닥에 붙는다.
    외곽은 overflow: hidden으로 두고 가운데 .gallery만 스크롤해 페이지 선택자가 스크롤바 폭에 밀리지 않게 한다(대기열 시작 버튼과 중앙선 일치). */
 [data-block="gallery"] { container: gallery-block / inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; --surface: var(--surface-view); background: oklch(var(--surface)); }
-.gallery-head { flex: none; z-index: 2; display: flex; align-items: flex-start; gap: 12px 16px; padding: 14px 24px 12px; background: oklch(var(--surface)); min-width: 0; }
-.gallery-head > :not(.view-stack) { min-height: var(--head-row); display: inline-flex; align-items: center; }
+.gallery-head { flex: none; z-index: 2; display: flex; align-items: center; gap: 12px 16px; padding: 14px 24px 10px; background: oklch(var(--surface)); min-width: 0; }
 .gallery-head > .meta { flex: none; white-space: nowrap; }
 /* 블록 제목은 축소하지 않아 옆의 폴더명과 겹치지 않게 한다. 폭이 부족하면 경로가 먼저 줄고 그다음 줄바꿈된다. */
 .gallery-head > .zone-head { flex: none; }
@@ -18,11 +17,11 @@
 .mode-toggle { margin-left: auto; }
 /* Alt+N은 폴더 블록에서 폴더 추가 단축키로 동작하므로, 폴더 블록 활성 중에는 새 씬 단축키 배지가 흐려진다(갤러리.js의 data-zone-off). */
 .head-new .icon { font-size: 14px; }
-.view-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
-.view-toggle { min-height: var(--head-row); }
 .view-toggle button { width: 38px; min-height: 28px; padding: 0; font-size: 18px; }
-/* 한 줄당 씬·이미지 개수(2 · 4 · 8): 그리드/리스트 전환 바로 아래에 붙고, 리스트 보기에서는 숨긴다. */
-.cols-toggle { padding: 2px; }
+/* 한 줄당 씬·이미지 개수(2 · 4 · 8): 상단 별도 베젤 없이 투명 공간 위에 띄우고, 선택자 내부에만 배경색을 채운다. */
+.cols-float { position: absolute; top: 4px; right: 24px; z-index: 4; pointer-events: none; background: transparent; }
+.cols-float[hidden] { display: none; }
+.cols-toggle { pointer-events: auto; padding: 3px; background: oklch(var(--card) / .94); backdrop-filter: blur(8px); border-color: oklch(var(--input)); box-shadow: 0 4px 12px oklch(var(--scrim) / .3); }
 .cols-toggle button { min-width: 30px; min-height: 22px; padding: 0 8px; font: 600 var(--text-meta)/1 var(--font-mono); }
 
 /* 씬 선택 모드 전용 바: 카드 전체 클릭 선택과 전체 장수 일괄 조절을 제공한다. */
@@ -152,7 +151,8 @@
   /* 위쪽 여백은 넓을 때와 같게 둬 옆 블록의 제목과 윗선이 맞게 한다. */
   .gallery-head { flex-wrap: wrap; gap: 14px 12px; padding: 14px 12px 10px; }
   .gallery-head > b { max-width: 60%; }
-  .view-stack { margin-left: auto; }
+  .view-toggle { margin-left: auto; }
+  .cols-float { right: 12px; }
   .crumb span, .crumb::after, .folder-keys, .head-new kbd { display: none; }
 }
 @container gallery-block (max-width: 560px) {

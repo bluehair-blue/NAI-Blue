@@ -21,12 +21,13 @@
             // 저장소로 옮길 것: 갤러리의 보기(scenes | images), 이미지 정렬(new | name), 이미지 보기의 커서와 그 폴더. 다른 블록은 읽지 않는다.
             const view = store.session.gallery ??= { mode: 'scenes', sort: 'new', imageId: '', folder: '', selectMode: false }
             el.innerHTML = `<div class="gallery-head"></div><div class="select-bar" hidden></div>
-                <div class="gallery-stage"><div class="gallery" tabindex="0" aria-label="갤러리"></div>
+                <div class="gallery-stage"><div class="cols-float" hidden></div><div class="gallery" tabindex="0" aria-label="갤러리"></div>
                 <button type="button" tabindex="-1" class="scroll-cue" data-do="gallery-scroll-down" data-keep-focus title="아래로 더 보기" aria-label="아래로 더 보기" hidden><span class="scroll-tri" aria-hidden="true"></span></button></div>
                 <div class="gallery-foot"></div>`
             const head = $('.gallery-head', el)
             const selectBar = $('.select-bar', el)
             const stage = $('.gallery-stage', el)
+            const colsFloat = $('.cols-float', el)
             const list = $('.gallery', el)
             const scrollCue = $('.scroll-cue', el)
             const foot = $('.gallery-foot', el)
@@ -65,10 +66,11 @@
                     ${pics ? `<div class="switch sort-toggle">${option('gallery-sort', 'new', view.sort === 'new', '최신순')}${option('gallery-sort', 'name', view.sort === 'name', '이름순')}${icon('swap')}<kbd data-zone-only="gallery">S</kbd></div>`
                         : `<button type="button" tabindex="-1" class="act" data-do="gallery-select-mode" data-keep-focus ${view.selectMode ? 'data-current' : ''}>${icon('check')}씬 선택<kbd data-zone-only="gallery">S</kbd></button>
                            <button type="button" tabindex="-1" class="act dashed head-new" data-do="scene-new">${icon('plus')}새 씬<kbd data-zone-off="folders">Alt+N</kbd></button>`}
-                    <div class="view-stack">
-                        <div class="switch view-toggle">${option('view', 'grid', layout === 'grid', icon('grid', '그리드'))}${option('view', 'list', layout === 'list', icon('list', '리스트'))}${icon('swap')}<kbd data-zone-only="gallery">V</kbd></div>
-                        ${layout === 'grid' ? `<div class="switch cols-toggle" role="group" aria-label="한 줄당 개수">${GRID_COLS.map(n => option('gallery-cols', n, cols === n, String(n), `한 줄에 ${n}개`)).join('')}</div>` : ''}
-                    </div>`
+                    <div class="switch view-toggle">${option('view', 'grid', layout === 'grid', icon('grid', '그리드'))}${option('view', 'list', layout === 'list', icon('list', '리스트'))}${icon('swap')}<kbd data-zone-only="gallery">V</kbd></div>`
+                colsFloat.hidden = layout !== 'grid'
+                colsFloat.innerHTML = layout === 'grid'
+                    ? `<div class="switch cols-toggle" role="group" aria-label="한 줄당 개수">${GRID_COLS.map(n => option('gallery-cols', n, cols === n, String(n), `한 줄에 ${n}개`)).join('')}</div>`
+                    : ''
                 drawSelectBar()
             }
             const visibleQueued = () => store.sceneList().map(({ scene }) => store.jobOf(scene.id)).filter(job => job && job.state !== 'done')
