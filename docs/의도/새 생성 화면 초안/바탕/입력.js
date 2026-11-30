@@ -130,8 +130,12 @@
         paintHints()
     }
     // 안내 줄 오른쪽 끝의 방식 스위치는 어느 방식에서든 보인다.
-    const hintSwitch = () => `<span class="key-mode">키 표기<span class="switch">${NB.hintModes.map(([mode, text]) =>
-        `<button type="button" tabindex="-1" data-do="key-hints" data-arg="${mode}" data-keep-focus ${mode === hintMode() ? 'data-current' : ''}>${text}</button>`).join('')}${NB.icon('swap')}${NB.kbd('Ctrl+/')}</span></span>`
+    // 세 방식을 나란히 두면 안내 줄이 두 줄로 넘쳐서, 지금 방식만 보이고 누를 때마다 다음 방식으로 넘어간다(세 방식을 한눈에 고르는 칸은 설정 화면에 있다).
+    const hintSwitch = () => {
+        const index = Math.max(0, NB.hintModes.findIndex(([mode]) => mode === hintMode()))
+        const [next] = NB.hintModes[(index + 1) % NB.hintModes.length]
+        return `<span class="key-mode">키 표기<button type="button" tabindex="-1" data-do="key-hints" data-arg="${next}" data-keep-focus>${NB.hintModes[index][1]}${NB.icon('swap')}${NB.kbd('Ctrl+/')}</button></span>`
+    }
 
     // ---- 현재 블록과 하단 단축키 안내 줄 --------------------------------------
     // 단일 키에 대응하는 항목은 클릭으로도 실행할 수 있고, 방향키 묶음처럼 복수 키인 항목은 텍스트로만 표시한다.
