@@ -11,7 +11,7 @@
             const onImages = () => store.session.page === 'images'
             // 다른 화면에서 바를 누르면 이미지 화면으로 건너간다(내비의 화면 전환과 같은 순서).
             const toImages = () => { if (onImages()) return; store.closeSheet(); store.setPage('images'); store.flush() }
-            const recent = () => (store.recentShots ?? (count => store.session.results.filter(result => result.jobId).slice(0, count)))(RECENT)
+            const recent = () => store.recentShots(RECENT)
             const act = (action, text, key, extra = '') => `<button type="button" tabindex="-1" class="act ${extra}" data-do="${action}" data-keep-focus>${text}${key ? `<kbd>${key}</kbd>` : ''}</button>`
             // 생산 팝업은 이미지 화면의 블록이라 Alt+V도 그 화면에서만 통한다. 다른 화면에서는 키 표기를 두지 않는다.
             const setting = () => act('tray-production', '생산 세팅', onImages() ? 'Alt+V' : '', store.session.production.open ? 'tray-on' : '')
@@ -32,16 +32,20 @@
                 const characters = stats.characters ?? 0
                 const paused = store.unfinished().some(job => job.done > 0)
                 const errors = stats.errors ? ` · <em>오류 ${NB.count(stats.errors)}</em>` : ''
-                const text = paused ? `일시정지 · ${NB.count(stats.done)} / ${NB.count(stats.total)} · 남은 ${NB.count(stats.left)}장${errors}`
+                // 기록에서 제외한 장만 남았으면 그것이 다시 생성 대기라는 것을 알린다.
+                const redo = queue.recent.filter(result => result.bad && store.unfinished().some(job => job.id === result.jobId)).length
+                const redoOnly = redo > 0 && redo === stats.left
+                const text = redoOnly ? `완료 ${NB.count(stats.done)}장 · 제외 ${NB.count(redo)}장은 다시 생성 대기${errors}`
+                    : paused ? `일시정지 · ${NB.count(stats.done)} / ${NB.count(stats.total)} · 남은 ${NB.count(stats.left)}장${errors}`
                     : `씬 ${NB.count(scenes)}개 · ${characters ? `캐릭터 ${NB.count(characters)}명 · ` : ''}${NB.count(stats.left)}장 · 예상 ${NB.count(stats.cost ?? 0)} Anlas${errors}`
-                return `${summary(text)}<span class="tray-acts">${setting()}${act('tray-start', `${icon('play')}${paused ? '이어서 시작' : '시작'}`, 'Ctrl+Enter', 'tray-go')}</span>`
+                return `${summary(text)}<span class="tray-acts">${setting()}${act('tray-start', `${icon('play')}${paused && !redoOnly ? '이어서 시작' : '시작'}`, 'Ctrl+Enter', 'tray-go')}</span>`
             }
             const failed = stats => `${summary(`멈춤 · <em>오류 ${NB.count(stats.errors)}</em> · 남은 장은 다시 시도하면 이어서 만들어요`)}
                 <span class="tray-acts">${setting()}${act('tray-retry', `${icon('retry')}다시 시도`, '', 'tray-go')}</span>`
             const finished = stats => {
                 const shots = recent()
                 return `${summary(`완료 ${NB.count(stats.done)}장`)}
-                    <span class="tray-shots">${shots.map(result => `<button type="button" tabindex="-1" data-do="tray-shot" data-arg="${result.id}" data-keep-focus title="${esc(result.label)} · 기록에서 보기"><img src="${result.image}" alt=""></button>`).join('')}</span>
+                    <span class="tray-shots">${shots.map(result => `<button type="button" tabindex="-1" data-do="tray-shot" data-arg="${result.id}" data-keep-focus title="${esc(result.label)} · 대기열 결과에서 보기"><img src="${result.image}" alt=""></button>`).join('')}</span>
                     ${shots.length ? act('tray-shot', '새 결과 보기') : ''}
                     <span class="tray-acts">${act('tray-clear', '비우기')}</span>`
             }
@@ -56,14 +60,13 @@
             }
             setInterval(() => { if (queue.nextAt) countdown() }, 500)
 
-            /** Opens one picture in the history block: its scene is selected first, since the history shows one scene at a time. */
+            /** Opens a picture of this run in the history block's 'run' scope (no id: the newest). From another screen it comes to the images screen first. */
             const openShot = id => {
-                const result = store.session.results.find(item => item.id === (id ?? recent()[0]?.id))
+                const result = store.session.queue.recent.find(item => item.id === id) ?? recent()[0]
                 if (!result) return
                 toImages()
+                store.setHistory({ scope: 'run', runId: result.id, view: 'one' })
                 store.selectScene(result.state.sceneId)
-                store.showResult(store.sceneResults().indexOf(result))
-                store.setHistory({ view: 'one' })
                 store.flush()
                 NB.go('history')
             }
