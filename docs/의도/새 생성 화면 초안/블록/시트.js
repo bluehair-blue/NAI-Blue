@@ -26,6 +26,11 @@
             const draw = topics => {
                 // 선택된 기록만 바뀐 경우 헤더를 다시 렌더링하지 않고 강조 표시만 옮긴다(더블클릭 도중 요소 교체 방지).
                 if (!['sheet', 'data', 'select', 'results', 'production'].some(topic => topics.has(topic)) && store.session.sheet.open) {
+                    if (store.session.sheet.kind === 'character') {
+                        const title = $('b', head)
+                        if (title) title.textContent = store.characterOf(store.session.sheet.characterId)?.name ?? '캐릭터'
+                        return
+                    }
                     const current = store.sceneResults()[store.session.shot]?.id
                     for (const button of NB.$$('.history button', head)) button.toggleAttribute('data-current', button.dataset.arg === current)
                     $('.history [data-current]', head)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -64,7 +69,7 @@
             NB.bind(['board', 'editor'], [
                 { on: ['PageUp', 'PageDown'], run: (event, key) => stepResult(key === 'PageDown' ? 1 : -1) },
             ])
-            store.watch(['sheet', 'data', 'select', 'results', 'shot', 'production'], draw)
+            store.watch(['sheet', 'data', 'typing', 'select', 'results', 'shot', 'production'], draw)
         },
     }
 })(window.NB)

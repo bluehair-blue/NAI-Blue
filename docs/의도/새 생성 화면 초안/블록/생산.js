@@ -497,7 +497,6 @@
                 hideFace()
                 store.editCharacter(key, 'production')
                 store.flush()
-                // 캐릭터 편집 자리(character-sheet)는 다른 블록이 맡는다. 아직 없으면 시트만 열리고 포커스는 팝업에 남는다.
                 NB.go('character-sheet')
             }
 

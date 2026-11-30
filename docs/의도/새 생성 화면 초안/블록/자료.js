@@ -34,6 +34,29 @@
     const on = (name, method) => NB.on(name, (arg, ...rest) => { const [page, value] = String(arg).split(/:(.*)/s); acts[page]?.[method](value, ...rest) })
     for (const [name, method] of [['lib-folder-new', 'newFolder'], ['lib-pick', 'pick'], ['lib-enter', 'enter'], ['lib-check', 'check'], ['lib-view', 'view'], ['lib-help', 'help'], ['lib-add', 'add'], ['lib-copy', 'copy'],
         ['lib-remove', 'remove'], ['lib-move', 'move'], ['lib-export', 'export'], ['lib-import', 'import'], ['lib-step', 'step'], ['lib-ref-add', 'refAdd'], ['lib-ref-drop', 'refDrop'], ['lib-test', 'test'], ['lib-cover', 'cover'], ['lib-find-clear', 'findClear']]) on(name, method)
+    // 프리셋의 '쓰는 씬'에서 캐릭터를 누르면 캐릭터 화면으로 건너가 그 캐릭터의 편집을 연다.
+    NB.on('character-open', id => {
+        const store = NB.store
+        if (!store.characterOf(id)) return
+        const state = stateOf('characters')
+        store.closeSheet()
+        store.setPage('characters')
+        Object.assign(state, { folder: ALL, query: '', step: KINDS.characters.steps[0][0], help: false })
+        state.pick.picked.clear()
+        state.pick.cursor = id
+        store.touch('lib')
+        store.flush()
+        NB.go('characters-edit')
+    })
+    const askMove = (kind, word, unit, targets, after) => {
+        const store = NB.store
+        if (!targets.length) return
+        NB.editWindow({
+            title: `${word} ${NB.count(targets.length)}${unit} 폴더 옮기기`, note: `있는 폴더: ${store.libFolders(kind).join(' · ')}. 없는 이름을 적으면 새 폴더가 생겨요.`,
+            fields: [{ key: 'folder', label: '폴더 이름', value: folderOf(store.libItem(kind, targets[0])) }],
+            save: values => { after(store.moveItems(kind, targets, values.folder)) },
+        })
+    }
 
     NB.blocks['lib-folders'] = {
         mount(el) {
@@ -90,7 +113,7 @@
                 [`${word} 만들기`, `<em>새 ${word}</em>${NB.kbd('Alt+N')}를 누르면 지금 폴더에 하나가 생기고 오른쪽 <em>편집</em>으로 넘어가요. 이미지 화면에서 씬 프롬프트를 <em>프리셋으로 저장</em>하거나 캐릭터를 적어도 여기에 모여요.`],
                 ['분류하고 찾기', `왼쪽 <em>폴더</em>${NB.kbd('Alt+A')}에서 폴더를 고르거나 ${NB.kbd('/')}로 이름·프롬프트를 찾아요. ${NB.kbd('Space')}로 여러 개를 고른 뒤 <em>폴더 옮기기</em>${NB.kbd('M')}, <em>복제</em>${NB.kbd('Ctrl+D')}, <em>삭제</em>${NB.kbd('Delete')}를 한꺼번에 해요.`],
                 ['고치기', `${NB.kbd('Enter')}로 오른쪽 <em>편집</em>${NB.kbd('Alt+C')}에 들어가 ${steps.map(([, title], index) => `${index + 1} ${title}`).join(' → ')} 순서로 고쳐요. ${NB.kbd('Tab')}은 다음 칸, ${NB.kbd('Enter')}는 다음 단계예요.`],
-                ['쓰는 씬 확인', `마지막 단계 <em>쓰는 씬</em>에서 이 ${word}${kind === 'preset' ? '을' : '를'} 연결한 씬을 보고, 누르면 이미지 화면에서 그 씬이 열려요. 고친 내용은 그 씬들의 다음 생성부터 반영돼요.`],
+                ['쓰는 씬 확인', `마지막 단계 <em>쓰는 씬</em>에서 이 ${word}${kind === 'preset' ? '을 연결한 씬과 캐릭터를 보고, 누르면 그 편집이 열려요' : '를 연결한 씬을 보고, 누르면 이미지 화면에서 그 씬이 열려요'}. 고친 내용은 다음 생성부터 반영돼요.`],
             ]
             el.innerHTML = `<div class="pg-head"><div class="zone-head"><b>${word}</b>${NB.zoneKey(name)}<span data-help></span></div><b data-sel></b><span class="meta" data-count></span>
                     <label class="pg-find">${icon('search')}<input data-find placeholder="이름·프롬프트 찾기" spellcheck="false" aria-label="${word} 찾기"><button type="button" tabindex="-1" class="icon-btn" data-do="lib-find-clear" data-arg="${page}" data-keep-focus hidden>${icon('close', '검색어 지우기')}</button><kbd data-zone-only="${name}">/</kbd></label>
@@ -104,16 +127,20 @@
             const find = $('[data-find]', el)
             const typing = () => document.activeElement === find
             const empty = () => !store.libItems(kind).length
-            const used = item => store.usedBy(kind, item.id).length
-            const editField = key => $(`[data-block="lib-edit"][data-kind="${page}"] [data-f="${key}"]`)
+            const usedMeta = item => {
+                const { scenes, characters } = store.usedIn(kind, item.id)
+                return kind === 'preset' && characters.length ? `씬 ${scenes.length} · 캐릭터 ${characters.length}` : `씬 ${scenes.length}`
+            }
+            const editField = key => $(`[data-block="lib-edit"][data-kind="${page}"]:not([data-embed]) [data-f="${key}"]`)
             const row = item => {
                 const pick = state.pick
                 const attrs = `data-do="lib-pick" data-dbl="lib-enter" data-arg="${page}:${item.id}" ${item.id === pick.cursor ? 'data-current' : ''} ${pick.picked.has(item.id) ? 'data-on' : ''}`
                 const check = `<i class="check" data-do="lib-check" data-arg="${page}:${item.id}">${pick.picked.has(item.id) ? icon('check') : ''}</i>`
-                const meta = [kind === 'character' && item.precise ? 'Precise Reference' : '', `씬 ${used(item)}`].filter(Boolean).join(' · ')
+                const meta = [kind === 'character' && item.presetIds.length ? `프리셋 ${item.presetIds.length}` : '', kind === 'character' && item.precise ? 'Precise Reference' : '', usedMeta(item)].filter(Boolean).join(' · ')
+                const text = kind === 'character' ? store.characterText(item) : item
                 return state.view === 'card'
                     ? `<div class="tile" ${attrs}><div class="tile-shot">${item.cover ? `<img src="${item.cover}" alt="">` : icon('noimage')}</div>${check}<b>${esc(item.name)}</b><small>${esc(meta)}</small></div>`
-                    : `<div class="item" ${attrs}>${check}<b>${esc(item.name)}</b><small>${esc(cut(item.prompt, 120) || '프롬프트 없음')}${item.uc.trim() ? ` · UC ${esc(cut(item.uc, 40))}` : ''}</small><span class="meta">${esc(meta)}</span></div>`
+                    : `<div class="item" ${attrs}>${check}<b>${esc(item.name)}</b><small>${esc(cut(text.prompt, 120) || '프롬프트 없음')}${text.uc.trim() ? ` · UC ${esc(cut(text.uc, 40))}` : ''}</small><span class="meta">${esc(meta)}</span></div>`
             }
             const draw = () => {
                 if (store.session.page !== page) return
@@ -185,17 +212,10 @@
                     touch()
                 },
                 move(scope) {
-                    const targets = ids(scope)
-                    if (!targets.length) return
-                    NB.editWindow({
-                        title: `${word} ${NB.count(targets.length)}${unit} 폴더 옮기기`, note: `있는 폴더: ${store.libFolders(kind).join(' · ')}. 없는 이름을 적으면 새 폴더가 생겨요.`,
-                        fields: [{ key: 'folder', label: '폴더 이름', value: folderOf(store.libItem(kind, targets[0])) }],
-                        save: values => {
-                            const folder = store.moveItems(kind, targets, values.folder)
-                            if (state.folder !== ALL) state.folder = folder
-                            state.pick.picked.clear()
-                            touch()
-                        },
+                    askMove(kind, word, unit, ids(scope), folder => {
+                        if (state.folder !== ALL) state.folder = folder
+                        state.pick.picked.clear()
+                        touch()
                     })
                 },
                 export() {
@@ -251,22 +271,37 @@
         mount(el) {
             const store = NB.store
             const page = el.dataset.kind
-            const { kind, word, steps } = KINDS[page]
+            const embed = el.hasAttribute('data-embed')
+            const { kind, word, unit, steps } = KINDS[page]
             const state = stateOf(page)
-            const name = zoneOf(page, 'edit')
+            // 생산 팝업에서 시트 자리에 띄우는 캐릭터 편집(data-embed)은 캐릭터 화면과 별도 단계·영역(character-sheet)을 쓰고 시험 생성 결과만 공유한다.
+            const slot = embed ? 'character-sheet' : page
+            const view = embed ? { step: steps[0][0], testing: null, owner: '' } : state
+            const name = embed ? 'character-sheet' : zoneOf(page, 'edit')
             const listZone = zoneOf(page, 'list')
             el.classList.add('pg-side')
             el.tabIndex = -1
             let lastField = null
+            const active = () => embed
+                ? store.session.page === 'images' && store.session.sheet.open && store.session.sheet.kind === 'character'
+                : store.session.page === page
+            const item = () => embed ? store.characterOf(store.session.sheet.characterId) : current(page)
             const stepFields = () => form.fields().filter(field => field.closest('[data-body]'))
             const enterStep = () => { const fields = stepFields(); (fields.find(field => field.hasAttribute('data-primary')) ?? fields[0] ?? el).focus() }
-            NB.zone({
+            NB.zone(embed ? {
+                name, title: '캐릭터 편집', page: 'images', el: () => el,
+                focus() { store.flush(); draw(); enterStep() },
+                rest() { if (lastField?.isConnected && lastField.offsetParent !== null) lastField.focus({ preventScroll: true }); else enterStep() },
+            } : {
                 name, title: '편집', letter: 'C', page, el: () => el,
                 focus() { store.flush(); draw(); enterStep() },
                 rest() { if (lastField?.isConnected && lastField.offsetParent !== null) lastField.focus({ preventScroll: true }); else enterStep() },
                 leave: NB.floating(el, listZone),
             })
-            const item = () => current(page)
+            const order = kind === 'character' ? NB.orderList({
+                name: `${slot}-order`, kind: 'character', id: () => item()?.id ?? '', zone: name,
+                onEdit: row => { if (row.kind !== 'self') return false; $('[data-f="prompt"]', el)?.focus(); return true },
+            }) : null
             const form = NB.form(el, {
                 read: key => { const now = item(); return !now ? '' : key === 'precise' ? (now.precise ? 'on' : 'off') : key === 'refType' ? now.refType ?? 'both' : key === 'preciseStrength' || key === 'fidelity' ? now[key] ?? 0.6 : now[key] ?? '' },
                 write(key, value, typing) {
@@ -279,72 +314,106 @@
             })
             const tests = () => state.tests.get(item()?.id) ?? []
             const summary = (key, now) => ({
-                prompt: () => cut(now.prompt, 60) || '프롬프트 없음',
-                uc: () => cut(now.uc, 60) || '없음',
+                prompt: () => {
+                    if (kind !== 'character') return cut(now.prompt, 60) || '프롬프트 없음'
+                    const assembled = store.characterText(now).prompt
+                    return `${now.presetIds.length ? `프리셋 ${now.presetIds.length} · ` : ''}${cut(assembled, 50) || '프롬프트 없음'}`
+                },
+                uc: () => cut(kind === 'character' ? store.characterText(now).uc : now.uc, 60) || '없음',
                 refs: () => now.precise ? `Precise Reference · 이미지 ${(now.refImages ?? []).length} · 강도 ${Number(now.preciseStrength ?? 0.6).toFixed(2)}` : '끔',
                 test: () => tests().length ? `${tests().length}장${now.cover ? ' · 대표 이미지 지정됨' : ''}` : now.cover ? '대표 이미지 지정됨' : '아직 없음',
-                used: () => { const scenes = store.usedBy(kind, now.id); return scenes.length ? `${scenes.slice(0, 2).map(entry => entry.name).join(' · ')}${scenes.length > 2 ? ` 외 ${scenes.length - 2}` : ''}` : '없음' },
+                used: () => {
+                    const { scenes, characters } = store.usedIn(kind, now.id)
+                    if (kind === 'preset') {
+                        const names = [...scenes, ...characters].map(entry => entry.name)
+                        if (!names.length) return '없음'
+                        const counts = [scenes.length ? `씬 ${scenes.length}` : '', characters.length ? `캐릭터 ${characters.length}` : ''].filter(Boolean).join(' · ')
+                        return `${counts} · ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` 외 ${names.length - 2}` : ''}`
+                    }
+                    return scenes.length ? `${scenes.slice(0, 2).map(entry => entry.name).join(' · ')}${scenes.length > 2 ? ` 외 ${scenes.length - 2}` : ''}` : '없음'
+                },
             })[key]()
+            const paintFinal = now => {
+                if (kind !== 'character') return
+                const rows = store.orderRows('character', now.id)
+                const seg = (row, text) => `<span class="seg ${row.kind === 'preset' ? 'preset' : ''}">${row.kind === 'preset' ? `<b>${esc(row.name)}</b>` : ''}${esc(text)}</span>`
+                const promptEl = $('[data-final="prompt"]', el)
+                if (promptEl) promptEl.innerHTML = rows.filter(row => row.prompt.trim()).map(row => seg(row, row.prompt)).join('') || '<span class="none">비어 있음</span>'
+                const ucEl = $('[data-final="uc"]', el)
+                if (ucEl) ucEl.innerHTML = rows.filter(row => row.uc.trim()).map(row => seg(row, row.uc)).join('') || '<span class="none">없음</span>'
+            }
             const bodies = {
                 prompt: now => `${F.text('name', '이름')}
-                    <div class="field"><span>폴더</span><button type="button" tabindex="0" data-tab data-do="lib-move" data-arg="${page}:one">${icon('folder')}${esc(folderOf(now))}</button></div>
-                    ${F.area('prompt', '프롬프트', { primary: true, placeholder: kind === 'preset' ? '씬에 연결하면 글로벌 베이스 뒤, 씬 프롬프트 앞에 붙어요' : '외모와 의상처럼 이 캐릭터를 늘 따라다니는 프롬프트' })}`,
-                uc: () => F.area('uc', 'UC', { primary: true, placeholder: `이 ${word}${kind === 'preset' ? '을' : '를'} 쓸 때만 더할 UC` }),
+                    <div class="field"><span>폴더</span><button type="button" tabindex="0" data-tab data-do="lib-move" data-arg="${slot}:one">${icon('folder')}${esc(folderOf(now))}</button></div>
+                    ${order ? `<div class="order-box">${order.html()}</div>` : ''}
+                    ${F.area('prompt', kind === 'character' ? '캐릭터 프롬프트' : '프롬프트', { primary: true, placeholder: kind === 'preset' ? '씬에 연결하면 글로벌 베이스 뒤, 씬 프롬프트 앞에 붙어요' : '외모와 의상처럼 이 캐릭터를 늘 따라다니는 프롬프트' })}
+                    ${kind === 'character' ? '<div class="field"><span>최종 프롬프트</span><p class="final" data-final="prompt" data-select></p></div>' : ''}`,
+                uc: () => `${F.area('uc', 'UC', { primary: true, placeholder: `이 ${word}${kind === 'preset' ? '을' : '를'} 쓸 때만 더할 UC` })}
+                    ${kind === 'character' ? '<div class="field"><span>최종 UC</span><p class="final" data-final="uc" data-select></p></div>' : ''}`,
                 refs: now => `${F.choice('precise', 'Precise Reference', [['off', '끄기'], ['on', '켜기']])}
                     <div class="field"><span>레퍼런스 이미지<em class="scope">${(now.refImages ?? []).length}/${REF_MAX}</em></span><div class="ref-shots">${(now.refImages ?? []).map(shot =>
-                        `<span class="ref-shot"><img src="${shot.src}" alt="${esc(shot.name)}" title="${esc(shot.name)}"><button type="button" tabindex="-1" class="icon-btn" data-do="lib-ref-drop" data-arg="${page}:${shot.id}" data-keep-focus>${icon('close', '이 이미지 빼기')}</button></span>`).join('')}
-                        <button type="button" tabindex="0" data-tab class="act dashed" data-do="lib-ref-add" data-arg="${page}">${icon('plus')}이미지</button></div></div>
+                        `<span class="ref-shot"><img src="${shot.src}" alt="${esc(shot.name)}" title="${esc(shot.name)}"><button type="button" tabindex="-1" class="icon-btn" data-do="lib-ref-drop" data-arg="${slot}:${shot.id}" data-keep-focus>${icon('close', '이 이미지 빼기')}</button></span>`).join('')}
+                        <button type="button" tabindex="0" data-tab class="act dashed" data-do="lib-ref-add" data-arg="${slot}">${icon('plus')}이미지</button></div></div>
                     ${F.choice('refType', '참조 타입', REF_TYPES)}
                     <div class="pair">${F.number('preciseStrength', '강도', { min: 0, max: 1, inc: 0.05 })}${F.number('fidelity', '충실도', { min: 0, max: 1, inc: 0.05 })}</div>`,
-                test: now => `<p class="note">글로벌 베이스와 이 캐릭터의 프롬프트·레퍼런스만으로 한 장 뽑아 모습을 확인해요. 마음에 드는 장을 누르면 카드에 보이는 대표 이미지가 돼요.</p>
-                    <button type="button" tabindex="0" data-tab data-primary class="primary" data-do="lib-test" data-arg="${page}" ${state.testing ? 'aria-disabled="true"' : ''}>${state.testing ? '뽑는 중…' : '시험 생성'}<kbd>Enter</kbd></button>
-                    ${tests().length ? `<div class="test-shots">${tests().map(result => `<button type="button" tabindex="0" data-tab data-do="lib-cover" data-arg="${page}:${result.id}" ${now.cover === result.image ? 'data-current' : ''} aria-label="대표 이미지로 지정"><img src="${result.image}" alt=""></button>`).join('')}</div>` : ''}`,
+                test: now => `<p class="note">글로벌 베이스와 이 캐릭터의 최종 프롬프트·레퍼런스만으로 한 장 뽑아 모습을 확인해요. 마음에 드는 장을 누르면 카드에 보이는 대표 이미지가 돼요.</p>
+                    <button type="button" tabindex="0" data-tab data-primary class="primary" data-do="lib-test" data-arg="${slot}" ${view.testing ? 'aria-disabled="true"' : ''}>${view.testing ? '뽑는 중…' : '시험 생성'}<kbd>Enter</kbd></button>
+                    ${tests().length ? `<div class="test-shots">${tests().map(result => `<button type="button" tabindex="0" data-tab data-do="lib-cover" data-arg="${slot}:${result.id}" ${now.cover === result.image ? 'data-current' : ''} aria-label="대표 이미지로 지정"><img src="${result.image}" alt=""></button>`).join('')}</div>` : ''}`,
                 used: now => {
-                    const scenes = store.usedBy(kind, now.id)
-                    return scenes.length ? `<p class="note">누르면 이미지 화면에서 그 씬의 편집이 열려요.</p><div>${scenes.map(entry =>
-                        `<button type="button" tabindex="0" data-tab class="pick-row" data-do="scene-open" data-arg="${entry.id}"><b>${esc(entry.name)}</b><small>${esc(entry.folder.split('/').at(-1))}</small></button>`).join('')}</div>`
-                        : `<p class="none">아직 이 ${word}${kind === 'preset' ? '을' : '를'} 쓰는 씬이 없어요. 이미지 화면의 조합에서 씬에 연결해요.</p>`
+                    const { scenes, characters } = store.usedIn(kind, now.id)
+                    if (!scenes.length && !characters.length) return `<p class="none">아직 이 ${word}${kind === 'preset' ? '을 쓰는 씬이나 캐릭터가' : '를 쓰는 씬이'} 없어요.</p>`
+                    const sceneRows = scenes.length ? `${kind === 'preset' ? '<h4 class="used-head">씬</h4>' : ''}<div>${scenes.map(entry =>
+                        `<button type="button" tabindex="0" data-tab class="pick-row" data-do="scene-open" data-arg="${entry.id}"><b>${esc(entry.name)}</b><small>${esc(entry.folder.split('/').at(-1))}</small></button>`).join('')}</div>` : ''
+                    const charRows = characters.length ? `<h4 class="used-head">캐릭터</h4><div>${characters.map(entry =>
+                        `<button type="button" tabindex="0" data-tab class="pick-row" data-do="character-open" data-arg="${entry.id}"><b>${esc(entry.name)}</b><small>${esc(folderOf(entry))}</small></button>`).join('')}</div>` : ''
+                    return `<p class="note">${kind === 'preset' ? '누르면 그 씬이나 캐릭터의 편집이 열려요.' : '누르면 이미지 화면에서 그 씬의 편집이 열려요.'}</p>${sceneRows}${charRows}`
                 },
             }
             let built = ''
             const draw = () => {
-                if (store.session.page !== page) return
+                if (!active()) return
                 const now = item()
+                if (embed && now && view.owner !== now.id) { view.owner = now.id; view.step = steps[0][0] }
                 if (!now) {
                     built = ''
-                    el.innerHTML = `<div class="zone-head"><b>편집</b>${NB.zoneKey(name)}${NB.floatClose(listZone)}</div><p class="side-none">${word}${kind === 'preset' ? '을' : '를'} 고르면<br>여기에서 고쳐요</p>`
+                    el.innerHTML = embed ? `<p class="side-none">캐릭터를 찾을 수 없어요</p>`
+                        : `<div class="zone-head"><b>편집</b>${NB.zoneKey(name)}${NB.floatClose(listZone)}</div><p class="side-none">${word}${kind === 'preset' ? '을' : '를'} 고르면<br>여기에서 고쳐요</p>`
                     return
                 }
                 // 칸을 새로 만들어야 하는 것은 지금 펼친 단계의 구성이 바뀔 때뿐이다(다른 단계의 변화로 적던 글이 지워지지 않게).
                 const shape = {
                     prompt: () => folderOf(now), uc: () => '', refs: () => (now.refImages ?? []).map(shot => shot.id).join(),
-                    test: () => [tests().length, tests().findIndex(result => result.image === now.cover), Boolean(state.testing)].join(),
-                    used: () => store.usedBy(kind, now.id).map(entry => entry.id + entry.name).join(),
+                    test: () => [tests().length, tests().findIndex(result => result.image === now.cover), Boolean(view.testing)].join(),
+                    used: () => { const { scenes, characters } = store.usedIn(kind, now.id); return [...scenes, ...characters].map(entry => entry.id + entry.name).join() },
                 }
-                const signature = [now.id, state.step, shape[state.step]()].join('|')
+                const signature = [now.id, view.step, shape[view.step]()].join('|')
                 if (signature !== built) {
                     const inside = el.contains(document.activeElement) && document.activeElement !== el
-                    const held = document.activeElement?.dataset?.f ?? document.activeElement?.dataset?.do
+                    const held = document.activeElement?.dataset?.f ?? document.activeElement?.dataset?.do ?? document.activeElement?.dataset?.order
                     built = signature
-                    el.innerHTML = `<div class="zone-head"><b>편집</b>${NB.zoneKey(name)}${NB.floatClose(listZone)}</div>
-                        <div class="side-name"><b data-title></b><small>${word}</small></div>
-                        <div class="lib-steps">${steps.map(([key, title], index) => `<section data-step="${key}" ${key === state.step ? 'data-current' : ''}>
-                            <button type="button" class="line" tabindex="-1" data-do="lib-step" data-arg="${page}:${key}"><i>${index + 1}</i><b>${title}</b><span data-summary="${key}"></span></button>
-                            ${key === state.step ? `<div data-body>${bodies[key](now)}</div>` : ''}</section>`).join('')}</div>
-                        <div class="side-foot"><div class="acts"><button type="button" tabindex="-1" class="act" data-do="lib-copy" data-arg="${page}:one" data-keep-focus>복제<kbd data-zone-only="${listZone}">Ctrl+D</kbd></button>
-                            <button type="button" tabindex="-1" class="act danger" data-do="lib-remove" data-arg="${page}:one" data-keep-focus>삭제<kbd data-zone-only="${listZone}">Delete</kbd></button></div></div>`
+                    el.innerHTML = `${embed ? '' : `<div class="zone-head"><b>편집</b>${NB.zoneKey(name)}${NB.floatClose(listZone)}</div>
+                        <div class="side-name"><b data-title></b><small>${word}</small></div>`}
+                        <div class="lib-steps">${steps.map(([key, title], index) => `<section data-step="${key}" ${key === view.step ? 'data-current' : ''}>
+                            <button type="button" class="line" tabindex="-1" data-do="lib-step" data-arg="${slot}:${key}"><i>${index + 1}</i><b>${title}</b><span data-summary="${key}"></span></button>
+                            ${key === view.step ? `<div data-body>${bodies[key](now)}</div>` : ''}</section>`).join('')}</div>
+                        ${embed ? '' : `<div class="side-foot"><div class="acts"><button type="button" tabindex="-1" class="act" data-do="lib-copy" data-arg="${page}:one" data-keep-focus>복제<kbd data-zone-only="${listZone}">Ctrl+D</kbd></button>
+                            <button type="button" tabindex="-1" class="act danger" data-do="lib-remove" data-arg="${page}:one" data-keep-focus>삭제<kbd data-zone-only="${listZone}">Delete</kbd></button></div></div>`}`
                     // 새로 만든 칸에 값을 먼저 적은 뒤(포커스가 있는 칸은 다시 적지 않으므로), 잃은 포커스를 같은 칸(없으면 단계의 첫 칸)으로 돌려놓는다.
                     form.paint()
-                    if (inside) ($(`[data-f="${held}"], [data-do="${held}"][data-tab]`, el) ?? stepFields()[0] ?? el).focus()
+                    if (inside) ($(`[data-f="${held}"], [data-do="${held}"][data-tab], [data-order="${held}"]`, el) ?? stepFields()[0] ?? el).focus()
                 }
-                $('[data-title]', el).textContent = now.name
+                const title = $('[data-title]', el)
+                if (title) title.textContent = now.name
                 for (const span of $$('[data-summary]', el)) span.textContent = summary(span.dataset.summary, now)
                 form.paint()
+                order?.paint(el)
+                paintFinal(now)
             }
-            const setStep = key => { state.step = key; store.touch('lib'); store.flush(); enterStep() }
-            const nextStep = () => { const index = steps.findIndex(([key]) => key === state.step); if (index < steps.length - 1) setStep(steps[index + 1][0]) }
-            Object.assign(acts[page] ??= {}, {
+            const setStep = key => { view.step = key; store.touch('lib'); store.flush(); enterStep() }
+            const nextStep = () => { const index = steps.findIndex(([key]) => key === view.step); if (index < steps.length - 1) setStep(steps[index + 1][0]) }
+            Object.assign(acts[slot] ??= {}, {
                 step: key => { NB.go(name); setStep(key) },
+                ...(embed ? { move() { const now = item(); if (now) askMove(kind, word, unit, [now.id], () => store.touch('lib')) } } : {}),
                 async refAdd() {
                     const now = item()
                     if (!now || (now.refImages ?? []).length >= REF_MAX) { NB.toast(`레퍼런스 이미지는 ${REF_MAX}장까지예요`); return }
@@ -356,13 +425,14 @@
                 refDrop(id) { const now = item(); if (now) store.patchItem(kind, now.id, { refImages: (now.refImages ?? []).filter(shot => shot.id !== id) }) },
                 test() {
                     const now = item()
-                    if (!now || state.testing) return
-                    if (!now.prompt.trim()) { NB.toast('프롬프트를 먼저 적어 주세요'); return }
-                    const snapshot = { ...store.params(store.db.shared), folder: '', prompt: [store.db.base, now.prompt].filter(Boolean).join(', '), uc: store.db.uc, characters: [NB.clone(now)] }
-                    const request = state.testing = NB.backend.generate(snapshot, null)
+                    if (!now || view.testing) return
+                    const text = store.characterText(now)
+                    if (!text.prompt.trim()) { NB.toast('프롬프트를 먼저 적어 주세요'); return }
+                    const snapshot = { ...store.params(store.db.shared), folder: '', prompt: [store.db.base, text.prompt].filter(Boolean).join(', '), uc: [store.db.uc, text.uc].filter(Boolean).join(', '), characters: [{ ...NB.clone(now), ...text }] }
+                    const request = view.testing = NB.backend.generate(snapshot, null)
                     store.touch('lib')
                     request.done.then(result => { state.tests.set(now.id, [result, ...(state.tests.get(now.id) ?? [])].slice(0, 8)) }, error => { if (error.message !== 'cancelled') NB.toast(`시험 생성 실패 · ${error.message}`) })
-                        .finally(() => { if (state.testing === request) state.testing = null; store.touch('lib') })
+                        .finally(() => { if (view.testing === request) view.testing = null; store.touch('lib') })
                 },
                 cover(id) {
                     const now = item()
@@ -372,15 +442,19 @@
                     NB.toast(now.cover ? `${now.name}의 대표 이미지로 지정했어요` : '대표 이미지를 뺐어요')
                 },
             })
-            el.addEventListener('focusin', event => { if (event.target.matches('[data-f], [data-tab]')) lastField = event.target })
-            el.addEventListener('focusout', () => queueMicrotask(() => { if (store.session.page === page && item()) form.paint() }))
+            el.addEventListener('focusin', event => { if (event.target.matches('[data-f], [data-tab], [data-tabstop]')) lastField = event.target })
+            el.addEventListener('focusout', () => queueMicrotask(() => { if (active() && item()) form.paint() }))
             NB.formKeys(name, form, {
-                back: listZone, backLabel: '목록으로', enterLabel: '다음 단계',
-                // 이름 칸의 Enter는 다음 칸으로, 그 밖의 글 칸에서는 다음 단계로 넘어간다(줄바꿈은 Shift+Enter).
+                back: embed ? () => NB.closeSheet() : listZone, backLabel: embed ? '생산으로 돌아가기' : '목록으로', enterLabel: '다음 단계',
+                // 이름 칸의 Enter는 다음 칸으로, 그 밖의 글 칸과 조립 순서에서는 다음 단계로 넘어간다(줄바꿈은 Shift+Enter).
                 enter: (field, move) => { if (field.dataset.f === 'name') move(1); else nextStep() },
             })
-            NB.bind(name, [{ on: /^Alt\+[1-5]$/, caps: ['Alt+숫자'], label: '단계 바로 이동', run: (event, key) => { const step = steps[+key.slice(-1) - 1]; if (!step) return false; setStep(step[0]) } }])
-            store.watch(['data', 'typing', 'lib', 'page', 'select', 'trash'], draw)
+            NB.bind(name, [
+                // 조립 순서 목록에 있는 동안은 목록 키가 안내 줄에 더해지므로 안내 항목만 뺀다(키는 그대로 통한다).
+                { on: /^Alt\+[1-5]$/, caps: ['Alt+숫자'], label: '단계 바로 이동', when: () => !document.activeElement?.closest('[data-order]'), run: (event, key) => { const step = steps[+key.slice(-1) - 1]; if (!step) return false; setStep(step[0]) } },
+                { on: /^Alt\+[1-5]$/, run: (event, key) => { const step = steps[+key.slice(-1) - 1]; if (!step) return false; setStep(step[0]) } },
+            ])
+            store.watch(embed ? ['data', 'typing', 'lib', 'page', 'sheet', 'select', 'trash'] : ['data', 'typing', 'lib', 'page', 'select', 'trash'], draw)
         },
     }
 })(window.NB)
