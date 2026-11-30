@@ -1,1 +1,20 @@
-/* 조립 순서 목록(바탕/조립 순서.js)의 스타일. */
+/* 조립 순서 목록(바탕/조립 순서.js)의 스타일. 씬 편집과 캐릭터 편집의 1단계에 같은 모양으로 놓인다. */
+.order-head { display: flex; gap: var(--gap-inline); align-items: center; justify-content: space-between; min-height: 30px; }
+.order-head > span { font-size: var(--text-label); font-weight: 550; line-height: 1.35; color: oklch(var(--muted-foreground)); }
+.order-head .act { min-height: 28px; }
+.order-head .act .icon { font-size: 13px; }
+/* `/`는 목록에 포커스가 있을 때만 통하므로 그 밖에서는 칩 바탕 없이 흐리게 둔다(자리는 그대로). */
+.order-head:has(+ .order:not(:focus-within)) kbd { opacity: var(--key-idle); background-color: transparent; }
+.order { display: flex; flex-direction: column; gap: 2px; margin-top: var(--gap-pair); padding: 3px; border: 1px solid oklch(var(--input) / .6); border-radius: var(--radius-control); background: oklch(var(--canvas)); outline: none; }
+.order:focus-visible, .order:focus { border-color: oklch(var(--primary)); box-shadow: 0 0 0 1px oklch(var(--primary)); }
+/* 한 줄: 순번 · 이름(폴더/이름) · 프롬프트 앞부분. 고른 줄의 오른쪽 끝에 위·아래·끊기·고치기 버튼이 뜬다(줄 높이는 그대로). */
+.order-row { position: relative; display: grid; grid-template-columns: 20px minmax(0, max-content) minmax(0, 1fr) auto; gap: var(--gap-pair); align-items: center; min-height: 34px; padding: 0 4px 0 10px; border-radius: 3px; font-size: var(--text-label); white-space: nowrap; }
+.order-row > i { font: 500 var(--text-meta)/1 var(--font-mono); font-style: normal; text-align: center; color: oklch(var(--muted-foreground)); }
+.order-row > b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; max-width: 22ch; }
+.order-row > small { overflow: hidden; text-overflow: ellipsis; font-size: var(--text-meta); color: oklch(var(--muted-foreground)); }
+.order-row[data-kind="base"] > b { font-weight: 500; color: oklch(var(--muted-foreground)); }
+.order-row[data-current] { background: oklch(var(--accent)); }
+.order:not(:focus-within) .order-row[data-current] { background: oklch(var(--foreground) / .07); }
+.order-tools { display: flex; gap: 2px; }
+.order-tools .icon-btn { width: 26px; height: 26px; font-size: 14px; }
+.order-tools .icon-btn:hover { background-color: oklch(var(--card)); }

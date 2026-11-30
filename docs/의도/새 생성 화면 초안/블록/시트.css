@@ -2,9 +2,11 @@
 [data-block="sheet"] { --surface: var(--surface-edit); background: oklch(var(--surface)); border-left: 1px solid oklch(var(--input)); }
 /* 세로 분할 영역이 접혀도 남는 높이는 편집 블록만 차지하도록 설정한다. */
 [data-block="sheet"] > * { flex: none; }
-/* 조합 블록 높이는 드래그 리사이즈 값(--board-set, 경계선.js)을 우선 적용한다. */
-[data-block="sheet"] > [data-block="board"] { height: clamp(140px, var(--board-set, clamp(224px, 32%, 360px)), 70%); }
-[data-block="sheet"] > [data-block="editor"] { flex: 1 1 0; min-height: 0; }
+/* 조합 블록은 평소 한 줄이고 펼칠 때는 편집 위에 겹쳐 뜨므로(조합.css) 높이를 끄는 경계선을 쓰지 않는다. */
+[data-block="sheet"] > [data-split="board"] { display: none; }
+[data-block="sheet"] > [data-block="editor"] { flex: 1 1 0; min-height: 0; transition: opacity 120ms; }
+/* 펼친 조합 아래에 깔린 편집은 흐리게 두어 지금 보는 것이 조합임을 알린다. */
+[data-block="sheet"]:has(> [data-block="board"][data-open]) > [data-block="editor"] { opacity: .45; }
 
 /* 씬 이름(24px)의 글자 윗선이 옆 블록 제목(20px)과 맞도록 위 여백을 4px 줄여 아래로 넘긴다. */
 .sheet-head { display: flex; gap: 10px; align-items: center; padding: 10px 12px 18px 20px; min-width: 0; }
@@ -23,6 +25,9 @@
 body:not([data-zone="board"], [data-zone="editor"]) .history-keys { opacity: var(--key-idle); }
 body:not([data-zone="board"], [data-zone="editor"]) .history-keys kbd { background-color: transparent; }
 .history-open { flex: none; }
+/* 생산 팝업에서 연 시트: 돌아갈 길을 이름 옆에 적는다. 캐릭터 편집일 때는 썸네일 줄이 없으므로 닫기 버튼을 오른쪽 끝으로 민다. */
+.sheet-from { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 10px; border-radius: 12px; background: oklch(var(--accent)); font-size: var(--text-meta); font-weight: 600; color: oklch(var(--foreground)); }
+[data-block="sheet"][data-kind="character"] .sheet-head > [data-do="sheet-close"] { margin-left: auto; }
 /* 생산 화면에는 기록 블록이 없으므로, 생산 화면에서 연 시트 헤더에는 씬 이름과 닫기 버튼만 남긴다. */
 .app[data-page="production"] .sheet-head :is(.history, .history-keys, .history-open) { display: none; }
 .app[data-page="production"] .sheet-head > small { margin-right: auto; }

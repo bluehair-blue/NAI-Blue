@@ -1,7 +1,13 @@
-/* 조합 블록: 프리셋 | 씬 | 캐릭터 3열과 연결선 SVG */
-[data-block="board"] { container-type: inline-size; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 14px 16px 12px; --surface: var(--surface-view); background: oklch(var(--surface)); outline: none; min-height: 0; }
-[data-block="board"]:focus { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
-[data-block="board"]:focus-visible { outline: none; }
+/* 조합 블록: 평소에는 한 줄 요약, 포커스를 받으면 편집 위에 겹쳐 펼친 프리셋 | 씬 | 캐릭터 3열과 연결선 SVG */
+/* 블록 자체는 한 줄 높이만 차지한다. 펼친 보드(.board-full)는 시트를 기준으로 겹쳐 뜨므로(높이 %도 시트 기준) 블록에는 position을 주지 않는다. */
+[data-block="board"] { padding: 0 20px 10px; outline: none; min-height: 0; }
+.board-line { display: flex; gap: var(--gap-inline); align-items: center; min-height: 40px; padding: 0 8px 0 14px; border-radius: var(--radius-control); background: oklch(var(--surface-view)); font-size: var(--text-label); color: oklch(var(--muted-foreground)); white-space: nowrap; cursor: pointer; }
+.board-line > b { font-size: var(--text-body); font-weight: 650; color: oklch(var(--foreground)); }
+.board-line > .zone-key { margin-left: auto; }
+[data-block="board"]:not([data-open]):focus-visible .board-line { box-shadow: inset 0 0 0 2px oklch(var(--primary)); }
+.board-full { container-type: inline-size; position: absolute; left: 0; right: 0; z-index: 5; height: clamp(260px, 56%, 560px); display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 12px 16px 12px; --surface: var(--surface-view); background: oklch(var(--surface)); box-shadow: inset 0 0 0 2px oklch(var(--primary)), 0 18px 28px oklch(var(--scrim) / .45); }
+.board-full > .zone-head { gap: var(--gap-inline); }
+.board-note { margin-left: auto; font-size: var(--text-meta); color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .board-cols { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; min-height: 0; }
 .board-col { display: flex; flex-direction: column; gap: 6px; --hint-gap: 6px; --hint-pad: 8px; overflow-y: auto; min-height: 0; padding: 2px; }
 /* 열 헤더(프리셋·씬·캐릭터)는 항목명보다 작지 않게 대비 높고 굵게 두고, 프리셋 폴더명은 작고 흐리게 두어 위계를 구분한다. */
@@ -9,13 +15,15 @@
 .board-col h3 em { font-style: normal; font-size: var(--text-meta); font-weight: 550; color: oklch(var(--primary)); }
 .board-folder { display: flex; gap: 6px; align-items: center; padding: 12px 8px 2px; font-size: var(--text-meta); font-weight: 450; color: oklch(var(--muted-foreground)); opacity: .75; }
 .board-folder .icon { font-size: 13px; }
-.board-item { position: relative; display: grid; grid-template-columns: 24px minmax(0, auto) minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: var(--radius-control); background-color: oklch(var(--card)); cursor: pointer; }
+.board-item { position: relative; display: grid; grid-template-columns: 24px minmax(0, auto) minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: var(--radius-control); background-color: oklch(var(--card)); cursor: pointer; }
 /* 편집 연필 버튼: 호버한 행 우측 끝에만 표시한다. */
 .item-edit { position: absolute; right: 4px; top: 50%; translate: 0 -50%; display: none; background-color: oklch(var(--canvas)); color: oklch(var(--foreground)); }
 .board-item:hover .item-edit { display: grid; }
 .board-item kbd { text-align: center; }
 .board-item b { font-size: var(--text-body); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .board-item span { font-size: var(--text-label); color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 조립 순서의 순번: 연결된 프리셋 행의 오른쪽 끝 */
+.board-order { align-self: center; min-width: 22px; padding: 2px 6px; border-radius: 10px; font: 600 var(--text-meta)/1.2 var(--font-mono); font-style: normal; text-align: center; background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .board-item[data-linked] { background-color: oklch(var(--accent)); }
 .board-item[data-linked] kbd { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .board-item[data-current] { background-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
@@ -29,6 +37,7 @@
 .board-lines path[data-on] { stroke: oklch(var(--primary)); stroke-width: 2.5; opacity: 1; }
 @container (max-width: 640px) {
   .board-cols { column-gap: 36px; }
-  .board-item { grid-template-columns: 24px minmax(0, 1fr); }
+  .board-item { grid-template-columns: 24px minmax(0, 1fr) auto; }
   .board-item span { display: none; }
+  .board-note { display: none; }
 }
