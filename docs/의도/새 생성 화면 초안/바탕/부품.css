@@ -113,3 +113,29 @@ textarea::placeholder, input::placeholder { color: oklch(var(--muted-foreground)
 .panel-foot .act:hover { background-image: linear-gradient(oklch(var(--foreground) / .07), oklch(var(--foreground) / .07)); }
 .panel-foot .act[data-edit-save] { background-color: oklch(var(--primary)); border-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .panel-foot .act[data-edit-save] kbd { background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }
+
+/* 메뉴(NB.menu): 우클릭 메뉴와 프리셋 찾기 목록. 모달로 열 때 바탕은 어둡게 하지 않고 바깥 누름만 받는다. */
+.overlay.clear { background: none; padding: 0; display: block; }
+.pop { position: fixed; z-index: 35; display: flex; flex-direction: column; gap: 4px; min-width: 200px; max-width: min(360px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); padding: 4px; border: 1px solid oklch(var(--input)); border-radius: 6px; background: oklch(var(--card)); box-shadow: 0 8px 24px oklch(var(--scrim) / .35); }
+.pop-find { height: var(--touch-target); font-size: var(--text-body); }
+.pop-list { display: flex; flex-direction: column; overflow-y: auto; min-height: 0; }
+.pop-list hr { margin: 4px 6px; border: 0; border-top: 1px solid oklch(var(--input)); }
+.pop-item { display: flex; gap: var(--gap-inline); align-items: center; min-height: 32px; padding: 0 10px; border-radius: var(--radius-control); font-size: var(--text-label); text-align: left; color: oklch(var(--foreground)); }
+.pop-item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop-item > small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-meta); color: oklch(var(--muted-foreground)); }
+.pop-item > kbd { padding: 2px 4px; font-size: var(--text-meta); }
+.pop-item[data-current] { background: oklch(var(--accent)); }
+.pop-item[aria-disabled] { color: oklch(var(--muted-foreground)); opacity: .6; cursor: default; }
+.pop-none { padding: 8px 10px; font-size: var(--text-label); color: oklch(var(--muted-foreground)); }
+
+/* 떠 있는 카드(NB.floatCard): 대표 이미지 썸네일, 캐릭터 위치 격자. 붙은 요소의 왼쪽(자리가 없으면 오른쪽)에 뜬다. */
+.float-card { position: fixed; z-index: 34; padding: 6px; border: 1px solid oklch(var(--input)); border-radius: 6px; background: oklch(var(--card)); box-shadow: 0 8px 24px oklch(var(--scrim) / .35); }
+.float-card img { display: block; max-width: 240px; max-height: 320px; border-radius: var(--radius-control); }
+
+/* 페이지 넘김(NB.pager): 이전 · 지금/전체 · 다음 */
+.pager { display: inline-flex; gap: var(--gap-inline); align-items: center; font-size: var(--text-label); }
+.pager-btn { display: inline-flex; gap: 6px; align-items: center; min-height: 28px; padding: 0 8px; border: 1px solid oklch(var(--input)); border-radius: var(--radius-control); color: oklch(var(--foreground)); }
+.pager-btn kbd { padding: 2px 4px; font-size: var(--text-meta); }
+.pager-btn[aria-disabled] { color: oklch(var(--muted-foreground)); opacity: .5; cursor: default; }
+.pager-at { font: 500 var(--text-label)/1 var(--font-mono); color: oklch(var(--muted-foreground)); white-space: nowrap; }
+.pager-at b { color: oklch(var(--foreground)); font-weight: 600; }

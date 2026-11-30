@@ -1,4 +1,4 @@
-// 외부 백엔드 연동(불러오기·저장, 기존 결과 조회, 이미지 생성, 폴더 선택)을 흉내 내는 어댑터. 실제 앱 연결 시 교체한다.
+// 외부 백엔드 연동(불러오기·저장, 기존 결과 조회, 이미지 생성, 폴더 선택, 폴더의 그림 파일, 태그 자동완성, 토큰 수)을 흉내 내는 어댑터. 실제 앱 연결 시 교체한다.
 // 저장은 localStorage로, 생성은 0.9초 뒤 더미 SVG를 반환하는 방식으로 대체하며 NovelAI API를 호출하지 않는다.
 // 실제 구현은 비동기(Tauri 호출, 파일 I/O, 네트워크)이므로 load·results·pickFolder는 Promise를 반환한다.
 ;(NB => {
@@ -24,8 +24,49 @@
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="100%" height="100%" fill="hsl(${hue} 32% 16%)"/>${blobs}${people}<text x="24" y="${height - 28}" font-family="monospace" font-size="30" fill="#fff" opacity=".6">seed ${seed}</text></svg>`
         return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
     }
-    /** A result is the snapshot it was made from plus its seed; the picture is drawn only when something shows it. */
-    const sample = (snapshot, seed, label = '') => ({ id: NB.uid('run'), seed, state: snapshot, label, get image() { return (this.cached ??= fakeImage(seed, snapshot)) } })
+    /** A result is the snapshot it was made from plus its seed and the time it was made; the picture is drawn only when something shows it. */
+    const sample = (snapshot, seed, label = '', at = Date.now()) => ({ id: NB.uid('run'), seed, at, state: snapshot, label, get image() { return (this.cached ??= fakeImage(seed, snapshot)) } })
+
+    // ---- 폴더의 그림 파일 흉내: 씬에 속하지 않은 파일(NAIS_000123.png)을 폴더마다 수십 장 지어낸다 ----
+    // 같은 경로는 늘 같은 파일 목록이 되도록 경로의 해시로 장수·번호·시각을 정한다. 장수를 정해 둔 폴더는 예시 데이터(NB.seedFiles)가 알린다.
+    const fileLists = new Map()
+    const files = path => {
+        if (fileLists.has(path)) return fileLists.get(path)
+        const next = random(hash(path))
+        const count = NB.seedFiles[path] ?? 20 + Math.floor(next() * 60)
+        const first = 100 + Math.floor(next() * 4000)
+        const newest = Date.now() - Math.floor(next() * 3) * 86400000
+        const list = Array.from({ length: count }, (_, index) => {
+            const name = `NAIS_${String(first + index).padStart(6, '0')}.png`
+            let cached = null
+            return { id: `file-${hash(path + name) >>> 0}`, name, folder: path, at: newest - (count - index) * 37 * 60000, sceneId: null, result: null,
+                get image() { return (cached ??= fakeImage(hash(name), { size: '832×1216', prompt: path + name, characters: [0] })) } }
+        })
+        fileLists.set(path, list)
+        return list
+    }
+
+    // ---- 입력 보조 흉내: 토큰 수와 태그 자동완성 ----
+    // [태그, 게시물 수]. 내장 목록은 바로 찾고, Danbooru 후보는 늦게 붙는다는 것만 보이면 되는 더미다.
+    const LOCAL_TAGS = [
+        ['1girl', 6200000], ['1boy', 1900000], ['2girls', 900000], ['solo', 5400000], ['long hair', 4100000], ['short hair', 2300000], ['twintails', 680000], ['ponytail', 790000],
+        ['silver hair', 310000], ['black hair', 1500000], ['blonde hair', 1300000], ['white hair', 720000], ['blue eyes', 1700000], ['red eyes', 1100000], ['green eyes', 560000],
+        ['smile', 3300000], ['open mouth', 2400000], ['blush', 2900000], ['looking at viewer', 3700000], ['closed eyes', 690000], ['wink', 120000],
+        ['school uniform', 760000], ['serafuku', 300000], ['white dress', 260000], ['apron', 230000], ['armor', 280000], ['maid', 210000], ['hat', 1100000], ['scarf', 260000],
+        ['upper body', 1000000], ['full body', 760000], ['cowboy shot', 640000], ['portrait', 230000], ['from above', 190000], ['from below', 170000], ['dynamic angle', 40000],
+        ['sitting', 1100000], ['standing', 1000000], ['holding sword', 150000], ['reading', 60000], ['peace sign', 160000], ['leaning forward', 140000],
+        ['outdoors', 1300000], ['indoors', 760000], ['window', 350000], ['cafe', 30000], ['rooftop', 40000], ['beach', 200000], ['night', 450000], ['rain', 120000], ['sunset', 110000],
+        ['cloudy sky', 180000], ['morning', 30000], ['no humans', 360000], ['simple background', 1800000], ['white background', 1500000],
+        ['masterpiece', 0], ['very aesthetic', 0], ['absurdres', 1400000], ['watercolor (medium)', 40000], ['cel shading', 20000], ['oil painting (medium)', 15000],
+    ]
+    const REMOTE_TAGS = [
+        ['long hair between eyes', 210000], ['hair between eyes', 1400000], ['hair ornament', 1200000], ['hair ribbon', 560000], ['hairclip', 390000], ['hair flower', 300000],
+        ['school bag', 60000], ['school desk', 40000], ['smile (expression)', 12000], ['smiling at viewer', 8000], ['sitting on floor', 70000], ['sitting on chair', 90000],
+        ['window shade', 9000], ['window frame', 4000], ['night sky', 210000], ['rain drop', 6000], ['blue sky', 700000], ['cafe interior', 3000], ['beach umbrella', 20000],
+        ['armored dress', 30000], ['armor removed', 2000], ['twin drills', 50000], ['twintails ribbon', 1000], ['looking back', 450000], ['looking up', 160000], ['looking away', 380000],
+    ]
+    const candidate = (source, [tag, count]) => ({ tag, count, source })
+    const findTags = (list, needle) => list.filter(([tag]) => tag.includes(needle)).sort((a, b) => Number(!a[0].startsWith(needle)) - Number(!b[0].startsWith(needle)) || b[1] - a[1])
 
     // ---- 스마트 툴 흉내: 실제 도구 대신 캔버스로 색·흐림·모자이크만 입혀 결과가 달라 보이게 한다 ----
     const FILTERS = {
@@ -89,7 +130,26 @@
         async load() { try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') } catch { return null } },
         save(db) { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)) } catch { /* localStorage를 쓸 수 없으면 현재 세션에서만 유지 */ } },
         /** Results that already exist for the given scenes. The draft invents one per scene so the gallery is not empty. */
-        async results(scenes) { return scenes.map((entry, index) => sample(entry.snapshot, 418203377 + index * 7919, entry.label)) },
+        async results(scenes) { return scenes.map((entry, index) => sample(entry.snapshot, 418203377 + index * 7919, entry.label, Date.now() - (index + 1) * 3600000)) },
+        /** The picture files of a folder that belong to no scene: { id, name, folder, at, sceneId: null, result: null, image }. The app reads the disk here (asynchronously). */
+        files,
+        /**
+         * Tag candidates for what is being typed: `local` from the built-in list at once, `remote` (Danbooru in the app) a little later.
+         * Each candidate is { tag, count (posts), source: 'local' | 'danbooru' }.
+         */
+        suggest(word) {
+            const needle = String(word).trim().toLowerCase().replaceAll('_', ' ')
+            if (!needle) return { local: [], remote: Promise.resolve([]) }
+            const local = findTags(LOCAL_TAGS, needle).slice(0, 8).map(entry => candidate('local', entry))
+            const taken = new Set(local.map(entry => entry.tag))
+            const remote = new Promise(resolve => setTimeout(() => {
+                const found = findTags(REMOTE_TAGS, needle).filter(([tag]) => !taken.has(tag))
+                // 목록에 없는 말에도 늦게 붙는 후보가 보이도록 그 말로 지은 태그를 채운다.
+                const made = [`${needle} (cosplay)`, `${needle} focus`, `holding ${needle}`].filter(tag => !taken.has(tag)).map(tag => [tag, 1000 + (Math.abs(hash(tag)) % 90000)])
+                resolve([...found, ...made].slice(0, 5).map(entry => candidate('danbooru', entry)))
+            }, 400))
+            return { local, remote }
+        },
         /** Asks for a folder; resolves with its path, or null when cancelled. The app opens the system folder dialog here. */
         pickFolder(start, title = '폴더 추가') {
             return new Promise(resolve => NB.editWindow({
@@ -174,5 +234,14 @@
             })
             return { done, cancel() { clearTimeout(timer); reject(new Error('cancelled')) } }
         },
+    }
+
+    /**
+     * Counts the tokens of a prompt against the model's limit: { count, limit, pieces: [{ text, tokens }] }.
+     * Not a real tokenizer: pieces are split at commas and spaces and weigh one token per four letters, which is enough to place the display.
+     */
+    NB.tokenize = (text, modelId) => {
+        const pieces = String(text).split(/[,\s]+/).filter(Boolean).map(piece => ({ text: piece, tokens: Math.max(1, Math.ceil(piece.length / 4)) }))
+        return { count: pieces.reduce((sum, piece) => sum + piece.tokens, 0), limit: NB.store.model(modelId).tokens, pieces }
     }
 })(window.NB)
