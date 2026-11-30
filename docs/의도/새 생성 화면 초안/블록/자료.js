@@ -7,7 +7,7 @@
     const F = NB.fields
     const ALL = '*'
     const KINDS = {
-        presets: { kind: 'preset', word: '프리셋', unit: '개', view: 'list', steps: [['prompt', '프롬프트'], ['uc', 'UC'], ['used', '쓰는 씬']] },
+        presets: { kind: 'preset', word: '프리셋', unit: '개', view: 'list', steps: [['prompt', '프롬프트'], ['uc', 'UC'], ['used', '쓰는 곳']] },
         characters: { kind: 'character', word: '캐릭터', unit: '명', view: 'card', steps: [['prompt', '프롬프트'], ['uc', 'UC'], ['refs', '레퍼런스'], ['test', '시험 생성'], ['used', '쓰는 씬']] },
     }
     const REF_TYPES = [['character', '캐릭터'], ['style', '스타일'], ['both', '캐릭터 & 스타일']]
@@ -113,7 +113,7 @@
                 [`${word} 만들기`, `<em>새 ${word}</em>${NB.kbd('Alt+N')}를 누르면 지금 폴더에 하나가 생기고 오른쪽 <em>편집</em>으로 넘어가요. 이미지 화면에서 씬 프롬프트를 <em>프리셋으로 저장</em>하거나 캐릭터를 적어도 여기에 모여요.`],
                 ['분류하고 찾기', `왼쪽 <em>폴더</em>${NB.kbd('Alt+A')}에서 폴더를 고르거나 ${NB.kbd('/')}로 이름·프롬프트를 찾아요. ${NB.kbd('Space')}로 여러 개를 고른 뒤 <em>폴더 옮기기</em>${NB.kbd('M')}, <em>복제</em>${NB.kbd('Ctrl+D')}, <em>삭제</em>${NB.kbd('Delete')}를 한꺼번에 해요.`],
                 ['고치기', `${NB.kbd('Enter')}로 오른쪽 <em>편집</em>${NB.kbd('Alt+C')}에 들어가 ${steps.map(([, title], index) => `${index + 1} ${title}`).join(' → ')} 순서로 고쳐요. ${NB.kbd('Tab')}은 다음 칸, ${NB.kbd('Enter')}는 다음 단계예요.`],
-                ['쓰는 씬 확인', `마지막 단계 <em>쓰는 씬</em>에서 이 ${word}${kind === 'preset' ? '을 연결한 씬과 캐릭터를 보고, 누르면 그 편집이 열려요' : '를 연결한 씬을 보고, 누르면 이미지 화면에서 그 씬이 열려요'}. 고친 내용은 다음 생성부터 반영돼요.`],
+                [kind === 'preset' ? '쓰는 곳 확인' : '쓰는 씬 확인', `마지막 단계 <em>${kind === 'preset' ? '쓰는 곳' : '쓰는 씬'}</em>에서 이 ${word}${kind === 'preset' ? '을 연결한 씬과 캐릭터를 보고, 누르면 그 편집이 열려요' : '를 연결한 씬을 보고, 누르면 이미지 화면에서 그 씬이 열려요'}. 고친 내용은 다음 생성부터 반영돼요.`],
             ]
             el.innerHTML = `<div class="pg-head"><div class="zone-head"><b>${word}</b>${NB.zoneKey(name)}<span data-help></span></div><b data-sel></b><span class="meta" data-count></span>
                     <label class="pg-find">${icon('search')}<input data-find placeholder="이름·프롬프트 찾기" spellcheck="false" aria-label="${word} 찾기"><button type="button" tabindex="-1" class="icon-btn" data-do="lib-find-clear" data-arg="${page}" data-keep-focus hidden>${icon('close', '검색어 지우기')}</button><kbd data-zone-only="${name}">/</kbd></label>

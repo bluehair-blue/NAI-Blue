@@ -6,7 +6,7 @@
     const F = NB.fields
     const PAGE = 'settings'
     const SECTIONS = [['general', '일반'], ['look', '화면'], ['account', 'NovelAI 계정'], ['paths', '저장 위치'], ['keys', '단축키']]
-    const PAGE_NAMES = { images: '이미지', production: '생산', presets: '프리셋', characters: '캐릭터', tools: '스마트 툴', stylelab: '그림체 연구소', data: '데이터', settings: '설정', '*': '편집 시트', any: '떠 있는 패널' }
+    const PAGE_NAMES = { images: '이미지', presets: '프리셋', characters: '캐릭터', tools: '스마트 툴', stylelab: '그림체 연구소', data: '데이터', settings: '설정', '*': '편집 시트', any: '떠 있는 패널' }
     const ON_OFF = [['off', '끄기'], ['on', '켜기']]
     const PATHS = [['output', '기본 출력'], ['scenes', '씬'], ['style', '그림체 연구소'], ['tools', '스마트 툴']]
     const seed = () => ({

@@ -8,6 +8,9 @@
         mount(el) {
             const store = NB.store
             const queue = store.session.queue
+            // 바의 빈 곳이나 제목을 눌러도 생산 팝업이 열린다(안의 다른 버튼은 자기 data-do를 먼저 받는다).
+            el.dataset.do = 'tray-production'
+            el.dataset.keepFocus = ''
             const onImages = () => store.session.page === 'images'
             // 다른 화면에서 바를 누르면 이미지 화면으로 건너간다(내비의 화면 전환과 같은 순서).
             const toImages = () => { if (onImages()) return; store.closeSheet(); store.setPage('images'); store.flush() }
