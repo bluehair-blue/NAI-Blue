@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이미지 화면 후보 샘플</title>
+<!-- 한두 장만 가볍게 뽑을 때 이미지 화면이 무겁다는 문제의 방향 후보를 나란히 견주는 정적 샘플이다.
+     초안의 토큰만 빌려 쓰고 동작은 없다. 방향이 정해지면 이 파일은 지운다(기록은 Git). -->
+<link rel="stylesheet" href="바탕/토큰.css">
+<style>
+  html, body { height: auto; }
+  body { overflow: auto; user-select: text; font: 450 15px/1.55 var(--font-sans); }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 24px 64px; }
+  h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; }
+  .lead { margin: 0; color: oklch(var(--muted-foreground)); }
+  .lead b { color: oklch(0.82 0.15 85); font-weight: 600; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 14px; position: sticky; top: 0; padding: 10px 0; background: oklch(var(--background)); z-index: 2; }
+  .tabs button { padding: 8px 14px; border: 1px solid oklch(var(--border)); border-radius: 6px; font-size: 15px; font-weight: 600; color: oklch(var(--muted-foreground)); }
+  .tabs button[aria-pressed="true"] { background: oklch(var(--primary)); border-color: transparent; color: oklch(var(--primary-foreground)); }
+  .notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .notes section { padding: 14px 16px; border-radius: 8px; background: oklch(var(--card)); }
+  .notes h3 { margin: 0 0 8px; font-size: 14px; font-weight: 700; color: oklch(var(--foreground)); }
+  .notes ul { margin: 0; padding-left: 18px; font-size: 14px; }
+  .notes li + li { margin-top: 4px; }
+  .cap { margin: 24px 0 8px; font-size: 15px; font-weight: 700; }
+  .cap em { margin-left: 8px; font-style: normal; font-weight: 500; color: oklch(var(--muted-foreground)); }
+  @media (max-width: 900px) { .notes { grid-template-columns: 1fr; } }
+
+  /* 축소한 앱 화면 한 장 */
+  .screen { display: grid; grid-template-rows: 40px minmax(0, 1fr) auto; height: 680px; border: 1px solid oklch(var(--border)); border-radius: 8px; overflow: hidden; background: oklch(var(--background)); font-size: 13px; line-height: 1.4; }
+  .cols { display: grid; min-height: 0; }
+  .grow { flex: 1; }
+  .mark { outline: 2px dashed oklch(0.82 0.15 85); outline-offset: 2px; border-radius: 4px; }
+  .m-nav { display: flex; align-items: center; gap: 12px; padding: 0 14px; background: oklch(var(--card)); white-space: nowrap; overflow: hidden; }
+  .brand { font-weight: 800; } .brand i { font-style: normal; color: oklch(var(--primary)); }
+  .tab { padding: 4px 8px; border-radius: 4px; font-weight: 600; color: oklch(var(--muted-foreground)); }
+  .tab.on { background: oklch(var(--accent)); color: oklch(var(--foreground)); }
+  .anlas { padding: 3px 10px; border-radius: 4px; background: oklch(var(--muted)); font-weight: 600; }
+  .m-tree { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px; background: oklch(var(--canvas)); }
+  .head { display: flex; align-items: center; gap: 10px; height: 30px; margin-bottom: 6px; white-space: nowrap; }
+  .head b { font-size: 15px; }
+  .path { font-size: 12px; color: oklch(var(--muted-foreground)); }
+  .row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 4px; color: oklch(var(--muted-foreground)); white-space: nowrap; }
+  .row.on { background: oklch(var(--accent)); color: oklch(var(--foreground)); font-weight: 600; }
+  .row.in1 { padding-left: 20px; } .row.in2 { padding-left: 34px; }
+  .row.quick { margin-bottom: 8px; border: 1px dashed oklch(var(--border)); color: oklch(var(--foreground)); font-weight: 700; }
+  .row.quick.on { border-style: solid; border-color: oklch(var(--primary)); }
+  .m-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 10px 14px; background: oklch(var(--canvas)); }
+  .cards { display: flex; flex-wrap: wrap; gap: 10px; align-content: flex-start; }
+  .card { width: 122px; padding: 6px; border: 2px solid transparent; border-radius: 6px; background: oklch(var(--card)); }
+  .card.on { border-color: oklch(var(--primary)); }
+  .thumb { position: relative; height: 132px; border-radius: 4px; }
+  .t1 { background: radial-gradient(circle at 35% 30%, #b84a8c 0 22%, transparent 23%), radial-gradient(circle at 78% 82%, #8a3f86 0 30%, transparent 31%), radial-gradient(circle at 55% 48%, #c9cdb4 0 6%, transparent 7%), #3a1d2e; }
+  .t2 { background: radial-gradient(circle at 30% 40%, #c9cdb4 0 15%, transparent 16%), radial-gradient(circle at 74% 38%, #c9cdb4 0 15%, transparent 16%), radial-gradient(circle at 60% 10%, #a3466f 0 30%, transparent 31%), #5a2a5e; }
+  .t3 { background: radial-gradient(circle at 50% 46%, #d9d9c8 0 8%, transparent 9%), radial-gradient(circle at 28% 30%, #c0457c 0 34%, transparent 35%), #6b1f6b; }
+  .plus, .count { position: absolute; top: 4px; padding: 0 5px; border-radius: 3px; background: oklch(var(--scrim) / .75); color: oklch(var(--on-scrim)); font-size: 11px; }
+  .plus { left: 4px; } .count { right: 4px; }
+  .card b { display: block; margin: 6px 2px 2px; }
+  .chips { margin: 0 2px; overflow: hidden; color: oklch(var(--muted-foreground)); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+  .big { flex: 1; min-height: 0; border-radius: 6px; }
+  .big.empty { display: grid; place-items: center; border: 1px dashed oklch(var(--border)); color: oklch(var(--muted-foreground)); background: none; }
+  .strip { display: flex; gap: 6px; margin-top: 8px; }
+  .strip span { width: 44px; height: 44px; border: 2px solid transparent; border-radius: 4px; }
+  .strip .on { border-color: oklch(var(--primary)); }
+  .m-sheet { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid oklch(var(--border) / .5); background: oklch(var(--card)); }
+  .s-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px 6px; white-space: nowrap; }
+  .scene { font-size: 18px; } .s-head em { font-style: normal; font-size: 12px; color: oklch(var(--muted-foreground)); }
+  .b-line { display: flex; justify-content: space-between; margin: 0 14px 8px; padding: 6px 10px; border-radius: 4px; background: oklch(var(--canvas)); color: oklch(var(--muted-foreground)); }
+  .b-full { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; padding: 8px 14px 10px; background: oklch(var(--canvas)); }
+  .b-full div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .b-full h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: oklch(var(--muted-foreground)); }
+  .b-full span { padding: 4px 8px; overflow: hidden; border-radius: 4px; background: oklch(var(--card)); white-space: nowrap; text-overflow: ellipsis; }
+  .b-full span.on { background: oklch(var(--accent)); font-weight: 600; }
+  .edit { flex: 1; min-height: 0; overflow: hidden; padding: 0 14px; }
+  .step { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid oklch(var(--border) / .4); color: oklch(var(--muted-foreground)); white-space: nowrap; }
+  .step i { width: 12px; font-style: normal; font-size: 12px; }
+  .step b { color: oklch(var(--foreground)); } .step.open b { color: oklch(var(--primary)); }
+  .step span { overflow: hidden; font-size: 12px; text-overflow: ellipsis; }
+  .lbl { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: oklch(var(--muted-foreground)); }
+  .order { display: flex; flex-direction: column; gap: 3px; }
+  .order div { display: grid; grid-template-columns: 14px 96px minmax(0, 1fr); gap: 8px; padding: 4px 8px; border-radius: 4px; background: oklch(var(--background) / .6); font-size: 12.5px; white-space: nowrap; }
+  .order div.fix { background: none; color: oklch(var(--muted-foreground)); }
+  .order small { overflow: hidden; color: oklch(var(--muted-foreground)); font-size: 12px; text-overflow: ellipsis; }
+  .ta { position: relative; min-height: 50px; padding: 8px 10px; border: 1px solid oklch(var(--input) / .6); border-radius: 4px; background: oklch(var(--background) / .5); }
+  .ta.short { min-height: 30px; }
+  .ta small { position: absolute; right: 8px; bottom: 4px; font-size: 11px; color: oklch(var(--muted-foreground)); }
+  .set { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: 12.5px; color: oklch(var(--muted-foreground)); }
+  .set b { color: oklch(var(--foreground)); }
+  .gen { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid oklch(var(--border) / .5); white-space: nowrap; }
+  .primary { padding: 7px 14px; border-radius: 4px; background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font-weight: 700; }
+  .primary em { margin-left: 8px; font-style: normal; font-weight: 600; opacity: .85; }
+  .btn { padding: 5px 10px; border: 1px solid oklch(var(--border)); border-radius: 4px; font-size: 12.5px; }
+  .btn.dashed { border-style: dashed; }
+  .sw { display: inline-flex; border: 1px solid oklch(var(--border)); border-radius: 4px; overflow: hidden; font-size: 12.5px; }
+  .sw span { padding: 4px 10px; } .sw .on { background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font-weight: 700; }
+  .m-bottom { display: flex; align-items: center; gap: 12px; padding: 7px 14px; border-top: 1px solid oklch(var(--card)); background: oklch(var(--background)); color: oklch(var(--muted-foreground)); white-space: nowrap; }
+  .m-bottom b { color: oklch(var(--foreground)); }
+  .tray { display: flex; gap: 6px; } .tray span { padding: 2px 8px; border-radius: 4px; background: oklch(var(--card)); }
+  table.jobs { border-collapse: collapse; font-size: 12.5px; }
+  table.jobs th, table.jobs td { padding: 6px 14px; border: 1px solid oklch(var(--border) / .5); text-align: center; }
+  table.jobs th { font-weight: 600; color: oklch(var(--muted-foreground)); } table.jobs th:first-child { text-align: left; }
+  table.jobs td.on { background: oklch(var(--accent)); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>이미지 화면 후보 샘플</h1>
+  <p class="lead">한두 장만 가볍게 뽑을 때 이미지 화면이 무겁다는 문제의 방향 후보입니다. 동작하지 않는 그림이고, <b>노란 점선</b>이 지금 화면과 달라지는 부분입니다. 대기열 UI를 화면 맨 아래 한 줄로 옮기고 내비 오른쪽에 Anlas 잔액을 두는 것은 이미 정해진 내용이라 모든 후보에 똑같이 넣었습니다.</p>
+  <div class="tabs" id="tabs"></div>
+  <div id="stage"></div>
+</div>
+<script>
+// 화면 조각을 문자열로 조립한다. 후보마다 같은 조각을 옵션만 바꿔 다시 쓴다.
+const PAGES = ['이미지', '생산', '프리셋', '캐릭터', '스마트 툴', '그림체 연구소', '데이터']
+const nav = (page = 0, old) => `<div class="m-nav"><b class="brand">NAI <i>Blue</i></b>${PAGES.map((name, index) => `<span class="tab ${index === page ? 'on' : ''}">${name}</span>`).join('')}<span class="grow"></span><span>⚙</span>${old ? '<span class="path">대기열 비어 있음</span>' : '<span class="anlas">Anlas 10,000 · Opus 100%</span>'}</div>`
+const tree = ({ quick = false, on = 'folder' } = {}) => `<div class="m-tree"><div class="head"><b>폴더</b></div>
+  ${quick ? `<div class="row quick mark ${on === 'quick' ? 'on' : ''}">⚡ 빠른 생성</div>` : ''}
+  <div class="row">▾ E:</div><div class="row in1">▾ assets</div><div class="row in2">backgrounds <em>2</em></div>
+  <div class="row in2 ${on === 'folder' ? 'on' : ''}">nais-output <em>3</em></div><div class="row in2">nais-scenes <em>2</em></div></div>`
+const card = (name, chips, look, on, queue) => `<div class="card ${on ? 'on' : ''}"><div class="thumb t${look}">${queue ? '<span class="plus">＋</span>' : ''}<span class="count">⤢ 1</span></div><b>${name}</b><p class="chips">${chips}</p></div>`
+const gallery = ({ queue = true, note = '' } = {}) => `<div class="m-main"><div class="head"><b>이미지</b><span class="path">nais-output · 3개</span><span class="grow"></span>${note}<span class="btn dashed">＋ 새 씬</span></div>
+  <div class="cards">${card('창가 독서', '수채화 · 상반신 +1', 1, true, queue)}${card('카페', '셀화 · 상반신 +2', 2, false, queue)}${card('옥상', '셀화 · 전신 +1', 3, false, queue)}</div></div>`
+const viewer = ({ title = '기록', label = '창가 독서 · 방금 생성', empty = false, mark = false, extra = '' } = {}) => `<div class="m-main ${mark ? 'mark' : ''}"><div class="head"><b>${title}</b><span class="path">${label}</span><span class="grow"></span>${extra}</div>
+  ${empty ? '<div class="big empty">프롬프트를 쓰고 Ctrl+Enter를 누르면 여기에 크게 떠요</div>' : '<div class="big t1"></div><div class="strip"><span class="t1 on"></span><span class="t3"></span></div>'}</div>`
+const boardLine = '<div class="b-line mark"><span>조합 · 프리셋 2 · 캐릭터 1</span><span>펼치기 ▸</span></div>'
+const boardFull = `<div class="b-full"><div><h4>프리셋</h4><span class="on">a 수채화</span><span>b 셀화</span><span>c 유화</span></div><div><h4>씬</h4><span class="on">1 창가 독서</span><span>2 카페</span><span>3 옥상</span></div><div><h4>캐릭터</h4><span class="on">A 은발 소녀</span><span>B 단발 소녀</span><span>C 트윈테일</span></div></div>`
+const order = `<div class="lbl">조립 순서</div><div class="order"><div class="fix"><span>·</span><span>글로벌 베이스</span><small>masterpiece, very aesthetic…</small></div><div><span>1</span><span>그림체/수채화</span><small>watercolor, soft lighting…</small></div><div><span>2</span><span>씬 프롬프트</span><small>sitting by window, reading…</small></div><div><span>3</span><span>구도/상반신</span><small>upper body, looking at viewer…</small></div></div>`
+const promptBox = '<div class="lbl">씬 프롬프트</div><div class="ta">sitting by window, reading book, morning light<small>토큰 38 / 512</small></div>'
+const settings = '<div class="set"><span>모델 <b>V4.5 Full</b></span><span>Steps <b>23</b></span><span>Guidance <b>5</b></span><span>Sampler <b>Euler Ancestral</b></span></div>'
+const step = (index, name, summary, open) => `<div class="step ${open ? 'open' : ''}"><i>${index}</i><b>${name}</b><span>${summary}</span></div>`
+const sheet = ({ board, last = '생성', lastMark = false, pinned = true }) => `<div class="m-sheet"><div class="s-head"><b class="scene">창가 독서</b><em>씬</em></div>${board === 'full' ? boardFull : boardLine}
+  <div class="edit"><div class="head"><b>편집</b></div>${step(1, '프롬프트', '', true)}${order}${promptBox}${settings}
+  ${step(2, 'UC', 'lowres, bad anatomy…')}${step(3, '캐릭터', '은발 소녀')}${step(4, '레퍼런스', '없음')}<div class="${lastMark ? 'mark' : ''}">${step(5, last, '세로 832×1216 · 1장 · 무작위')}</div></div>
+  ${pinned ? '<div class="gen mark"><span class="primary">이 씬 생성 <em>0 Anlas</em></span><span class="path">Ctrl+Enter</span></div>' : ''}</div>`
+const quickPanel = ({ title = '빠른 생성', save = true, head = '' } = {}) => `<div class="m-sheet mark"><div class="s-head"><b class="scene">${title}</b>${head}</div>
+  <div class="edit"><div class="lbl">프롬프트</div><div class="ta">1girl, sitting by window, reading book, morning light<small>토큰 41 / 512</small></div>
+  <div class="lbl">UC</div><div class="ta short">lowres, bad anatomy…</div>
+  <div class="set"><span>모델 <b>V4.5 Full</b></span><span>크기 <b>세로 832×1216</b></span><span>장수 <b>1</b></span><span>Seed <b>무작위</b></span></div><div class="path">세부 설정 ▸</div></div>
+  <div class="gen"><span class="primary">생성 <em>0 Anlas</em></span>${save ? '<span class="btn">씬으로 저장</span>' : ''}</div></div>`
+const bottom = (text = '작업 없음', extra = '') => `<div class="m-bottom"><b>진행</b><span>${text}</span><span class="grow"></span>${extra}</div>`
+const oldBottom = '<div class="m-bottom"><b>편집</b><span>다음·이전 칸 Tab · 다음 단계 Enter · 단계 바로 이동 Alt+숫자 · 닫기 Esc</span></div>'
+const screen = (navHtml, columns, body, bottomHtml) => `<div class="screen">${navHtml}<div class="cols" style="grid-template-columns:${columns}">${body}</div>${bottomHtml}</div>`
+const production = `<div class="m-tree"><div class="head"><b>재료</b></div><div class="lbl">캐릭터</div><div class="row">☐ 은발 소녀</div><div class="row">☐ 단발 소녀</div><div class="lbl">씬</div><div class="row on">☑ 창가 독서</div><div class="row on">☑ 카페</div><div class="row">☐ 옥상</div></div>
+  <div class="m-main"><div class="head"><b>작업</b><span class="path">씬 × 캐릭터</span></div><table class="jobs"><tr><th>씬</th><th>씬 그대로</th><th>은발 소녀</th><th>단발 소녀</th></tr><tr><th>창가 독서</th><td class="on">1</td><td>·</td><td>·</td></tr><tr><th>카페</th><td class="on">1</td><td>·</td><td>·</td></tr></table>
+  <p class="path" style="margin-top:14px">여러 씬을 대기열에 넣는 곳은 이 화면뿐입니다.</p></div>
+  <div class="m-sheet"><div class="s-head"><b style="font-size:15px">설정</b></div><div class="edit"><div class="lbl">선택한 작업</div><div class="set"><span>장수 <b>1</b></span><span>저장 폴더 <b>씬 기본</b></span></div><div class="lbl">실행 규칙</div><div class="set"><span>순서 <b>씬별</b></span><span>이미지 간 대기 <b>없음</b></span></div></div></div>`
+
+const CANDIDATES = [
+  { key: '지금', title: '지금 화면(비교용)',
+    changes: ['새 씬을 만들면 조합 보드와 5단계 편집이 한꺼번에 뜹니다.', '생성 버튼은 5단계 `생산` 안에 있습니다.', '결과는 시트 위쪽의 작은 썸네일과 카드에 뜨고, 크게 보려면 기록 블록을 따로 엽니다.'],
+    steps: ['Alt+N (새 씬)', '프롬프트 입력', 'Alt+5 (5단계로)', 'Enter (이 씬 생성)', 'Alt+S (크게 보기)'],
+    lose: ['비교 기준이라 잃는 것은 없습니다.'],
+    frames: [['새 씬을 만든 직후', '', screen(nav(0, true), '170px minmax(0,1fr) 430px', tree() + gallery() + sheet({ board: 'full', last: '생산', pinned: false }), oldBottom)]] },
+  { key: '가', title: '가. 지금 구조에서 덜어내기',
+    changes: ['조합 보드는 한 줄로 접힌 채 시작하고, 필요할 때 Alt+X로 펼칩니다.', '프리셋 연결과 순서는 편집 1단계의 `조립 순서` 목록에서 끝냅니다.', '생성 버튼이 시트 바닥에 늘 보이고, 5단계 이름은 `생성`입니다.', '생성하면 왼쪽에 큰 결과 이미지가 바로 뜹니다(Esc로 갤러리로 돌아감).', '갤러리의 대기열 추가(＋, Space)는 그대로 둡니다.'],
+    steps: ['Alt+N (새 씬)', '프롬프트 입력', 'Ctrl+Enter (생성, 결과가 크게 뜸)'],
+    lose: ['폴더와 씬을 먼저 두는 흐름은 남습니다.', '조합 보드를 늘 펼쳐 두고 쓰던 사람은 Alt+X를 한 번 더 누릅니다.'],
+    frames: [
+      ['새 씬을 만든 직후', '조합이 한 줄로 접혀 있고 생성 버튼이 바로 보입니다', screen(nav(), '170px minmax(0,1fr) 430px', tree() + gallery() + sheet({ board: 'line', lastMark: true }), bottom())],
+      ['생성한 뒤', '폴더와 갤러리 자리에 큰 결과가 뜹니다', screen(nav(), 'minmax(0,1fr) 430px', viewer({ mark: true, extra: '<span class="btn">닫기 Esc</span>' }) + sheet({ board: 'line' }), bottom('방금 1장 생성 · 창가 독서'))],
+    ] },
+  { key: '나', title: '나. 대량 기능을 생산으로 이동',
+    changes: ['`가`의 변경을 모두 포함합니다.', '갤러리 카드의 대기열 추가(＋, Space, Shift+방향키, Ctrl+A)와 대기열 바를 이미지 화면에서 뺍니다.', '여러 씬을 대기열에 넣는 일은 생산 화면의 재료 목록에서만 합니다.'],
+    steps: ['Alt+N (새 씬)', '프롬프트 입력', 'Ctrl+Enter (생성, 결과가 크게 뜸)'],
+    lose: ['폴더를 보면서 씬 두세 개만 골라 바로 돌리던 동선(Shift+→ 두 번, Ctrl+Enter)이 없어집니다.', '같은 일을 하려면 생산 화면으로 가서 씬을 다시 찾아 체크해야 합니다.'],
+    frames: [
+      ['이미지 화면', '카드에 대기열 표시가 없습니다', screen(nav(), '170px minmax(0,1fr) 430px', tree() + gallery({ queue: false, note: '<span class="path mark">대기열 추가 없음</span>' }) + sheet({ board: 'line', lastMark: true }), bottom())],
+      ['생산 화면', '여러 씬을 돌릴 때는 여기서 고릅니다', screen(nav(1), '170px minmax(0,1fr) 300px', production, bottom('시작 전 · 2건 2장', '<span class="primary">시작</span>'))],
+    ] },
+  { key: '다', title: '다. 빠른 생성 자리 신설',
+    changes: ['폴더 트리 맨 위에 `빠른 생성`을 고정 항목으로 둡니다(내비 탭은 8개 그대로).', '폴더와 씬 없이 프롬프트·UC·모델·크기·장수만으로 뽑습니다.', '결과가 마음에 들면 `씬으로 저장`으로 기존 흐름에 넘깁니다.', '씬을 다루는 지금 화면은 그대로 둡니다.'],
+    steps: ['(앱을 열면 여기서 시작)', '프롬프트 입력', 'Ctrl+Enter (생성)'],
+    lose: ['생성 화면이 둘이 되어 모델·크기 같은 설정 칸이 두 곳에 생깁니다.', '빠른 생성의 결과물을 저장할 폴더를 하나 정해야 합니다.', '프리셋·캐릭터를 쓰려면 결국 씬으로 넘어가야 합니다.'],
+    frames: [
+      ['앱을 열었을 때', '폴더 트리 맨 위의 `빠른 생성`이 골라져 있습니다', screen(nav(), '170px minmax(0,1fr) 360px', tree({ quick: true, on: 'quick' }) + viewer({ title: '빠른 생성', label: '', empty: true }) + quickPanel({ save: false }), bottom())],
+      ['생성한 뒤', '', screen(nav(), '170px minmax(0,1fr) 360px', tree({ quick: true, on: 'quick' }) + viewer({ title: '빠른 생성', label: '방금 생성 · 2장째' }) + quickPanel(), bottom('방금 1장 생성'))],
+    ] },
+  { key: '라', title: '라. 가볍게·자세히 전환 스위치',
+    changes: ['이미지 화면 제목 줄에 `가볍게 | 자세히` 스위치를 둡니다.', '`가볍게`는 폴더·갤러리·조합을 숨기고 프롬프트와 큰 결과만 보입니다.', '`자세히`는 지금 화면입니다.'],
+    steps: ['(가볍게 상태에서)', '프롬프트 입력', 'Ctrl+Enter (생성)'],
+    lose: ['모드에 따라 보이는 칸과 통하는 단축키(Alt+A, Alt+X 등)가 달라집니다.', '`가볍게`에서 숨은 설정(프리셋, 캐릭터, 레퍼런스)이 결과에 계속 영향을 줍니다. 지금 초안의 "숨겨진 설정을 두지 않는다"와 어긋납니다.'],
+    frames: [
+      ['가볍게', '', screen(nav(), 'minmax(0,1fr) 380px', viewer({ title: '이미지', label: '창가 독서', extra: '<span class="sw mark"><span class="on">가볍게</span><span>자세히</span></span>' }) + quickPanel({ title: '창가 독서', save: false, head: '<em>씬</em>' }), bottom())],
+      ['자세히', '지금 화면과 같습니다', screen(nav(), '170px minmax(0,1fr) 430px', tree() + gallery({ note: '<span class="sw mark"><span>가볍게</span><span class="on">자세히</span></span>' }) + sheet({ board: 'full', pinned: false }), bottom())],
+    ] },
+]
+
+const bold = text => text.replace(/`([^`]+)`/g, '<b>$1</b>')
+const list = items => `<ul>${items.map(item => `<li>${bold(item)}</li>`).join('')}</ul>`
+const show = key => {
+  const item = CANDIDATES.find(entry => entry.key === key)
+  document.getElementById('tabs').innerHTML = CANDIDATES.map(entry => `<button type="button" data-key="${entry.key}" aria-pressed="${entry.key === key}">${entry.title}</button>`).join('')
+  document.getElementById('stage').innerHTML = `<div class="notes"><section><h3>달라지는 점</h3>${list(item.changes)}</section><section><h3>한 장을 뽑는 순서</h3>${list(item.steps)}</section><section><h3>잃는 것</h3>${list(item.lose)}</section></div>`
+    + item.frames.map(([caption, note, html]) => `<p class="cap">${caption}${note ? `<em>${bold(note)}</em>` : ''}</p>${html}`).join('')
+  history.replaceState(null, '', `#${encodeURIComponent(key)}`)
+}
+document.getElementById('tabs').addEventListener('click', event => { const button = event.target.closest('button'); if (button) show(button.dataset.key) })
+const initial = decodeURIComponent(location.hash.slice(1))
+show(CANDIDATES.some(entry => entry.key === initial) ? initial : '가')
+</script>
+</body>
+</html>
