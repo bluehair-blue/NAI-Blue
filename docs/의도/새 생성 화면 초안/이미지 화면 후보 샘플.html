@@ -114,20 +114,56 @@
   .mini { display: inline-block; width: 24px; height: 24px; border-radius: 3px; }
   .prog { display: inline-block; width: 110px; height: 6px; overflow: hidden; border-radius: 3px; background: oklch(var(--muted)); }
   .prog i { display: block; height: 100%; background: oklch(var(--primary)); }
-  /* 패널은 폴더와 갤러리 위에만 겹쳐 뜨고 편집 시트는 가리지 않는다. */
-  .left { position: relative; display: grid; grid-template-columns: 170px minmax(0, 1fr); min-width: 0; min-height: 0; }
-  .drawer { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 0; border-top: 1px solid oklch(var(--border)); background: oklch(var(--background)); box-shadow: 0 -14px 24px oklch(var(--scrim) / .5); }
-  .d-col { min-width: 0; padding: 10px 14px 12px; } .d-col + .d-col { border-left: 1px solid oklch(var(--border) / .5); }
-  .d-col h4 { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
-  .d-col h4 em { margin-left: 6px; font-style: normal; font-weight: 500; font-size: 12px; color: oklch(var(--primary)); }
-  .jrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) 40px 64px; gap: 8px; padding: 4px 6px; border-radius: 4px; white-space: nowrap; color: oklch(var(--muted-foreground)); }
-  .jrow b { overflow: hidden; color: oklch(var(--foreground)); font-weight: 600; text-overflow: ellipsis; }
-  .jrow.on { background: oklch(var(--accent)); }
-  .jrow span:nth-child(3) { color: oklch(var(--foreground)); font-weight: 700; text-align: right; }
   .kv { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 5px 10px; font-size: 12.5px; color: oklch(var(--muted-foreground)); }
   .kv b { color: oklch(var(--foreground)); font-weight: 600; }
-  .pill { display: inline-block; margin: 0 6px 6px 0; padding: 3px 10px; border: 1px solid oklch(var(--border)); border-radius: 12px; font-size: 12.5px; }
-  .pill.on { border-color: transparent; background: oklch(var(--primary)); color: oklch(var(--primary-foreground)); font-weight: 700; }
+  /* 가운데에 크게 뜨는 생산 팝업 */
+  .screen { position: relative; }
+  .veil { position: absolute; inset: 40px 0 34px; background: oklch(var(--scrim) / .55); }
+  .pop { position: absolute; inset: 54px 26px 48px; display: flex; flex-direction: column; border: 1px solid oklch(var(--border)); border-radius: 8px; background: oklch(var(--card)); box-shadow: 0 18px 40px oklch(var(--scrim) / .7); }
+  .p-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid oklch(var(--border) / .5); white-space: nowrap; }
+  .p-head > b { font-size: 16px; }
+  .formula { font-size: 14px; color: oklch(var(--muted-foreground)); } .formula b { color: oklch(var(--foreground)); } .formula b.sum { color: oklch(var(--primary)); font-size: 15px; }
+  .p-cols { position: relative; flex: 1; display: grid; gap: 0 84px; min-height: 0; overflow: hidden; padding: 10px 14px 6px; background: oklch(var(--canvas)); }
+  .morechip { position: absolute; right: 14px; bottom: 6px; z-index: 2; padding: 1px 10px; border: 1px solid oklch(var(--border)); border-radius: 10px; background: oklch(var(--card)); font-size: 11.5px; color: oklch(var(--foreground)); }
+  .p-col { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; }
+  .p-col h4 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .p-col h4 em { font-style: normal; font-weight: 500; font-size: 12px; color: oklch(var(--primary)); }
+  .p-col h4 i { margin-left: auto; padding: 1px 8px; border: 1px solid oklch(var(--border)); border-radius: 4px; font-style: normal; font-weight: 500; font-size: 11.5px; color: oklch(var(--muted-foreground)); }
+  .pgrp { display: flex; gap: 6px; margin-top: 5px; padding: 2px 6px; font-size: 11.5px; font-weight: 600; color: oklch(var(--muted-foreground)); white-space: nowrap; }
+  .prow { display: flex; align-items: center; gap: 7px; height: 21px; padding: 0 8px; border-radius: 3px; background: oklch(var(--card) / .55); font-size: 12px; white-space: nowrap; }
+  .prow + .prow { margin-top: 2px; }
+  .prow b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; }
+  .prow em { margin-left: auto; font-style: normal; font-size: 11px; color: oklch(var(--muted-foreground)); }
+  .prow.on { background: oklch(var(--accent)); } .prow.on b { font-weight: 700; }
+  .prow.cur { outline: 2px solid oklch(var(--primary)); }
+  .st { width: 12px; color: oklch(var(--muted-foreground)); text-align: center; font-size: 11px; }
+  .prow[data-st] .st { color: oklch(var(--primary)); }
+  svg.p-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  svg.p-lines path { fill: none; stroke: oklch(var(--primary) / .75); stroke-width: 1.4; }
+  svg.p-lines path.some { stroke-dasharray: 4 4; stroke: oklch(var(--primary) / .5); }
+  .p-rule { display: flex; align-items: center; gap: 14px; padding: 6px 14px; border-bottom: 1px solid oklch(var(--border) / .5); font-size: 12px; color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; }
+  .p-rule b { color: oklch(var(--foreground)); font-weight: 600; }
+  .cgrp { display: flex; align-items: center; gap: 8px; margin-top: 9px; padding: 3px 8px; border-radius: 3px; background: oklch(var(--card) / .55); font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .cgrp em { margin-left: auto; font-style: normal; font-weight: 500; font-size: 11px; color: oklch(var(--muted-foreground)); }
+  .cgrp[data-st] > span { color: oklch(var(--primary)); }
+  .cgrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin: 5px 0 0 18px; }
+  .cchip { display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; overflow: hidden; border: 1px solid oklch(var(--border)); border-radius: 11px; font-size: 11.5px; color: oklch(var(--muted-foreground)); white-space: nowrap; }
+  .cchip.all { border-color: transparent; background: oklch(var(--accent)); color: oklch(var(--foreground)); font-weight: 600; }
+  .cchip.some { border-style: dashed; color: oklch(var(--foreground)); }
+  .p-foot { display: flex; gap: 18px; padding: 7px 14px; border-top: 1px solid oklch(var(--border) / .5); font-size: 12px; color: oklch(var(--muted-foreground)); white-space: nowrap; overflow: hidden; }
+  .p-foot b { color: oklch(var(--foreground)); font-weight: 600; }
+  table.plan { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.plan th { padding: 3px 8px; text-align: left; font-weight: 600; font-size: 11.5px; color: oklch(var(--muted-foreground)); }
+  table.plan td { padding: 4px 8px; border-top: 1px solid oklch(var(--border) / .35); white-space: nowrap; }
+  table.plan td.long { max-width: 0; width: 46%; overflow: hidden; color: oklch(var(--muted-foreground)); text-overflow: ellipsis; }
+  table.plan tr.on td { background: oklch(var(--accent) / .7); }
+  table.plan td.num { text-align: right; font-weight: 700; }
+  .heat { display: grid; gap: 3px; align-items: center; font-size: 11.5px; color: oklch(var(--muted-foreground)); }
+  .heat i { display: block; height: 15px; border-radius: 2px; background: oklch(var(--muted)); }
+  .heat i.d { background: oklch(var(--primary)); } .heat i.r { background: oklch(var(--new)); } .heat i.e { background: oklch(0.62 0.21 25); }
+  .heat span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .key { display: inline-block; width: 11px; height: 11px; margin-right: 4px; border-radius: 2px; vertical-align: -1px; background: oklch(var(--muted)); }
+  .key.d { background: oklch(var(--primary)); } .key.r { background: oklch(var(--new)); } .key.e { background: oklch(0.62 0.21 25); }
   table.jobs { border-collapse: collapse; font-size: 12.5px; }
   table.jobs th, table.jobs td { padding: 5px 14px; border: 1px solid oklch(var(--border) / .5); text-align: center; }
   table.jobs th { font-weight: 600; color: oklch(var(--muted-foreground)); } table.jobs th:first-child { text-align: left; }
@@ -136,8 +172,8 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>이미지 화면 후보 샘플 · 2차</h1>
-  <p class="lead"><b>가</b>를 바탕으로, 생산 카테고리를 없애고 이미지 화면 아래의 대기열 바를 펼치는 패널로 합친 그림입니다. 동작하지 않는 그림이고, <b class="y">노란 점선</b>이 지금 화면과 달라지는 부분입니다. 내비에서 <b>생산</b> 탭이 빠져 7개가 됩니다.</p>
+  <h1>이미지 화면 후보 샘플 · 3차</h1>
+  <p class="lead"><b>가</b>를 바탕으로 생산 카테고리를 없애고 이미지 화면에 합친 그림입니다. 3차에서는 대량 생산의 세팅을 아래 패널 대신 가운데에 크게 뜨는 팝업으로 옮기고, 팝업의 모습을 세 후보(연결 보드, 칩 격자, 목록)로 그렸습니다. 동작하지 않는 그림이고, <b class="y">노란 점선</b>이 지금 화면과 달라지는 부분입니다.</p>
   <div class="tabs" id="tabs"></div>
   <div id="stage"></div>
 </div>
@@ -172,14 +208,79 @@ const oldBottom = '<div class="m-bottom"><b>편집</b><span>다음·이전 칸 T
 const screen = (navHtml, columns, body, bottomHtml) => `<div class="screen">${navHtml}<div class="cols" style="grid-template-columns:${columns}">${body}</div><div>${bottomHtml}</div></div>`
 const COLS = '170px minmax(0,1fr) 430px'
 
-const jobs = `<div class="jrow on"><span>1</span><b>창가 독서</b><span>3</span><span>대기</span></div><div class="jrow"><span>2</span><b>카페</b><span>1</span><span>대기</span></div>`
 const rules = `<div class="kv"><span>고를 때 기본 장수</span><b>1장</b><span>실행 순서</span><b>고른 순서</b><span>이미지 간 대기</span><b>랜덤 3~8초</b><span>오류 처리</span><b>작업당 재시도 2회 · 연속 5회면 일시정지</b><span>하위 폴더 분류</span><b>없음</b></div>`
-const pills = on => ['은발 소녀', '단발 소녀', '트윈테일', '백발 검사'].map((name, index) => `<span class="pill ${on.includes(index) ? 'on' : ''}">${name}</span>`).join('')
-const drawer = swap => `<div class="drawer mark" style="grid-template-columns:${swap ? 'minmax(0,1.5fr) minmax(0,1fr)' : 'minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,1fr)'}">
-  ${swap ? `<div class="d-col"><h4>생산 대상 <em>씬 2 × 캐릭터 2 · 8장</em></h4><table class="jobs"><tr><th>씬</th><th>은발 소녀</th><th>단발 소녀</th></tr><tr><th>창가 독서</th><td class="on">3</td><td class="on">3</td></tr><tr><th>카페</th><td class="on">1</td><td class="on">1</td></tr></table></div>`
-    : `<div class="d-col"><h4>생산 대상 <em>씬 2개 · 4장</em></h4>${jobs}<p class="path" style="margin-top:8px">장수 숫자 · 순서 Shift+↑ ↓ · 빼기 Delete · 이 작업에만 프롬프트 F2</p></div>
-       <div class="d-col"><h4>사전 세팅 <em>대기열 전체</em></h4>${rules}</div>`}
-  <div class="d-col"><h4>캐릭터를 바꿔 가며 <em>선택 사항</em></h4>${pills(swap ? [0, 1] : [])}<p class="path">${swap ? '고른 캐릭터마다 씬의 캐릭터를 바꿔 생성합니다. 표의 칸마다 장수를 따로 둘 수 있습니다.' : '고르지 않으면 씬에 연결된 캐릭터 그대로 생성합니다.'}</p></div></div>`
+// ---- 가운데에 크게 뜨는 생산 팝업 ---------------------------------------
+const SCENE_GROUPS = [['nais-output', [['창가 독서', 1], ['카페', 1], ['옥상', 0]]], ['nais-scenes', [['바닷가', 1], ['도서관', 0], ['비 오는 골목', 1], ['교실', 0]]], ['backgrounds', [['절벽 등대', 1], ['숲길', 0]]]]
+const CHAR_GROUPS = [['포토부스 1기', ['은발 소녀', '단발 소녀', '트윈테일', '백발 검사', '붉은 기사', '안경 사서', '고양이 귀', '금발 궁수', '흑발 무녀', '은빛 마법사'].map(name => [name, 'all'])],
+  ['포토부스 2기', [['푸른 인어', 'all'], ['별의 점술사', 'all'], ['숲의 요정', 'all'], ['달빛 무용수', 'all'], ['모래 상인', 'some'], ['눈의 여왕', 'some'], ['철의 대장장이', ''], ['밤의 악사', '']]]]
+const PRESET_GROUPS = [['그림체', [['수채화', 'all'], ['셀화', 'some'], ['유화', '']]], ['구도', [['상반신', 'all'], ['전신', ''], ['클로즈업', '']]], ['마무리', [['품질 태그', 'all'], ['필름 그레인', '']]]]
+// 줄의 세 상태: 고른 씬 전부에 연결(all) · 일부에만(some) · 없음
+const mark3 = state => state === 'all' ? '●' : state === 'some' ? '◐' : '○'
+const linkRows = groups => groups.map(([folder, rows]) => `<div class="pgrp"><span>${rows.every(row => row[1] === 'all') ? '●' : rows.some(row => row[1]) ? '◐' : '○'}</span>${folder}</div>`
+  + rows.map(([name, state]) => `<div class="prow" ${state ? `data-st="${state}" data-fan-to` : ''}><span class="st">${mark3(state)}</span><b>${name}</b></div>`).join('')).join('')
+const sceneRows = SCENE_GROUPS.map(([folder, rows]) => `<div class="pgrp">${folder}</div>`
+  + rows.map(([name, on]) => `<div class="prow ${on ? 'on' : ''} ${name === '카페' ? 'cur' : ''}"><span class="st">${on ? '☑' : '☐'}</span><b>${name}</b>${on ? '<em>16명 · 320장</em>' : ''}</div>`).join('')).join('')
+const popHead = (formula, actions) => `<div class="p-head"><b>생산</b>${formula}<span class="grow"></span>${actions}<span class="btn">닫기 Esc</span></div>`
+const planFormula = '<span class="formula">씬 <b>5</b> × 캐릭터 <b>16</b> × <b>20</b>장 = <b class="sum">1,600장</b></span><span class="path">예상 0 Anlas · 약 2시간 40분</span>'
+const planActions = '<span class="primary">시작 <em>Ctrl+Enter</em></span>'
+const ruleStrip = '<div class="p-rule"><span>사전 세팅</span><span>순서 <b>캐릭터별</b></span><span>이미지 간 대기 <b>랜덤 3~8초</b></span><span>오류 <b>재시도 2회 · 연속 5회면 정지</b></span><span>저장 <b>씬 폴더 › 캐릭터 이름</b></span><span>이미 있는 장수 <b>빼고 채우기</b></span><span class="grow"></span><span class="btn">바꾸기 F4</span></div>'
+const asIs = '<div class="prow"><span class="st">○</span><b>씬 그대로</b><em>바꾸지 않고 씬의 원래 캐릭터로</em></div>'
+const legend3 = '<span><b>●</b> 고른 씬 전부에 연결</span><span><b>◐</b> 일부에만</span><span><b>○</b> 없음</span>'
+const popBoard = `<div class="veil"></div><div class="pop mark">${popHead(planFormula, planActions)}${ruleStrip}
+  <div class="p-cols" data-fan style="grid-template-columns:1fr 1.15fr 1.15fr">
+    <div class="p-col" data-col="preset"><h4>프리셋 <em>고른 씬에 함께 적용</em><i>찾기 /</i></h4>${linkRows(PRESET_GROUPS)}</div>
+    <div class="p-col" data-col="scene"><h4>씬 <em>5개 고름</em><i>찾기 /</i></h4>${sceneRows}</div>
+    <div class="p-col" data-col="char"><h4>바꿔 넣을 캐릭터 <em>16명 · 캐릭터마다 따로 생성</em><i>연결된 것만 F</i></h4>${asIs}${linkRows(CHAR_GROUPS)}</div>
+    <svg class="p-lines"></svg><span class="morechip">▾ 아래에 3명 더 · 연결 2</span></div>
+  <div class="p-foot">${legend3}<span class="grow"></span><span>열 이동 <b>Tab</b> · 고르기 <b>Space</b> · 이어서 고르기 <b>Shift+↑ ↓</b> · 폴더 전체 <b>폴더 줄에서 Space</b> · 장수 <b>숫자</b> · 씬 편집 <b>Enter</b></span></div></div>`
+const MORE_GROUPS = [['포토부스 3기', ['여름 수영부', '겨울 여행자', '꽃집 점원', '야구 소녀', '밤의 사서', '바다 탐험가', '찻집 주인', '거리 화가', '별 관측자', '기차 차장', '등대지기', '빵집 견습생']], ['게스트', ['붉은 망토', '푸른 검객', '금빛 사제', '그림자 도적', '숲의 사냥꾼', '얼음 기사', '모래 무희', '하늘 조종사']]]
+const chipGroup = (folder, rows) => { const linked = rows.filter(row => row[1]).length; const state = linked === rows.length ? 'all' : linked ? 'some' : ''
+  return `<div class="cgrp" ${state ? `data-st="${state}" data-fan-to` : ''}><span>${mark3(state)}</span>${folder}<em>${linked} / ${rows.length}명</em></div><div class="cgrid">${rows.map(([name, st]) => `<span class="cchip ${st}">${mark3(st)} ${name}</span>`).join('')}</div>` }
+const popChips = `<div class="veil"></div><div class="pop mark">${popHead(planFormula, planActions)}${ruleStrip}
+  <div class="p-rule"><span>함께 적용할 프리셋</span><span class="cchip all">● 수채화</span><span class="cchip all">● 상반신</span><span class="cchip all">● 품질 태그</span><span class="cchip some">◐ 셀화</span><span class="btn">＋ 프리셋 P</span><span class="grow"></span><span>고른 씬 전부에 붙습니다(장수는 늘지 않음)</span></div>
+  <div class="p-cols" data-fan style="grid-template-columns:250px minmax(0,1fr);gap:0 70px">
+    <div class="p-col" data-col="scene"><h4>씬 <em>5개 고름</em><i>찾기 /</i></h4>${sceneRows}</div>
+    <div class="p-col" data-col="char"><h4>바꿔 넣을 캐릭터 <em>16명 · 캐릭터마다 따로 생성</em><i>찾기 /</i></h4>
+      <div class="cgrid" style="margin-left:0"><span class="cchip">○ 씬 그대로</span></div>
+      ${CHAR_GROUPS.map(([folder, rows]) => chipGroup(folder, rows)).join('')}${MORE_GROUPS.map(([folder, names]) => chipGroup(folder, names.map(name => [name, '']))).join('')}</div>
+    <svg class="p-lines"></svg></div>
+  <div class="p-foot">${legend3}<span class="grow"></span><span>씬 ↔ 캐릭터 <b>Tab</b> · 칩 이동 <b>방향키</b> · 고르기 <b>Space</b> · 폴더 전체 <b>폴더 줄에서 Space</b> · 장수 <b>숫자</b> · 씬 편집 <b>Enter</b></span></div></div>`
+const planRow = (name, presets, on) => `<tr class="${on ? 'on' : ''}"><td>${on ? '☑' : '☐'}</td><td><b>${name}</b></td><td>${presets}</td><td class="long">${on ? '<b style="color:oklch(var(--foreground))">16명</b> · 은발 소녀, 단발 소녀, 트윈테일, 백발 검사, 붉은 기사 … +11' : '—'}</td><td class="num">${on ? 20 : ''}</td><td class="num">${on ? 320 : ''}</td></tr>`
+const sideCol = 'border-left:1px solid oklch(var(--border) / .5);padding-left:16px'
+const popList = `<div class="veil"></div><div class="pop mark">${popHead(planFormula, planActions)}${ruleStrip}
+  <div class="p-cols" style="grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:0 18px">
+    <div class="p-col"><h4>생산 대상 <em>씬 5개 고름</em><i>찾기 /</i></h4><table class="plan"><tr><th></th><th>씬</th><th>프리셋</th><th>캐릭터</th><th>장수</th><th>합계</th></tr>
+      ${planRow('창가 독서', '수채화 · 상반신 +1', 1)}${planRow('카페', '수채화 · 상반신 +2', 1)}${planRow('옥상', '셀화 · 전신', 0)}${planRow('바닷가', '수채화 · 상반신 +1', 1)}${planRow('도서관', '유화', 0)}${planRow('비 오는 골목', '수채화 · 상반신 +1', 1)}${planRow('교실', '셀화', 0)}${planRow('절벽 등대', '수채화 · 상반신 +1', 1)}${planRow('숲길', '유화 · 전신', 0)}</table></div>
+    <div class="p-col" style="${sideCol}"><h4>고른 씬 5개에 바꿔 넣을 캐릭터 <em>16명</em><i>프리셋 보기 Tab</i></h4>${asIs}${linkRows(CHAR_GROUPS)}</div><span class="morechip">▾ 아래에 3명 더 · 연결 2</span></div>
+  <div class="p-foot">${legend3}<span class="grow"></span><span>씬 고르기 <b>Space</b> · 장수 <b>숫자</b> · 캐릭터 목록으로 <b>Tab</b> · 폴더 전체 <b>폴더 줄에서 Space</b> · 씬 편집 <b>Enter</b></span></div></div>`
+const heatRow = (name, cells) => `<span>${name}</span>` + cells.split('').map(cell => `<i class="${cell === '.' ? '' : cell}"></i>`).join('')
+const popRun = `<div class="veil"></div><div class="pop mark">${popHead('<span class="formula"><b class="sum">412</b> / 1,600장 · 남은 약 1시간 58분 · <b style="color:oklch(0.74 0.15 25)">오류 3</b></span><span class="prog"><i style="width:26%"></i></span>', '<span class="btn">계획 보기</span><span class="primary">일시정지 <em>Ctrl+.</em></span>')}
+  <div class="p-cols" style="grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:0 18px">
+    <div class="p-col"><h4>진행 <em>칸 하나가 씬 × 캐릭터 한 쌍(20장)</em></h4>
+      <div class="heat" style="grid-template-columns:96px repeat(16, minmax(0,1fr))">${heatRow('창가 독서', 'dddddddddddddddd')}${heatRow('카페', 'ddddededr.......')}${heatRow('바닷가', '................')}${heatRow('비 오는 골목', '................')}${heatRow('절벽 등대', '................')}</div>
+      <p class="path" style="margin-top:12px"><span class="key d"></span>완료 <span class="key r" style="margin-left:12px"></span>생성 중 <span class="key" style="margin-left:12px"></span>대기 <span class="key e" style="margin-left:12px"></span>오류 · 칸에 올리면 씬·캐릭터·장수가 보이고, 누르면 그 쌍의 결과가 기록에서 열립니다</p>
+      <h4 style="margin-top:20px">방금 만든 이미지</h4><div class="strip"><span class="t2"></span><span class="t2"></span><span class="t2 on"></span><span class="t1"></span><span class="t1"></span><span class="t1"></span></div></div>
+    <div class="p-col" style="${sideCol}"><h4>오류 3건 <em>고쳐서 다시</em></h4>
+      <div class="prow cur"><b>카페 × 붉은 기사</b><em>잘못된 요청 · 7/20</em></div><div class="prow"><b>카페 × 고양이 귀</b><em>잘못된 요청 · 3/20</em></div><div class="prow"><b>카페 × 안경 사서</b><em>서버 오류 · 12/20</em></div>
+      <p class="path" style="margin-top:10px">오류 줄에서 Enter는 그 씬의 편집, R은 다시 시도, Shift+R은 전부 다시 시도입니다.</p></div></div>
+  <div class="p-foot"><span>칸 이동 <b>방향키</b> · 그 쌍의 결과 보기 <b>Enter</b> · 오류만 보기 <b>F</b></span><span class="grow"></span><span>팝업을 닫아도 아래 대기열 바에 진행이 계속 보입니다</span></div></div>`
+// 고른 씬 묶음의 양옆에 세로 막대를 긋고, 그 가운데에서 연결된 줄로만 부채꼴로 선을 낸다(쌍마다 그리지 않는다).
+const drawFan = cols => {
+  const svg = cols.querySelector('svg.p-lines')
+  const box = cols.getBoundingClientRect()
+  svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`)
+  const at = el => { const rect = el.getBoundingClientRect(); return { left: rect.left - box.left, right: rect.right - box.left, y: rect.top - box.top + rect.height / 2 } }
+  const picked = [...cols.querySelectorAll('[data-col="scene"] .prow.on')].map(at)
+  if (!picked.length) return
+  const [leftBar, rightBar] = [picked[0].left - 10, picked[0].right + 10]
+  const middle = (picked[0].y + picked.at(-1).y) / 2
+  const curve = (x1, y1, x2, y2, some) => { const bend = (x2 - x1) / 2; return `<path ${some ? 'class="some"' : ''} d="M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}"/>` }
+  let paths = [leftBar, rightBar].map(x => `<path style="stroke-width:3" d="M${x} ${picked[0].y - 10} L${x} ${picked.at(-1).y + 10}"/>`).join('')
+  paths += picked.map(row => `<path d="M${row.left - 10} ${row.y} L${row.left - 2} ${row.y} M${row.right + 2} ${row.y} L${row.right + 10} ${row.y}"/>`).join('')
+  for (const row of cols.querySelectorAll('[data-col="char"] [data-fan-to]')) { const to = at(row); paths += curve(rightBar, middle, to.left - 3, to.y, row.dataset.st === 'some') }
+  for (const row of cols.querySelectorAll('[data-col="preset"] [data-fan-to]')) { const from = at(row); paths += curve(from.right + 3, from.y, leftBar, middle, row.dataset.st === 'some') }
+  svg.innerHTML = paths
+}
 const viewer = `<div class="m-main mark"><div class="head"><b>기록</b><span class="sw"><span>이 씬</span><span class="on">대기열 결과</span></span><span class="path">창가 독서 · 2/4</span><span class="grow"></span><span class="btn">제외하고 다시 생성 X</span><span class="btn">닫기 Esc</span></div>
   <div class="big t1"></div><div class="strip"><span class="t1"></span><span class="t1 on"></span><span class="t1 out"></span><span class="t2"></span><span class="path" style="width:auto;height:auto;border:0">← → 이미지 · ↑ ↓ 씬 · 제외한 장은 흐리게</span></div></div>`
 const production = `<div class="m-tree"><div class="head"><b>재료</b></div><div class="lbl">캐릭터</div><div class="row">☐ 은발 소녀</div><div class="row">☐ 단발 소녀</div><div class="lbl">씬</div><div class="row on">☑ 창가 독서</div><div class="row on">☑ 카페</div><div class="row">☐ 옥상</div></div>
@@ -199,14 +300,32 @@ const TABS = [
             ['따져 볼 점', ['조합 보드를 펼칠 때 편집 칸을 밀어내지 않고 그 위에 겹쳐 펼치는 쪽을 그렸습니다. 밀어내면 포커스를 옮길 때마다 아래 칸이 위아래로 움직입니다.']]],
     frames: [['새 씬을 만든 직후', '조합은 한 줄, 생성 버튼은 바닥에 고정', screen(nav(), COLS, tree + gallery(three([{}, {}, {}])) + sheet(), bar('<span>비어 있음 · 씬에서 Space로 고르면 여기에 모여요</span>'))],
              ['조합에 포커스를 두었을 때', '편집 위에 겹쳐 펼쳐지고, 편집으로 돌아가면 다시 한 줄이 됩니다', screen(nav(), COLS, tree + gallery(three([{}, {}, {}])) + sheet({ board: 'over' }), bar('<span>비어 있음 · 씬에서 Space로 고르면 여기에 모여요</span>', false))]] },
-  { key: '여러 씬', title: '2. 여러 씬 돌리기',
-    notes: [['달라지는 점', ['갤러리에서 고른 씬이 곧 생산 대상입니다. 카드 왼쪽 위 동그라미가 고르는 자리이고, 고르면 장수가 함께 보입니다.', '아래 대기열 바가 "무엇이 몇 장 돌아가는지"와 시작 버튼을 보입니다.', '바를 펼치면(`Alt+V`) 생산 대상 목록, 사전 세팅, 캐릭터 바꾸기가 나옵니다. 생산 화면이 하던 일이 여기로 옵니다.']],
-            ['조작', ['`Space` 고르기 · `Shift+방향키` 이어서 고르기 · `Ctrl+A` 전부', '카드에서 숫자 = 그 씬의 장수', '`Ctrl+Enter` 시작 · `Ctrl+.` 일시정지', '`Alt+V` 패널 펼치기·접기', '`Enter` 그 씬의 편집 열기']],
-            ['따져 볼 점', ['씬 × 캐릭터 표를 남길지가 패널의 무게를 정합니다. 남기면 캐릭터를 골랐을 때만 표가 되고, 빼면 패널은 목록과 세팅 둘뿐입니다.', '패널은 갤러리 위로 겹쳐 뜨고 편집 시트는 가리지 않습니다.']]],
-    frames: [['씬을 고르는 중', '고른 카드에 장수가 붙고, 아래 바에 합계와 시작 버튼이 뜹니다', screen(nav(), COLS, tree + gallery(three([{ state: 3 }, { state: 1 }, {}]), { mark: true }) + sheet(), bar('<span>씬 2개 · 4장 · 예상 0 Anlas</span><span class="grow"></span><span class="btn">세팅 펼치기 Alt+V</span><span class="primary">시작 <em>Ctrl+Enter</em></span>'))],
-             ['패널을 펼쳤을 때', '생산 대상 · 사전 세팅 · 캐릭터 바꾸기', screen(nav(), 'minmax(0,1fr) 430px', `<div class="left">${tree}${gallery(three([{ state: 3 }, { state: 1 }, {}]))}${drawer(false)}</div>` + sheet(), bar('<span>씬 2개 · 4장 · 예상 0 Anlas</span><span class="grow"></span><span class="btn">접기 Alt+V</span><span class="primary">시작 <em>Ctrl+Enter</em></span>', false))],
-             ['캐릭터를 바꿔 가며 돌릴 때', '캐릭터를 고르면 생산 대상이 씬 × 캐릭터 표가 됩니다(남길지 정해야 하는 부분)', screen(nav(), 'minmax(0,1fr) 430px', `<div class="left">${tree}${gallery(three([{ state: 3 }, { state: 1 }, {}]))}${drawer(true)}</div>` + sheet(), bar('<span>씬 2 × 캐릭터 2 · 8장 · 예상 0 Anlas</span><span class="grow"></span><span class="btn">접기 Alt+V</span><span class="primary">시작 <em>Ctrl+Enter</em></span>', false))]] },
-  { key: '결과', title: '3. 결과 고르기',
+  { key: '여러 씬', title: '2. 여러 씬 고르기',
+    notes: [['달라지는 점', ['갤러리에서 고른 씬이 곧 생산 대상입니다. 카드 왼쪽 위 동그라미가 고르는 자리이고, 고르면 장수가 함께 보입니다.', '아래 대기열 바가 "무엇이 몇 장 돌아가는지"와 시작 버튼을 보입니다.', '씬 두세 개를 그대로 돌릴 때는 여기서 끝납니다. 캐릭터를 바꿔 가며 크게 돌릴 때만 `생산 세팅`으로 팝업을 엽니다.']],
+            ['조작', ['`Space` 고르기 · `Shift+방향키` 이어서 고르기 · `Ctrl+A` 전부', '카드에서 숫자 = 그 씬의 장수', '`Ctrl+Enter` 시작 · `Ctrl+.` 일시정지', '`Alt+V` 생산 팝업 열기·닫기']],
+            ['따져 볼 점', ['갤러리에서 고른 씬은 팝업의 씬 열에도 고른 상태로 들어갑니다. 고르는 자리가 둘이어도 대상은 하나입니다.']]],
+    frames: [['씬을 고르는 중', '고른 카드에 장수가 붙고, 아래 바에 합계와 시작 버튼이 뜹니다', screen(nav(), COLS, tree + gallery(three([{ state: 3 }, { state: 1 }, {}]), { mark: true }) + sheet(), bar('<span>씬 2개 · 4장 · 예상 0 Anlas</span><span class="grow"></span><span class="btn">생산 세팅 Alt+V</span><span class="primary">시작 <em>Ctrl+Enter</em></span>'))]] },
+  { key: '연결 보드', title: '3-가. 생산 팝업 · 연결 보드',
+    notes: [['달라지는 점', ['가운데에 크게 뜨는 팝업에 프리셋 | 씬 | 캐릭터 3열을 둡니다.', '선을 쌍마다 그리지 않습니다. 고른 씬 묶음에서 연결된 줄로만 부채꼴로 나갑니다(씬 5 × 캐릭터 16이어도 선은 16개).', '씬을 여러 개 고른 채 캐릭터 줄을 토글하면 고른 씬 전부에 연결됩니다. 줄마다 `●` 전부 · `◐` 일부 · `○` 없음이 보입니다.', '폴더 줄을 토글하면 그 폴더의 캐릭터가 한 번에 들어갑니다.', '위쪽 식 한 줄이 규모(장수, 예상 Anlas, 걸리는 시간)를 늘 보입니다.']],
+            ['조작', ['`Tab` 열 이동 · `↑ ↓` 줄 이동', '`Space` 고르기·연결 · `Shift+↑ ↓` 이어서', '폴더 줄에서 `Space` = 폴더 전체', '`/` 찾기 · `F` 연결된 것만 보기', '숫자 = 고른 씬의 장수 · `Enter` 그 씬 편집']],
+            ['따져 볼 점', ['씬마다 캐릭터가 다를 때는 씬을 하나만 고르면 그 씬의 선만 보입니다.', '캐릭터가 50명을 넘으면 열을 스크롤해야 하고, 연결된 줄이 화면 밖에 있으면 선이 끊깁니다. `연결된 것만 보기`로 모읍니다. 목록을 페이지로 나누기로 한 원칙의 예외가 됩니다.', '여기서 캐릭터 연결은 "캐릭터마다 따로 생성"입니다. 편집 3단계의 캐릭터("함께 나옴")와 뜻이 다릅니다.']]],
+    frames: [['생산 팝업(연결 보드)', '고른 씬 5개에서 연결된 프리셋·캐릭터 줄로만 선이 나갑니다', screen(nav(), COLS, tree + gallery(three([{ state: 20 }, { state: 20 }, {}])) + sheet(), bar('<span>씬 5개 · 캐릭터 16명 · 1,600장 · 예상 0 Anlas</span><span class="grow"></span><span class="primary">시작 <em>Ctrl+Enter</em></span>', false) + popBoard)]] },
+  { key: '칩 격자', title: '3-나. 생산 팝업 · 칩 격자',
+    notes: [['달라지는 점', ['캐릭터를 줄 목록이 아니라 폴더별 칩 격자로 펼칩니다. 그림에는 38명이 스크롤 없이 한 화면에 있습니다.', '연결선은 고른 씬 묶음에서 캐릭터 폴더로만 나갑니다(폴더 전부면 실선, 일부면 점선). 개별 캐릭터는 칩의 `●` `◐` `○`로 봅니다.', '프리셋은 선이 아니라 위쪽 한 줄의 칩입니다. 고른 씬에 함께 붙고 장수를 늘리지 않습니다.', '`씬 그대로` 칩은 캐릭터를 바꾸지 않고 씬의 원래 캐릭터로 만드는 선택입니다.']],
+            ['조작', ['`Tab` 씬 ↔ 캐릭터', '방향키로 칩 이동 · `Space` 고르기', '폴더 줄에서 `Space` = 폴더 전체', '`/` 찾기 · 숫자 = 장수 · `Enter` 그 씬 편집', '`P` 프리셋 고르기']],
+            ['따져 볼 점', ['캐릭터 이름이 길면 칩에서 잘립니다. 대표 이미지는 칩에 올렸을 때만 보입니다.', '프리셋과 씬을 선으로 잇던 모습은 없어집니다.', '캐릭터가 100명을 넘으면 폴더를 접어 두고 필요한 폴더만 폅니다.']]],
+    frames: [['생산 팝업(칩 격자)', '씬 묶음에서 캐릭터 폴더로만 선이 나가고, 캐릭터는 칩으로 한 화면에 보입니다', screen(nav(), COLS, tree + gallery(three([{ state: 20 }, { state: 20 }, {}])) + sheet(), bar('<span>씬 5개 · 캐릭터 16명 · 1,600장 · 예상 0 Anlas</span><span class="grow"></span><span class="primary">시작 <em>Ctrl+Enter</em></span>', false) + popChips)]] },
+  { key: '목록', title: '3-다. 생산 팝업 · 목록',
+    notes: [['달라지는 점', ['선 없이 목록으로만 보입니다. 왼쪽은 씬이 한 줄씩이고 줄마다 프리셋과 캐릭터 요약, 장수, 합계가 나옵니다.', '오른쪽은 고른 씬들의 캐릭터 체크 목록입니다. 세 상태(`●` `◐` `○`)와 폴더 단위 토글은 연결 보드와 같습니다.', '위쪽 식 한 줄은 같습니다.']],
+            ['조작', ['`Space` 씬 고르기 · 숫자 = 장수', '`Tab` 캐릭터 목록으로(다시 누르면 프리셋 목록)', '폴더 줄에서 `Space` = 폴더 전체', '`Enter` 그 씬 편집']],
+            ['따져 볼 점', ['씬마다 캐릭터 구성이 다른 것이 한 줄 요약으로 바로 보입니다(연결 보드는 씬을 골라야 보입니다).', '프리셋과 캐릭터를 한눈에 함께 보지는 못합니다(오른쪽 목록을 바꿔 봐야 합니다).', '연결선이 없어 "무엇과 무엇이 이어졌는지"를 그림으로 느끼는 맛은 없습니다.']]],
+    frames: [['생산 팝업(목록)', '왼쪽은 씬별 요약, 오른쪽은 고른 씬들의 캐릭터 체크 목록', screen(nav(), COLS, tree + gallery(three([{ state: 20 }, { state: 20 }, {}])) + sheet(), bar('<span>씬 5개 · 캐릭터 16명 · 1,600장 · 예상 0 Anlas</span><span class="grow"></span><span class="primary">시작 <em>Ctrl+Enter</em></span>', false) + popList)]] },
+  { key: '생산 중', title: '4. 생산 중',
+    notes: [['달라지는 점', ['시작하면 팝업이 진행 보기로 바뀝니다. 씬 × 캐릭터를 글자 없는 작은 칸으로 그려 5,000장 규모도 한눈에 봅니다.', '오류는 오른쪽에 따로 모입니다. 줄에서 바로 그 씬을 고치거나 다시 시도합니다.', '팝업을 닫아도 아래 대기열 바에 진행이 계속 보이고, 다른 화면에서도 보입니다.']],
+            ['조작', ['`Ctrl+.` 일시정지(만들던 1장은 받고 멈춤) · `Ctrl+Enter` 다시 시작', '칸에서 `Enter` = 그 쌍의 결과를 기록에서 열기', '오류 줄에서 `Enter` 씬 편집 · `R` 다시 시도']],
+            ['따져 볼 점', ['표는 고치는 자리가 아니라 지켜보는 자리로만 씁니다.', '칸의 색만으로는 "20장 중 몇 장"이 안 보입니다. 칸에 올렸을 때 보이게 할지, 칸 안에 채움 정도로 보일지 정해야 합니다.']]],
+    frames: [['생산 중(진행 보기)', '칸 하나가 씬 × 캐릭터 한 쌍입니다', screen(nav(), COLS, tree + gallery(three([{ state: 20, fresh: 16, shots: 321 }, { state: 20, fresh: 5, shots: 93 }, {}])) + sheet(), bar('<span>생성 중 · 카페 × 금발 궁수 13/20 · 전체 412/1,600 · 남은 약 1시간 58분</span><span class="prog"><i style="width:26%"></i></span><span class="grow"></span><span class="btn">일시정지 Ctrl+.</span>', false) + popRun)]] },
+  { key: '결과', title: '5. 결과 고르기',
     notes: [['달라지는 점', ['생산이 끝난 씬의 카드에 `새 결과 N`이 붙습니다. 누르면 그 결과부터 기록이 열립니다.', '대기열 바에 방금 만든 이미지가 작게 줄지어 뜨고, 누르면 그 이미지가 기록에서 열립니다.', '기록 블록에 `이 씬 | 대기열 결과` 범위 전환을 둡니다. 생산 화면의 결과 뷰어 창이 하던 일(넘겨 보기, 제외하고 다시 생성)을 기록 블록이 맡습니다.']],
             ['조작', ['`Alt+S` 기록 열기', '`← →` 이미지 · `↑ ↓` 씬', '`X` 제외하고 다시 생성', '`Enter` 이 설정으로 편집 · `S` 이 시드 적용 · `Z` 원본 크기']],
             ['따져 볼 점', ['결과를 보는 창이 하나로 줄어 익힐 키가 한 벌이 됩니다.', '`새 결과` 표시는 한 번 열어 보면 사라지게 할지, 다음 생산 때까지 둘지 정해야 합니다.']]],
@@ -221,6 +340,7 @@ const show = key => {
   document.getElementById('tabs').innerHTML = TABS.map(entry => `<button type="button" data-key="${entry.key}" aria-pressed="${entry.key === key}">${entry.title}</button>`).join('')
   document.getElementById('stage').innerHTML = `<div class="notes">${item.notes.map(([title, items]) => `<section><h3>${title}</h3>${list(items)}</section>`).join('')}</div>`
     + item.frames.map(([caption, note, html]) => `<p class="cap">${caption}${note ? `<em>${bold(note)}</em>` : ''}</p>${html}`).join('')
+  document.querySelectorAll('[data-fan]').forEach(drawFan)
   history.replaceState(null, '', `#${encodeURIComponent(key)}`)
 }
 document.getElementById('tabs').addEventListener('click', event => { const button = event.target.closest('button'); if (button) show(button.dataset.key) })
