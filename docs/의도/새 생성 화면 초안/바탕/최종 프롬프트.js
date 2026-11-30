@@ -1,9 +1,42 @@
 // 통합 프롬프트 편집기(NB.promptFlow): 씬 편집(블록/편집.js)과 캐릭터 편집(블록/자료.js)의 1단계가 함께 쓴다.
 // 하나의 상자 안에서 `글쓰기`(프리셋 칩 + 자유 텍스트)와 `순서`(프리셋 · 콤마 태그 · 줄바꿈 칩 재배치) 두 모드를 Alt+O 또는 스위치로 오간다.
-// 프리셋 칩을 누르면(또는 순서 모드에서 F2) 화면 이동 없이 제자리 편집 카드가 열려 `새 프리셋으로 저장(자동 교체)` · `원본 덮어쓰기` · `이 씬/캐릭터에 풀기` 중 고를 수 있다.
+// 글쓰기 모드에서는 방향키로 텍스트 구간과 프리셋 칩 사이를 끊김 없이 오가고, 프리셋 칩에서 Enter(또는 클릭)로 제자리 편집 카드를 연다.
+// 편집 카드 안에서도 방향키로 프롬프트 → UC → 저장 옵션 3개 → 다음 프롬프트 줄(없으면 줄 추가)까지 자연스럽게 이어진다.
 ;(NB => {
     const { $, $$, esc, cut, icon } = NB
     const isIn = (el, name) => Boolean(el?.closest?.(`[data-flow-root="${name}"]`))
+    // 텍스트 한 줄이 실제로 줄바꿈(wrap)되었는지 판정하기 위한 가벼운 폭 측정기.
+    let measureCtx = null
+    const textWidth = (text, el) => {
+        if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d')
+        const st = getComputedStyle(el)
+        measureCtx.font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`
+        return measureCtx.measureText(text).width
+    }
+    /** True when the textarea caret sits on the requested edge (`start` | `end` | `top` | `bottom`) with no selection. */
+    const caretAtEdge = (ta, edge) => {
+        if (!ta || ta.tagName !== 'TEXTAREA' || ta.selectionStart !== ta.selectionEnd) return false
+        const pos = ta.selectionStart, val = ta.value
+        if (edge === 'start') return pos === 0
+        if (edge === 'end') return pos === val.length
+        const st = getComputedStyle(ta)
+        const innerW = Math.max(40, ta.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight) - 4)
+        if (edge === 'top') {
+            if (pos === 0) return true
+            const before = val.slice(0, pos)
+            if (before.includes('\n')) return false
+            return textWidth(before, ta) <= innerW
+        }
+        if (edge === 'bottom') {
+            if (pos === val.length) return true
+            const after = val.slice(pos)
+            if (after.includes('\n')) return false
+            const lastNl = val.lastIndexOf('\n')
+            const lastLine = lastNl < 0 ? val : val.slice(lastNl + 1)
+            return textWidth(lastLine, ta) <= innerW || textWidth(after, ta) <= innerW
+        }
+        return false
+    }
 
     NB.promptFlow = ({ name, kind, id, zone, label, placeholder, savePresetAction = '' }) => {
         const store = NB.store
@@ -12,9 +45,9 @@
         const ownerWord = kind === 'scene' ? '이 씬' : '이 캐릭터'
         const titleText = label ?? (kind === 'scene' ? '프롬프트' : '캐릭터 프롬프트')
         const hintText = placeholder ?? (kind === 'scene'
-            ? '이 씬의 프롬프트를 적어요 (Shift+Enter로 줄바꿈 · / 또는 버튼으로 프리셋 연결)'
+            ? '이 씬의 프롬프트를 적어요 (Shift+Enter로 줄바꿈 · 방향키로 프리셋 선택)'
             : '외모와 의상처럼 이 캐릭터를 늘 따라다니는 프롬프트 (Shift+Enter로 줄바꿈)')
-        const state = { mode: 'write', cursor: 0, owner: '', sig: '' }
+        const state = { mode: 'write', cursor: 0, owner: '', sig: '', openSlot: -1 }
         const items = () => store.flowItems(kind, ownerId())
         const rootOf = scope => $(`[data-flow-root="${name}"]`, scope ?? document)
         const boxOf = scope => $(`[data-flow="${name}"]`, scope ?? document)
@@ -22,7 +55,7 @@
 
         const settle = () => {
             const list = items()
-            if (state.owner !== ownerId()) { state.owner = ownerId(); state.cursor = 0; state.sig = '' }
+            if (state.owner !== ownerId()) { state.owner = ownerId(); state.cursor = 0; state.sig = ''; state.openSlot = -1 }
             state.cursor = list.length ? NB.clamp(state.cursor, 0, list.length - 1) : -1
             return list
         }
@@ -42,12 +75,33 @@
             field.style.height = `${Math.max(40, field.scrollHeight)}px`
         }
 
+        const focusNode = (node, edge = 'end') => {
+            if (!node) return false
+            const box = boxOf()
+            node.focus({ preventScroll: true })
+            if (node.tagName === 'TEXTAREA') {
+                const pos = edge === 'start' ? 0 : node.value.length
+                node.setSelectionRange(pos, pos)
+            }
+            node.scrollIntoView({ block: 'nearest' })
+            if (box) expand(box)
+            return true
+        }
         const focusMain = (scope, slot) => {
             const box = boxOf(scope)
             if (!box) return
             if (state.mode === 'order') { box.focus({ preventScroll: true }); expand(box); return }
             const target = (slot !== undefined ? $(`textarea[data-slot="${slot}"]`, box) : null) ?? $('textarea[data-flow-seg]', box)
-            if (target) { target.focus({ preventScroll: true }); expand(box) }
+            if (target) focusNode(target, 'end')
+            else focusNode($('[data-fp-node]', box), 'start')
+        }
+        /** Opens an empty text slot at `slotIndex` (e.g. pressing ↓ past the last preset) and focuses it. */
+        const openAndFocusSlot = slotIndex => {
+            state.openSlot = slotIndex
+            state.sig = ''
+            paint()
+            const target = $(`textarea[data-slot="${slotIndex}"]`, boxOf())
+            return focusNode(target, 'start')
         }
 
         const baseChip = () => hasBase && store.db.base.trim()
@@ -64,9 +118,9 @@
                 : ''
         }
 
-        // ---- 글쓰기 모드: 베이스 · 클릭 가능한 프리셋 칩 · 슬롯별 자유 텍스트 입력 칸 ----
+        // ---- 글쓰기 모드: 베이스 · 방향키/클릭으로 선택 가능한 프리셋 칩 · 슬롯별 자유 텍스트 입력 칸 ----
         const writeHtml = () => {
-            const blocks = store.flowSlots(kind, ownerId())
+            const blocks = store.flowSlots(kind, ownerId(), state.openSlot)
             const parts = []
             const base = baseChip()
             if (base) parts.push(`<div class="fp-row-chips">${base}</div>`)
@@ -81,7 +135,7 @@
             for (const block of blocks) {
                 if (block.kind === 'preset') {
                     presetBuf.push(`<span class="fp-chip fp-preset fp-w-preset" data-preset-id="${block.presetId}">
-                        <button type="button" tabindex="-1" class="fp-preset-main" ${act('edit-preset', block.presetId)} data-keep-focus title="${esc(`${block.folder}/${block.name} · 클릭해 프리셋 수정/따로 저장\n${block.prompt}`)}">
+                        <button type="button" tabindex="-1" class="fp-preset-main" data-fp-node="preset" data-preset-id="${block.presetId}" data-after-slot="${block.slotIndex + 1}" ${act('edit-preset', block.presetId)} data-keep-focus title="${esc(`${block.folder}/${block.name} · Enter 또는 클릭으로 프리셋 편집\n${block.prompt}`)}">
                             <b class="fp-name">${esc(block.name)}</b><small>${esc(cut(block.prompt, 52))}</small><span class="fp-edit-ic">${icon('pencil', '프리셋 편집')}</span>
                         </button>
                         <button type="button" tabindex="-1" class="fp-x" ${act('unlink', block.presetId)} data-keep-focus title="프리셋 연결 끊기">${icon('close', '연결 끊기')}</button></span>`)
@@ -89,7 +143,7 @@
                     flushPresets()
                     const primary = segCount === 0 ? 'data-primary' : ''
                     const multi = textSlots > 1 ? 'data-multi' : ''
-                    parts.push(`<textarea class="fp-seg" data-flow-seg="${name}" data-slot="${block.slot}" data-assist data-tabstop data-tab ${primary} ${multi} rows="2" placeholder="${esc(hintText)}" spellcheck="false">${esc(block.text)}</textarea>`)
+                    parts.push(`<textarea class="fp-seg" data-fp-node="seg" data-flow-seg="${name}" data-slot="${block.slot}" data-assist data-tabstop data-tab ${primary} ${multi} rows="2" placeholder="${esc(hintText)}" spellcheck="false">${esc(block.text)}</textarea>`)
                     segCount++
                 }
             }
@@ -136,7 +190,7 @@
             ${icon('swap')}<kbd>Alt+O</kbd></div>`
 
         const structureSig = () => {
-            const blocks = store.flowSlots(kind, ownerId())
+            const blocks = store.flowSlots(kind, ownerId(), state.openSlot)
             const entry = hasBase ? store.sceneOf(ownerId()) : null
             const quality = entry ? store.holder(entry, 'quality').quality : ''
             return [ownerId(), state.mode, hasBase ? store.db.base : '', quality,
@@ -152,13 +206,41 @@
             const next = mode ?? (state.mode === 'write' ? 'order' : 'write')
             if (state.mode === next) return
             state.mode = next
+            state.openSlot = -1
             state.sig = ''
             paint()
             store.touch('legend')
             focusMain()
         }
 
-        // ---- 프리셋 제자리 편집 카드 (방법 A): 새 프리셋 저장(자동 교체) / 원본 덮어쓰기 / 이 씬에 풀기 ----
+        /** Moves focus to the adjacent node (`direction` -1 | 1) in write mode. Moving down past the last preset opens a new trailing text slot. */
+        const stepWriteNode = (fromEl, direction, wantNextLine = false) => {
+            const box = boxOf()
+            if (!box) return false
+            const nodes = $$('[data-fp-node]', box)
+            const idx = nodes.indexOf(fromEl)
+            if (idx < 0) return false
+            if (direction > 0) {
+                if (wantNextLine) {
+                    const nextSeg = nodes.slice(idx + 1).find(n => n.dataset.fpNode === 'seg')
+                    if (nextSeg) return focusNode(nextSeg, 'start')
+                    const afterSlot = Number(fromEl.dataset.afterSlot)
+                    if (Number.isFinite(afterSlot)) return openAndFocusSlot(afterSlot)
+                    return false
+                }
+                const next = nodes[idx + 1]
+                if (next) return focusNode(next, 'start')
+                if (fromEl.dataset.fpNode === 'preset') {
+                    const afterSlot = Number(fromEl.dataset.afterSlot)
+                    if (Number.isFinite(afterSlot)) return openAndFocusSlot(afterSlot)
+                }
+                return false
+            }
+            const prev = nodes[idx - 1]
+            return prev ? focusNode(prev, 'end') : false
+        }
+
+        // ---- 프리셋 제자리 편집 카드 (방법 A): 방향키로 프롬프트 → UC → 저장 옵션 3개 → 다음 프롬프트 줄까지 통과 ----
         const openPresetCard = (presetId, anchor) => {
             const preset = store.presetOf(presetId)
             if (!preset) return
@@ -188,6 +270,7 @@
             </div>`
 
             let card, promptEl, ucEl, forkWrap, forkInput, actsBar
+            let customExit = null
             const showFork = show => {
                 forkWrap.hidden = !show
                 actsBar.hidden = show
@@ -205,28 +288,73 @@
                 if (!newName) { NB.toast('새 프리셋 이름을 적어 주세요'); forkInput.focus(); return }
                 const created = store.forkPreset(kind, ownerId(), preset.id, { folder, name: newName, prompt: promptEl.value, uc: ucEl.value })
                 if (!created) return
+                customExit = () => redraw(true)
                 NB.closeOverlay()
                 NB.toast(`새 프리셋 저장 · ${created.folder}/${created.name} (${ownerWord} 연결 교체됨)`)
-                redraw(true)
             }
             const commitOverwrite = () => {
                 store.patchItem('preset', preset.id, { prompt: promptEl.value, uc: ucEl.value })
+                customExit = () => redraw(true)
                 NB.closeOverlay()
                 NB.toast(`프리셋 수정 완료 · ${preset.name} (${usageText})`)
-                redraw(true)
             }
             const commitUnpack = () => {
                 store.unpackPreset(kind, ownerId(), preset.id, promptEl.value)
+                customExit = () => redraw(true)
                 NB.closeOverlay()
                 NB.toast(`${preset.name} 내용을 ${ownerWord} 프롬프트로 풀어 넣었어요 · 원본 프리셋은 그대로예요`)
-                redraw(true)
+            }
+            const exitWithArrow = direction => {
+                const dirty = promptEl.value !== preset.prompt || ucEl.value !== preset.uc
+                customExit = () => {
+                    const box = boxOf()
+                    if (state.mode !== 'write' || !box) { focusMain(); return }
+                    const chipBtn = $(`[data-fp-node="preset"][data-preset-id="${preset.id}"]`, box)
+                    if (!chipBtn || !stepWriteNode(chipBtn, direction, direction > 0)) focusNode(chipBtn ?? $('[data-fp-node]', box), 'start')
+                }
+                NB.closeOverlay()
+                if (dirty) NB.toast('프리셋 수정은 저장하지 않고 넘어갔어요')
             }
 
             const overlay = NB.openOverlay(cardHtml, event => {
-                if (event.key === 'Escape' && !forkWrap.hidden) { event.preventDefault(); showFork(false); return true }
-                if (event.key === 'Enter' && document.activeElement === forkInput) { event.preventDefault(); commitFork(); return true }
+                const active = document.activeElement
+                const key = event.key
+                if (key === 'Escape' && !forkWrap.hidden) { event.preventDefault(); showFork(false); return true }
+                if (key === 'Enter' && active === forkInput) { event.preventDefault(); commitFork(); return true }
+
+                // 프롬프트 ↔ UC ↔ 저장 옵션 3개(←/→ 선택) ↔ 다음 프롬프트 줄(없으면 줄 추가) 방향키 연속 흐름
+                if (active === promptEl) {
+                    if (key === 'ArrowDown' && caretAtEdge(promptEl, 'bottom')) { event.preventDefault(); ucEl.focus(); ucEl.setSelectionRange(0, 0); return true }
+                    if (key === 'ArrowUp' && caretAtEdge(promptEl, 'top')) { event.preventDefault(); exitWithArrow(-1); return true }
+                } else if (active === ucEl) {
+                    if (key === 'ArrowUp' && caretAtEdge(ucEl, 'top')) { event.preventDefault(); promptEl.focus(); promptEl.setSelectionRange(promptEl.value.length, promptEl.value.length); return true }
+                    if (key === 'ArrowDown' && caretAtEdge(ucEl, 'bottom')) {
+                        event.preventDefault()
+                        if (!forkWrap.hidden) forkInput.focus(); else $('button', actsBar)?.focus()
+                        return true
+                    }
+                } else if (actsBar.contains(active)) {
+                    const btns = $$('button', actsBar)
+                    const idx = btns.indexOf(active)
+                    if (key === 'ArrowRight' || key === 'ArrowLeft') { event.preventDefault(); btns[(idx + (key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length]?.focus(); return true }
+                    if (key === 'ArrowUp') { event.preventDefault(); ucEl.focus(); ucEl.setSelectionRange(ucEl.value.length, ucEl.value.length); return true }
+                    if (key === 'ArrowDown') { event.preventDefault(); exitWithArrow(1); return true }
+                } else if (active === forkInput) {
+                    if (key === 'ArrowUp') { event.preventDefault(); ucEl.focus(); ucEl.setSelectionRange(ucEl.value.length, ucEl.value.length); return true }
+                    if (key === 'ArrowDown') { event.preventDefault(); $('[data-pe-action="fork-confirm"]', forkWrap)?.focus(); return true }
+                } else if (forkWrap.contains(active)) {
+                    const btns = $$('.pe-fork-acts button', forkWrap)
+                    const idx = btns.indexOf(active)
+                    if (idx >= 0 && (key === 'ArrowRight' || key === 'ArrowLeft')) { event.preventDefault(); btns[(idx + (key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length]?.focus(); return true }
+                    if (key === 'ArrowUp') { event.preventDefault(); forkInput.focus(); return true }
+                    if (key === 'ArrowDown') { event.preventDefault(); exitWithArrow(1); return true }
+                }
                 return false
-            }, () => { focusMain() }, 'overlay clear')
+            }, () => {
+                if (customExit) { const run = customExit; customExit = null; run(); return }
+                const chipBtn = state.mode === 'write' ? $(`[data-fp-node="preset"][data-preset-id="${preset.id}"]`, boxOf()) : null
+                if (chipBtn) focusNode(chipBtn); else focusMain()
+            }, 'overlay clear')
 
             card = $('.pe-card', overlay)
             promptEl = $('[data-pe="prompt"]', card)
@@ -340,6 +468,7 @@
             box.addEventListener('input', event => {
                 const seg = event.target.closest?.('[data-flow-seg]')
                 if (!seg) return
+                if (seg.value.trim() && state.openSlot === +seg.dataset.slot) state.openSlot = -1
                 fitSeg(seg)
                 store.setFlowSlot(kind, ownerId(), +seg.dataset.slot, seg.value, true)
                 expand(box)
@@ -418,8 +547,40 @@
 
         const inRoot = () => isIn(document.activeElement, name)
         const inOrder = () => state.mode === 'order' && document.activeElement?.dataset?.flow === name
+        const activeWriteNode = () => {
+            if (state.mode !== 'write') return null
+            const box = boxOf()
+            const el = document.activeElement
+            return box?.contains(el) && el?.dataset?.fpNode ? el : null
+        }
+        const onWritePreset = () => activeWriteNode()?.dataset.fpNode === 'preset'
+
+        // 글쓰기 모드의 방향키 경계 이동과 프리셋 칩 조작(Enter로 제자리 편집 카드 열기, Delete로 연결 끊기).
         NB.bind(zone, [
             { on: 'Alt+O', caps: ['Alt+O'], label: '글쓰기·순서 전환', when: () => Boolean(rootOf()?.offsetParent !== null), run: () => setMode() },
+            { on: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], when: () => Boolean(activeWriteNode()), run: (event, key) => {
+                // 태그 자동완성 메뉴가 열려 있을 때는 자동완성에 방향키를 양보한다.
+                if (document.querySelector('.pop')) return false
+                const node = activeWriteNode()
+                const dir = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1
+                if (node.dataset.fpNode === 'preset') {
+                    if (!stepWriteNode(node, dir, false)) return false
+                    return
+                }
+                const edge = { ArrowLeft: 'start', ArrowRight: 'end', ArrowUp: 'top', ArrowDown: 'bottom' }[key]
+                if (!caretAtEdge(node, edge)) return false
+                if (!stepWriteNode(node, dir, false)) return false
+            } },
+            { on: ['Enter', 'Space'], caps: ['Enter'], label: '프리셋 편집', when: onWritePreset, run: () => {
+                const node = activeWriteNode()
+                if (!node) return false
+                openPresetCard(node.dataset.presetId, node)
+            } },
+            { on: ['Delete', 'Backspace'], caps: ['Delete'], label: '연결 끊기', when: onWritePreset, run: () => {
+                const node = activeWriteNode()
+                if (!node) return false
+                unlinkById(node.dataset.presetId)
+            } },
             { on: ['ArrowLeft', 'ArrowRight'], caps: ['← →', 'Shift+← →'], label: '이동', when: inOrder, run: (event, key) => pick(state.cursor + (key === 'ArrowRight' ? 1 : -1)) },
             { on: ['ArrowUp', 'ArrowDown'], when: inOrder, run: (event, key) => stepVertical(key === 'ArrowDown' ? 1 : -1) },
             { on: ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp', 'Shift+ArrowDown'], when: inOrder, run: (event, key) => move(key.endsWith('Right') || key.endsWith('Down') ? 1 : -1) },
@@ -443,13 +604,19 @@
             if (!holder || !box) return
             if (!box.dataset.wired) state.sig = ''
             wireBox(box)
-            // 글쓰기 모드에서 텍스트 칸에 포커스가 있고 구조(대상·모드·베이스·품질·프리셋·슬롯)가 같으면 DOM을 덮어쓰지 않아 커서와 IME 조합을 지킨다.
+            // 글쓰기 모드에서 구조(대상·모드·베이스·품질·프리셋·슬롯)가 같으면 기존 <textarea> DOM을 유지해 커서·IME·오버레이 복귀 포커스를 지킨다.
             const sig = structureSig()
-            const activeSeg = state.mode === 'write' && box.contains(document.activeElement) && document.activeElement.matches('[data-flow-seg]') ? document.activeElement : null
-            if (activeSeg && sig === state.sig) {
-                fitSeg(activeSeg)
-                expand(box)
-                return
+            if (state.mode === 'write' && sig === state.sig) {
+                const segs = $$('textarea[data-flow-seg]', box)
+                const textBlocks = store.flowSlots(kind, ownerId(), state.openSlot).filter(b => b.kind === 'slot')
+                if (segs.length === textBlocks.length) {
+                    segs.forEach((seg, i) => {
+                        if (seg !== document.activeElement && seg.value !== textBlocks[i].text) seg.value = textBlocks[i].text
+                        fitSeg(seg)
+                    })
+                    if (box.contains(document.activeElement)) expand(box)
+                    return
+                }
             }
             const modeSwitch = $('.fp-mode', holder)
             if (modeSwitch) modeSwitch.outerHTML = modeSwitchHtml()

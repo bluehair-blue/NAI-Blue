@@ -246,8 +246,9 @@
         Object.defineProperty(item, 'presetIds', { get() { return this.flow.filter(entry => entry.kind === 'preset').map(entry => entry.presetId) }, configurable: true, enumerable: false })
         return item
     }
-    /** Groups owner.flow into preset entries and non-empty text slots (between presets) for the unified write mode. */
-    const flowSlots = (kind, id) => {
+    /** Groups owner.flow into preset entries and non-empty text slots (between presets) for the unified write mode.
+     *  `openSlot` forces that slot index to render even when empty (e.g. pressing ↓ past the last preset to add a line). */
+    const flowSlots = (kind, id, openSlot = -1) => {
         const owner = ownerOf(kind, id)
         if (!owner) return []
         const presets = []
@@ -263,7 +264,7 @@
         const hasAnyText = slots.some(run => run.length > 0)
         for (let s = 0; s < slots.length; s++) {
             const text = serializeOwn(slots[s])
-            if (text || (!hasAnyText && s === slots.length - 1)) blocks.push({ kind: 'slot', slot: s, text })
+            if (text || s === openSlot || (!hasAnyText && openSlot < 0 && s === slots.length - 1)) blocks.push({ kind: 'slot', slot: s, text })
             if (s < presets.length) blocks.push({ kind: 'preset', slotIndex: s, ...presets[s] })
         }
         return blocks

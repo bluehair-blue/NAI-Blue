@@ -137,12 +137,49 @@
 
     // ---- 현재 블록과 하단 단축키 안내 줄 --------------------------------------
     // 단일 키에 대응하는 항목은 클릭으로도 실행할 수 있고, 방향키 묶음처럼 복수 키인 항목은 텍스트로만 표시한다.
+    // 현재 활성 블록의 UI 버튼·스위치에 이미 <kbd>로 드러난 단축키는 중복 안내하지 않고, 표면에 보이지 않는 숨은 단축키만 남긴다.
+    const normKey = key => key === 'Escape' ? 'Esc' : String(key).trim()
+    const visibleUiKeys = zone => {
+        const root = zone?.el?.()
+        const shown = new Set()
+        if (!root) return shown
+        for (const kbd of $$('kbd', root)) {
+            if (kbd.closest('[data-legend]') || kbd.offsetParent === null) continue
+            const style = getComputedStyle(kbd)
+            if (style.display === 'none' || style.visibility === 'hidden') continue
+            const only = kbd.closest('[data-zone-only]')
+            if (only && only.dataset.zoneOnly !== zone.name) continue
+            if (kbd.closest(`[data-zone-off="${zone.name}"]`)) continue
+            const text = normKey(kbd.textContent)
+            if (text) shown.add(text)
+        }
+        return shown
+    }
+    const isShownInUi = (binding, shown) => {
+        if (!shown.size) return false
+        const caps = (binding.caps ?? binding.on).map(normKey)
+        if (caps.length && caps.every(key => shown.has(key))) return true
+        if (binding.on.length && binding.on.every(pattern => typeof pattern === 'string' && shown.has(normKey(pattern)))) return true
+        return false
+    }
     const pressable = binding => binding.on.length === 1 && typeof binding.on[0] === 'string'
-    const legendHtml = zone => `<b>${zone?.title ?? ''}</b>` + bindings.filter(binding => binding.label && binding.zones.includes(zone?.name) && (!binding.when || binding.when())).map(binding => {
-        // 버튼·블록 제목과 동일하게 '동작 이름 → 단축키' 순서로 표시한다.
-        const text = `${binding.label}${NB.kbd(...(binding.caps ?? binding.on))}`
-        return pressable(binding) ? `<button type="button" tabindex="-1" data-do="legend" data-arg="${bindings.indexOf(binding)}">${text}</button>` : `<span>${text}</span>`
-    }).join('') + hintSwitch()
+    const legendHtml = zone => {
+        const shown = visibleUiKeys(zone)
+        const claimed = new Set()
+        const items = bindings.filter(binding => {
+            if (!binding.label || !binding.zones.includes(zone?.name) || (binding.when && !binding.when())) return false
+            if (isShownInUi(binding, shown)) return false
+            const sig = (binding.caps ?? binding.on).map(normKey).join('|')
+            if (claimed.has(sig)) return false
+            claimed.add(sig)
+            return true
+        }).map(binding => {
+            // 버튼·블록 제목과 동일하게 '동작 이름 → 단축키' 순서로 표시한다.
+            const text = `${binding.label}${NB.kbd(...(binding.caps ?? binding.on))}`
+            return pressable(binding) ? `<button type="button" tabindex="-1" data-do="legend" data-arg="${bindings.indexOf(binding)}">${text}</button>` : `<span>${text}</span>`
+        }).join('')
+        return `<b>${zone?.title ?? ''}</b>${items}${hintSwitch()}`
+    }
     let probe = null
     const renderLegend = () => {
         const zone = zones.find(entry => entry.name === current)
@@ -203,8 +240,8 @@
         } })))
         NB.bind('*', [{ on: 'Ctrl+Z', when: () => Boolean(NB.toast.undo), run: NB.undoToast }])
         watchHints()
-        // 블록 내부 상태로 표시할 단축키 조건(when)이 바뀌면 해당 블록이 `legend` 토픽을 알린다.
-        NB.store.watch(['zone', 'sheet', 'history', 'page', 'legend'], renderLegend)
+        // 블록 내부 상태로 표시할 단축키 조건(when)이나 화면의 <kbd> 배지가 바뀌면 안내 줄을 갱신한다.
+        NB.store.watch(['zone', 'sheet', 'history', 'page', 'step', 'view', 'gallery', 'legend'], renderLegend)
 
         document.addEventListener('keydown', event => {
             if (NB.overlayOpen()) return
