@@ -4,31 +4,42 @@
 //       폴더(씬이 위치한 로컬 경로), 작업(씬 × 캐릭터 × 장수, 대기열의 한 항목), 지갑(Anlas·Opus 한도).
 ;(NB => {
     const { clone, uid, clamp } = NB
-    const SAMPLERS = ['Euler Ancestral', 'Euler', 'DPM++ 2S Ancestral', 'DPM++ 2M', 'DPM++ 2M SDE', 'DPM++ SDE']
-    const SIZES = ['832×1216 세로', '1216×832 가로', '1024×1024 정사각']
+    const SAMPLERS = ['Euler Ancestral', 'Euler', 'DPM++ 2S Ancestral', 'DPM++ 2M SDE', 'DPM++ 2M', 'DPM++ SDE']
+    // 공식 웹의 해상도 분류. 분류 이름과 방향 셋은 화면에서 확인했고, Normal 밖의 수치는 아직 화면에서 확인하지 않은 값이다.
+    const SIZE_GROUPS = [
+        { id: 'normal', name: 'Normal', sizes: ['832×1216 세로', '1216×832 가로', '1024×1024 정사각'] },
+        { id: 'large', name: 'Large', sizes: ['1024×1536 세로', '1536×1024 가로', '1472×1472 정사각'] },
+        { id: 'wallpaper', name: 'Wallpaper', sizes: ['1088×1920 세로', '1920×1088 가로'] },
+        { id: 'small', name: 'Small', sizes: ['512×768 세로', '768×512 가로', '640×640 정사각'] },
+    ]
+    const SIZES = SIZE_GROUPS[0].sizes
 
     // ---- 모델 기능 표 ----------------------------------------------------------
     // 화면(어느 칸을 보일지), 조립(스냅샷에 넣을 설정), 비용(Opus 한도)이 이 표 하나를 읽는다.
-    // 값은 공식 웹과 대조해 고칠 자리라 한 덩어리로 모아 둔다. 확인된 값: V5의 Steps·Guidance 기본, 토큰 한도, 레퍼런스 종류, Variety+·Noise 유무.
+    // 공식 웹(2026-11-30, V5 Curated와 V4.5 Full)에서 확인한 값: Sampler 목록, Mode, 품질 태그와 UC 프리셋의 선택지, Steps·Guidance 기본값,
+    // 레퍼런스 종류, Transparent BG·Variety+·Noise Schedule·Opus 한도의 유무. 나머지 네 모델은 같은 세대의 값을 그대로 쓴 추정이고,
+    // 품질 태그와 UC 프리셋이 실제로 붙이는 글은 더미다(적용 문서의 공식 웹 대조표).
     const NOISES = ['karras', 'exponential', 'polyexponential']
     const MODES = ['Anime', 'Furry']
     const QUALITY = [
+        { id: 'standard', name: 'Standard', prompt: 'very aesthetic, masterpiece, no text' },
+        { id: 'light', name: 'Light', prompt: 'very aesthetic, no text' },
         { id: 'none', name: '없음', prompt: '' },
-        { id: 'default', name: '기본', prompt: 'very aesthetic, masterpiece, no text' },
     ]
     const UC_PRESETS = [
-        { id: 'none', name: '없음', uc: '' },
         { id: 'heavy', name: 'Heavy', uc: 'lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page' },
         { id: 'light', name: 'Light', uc: 'lowres, artistic error, scan artifacts, worst quality, bad quality, jpeg artifacts, multiple views, very displeasing, too many watermarks, negative space, blank page' },
+        { id: 'furry', name: 'Furry Focus', uc: 'lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, multiple views, logo, too many watermarks, negative space, blank page, {worst quality}, distracting watermark' },
         { id: 'human', name: 'Human Focus', uc: 'lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page, @_@, mismatched pupils, glowing eyes, bad anatomy' },
+        { id: 'none', name: '없음', uc: '' },
     ]
     const V5 = {
         steps: 23, guidance: 7, samplers: SAMPLERS, noises: [], modes: MODES, quality: QUALITY, ucPresets: UC_PRESETS,
         features: { mode: true, quality: true, transparent: true, ucPreset: true, variety: false, noise: false, precise: true, vibe: false, i2i: true, opus: true },
     }
     const V4 = {
-        steps: 28, guidance: 5, samplers: SAMPLERS, noises: NOISES, modes: MODES, quality: QUALITY, ucPresets: UC_PRESETS,
-        features: { mode: true, quality: true, transparent: true, ucPreset: true, variety: true, noise: true, precise: true, vibe: true, i2i: true, opus: false },
+        steps: 23, guidance: 5, samplers: SAMPLERS, noises: NOISES, modes: MODES, quality: QUALITY.filter(item => item.id !== 'light'), ucPresets: UC_PRESETS,
+        features: { mode: true, quality: true, transparent: false, ucPreset: true, variety: true, noise: true, precise: true, vibe: true, i2i: true, opus: false },
     }
     NB.models = [
         { id: 'v5-curated', name: 'V5 Curated', tokens: 703, ...V5 },
@@ -58,7 +69,7 @@
     const REF_TYPES = ['precise', 'vibe', 'i2i']
     const params = (patch = {}) => ({
         model: DEFAULT_MODEL, mode: MODES[0], quality: 'none', transparent: false, ucPreset: 'none',
-        steps: 28, guidance: 5, sampler: SAMPLERS[0], noise: NOISES[0], variety: false, rescale: 0,
+        steps: 23, guidance: 5, sampler: SAMPLERS[0], noise: NOISES[0], variety: false, rescale: 0,
         precise: false, preciseStrength: 0.6, preciseImages: [], vibe: false, vibeStrength: 0.6, vibeImages: [], i2i: false, i2iStrength: 0.7, i2iImages: [],
         size: SIZES[0], ...patch,
     })
@@ -1162,7 +1173,7 @@
     }
 
     NB.store = {
-        SAMPLERS, SIZES, NOISES, MODES, QUALITY, UC_PRESETS, MODELS: NB.models, SELF, REF_TYPES,
+        SAMPLERS, SIZES, SIZE_GROUPS, NOISES, MODES, QUALITY, UC_PRESETS, MODELS: NB.models, SELF, REF_TYPES,
         LISTS: { samplers: SAMPLERS, sizes: SIZES, models: NB.models.map(entry => entry.id), modes: MODES, noises: NOISES, quality: QUALITY.map(entry => entry.id), ucPresets: UC_PRESETS.map(entry => entry.id) },
         PARTS, PART_NAMES, params, sizeOf,
         get db() { return db },

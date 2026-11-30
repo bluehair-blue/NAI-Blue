@@ -61,6 +61,8 @@
 - `store.model(id)` → 표의 한 줄(없으면 `undefined`). `store.modelOf(scene)` → 그 씬이 쓰는 모델의 줄
 - `store.supports(기능, 모델 id)` → 불. `store.fieldSupported(설정 칸 이름, 모델 id)` → 그 칸을 그 모델이 쓰는지(기능과 무관한 칸은 늘 참). 화면은 이것으로 칸을 숨긴다
 - `store.LISTS`에 `models`(id), `modes`, `noises`, `quality`(id), `ucPresets`(id)를 더했다. `store.NOISES`, `store.MODES`, `store.QUALITY`, `store.UC_PRESETS`, `store.REF_TYPES`(`['precise', 'vibe', 'i2i']`)도 있다
+- `store.SIZE_GROUPS`: 공식 웹의 해상도 분류 `[{ id: 'normal' | 'large' | 'wallpaper' | 'small', name, sizes: ['832×1216 세로', …] }]`. `store.SIZES`는 Normal의 세 값이다. 직접 입력은 `store.setSize`
+- 품질 태그 프리셋 id는 `standard` · `light`(V5만) · `none`, UC 프리셋 id는 `heavy` · `light` · `furry` · `human` · `none`이다. Transparent BG는 V5에만, Variety+와 Noise Schedule은 V4.5 이하에만 있다
 
 ### 조립 순서
 
