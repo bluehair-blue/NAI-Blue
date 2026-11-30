@@ -5,11 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>이미지 화면 후보 샘플</title>
 <!-- 한두 장만 가볍게 뽑을 때 이미지 화면이 무겁다는 문제의 방향 후보를 나란히 견주는 정적 샘플이다.
-     초안의 토큰만 빌려 쓰고 동작은 없다. 방향이 정해지면 이 파일은 지운다(기록은 Git). -->
-<link rel="stylesheet" href="바탕/토큰.css">
+     동작은 없다. 방향이 정해지면 이 파일은 지운다(기록은 Git). -->
 <style>
-  html, body { height: auto; }
-  body { overflow: auto; user-select: text; font: 450 15px/1.55 var(--font-sans); }
+  /* 이 파일 하나만 다른 기기로 보내도 그대로 보이도록 바탕/토큰.css의 어두운 테마 값을 옮겨 적었다. */
+  :root {
+    --background: 0.225 0.037 265; --canvas: 0.195 0.032 265; --card: 0.270 0.044 265; --foreground: 0.950 0.008 265;
+    --primary: 0.700 0.155 264; --primary-foreground: 0.170 0.038 265; --muted: 0.300 0.045 265; --muted-foreground: 0.750 0.030 265;
+    --accent: 0.315 0.077 264; --border: 0.380 0.041 265; --input: 0.475 0.047 265; --scrim: 0.100 0.010 262; --on-scrim: 0.950 0.008 265;
+    --font-sans: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  p { margin: 0; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body { margin: 0; background: oklch(var(--background)); color: oklch(var(--foreground)); font: 450 15px/1.55 var(--font-sans); }
   .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 24px 64px; }
   h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; }
   .lead { margin: 0; color: oklch(var(--muted-foreground)); }
