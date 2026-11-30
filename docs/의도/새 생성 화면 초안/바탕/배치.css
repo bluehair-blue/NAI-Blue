@@ -8,8 +8,10 @@
   --foot: calc(var(--legend, 40px) + var(--bar));
   --tree: clamp(200px, var(--tree-set, 288px), 40vw);
   --sheet: clamp(400px, var(--sheet-set, clamp(480px, 46vw, 860px)), max(400px, 100vw - 320px));
+  --tray-offset: 0px;
   display: grid; grid-template-columns: var(--tree) minmax(0, 1fr); grid-template-rows: var(--nav) minmax(0, 1fr) var(--bar) auto;
 }
+.app[data-page="images"] { --tray-offset: var(--tree); }
 .app > :is([data-block="nav"], [data-block="tray"], .legend, .page) { grid-column: 1 / -1; }
 .app > [data-block="tray"] { grid-row: 3; }
 .app > .legend { grid-row: 4; }
@@ -69,7 +71,7 @@ body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-
 
 /* 중간 폭에서 시트가 열리면 갤러리 공간을 확보하기 위해 폴더 트리를 접고, 진입 시 오버레이로 표시한다. */
 @media (max-width: 1200px) {
-  body[data-sheet-open].app { grid-template-columns: minmax(0, 1fr); }
+  body[data-sheet-open].app { --tray-offset: 0px; grid-template-columns: minmax(0, 1fr); }
   body[data-sheet-open] > [data-block="gallery"] { grid-column: 1; }
   body[data-sheet-open] > :is([data-block="folders"], [data-split="tree"]) { display: none; }
   body[data-sheet-open][data-zone="folders"] > [data-block="folders"] { display: flex; position: fixed; inset: var(--nav) var(--sheet) var(--foot) 0; z-index: 12; }
@@ -92,7 +94,7 @@ body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-
   body[data-sheet-open] > [data-block="history"][data-open] { position: fixed; inset: var(--nav) 0 var(--foot) 0; z-index: 12; }
 }
 @media (max-width: 720px) {
-  .app { grid-template-columns: minmax(0, 1fr); }
+  .app, .app[data-page="images"] { --tray-offset: 0px; grid-template-columns: minmax(0, 1fr); }
   .app > [data-block="gallery"] { grid-column: 1; }
   /* 폴더 트리는 기본으로 접혀 있다가 Alt+A 또는 갤러리 헤더 경로 클릭 시 오버레이로 열린다. */
   .app > :is([data-block="folders"], [data-split="tree"]) { display: none; }

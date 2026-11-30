@@ -45,8 +45,8 @@
      섹션-라벨 간격은 24px을 쓰고, 쌍으로 읽히는 텍스트 간격도 10px 아래로 내리지 않는다. */
   --gap-pair: 10px;
   --gap-inline: 12px;
-  --gap-field: 24px;
-  --gap-group: 32px;
+  --gap-field: 28px;
+  --gap-group: 36px;
   --font-sans: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', D2Coding, Consolas, monospace;
   color-scheme: dark;

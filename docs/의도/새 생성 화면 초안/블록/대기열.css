@@ -1,11 +1,10 @@
 /* 대기열 바: 모든 화면의 맨 아래 한 줄. 높이(--bar, 바탕/배치.css)는 상태가 바뀌어도 같아 위의 블록이 밀리지 않는다.
-   편집 시트가 열리면 시트 왼쪽 경계에서 멈추며, 시작·일시정지 버튼은 중간 이미지 구획의 중앙에 두어 개별 생성과 구분한다. */
-[data-block="tray"] { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--gap-inline); height: var(--bar); padding: 0 16px; --surface: var(--background); background: oklch(var(--surface)); border-top: 1px solid oklch(var(--card)); min-width: 0; overflow: hidden; white-space: nowrap; }
-/* 넓은 이미지 화면에서는 왼쪽 폴더 트리 폭을 감안해 중앙 버튼을 이미지 구획의 가운데에 맞춘다. */
-@media (min-width: 1201px) {
-  body[data-page="images"] > [data-block="tray"] { grid-template-columns: minmax(0, 1.45fr) auto minmax(0, 0.85fr); }
-}
-.tray-left { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
+   편집 시트가 열리면 시트 왼쪽 경계에서 멈추며, 시작·일시정지 버튼은 왼쪽 폴더 트리 폭(--tray-offset)을 그대로 반영해
+   창 크기나 경계선 리사이즈와 무관하게 중간 이미지 구획의 페이지 선택자와 항상 같은 수직 중앙선에 맞춘다. */
+[data-block="tray"] { display: grid; grid-template-columns: var(--tray-offset, 0px) minmax(0, 1fr) auto minmax(auto, 1fr); align-items: center; gap: 0; height: var(--bar); padding: 0; --surface: var(--background); background: oklch(var(--surface)); border-top: 1px solid oklch(var(--card)); min-width: 0; overflow: hidden; white-space: nowrap; }
+.tray-left { grid-column: 1 / 3; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 12px 0 16px; overflow: hidden; }
+[data-block="tray"]:has(.tray-center:empty) .tray-left { grid-column: 1 / 4; }
+[data-block="tray"]:has(.tray-center:empty):has(.tray-acts:empty) .tray-left { grid-column: 1 / -1; }
 .tray-title { flex: none; font-size: var(--text-label); font-weight: 700; }
 /* 요약 글은 남는 폭만 쓰고 넘치면 말줄임한다(버튼이 밀려 줄이 바뀌지 않게). */
 .tray-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 4px 6px; border-radius: var(--radius-control); font-size: var(--text-label); line-height: 1.35; color: oklch(var(--muted-foreground)); text-align: left; }
@@ -16,8 +15,8 @@
 .tray-shots { display: flex; flex: none; gap: 6px; }
 .tray-shots button { width: 28px; height: 28px; border-radius: var(--radius-control); overflow: hidden; background-color: oklch(var(--canvas)); }
 .tray-shots img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.tray-center { display: flex; justify-content: center; flex: none; }
-.tray-acts { display: flex; justify-content: flex-end; flex: none; gap: 10px; min-width: 0; }
+.tray-center { grid-column: 3; display: flex; justify-content: center; flex: none; }
+.tray-acts { grid-column: 4; display: flex; justify-content: flex-end; flex: none; gap: 10px; min-width: 0; padding: 0 16px 0 12px; }
 .tray-center .icon, .tray-acts .icon { font-size: 14px; }
 .tray-go { background-color: oklch(var(--primary)); border-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .tray-go kbd { background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }

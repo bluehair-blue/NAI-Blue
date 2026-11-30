@@ -1,11 +1,13 @@
 // 갤러리: 고른 폴더를 두 가지로 본다. `씬` 보기는 씬 카드(그리드) 또는 행(리스트), `이미지` 보기는 그 폴더의 그림 파일을 씬 소속과 상관없이 보인다(store.imageList).
-// 상위 폴더를 고르면 그 폴더의 씬이 먼저, 하위 폴더의 씬이 폴더명 소제목 아래 이어진다. 칸에 스크롤 없이 들어가는 만큼을 한 페이지로 나눈다(연속 스크롤 없음).
+// 상위 폴더를 고르면 그 폴더의 씬이 먼저, 하위 폴더의 씬이 폴더명 소제목 아래 이어진다.
+// 그리드 보기에서는 한 줄당 2 · 4 · 8개로 폭을 꽉 채워 배열하고, 화면 높이를 넘으면 세로 스크롤과 중앙 아래 세모 유도 표시를 보인다.
 // 씬 카드의 왼쪽 위 동그라미가 고르는 자리다(고르면 장수가 보이고 대기열에 들어간다). 이미지의 우클릭 메뉴는 바탕/이미지 메뉴.js가 정한다.
 ;(NB => {
     const { $, $$, esc, cut, icon } = NB
     const TYPE_MS = 900     // 이 시간 안에 이어 누른 숫자는 한 수로 읽는다(1, 2 → 12)
-    const FOOT = 48         // 페이지 넘김 줄의 높이(페이지가 둘 이상일 때만 자리를 뺀다)
-    const GUESS = { grid: 360, list: 52 }
+    const GRID_COLS = [2, 4, 8]
+    const GRID_ROWS_PER_PAGE = 6
+    const LIST_PER_PAGE = 24
 
     /** "수채화 · 상반신 +1": the first two links, then how many more, so a card keeps one line whatever it links. */
     const linkLine = names => names.length ? `${names.slice(0, 2).join(' · ')}${names.length > 2 ? ` +${names.length - 2}` : ''}` : ''
@@ -18,10 +20,15 @@
             const store = NB.store
             // 저장소로 옮길 것: 갤러리의 보기(scenes | images), 이미지 정렬(new | name), 이미지 보기의 커서와 그 폴더. 다른 블록은 읽지 않는다.
             const view = store.session.gallery ??= { mode: 'scenes', sort: 'new', imageId: '', folder: '', selectMode: false }
-            el.innerHTML = '<div class="gallery-head"></div><div class="select-bar" hidden></div><div class="gallery" tabindex="0" aria-label="갤러리"></div><div class="gallery-foot"></div>'
+            el.innerHTML = `<div class="gallery-head"></div><div class="select-bar" hidden></div>
+                <div class="gallery-stage"><div class="gallery" tabindex="0" aria-label="갤러리"></div>
+                <button type="button" tabindex="-1" class="scroll-cue" data-do="gallery-scroll-down" data-keep-focus title="아래로 더 보기" aria-label="아래로 더 보기" hidden><span class="scroll-tri" aria-hidden="true"></span></button></div>
+                <div class="gallery-foot"></div>`
             const head = $('.gallery-head', el)
             const selectBar = $('.select-bar', el)
+            const stage = $('.gallery-stage', el)
             const list = $('.gallery', el)
+            const scrollCue = $('.scroll-cue', el)
             const foot = $('.gallery-foot', el)
             const scenesMode = () => view.mode === 'scenes'
             const imagesMode = () => view.mode === 'images'
@@ -48,8 +55,9 @@
                 const db = store.db
                 const parts = db.folder.split('/')
                 const layout = db.view
+                const cols = db.cols ?? 4
                 const pics = imagesMode()
-                const option = (action, key, current, text) => `<button type="button" tabindex="-1" data-do="${action}" data-arg="${key}" data-keep-focus ${current ? 'data-current' : ''} aria-pressed="${current}">${text}</button>`
+                const option = (action, key, current, text, title = '') => `<button type="button" tabindex="-1" data-do="${action}" data-arg="${key}" data-keep-focus ${current ? 'data-current' : ''} aria-pressed="${current}" ${title ? `title="${esc(title)}" aria-label="${esc(title)}"` : ''}>${text}</button>`
                 head.innerHTML = `<div class="zone-head"><b>이미지</b>${NB.zoneKey('gallery')}</div>
                     <button type="button" tabindex="-1" class="crumb" data-do="go" data-arg="folders" title="${esc(db.folder.replaceAll('/', '\\'))}">${icon('folder')}<span>${esc(parts.slice(0, -1).join(' › '))}</span></button>
                     <b>${esc(parts.at(-1))}</b><span class="folder-keys" data-zone-only="gallery"><kbd data-do="folder-step" data-arg="-1" data-keep-focus>PgUp</kbd><kbd data-do="folder-step" data-arg="1" data-keep-focus>PgDn</kbd></span><span class="meta">${pics ? `${NB.count(images().length)}장` : `${store.sceneList().length}개`}</span>
@@ -57,7 +65,10 @@
                     ${pics ? `<div class="switch sort-toggle">${option('gallery-sort', 'new', view.sort === 'new', '최신순')}${option('gallery-sort', 'name', view.sort === 'name', '이름순')}${icon('swap')}<kbd data-zone-only="gallery">S</kbd></div>`
                         : `<button type="button" tabindex="-1" class="act" data-do="gallery-select-mode" data-keep-focus ${view.selectMode ? 'data-current' : ''}>${icon('check')}씬 선택<kbd data-zone-only="gallery">S</kbd></button>
                            <button type="button" tabindex="-1" class="act dashed head-new" data-do="scene-new">${icon('plus')}새 씬<kbd data-zone-off="folders">Alt+N</kbd></button>`}
-                    <div class="switch view-toggle">${option('view', 'grid', layout === 'grid', icon('grid', '그리드'))}${option('view', 'list', layout === 'list', icon('list', '리스트'))}${icon('swap')}<kbd data-zone-only="gallery">V</kbd></div>`
+                    <div class="view-stack">
+                        <div class="switch view-toggle">${option('view', 'grid', layout === 'grid', icon('grid', '그리드'))}${option('view', 'list', layout === 'list', icon('list', '리스트'))}${icon('swap')}<kbd data-zone-only="gallery">V</kbd></div>
+                        ${layout === 'grid' ? `<div class="switch cols-toggle" role="group" aria-label="한 줄당 개수">${GRID_COLS.map(n => option('gallery-cols', n, cols === n, String(n), `한 줄에 ${n}개`)).join('')}</div>` : ''}
+                    </div>`
                 drawSelectBar()
             }
             const visibleQueued = () => store.sceneList().map(({ scene }) => store.jobOf(scene.id)).filter(job => job && job.state !== 'done')
@@ -82,61 +93,27 @@
                     </span>`
             }
 
-            // ---- 페이지 나누기: 칸에 스크롤 없이 들어가는 만큼. 카드 줄과 하위 폴더 소제목의 높이를 쌓아 본다 ----
-            const measured = {}   // `보기-배치` → 카드 높이, heading → 소제목 높이(위 여백 포함)
-            const sizeKey = () => `${view.mode}-${store.db.view}`
-            const frame = () => {
-                const style = getComputedStyle(list)
-                const grid = style.display === 'grid'
-                const gap = parseFloat(style.rowGap) || 0
-                const item = measured[sizeKey()] ?? GUESS[store.db.view]
-                return {
-                    gap, item, heading: measured.heading ?? 60,
-                    columns: grid ? Math.max(1, style.gridTemplateColumns.split(' ').length) : 1,
-                    // 리스트 보기는 맨 위 열 이름 줄이 한 줄을 차지한다.
-                    room: el.clientHeight - head.offsetHeight - (selectBar.hidden ? 0 : selectBar.offsetHeight) - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - (grid ? 0 : item * 0.5 + gap),
-                }
-            }
-            /** Where each page starts: cards fill rows of `columns`, and a new subfolder starts a row under its heading (repeated at the top of a page). */
-            const split = (groups, { gap, item, heading, columns }, room) => {
+            // ---- 페이지 나누기와 세로 스크롤 유도 표시 ----------------------------------
+            // 그리드 보기는 한 줄당 2·4·8개로 폭을 꽉 채우고 페이지마다 여러 줄을 세로로 쌓는다(화면 높이를 넘으면 스크롤 + 아래 세모 유도 표시).
+            const gridCols = () => store.db.view === 'grid' ? (store.db.cols ?? 4) : 1
+            const perPage = () => store.db.view === 'grid' ? gridCols() * GRID_ROWS_PER_PAGE : LIST_PER_PAGE
+            const pagesFor = count => {
+                const step = perPage()
                 const starts = [0]
-                let height = 0, inRow = 0, group = ''
-                groups.forEach((name, index) => {
-                    for (let fresh = 0; fresh < 2; fresh++) {
-                        const titled = name !== group
-                        const row = titled || inRow === 0 || inRow === columns
-                        const cost = row ? (titled ? heading + gap : 0) + item + (height ? gap : 0) : 0
-                        if (index > starts.at(-1) && height + cost > room) { starts.push(index); height = 0; inRow = 0; group = ''; continue }
-                        height += cost
-                        group = name
-                        inRow = row ? 1 : inRow + 1
-                        break
-                    }
-                })
+                for (let index = step; index < count; index += step) starts.push(index)
                 return starts
-            }
-            const pagesFor = groups => {
-                const size = frame()
-                const starts = split(groups, size, size.room)
-                return starts.length > 1 ? split(groups, size, size.room - FOOT) : starts
             }
             const pageOf = (starts, index) => starts.findLastIndex(start => start <= index)
             // 마지막으로 그린 페이지: 페이지 넘김과 페이지 끝을 넘는 방향키가 쓴다.
             let shown = { ids: [], groups: [], starts: [0], page: 0 }
-            const measure = () => {
-                const first = $('[data-item]', list)
-                const title = $('.group', list)
-                let changed = false
-                if (first?.offsetHeight && Math.abs((measured[sizeKey()] ?? 0) - first.offsetHeight) >= 2) { measured[sizeKey()] = first.offsetHeight; changed = true }
-                if (title?.offsetHeight) {
-                    const height = title.offsetHeight + parseFloat(getComputedStyle(title).marginTop)
-                    if (Math.abs((measured.heading ?? 0) - height) >= 2) { measured.heading = height; changed = true }
-                }
-                return changed
+            const updateScrollCue = () => {
+                const more = list.scrollHeight - list.clientHeight - list.scrollTop > 4
+                scrollCue.hidden = !more
+                stage.toggleAttribute('data-more', more)
             }
             /** Draws one page of `items` (ids and subfolder groups alongside), with the page turner under it. Returns the page's slice. */
             const pageSlice = (ids, groups, current) => {
-                const starts = pagesFor(groups)
+                const starts = pagesFor(ids.length)
                 const page = pageOf(starts, Math.max(0, ids.indexOf(current)))
                 const had = shown.starts.length > 1
                 shown = { ids, groups, starts, page }
@@ -195,8 +172,9 @@
             }
             const drawScenes = topics => {
                 const db = store.db
+                const cols = db.cols ?? 4
                 // 고른 씬만 바뀌었고 그 씬이 이 페이지에 있으면 카드를 다시 그리지 않고 표시만 옮긴다(방향키 이동 시 이미지 재로딩 방지).
-                const same = list.dataset.drawn === `scenes|${db.folder}|${db.view}` && !['data', 'view', 'queue', 'results', 'fresh', 'gallery'].some(topic => topics.has(topic))
+                const same = list.dataset.drawn === `scenes|${db.folder}|${db.view}|${cols}` && !['data', 'view', 'queue', 'results', 'fresh', 'gallery'].some(topic => topics.has(topic))
                 if (same && pageOf(shown.starts, shown.ids.indexOf(db.sceneId)) === shown.page && shown.ids.includes(db.sceneId)) return markCurrent(db.sceneId)
                 const scenes = store.sceneList()
                 const [from, to] = pageSlice(scenes.map(item => item.scene.id), scenes.map(item => item.group), db.sceneId)
@@ -207,16 +185,17 @@
                 }).join('')
                 const columns = db.view === 'list' ? '<div class="row list-head"><span></span><span></span><span>씬</span><span>연결</span><span>파라미터</span><span></span></div>' : ''
                 list.innerHTML = rows ? columns + rows : '<p class="none gallery-empty">이 폴더에 씬이 없어요 · Alt+N으로 새 씬 만들기</p>'
-                list.dataset.drawn = `scenes|${db.folder}|${db.view}`
+                list.dataset.drawn = `scenes|${db.folder}|${db.view}|${cols}`
                 if (topics.has('select') || topics.has('view')) $('[data-current]', list)?.scrollIntoView({ block: 'nearest' })
             }
             const drawImages = topics => {
                 const db = store.db
+                const cols = db.cols ?? 4
                 const all = images()
                 if (!all.some(item => item.id === view.imageId)) view.imageId = all[0]?.id ?? ''
                 const ids = all.map(item => item.id)
                 const [from, to] = pageSlice(ids, ids.map(() => ''), view.imageId)
-                const drawn = `images|${db.folder}|${db.view}|${view.sort}|${from}-${to}|${all.length}`
+                const drawn = `images|${db.folder}|${db.view}|${cols}|${view.sort}|${from}-${to}|${all.length}`
                 if (list.dataset.drawn === drawn && !topics.has('view') && !topics.has('data')) return markCurrent(view.imageId)
                 const columns = db.view === 'list' ? '<div class="row list-head"><span></span><span></span><span>파일</span><span>씬</span><span>만든 때</span><span></span></div>' : ''
                 list.innerHTML = to > from ? columns + all.slice(from, to).map(item => picCard(item, item.id === view.imageId)).join('') : '<p class="none gallery-empty">이 폴더에 이미지 파일이 없어요</p>'
@@ -224,26 +203,27 @@
             }
             // 다른 화면에 있어 갤러리가 숨은 동안에는 잴 수 없으므로 그리지 않고, 다시 보일 때(ResizeObserver) 그린다.
             let stale = false
-            const drawList = (topics, again = false) => {
+            const drawList = topics => {
                 if (!el.clientHeight) { stale = true; return }
                 stale = false
                 const db = store.db
-                if (view.folder !== db.folder) { view.folder = db.folder; view.imageId = '' }
+                const cols = db.cols ?? 4
+                if (view.folder !== db.folder) { view.folder = db.folder; view.imageId = ''; list.scrollTop = 0 }
                 list.dataset.view = db.view
                 list.dataset.mode = view.mode
+                list.dataset.cols = String(cols)
+                list.style.setProperty('--cols', String(cols))
                 if (imagesMode()) drawImages(topics); else drawScenes(topics)
-                // 처음 그린 카드의 높이로 한 페이지 개수를 다시 잡는다(창 크기, 보기, 시트 여닫기에 따라 달라진다).
-                if (measure() && !again) { list.dataset.drawn = ''; drawList(new Set(['view']), true) }
+                requestAnimationFrame(updateScrollCue)
             }
-            // 칸의 크기가 바뀌면(창 크기, 시트·기록 여닫기, 경계선 끌기) 한 페이지 개수를 다시 잰다.
+            list.addEventListener('scroll', updateScrollCue, { passive: true })
+            // 칸의 크기가 바뀌면(창 크기, 시트·기록 여닫기, 경계선 끌기) 스크롤 유도 표시를 다시 확인한다.
             let resizing = 0
             new ResizeObserver(() => {
                 cancelAnimationFrame(resizing)
-                // 카드는 이미 새 폭으로 다시 흘렀으므로, 그 높이를 먼저 재고 나눈다.
                 resizing = requestAnimationFrame(() => {
                     if (!el.clientHeight) return
-                    const remeasured = measure()
-                    if (stale || remeasured || pagesFor(shown.groups).join() !== shown.starts.join()) { list.dataset.drawn = ''; drawList(new Set(['view'])) }
+                    if (stale) { list.dataset.drawn = ''; drawList(new Set(['view'])) } else updateScrollCue()
                 })
             }).observe(el)
 
@@ -274,7 +254,7 @@
                 const index = ids.indexOf(currentId())
                 const page = pageOf(shown.starts, index)
                 // 방향키가 페이지 끝을 넘으면 옆 페이지로: 좌우는 한 칸, 위아래는 한 줄(그리드의 열 수)만큼이되 옆 페이지 안에 머문다.
-                const columns = frame().columns
+                const columns = gridCols()
                 if (key === 'ArrowRight' || key === 'ArrowLeft') return ids[index + (key === 'ArrowRight' ? 1 : -1)]
                 if (key === 'ArrowDown') return page < shown.starts.length - 1 ? ids[Math.min(Math.max(index + columns, shown.starts[page + 1]), ids.length - 1)] : null
                 return page > 0 ? ids[Math.min(Math.max(index - columns, shown.starts[page - 1]), shown.starts[page] - 1)] : null
@@ -289,7 +269,7 @@
             }
             const goPage = number => {
                 const page = NB.clamp(Math.round(number) || 1, 1, shown.starts.length) - 1
-                if (page !== shown.page) select(shown.ids[shown.starts[page]])
+                if (page !== shown.page) { list.scrollTop = 0; select(shown.ids[shown.starts[page]]) }
             }
 
             // ---- 고르기와 장수 ---------------------------------------------------------
@@ -438,6 +418,8 @@
 
             NB.on('pic-open', id => { select(id); store.flush(); openImage(imageOf(id)) })
             NB.on('gallery-page', page => goPage(+page))
+            NB.on('gallery-cols', cols => { list.scrollTop = 0; store.setCols(+cols) })
+            NB.on('gallery-scroll-down', () => list.scrollBy({ top: Math.max(180, list.clientHeight * 0.78), behavior: 'smooth' }))
             NB.on('gallery-mode', setMode)
             NB.on('gallery-sort', setSort)
             NB.on('folder-step', direction => stepFolder(+direction))

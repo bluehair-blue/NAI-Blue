@@ -17,6 +17,9 @@
         `<button type="button" tabindex="-1" data-do="field-nudge" data-arg="${direction}" data-keep-focus>${icon(glyph)}</button>`).join('')}</span>`
     const number = (label, name, min, max, inc, mode = 'decimal') =>
         `<div class="field" ${need(name)}><span>${label}</span><input data-field="${name}" data-num data-min="${min}" data-max="${max}" data-inc="${inc}" inputmode="${mode}">${nudge(-1, 1, 'minus', 'plus')}</div>`
+    // 양 옆에 − · + 버튼을 둔 직관적인 수량 스테퍼(장수 등).
+    const stepper = (label, name, min, max, inc, mode = 'numeric') =>
+        `<div class="field stepper-field" ${need(name)}><span>${label}</span><div class="stepper"><button type="button" tabindex="-1" class="stepper-btn" data-do="field-nudge" data-arg="-1" data-keep-focus aria-label="${label} 줄이기">${icon('minus')}</button><input data-field="${name}" data-num data-min="${min}" data-max="${max}" data-inc="${inc}" inputmode="${mode}"><button type="button" tabindex="-1" class="stepper-btn" data-do="field-nudge" data-arg="1" data-keep-focus aria-label="${label} 늘리기">${icon('plus')}</button></div></div>`
     // data-menu가 붙은 순환 칸은 누르면(키보드는 Space) 목록이 열린다. 방향키는 어느 쪽이든 한 칸씩 넘긴다.
     const cycle = (label, name, menu = false) =>
         `<div class="field" ${need(name)}><span>${label}</span><button type="button" data-field="${name}" data-cycle="${name}" data-do="field-cycle" ${menu ? 'data-menu' : ''}></button>${nudge(1, -1, 'left', 'chevron')}</div>`
@@ -54,27 +57,50 @@
             })
             const BODIES = {
                 prompt: `
-                    <div class="part-head"><span>모델 · 옵션</span>${pin('settings')}</div>
-                    <div class="settings prompt-opts">${cycle('모델', 'model', true)}${cycle('Mode', 'mode')}${cycle('품질 태그', 'quality')}${toggle('Transparent BG', 'transparent')}</div>
+                    <div class="part-head"><span>모델</span>${pin('settings')}</div>
+                    <div class="field-stack">
+                        <div class="field-pair model-pair">${cycle('모델', 'model', true)}${cycle('Mode', 'mode')}</div>
+                        ${cycle('품질 태그', 'quality')}
+                        ${toggle('Transparent BG', 'transparent')}
+                    </div>
+                    <div class="part-head"><span>프롬프트</span></div>
                     <div class="assist"><div class="field"><span>씬 프롬프트<button type="button" tabindex="-1" class="act" data-do="preset-save" data-keep-focus>프리셋으로 저장<kbd>Ctrl+S</kbd></button></span><textarea data-field="scene" data-primary data-assist rows="2" placeholder="이 씬에만 적용되는 프롬프트 (Shift+Enter로 줄바꿈)" spellcheck="false"></textarea></div>${tokens('scene')}</div>
                     ${flow.html()}`,
                 uc: `
-                    <div class="settings">${cycle('UC 프리셋', 'ucPreset')}<div class="field pin-field"><span>세팅 범위</span>${pin('settings')}</div></div>
+                    <div class="part-head"><span>UC 프리셋</span>${pin('settings')}</div>
+                    <div class="field-stack">${cycle('UC 프리셋', 'ucPreset')}</div>
+                    <div class="part-head"><span>제외 프롬프트</span></div>
                     <div class="assist"><div class="field"><span>글로벌 UC <em class="scope">모든 씬</em></span><textarea data-field="uc" data-primary data-assist rows="3" spellcheck="false"></textarea></div>${tokens('uc')}</div>
                     <div class="field"><span>최종 UC</span><p class="final" data-final="uc" data-select></p></div>`,
                 chars: '<div class="chars" data-characters></div>',
                 // 단계 전체가 하나의 범위 설정 그룹이면 단계 이름을 반복하지 않고 "적용 범위"만 표기한다.
                 refs: `<div class="part-head"><span>적용 범위</span>${pin('refs')}</div>` + REFS.map(([key, name]) =>
                     `<div class="ref" ${need(key)}><button type="button" data-field="${key}" data-toggle data-do="field-toggle">${name}</button>
-                        <div class="ref-shots" data-shots="${key}"></div>${number('강도', `${key}Strength`, 0, 1, 0.05)}</div>`).join(''),
-                // 공식 웹의 Image Settings(해상도·장수)와 AI Settings(Steps·Guidance·Variety+·Seed·Sampler, Advanced의 Rescale·Noise) 묶음을 따른다.
-                // 장수와 Seed는 파트에 들지 않는 전체 값이지만 공식 웹과 같은 묶음에 둔다.
+                        <div class="field ref-images-field"><span>레퍼런스 이미지</span><div class="ref-shots" data-shots="${key}"></div></div>
+                        <div class="ref-strength">${number('강도', `${key}Strength`, 0, 1, 0.05)}</div></div>`).join(''),
+                // 해상도 · 장수 · AI 세팅 · 시드를 성격에 따라 분리하고 세로 흐름으로 배치해 한 번에 몰리는 정보량을 줄인다.
                 go: `
                     <div class="part-head"><span>해상도</span>${pin('size')}</div>
-                    <div class="settings four">${cycle('해상도', 'size', true)}${dim('가로', 'width')}${dim('세로', 'height')}${number('장수', 'count', 1, 50, 1, 'numeric')}</div>
-                    <div class="part-head"><span>세팅</span>${pin('settings')}</div>
-                    <div class="settings four">${number('Steps', 'steps', 1, 50, 1)}${number('Guidance', 'guidance', 0, 10, 0.1)}<div class="field"><span>Seed</span><input data-field="seed" placeholder="무작위" inputmode="numeric" spellcheck="false"></div>${cycle('Sampler', 'sampler')}</div>
-                    <div class="settings four">${toggle('Variety+', 'variety')}${number('Rescale', 'rescale', 0, 1, 0.02)}${cycle('Noise Schedule', 'noise')}</div>`,
+                    <div class="field-stack">
+                        ${cycle('비율 · 프리셋', 'size', true)}
+                        <div class="field-pair dim-pair">${dim('가로', 'width')}${dim('세로', 'height')}</div>
+                    </div>
+                    <div class="part-head"><span>장수</span></div>
+                    <div class="field-stack">
+                        ${stepper('한 번에 생성할 장수', 'count', 1, 50, 1, 'numeric')}
+                    </div>
+                    <div class="part-head"><span>AI 세팅</span>${pin('settings')}</div>
+                    <div class="field-stack">
+                        <div class="field-pair">${number('Steps', 'steps', 1, 50, 1)}${number('Guidance', 'guidance', 0, 10, 0.1)}</div>
+                        ${cycle('Sampler', 'sampler')}
+                        ${cycle('Noise Schedule', 'noise')}
+                        ${number('Rescale', 'rescale', 0, 1, 0.02)}
+                        ${toggle('Variety+', 'variety')}
+                    </div>
+                    <div class="part-head"><span>시드</span></div>
+                    <div class="field-stack">
+                        <div class="field"><span>Seed</span><input data-field="seed" placeholder="무작위" inputmode="numeric" spellcheck="false"></div>
+                    </div>`,
             }
             el.innerHTML = `<div class="zone-head"><b>편집</b>${NB.zoneKey('editor')}</div><div class="editor-grid">${STEPS.map(([key, title], index) =>
                 `<section data-step="${key}"><button type="button" class="line" tabindex="-1" data-do="step" data-arg="${key}"><i>${index + 1}</i><b>${title}</b><span data-summary="${key}"></span></button><div data-body>${BODIES[key]}</div></section>`).join('')}</div>

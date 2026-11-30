@@ -480,7 +480,9 @@
         selectFolder(clean)
         return clean
     }
+    const COLS = [2, 4, 8]
     const setView = view => { db.view = view; save(); touch('view') }
+    const setCols = cols => { const next = COLS.includes(Number(cols)) ? Number(cols) : 4; if (db.cols === next) return; db.cols = next; save(); touch('view') }
     const setTreeRoot = root => { db.treeRoot = root; save(); touch('view') }
     const setPage = key => { closeHistory(); session.page = key; touch('page') }
     /** A size the user dragged (`tree`, `sheet`, `board`, in px); null puts the default back. */
@@ -1222,6 +1224,7 @@
     /** Fills what an older save or the example data lacks, so every scene and character has the fields the screen reads. */
     const normalize = data => {
         data.layout ??= {}
+        if (!COLS.includes(data.cols)) data.cols = 4
         // 대량 생산 영속 데이터: 실행 규칙과 작업 목록. 실행 중이던 작업은 재시작 시 대기 상태로 복원된다.
         delete data.plan
         data.run ??= { order: 'character', delay: 'none', fixed: 3, min: 2, max: 8, retry: 1, streak: 3, sub: 'none' }
@@ -1261,7 +1264,7 @@
         orderRows, flowItems, isLinked, characterText, positionOf,
         sceneList, sceneResults, resultsOf, editorKey, matchesEditor, waiting, queuedItem, queueOrders, queueTotal, queueDone,
         folderPaths, folderTree, folderRows, imageList,
-        selectScene, selectFolder, toggleFolder, addFolder, setView, setTreeRoot, setPage, setLayout, setStep, openSheet, closeSheet, editScene, editCharacter,
+        selectScene, selectFolder, toggleFolder, addFolder, setView, setCols, setTreeRoot, setPage, setLayout, setStep, openSheet, closeSheet, editScene, editCharacter,
         showResult, openHistory, closeHistory, setHistory, restoreResult, undoRestore, useSeed,
         openProduction, closeProduction, setProductionView, freshOf, recentShots,
         write, setModel, setSize, setPosition, addRefImage, removeRefImage, linkPreset, unlinkPreset, moveOrder, moveFlow, toggleBreak, dropFlow,

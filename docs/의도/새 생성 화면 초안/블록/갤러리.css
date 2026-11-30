@@ -1,6 +1,8 @@
-/* 갤러리: 가장 어두운 배경 위에 씬 카드(또는 이미지 파일)를 배치한다. 헤더는 위에, 페이지 넘김은 바닥에 붙는다. */
-[data-block="gallery"] { container: gallery-block / inline-size; display: flex; flex-direction: column; min-width: 0; overflow: auto; --surface: var(--surface-view); background: oklch(var(--surface)); scrollbar-gutter: stable; }
-.gallery-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px 16px; padding: 14px 24px 12px; background: oklch(var(--surface)); min-width: 0; }
+/* 갤러리: 가장 어두운 배경 위에 씬 카드(또는 이미지 파일)를 배치한다. 헤더는 위에, 페이지 넘김은 바닥에 붙는다.
+   외곽은 overflow: hidden으로 두고 가운데 .gallery만 스크롤해 페이지 선택자가 스크롤바 폭에 밀리지 않게 한다(대기열 시작 버튼과 중앙선 일치). */
+[data-block="gallery"] { container: gallery-block / inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; --surface: var(--surface-view); background: oklch(var(--surface)); }
+.gallery-head { flex: none; z-index: 2; display: flex; align-items: flex-start; gap: 12px 16px; padding: 14px 24px 12px; background: oklch(var(--surface)); min-width: 0; }
+.gallery-head > :not(.view-stack) { min-height: var(--head-row); display: inline-flex; align-items: center; }
 .gallery-head > .meta { flex: none; white-space: nowrap; }
 /* 블록 제목은 축소하지 않아 옆의 폴더명과 겹치지 않게 한다. 폭이 부족하면 경로가 먼저 줄고 그다음 줄바꿈된다. */
 .gallery-head > .zone-head { flex: none; }
@@ -16,10 +18,15 @@
 .mode-toggle { margin-left: auto; }
 /* Alt+N은 폴더 블록에서 폴더 추가 단축키로 동작하므로, 폴더 블록 활성 중에는 새 씬 단축키 배지가 흐려진다(갤러리.js의 data-zone-off). */
 .head-new .icon { font-size: 14px; }
+.view-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.view-toggle { min-height: var(--head-row); }
 .view-toggle button { width: 38px; min-height: 28px; padding: 0; font-size: 18px; }
+/* 한 줄당 씬·이미지 개수(2 · 4 · 8): 그리드/리스트 전환 바로 아래에 붙고, 리스트 보기에서는 숨긴다. */
+.cols-toggle { padding: 2px; }
+.cols-toggle button { min-width: 30px; min-height: 22px; padding: 0 8px; font: 600 var(--text-meta)/1 var(--font-mono); }
 
 /* 씬 선택 모드 전용 바: 카드 전체 클릭 선택과 전체 장수 일괄 조절을 제공한다. */
-.select-bar { position: sticky; top: 58px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 24px 8px; padding: 10px 14px; border: 1px solid oklch(var(--primary) / .45); border-radius: var(--radius-control); background: oklch(var(--accent)); font-size: var(--text-label); }
+.select-bar { flex: none; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 24px 8px; padding: 10px 14px; border: 1px solid oklch(var(--primary) / .45); border-radius: var(--radius-control); background: oklch(var(--accent)); font-size: var(--text-label); }
 .select-bar[hidden] { display: none; }
 .select-info { color: oklch(var(--muted-foreground)); }
 .select-info b { color: oklch(var(--foreground)); font-weight: 700; }
@@ -30,7 +37,29 @@
 .select-done { background-color: oklch(var(--primary)); border-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .select-done kbd { background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }
 
-.gallery { flex: none; container-type: inline-size; display: grid; grid-template-columns: repeat(auto-fill, minmax(192px, 1fr)); gap: 20px; padding: 8px 24px 24px; outline: none; align-content: start; }
+/* 갤러리 본문 무대: 안의 .gallery가 세로 스크롤되고, 아래에 내용이 더 있으면 페이지 선택자 중앙 위쪽에 세모 유도 표시를 띄운다. */
+.gallery-stage { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.gallery-stage[data-more]::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 42px; pointer-events: none; z-index: 2; background: linear-gradient(to bottom, oklch(var(--surface) / 0), oklch(var(--surface) / .94)); }
+.scroll-cue { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 22px; border-radius: 99px; background: oklch(var(--card) / .92); border: 1px solid oklch(var(--input) / .7); color: oklch(var(--muted-foreground)); box-shadow: 0 2px 8px oklch(var(--scrim) / .28); transition: color 120ms, border-color 120ms, transform 120ms; }
+.scroll-cue:hover { color: oklch(var(--foreground)); border-color: oklch(var(--primary)); transform: translateX(-50%) translateY(1px); }
+.scroll-cue[hidden] { display: none; }
+.scroll-tri { display: block; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 7px solid currentColor; }
+
+.gallery { flex: 1 1 0; min-height: 0; overflow-y: auto; container-type: inline-size; display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 18px; padding: 8px 24px 40px; outline: none; align-content: start; }
+.gallery[data-cols="2"]:not([data-view="list"]) { gap: 24px; }
+.gallery[data-cols="4"]:not([data-view="list"]) { gap: 18px; }
+.gallery[data-cols="8"]:not([data-view="list"]) { gap: 10px; }
+.gallery[data-cols="8"]:not([data-view="list"]) .card { gap: 6px; padding: 6px 6px 8px; }
+.gallery[data-cols="8"]:not([data-view="list"]) .card > b { font-size: var(--text-meta); }
+.gallery[data-cols="8"]:not([data-view="list"]) .card-links { font-size: 11px; }
+.gallery[data-cols="8"]:not([data-view="list"]) .pick { left: 4px; top: 4px; height: 22px; }
+.gallery[data-cols="8"]:not([data-view="list"]) .pick-mark { width: 22px; height: 22px; font-size: 12px; }
+.gallery[data-cols="8"]:not([data-view="list"]) .pick-count { height: 22px; padding: 0 6px 0 0; font-size: 11px; }
+.gallery[data-cols="8"]:not([data-view="list"]) .shot-count { right: 4px; top: 4px; font-size: 11px; }
+.gallery[data-cols="8"]:not([data-view="list"]) .fresh { left: 4px; bottom: 4px; padding: 0 5px; font-size: 11px; }
+.gallery[data-cols="8"]:not([data-view="list"]) .card-stepper { left: 4px; right: 4px; bottom: 4px; height: 26px; }
+.gallery[data-cols="8"]:not([data-view="list"]) .card-stepper .step-btn { width: 22px; height: 22px; font-size: 12px; }
+.gallery[data-cols="8"]:not([data-view="list"]) .card-stepper .step-num { font-size: 11px; }
 .gallery:focus-visible { outline: none; }
 .gallery-empty { grid-column: 1 / -1; padding: 24px 0; font-size: var(--text-body); }
 /* 하위 폴더의 씬은 폴더명 소제목 아래 이어진다. */
@@ -102,8 +131,7 @@
   .row-name b { max-width: 100%; }
 }
 
-/* 이미지 보기: 파일 그림을 조금 작게 더 많이 둔다. 이름 줄 아래에 씬(없으면 씬 밖 파일)과 만든 때. */
-.gallery[data-mode="images"]:not([data-view="list"]) { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 14px; }
+/* 이미지 보기: 선택한 열 수(2 · 4 · 8)를 그대로 쓰고, 이름 줄 아래에 씬(없으면 씬 밖 파일)과 만든 때를 표기한다. */
 .pic > b { font: 500 var(--text-label)/1.35 var(--font-mono); }
 .pic .card-links { font-size: var(--text-meta); }
 .gallery[data-mode="images"][data-view="list"] .row { grid-template-columns: 16px 40px minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 1fr) 16px; }
@@ -114,7 +142,7 @@
 .count-edit input { width: 88px; height: 32px; font: 600 var(--text-body)/1 var(--font-mono); }
 
 /* 페이지 넘김: 칸 바닥에 붙는다. 한 페이지면 비어서 자리를 차지하지 않는다. */
-.gallery-foot { position: sticky; bottom: 0; z-index: 2; display: flex; justify-content: center; margin-top: auto; padding: 8px 24px 12px; background: oklch(var(--surface)); }
+.gallery-foot { flex: none; z-index: 2; display: flex; justify-content: center; padding: 10px 24px 12px; background: oklch(var(--surface)); }
 .gallery-foot:empty { display: none; }
 
 /* 갤러리 폭이 좁아지면 헤더는 폴더명과 컨트롤만 남긴다(경로는 아이콘으로 축약되고 넘치면 줄바꿈된다).
@@ -124,8 +152,10 @@
   /* 위쪽 여백은 넓을 때와 같게 둬 옆 블록의 제목과 윗선이 맞게 한다. */
   .gallery-head { flex-wrap: wrap; gap: 14px 12px; padding: 14px 12px 10px; }
   .gallery-head > b { max-width: 60%; }
+  .view-stack { margin-left: auto; }
   .crumb span, .crumb::after, .folder-keys, .head-new kbd { display: none; }
 }
 @container gallery-block (max-width: 560px) {
-  .gallery { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; padding: 4px 12px 12px; }
+  .gallery { gap: 12px; padding: 4px 12px 36px; }
+  .gallery[data-cols="8"]:not([data-view="list"]) { gap: 6px; }
 }
