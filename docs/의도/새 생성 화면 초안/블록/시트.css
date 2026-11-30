@@ -9,7 +9,7 @@
 [data-block="sheet"]:has(> [data-block="board"][data-open]) > [data-block="editor"] { opacity: .45; }
 
 /* 씬 이름(24px)의 글자 윗선이 옆 블록 제목(20px)과 맞도록 위 여백을 4px 줄여 아래로 넘긴다. */
-.sheet-head { display: flex; gap: 10px; align-items: center; padding: 6px 12px 8px 20px; min-width: 0; }
+.sheet-head { display: flex; gap: 10px; align-items: center; padding: 14px 16px 14px 24px; min-width: 0; }
 /* 씬 이름을 먼저 표기하고, 대상 유형(씬)은 편집 아이콘 뒤에 작게 표시한다. */
 .sheet-head small { flex: none; font-size: var(--text-meta); font-weight: 550; color: oklch(var(--muted-foreground)); }
 /* 씬 이름이 먼저 공간을 확보하고, 기록 썸네일 스트립은 남는 폭만 사용한다. */

@@ -86,7 +86,7 @@
                     save()
                 },
             })
-            NB.zone({ name: 'set-main', get title() { return SECTIONS.find(([id]) => id === db().section)[1] }, letter: 'Z', page: PAGE, home: true, el: () => el, focus() { store.flush(); draw(); (form.fields()[0] ?? body).focus() }, rest() { body.focus() } })
+            NB.zone({ name: 'set-main', get title() { return SECTIONS.find(([id]) => id === db().section)[1] }, letter: 'G', page: PAGE, home: true, el: () => el, focus() { store.flush(); draw(); (form.fields()[0] ?? body).focus() }, rest() { body.focus() } })
             el.innerHTML = `<div class="pg-head"><div class="zone-head"><b data-title></b>${NB.zoneKey('set-main')}</div><span class="meta" data-meta></span><span class="right">${NB.openers(['set-menu', '섹션'])}</span></div><div class="pg-body" tabindex="-1"></div>`
             const body = $('.pg-body', el)
             const tab = (action, label, more = '', arg = '') => `<button type="button" tabindex="0" data-tab class="act ${more}" data-do="${action}" data-arg="${arg}">${label}</button>`

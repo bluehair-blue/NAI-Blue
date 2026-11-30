@@ -115,10 +115,12 @@ window.NB = { blocks: {} }
         delete NB.$('#toast')?.dataset.show
         NB.toast.undo = null
     }
+    NB.hideToast = hideToast
     /** `undo` adds a "되돌리기" button (Ctrl+Z does the same while the message shows) and keeps the message up longer. */
     NB.toast = (message, undo) => {
         const el = NB.$('#toast') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast' }))
-        el.innerHTML = NB.esc(message) + (undo ? '<button type="button" tabindex="-1" class="act" data-do="toast-undo">되돌리기<kbd>Ctrl+Z</kbd></button>' : '')
+        el.innerHTML = `<button type="button" tabindex="-1" class="icon-btn toast-close" data-do="toast-close" data-keep-focus>${NB.icon('close', '알림 닫기')}</button><span>${NB.esc(message)}</span>`
+            + (undo ? '<button type="button" tabindex="-1" class="act" data-do="toast-undo">되돌리기<kbd>Ctrl+Z</kbd></button>' : '')
         el.dataset.show = ''
         clearTimeout(NB.toast.timer)
         NB.toast.undo = undo ?? null

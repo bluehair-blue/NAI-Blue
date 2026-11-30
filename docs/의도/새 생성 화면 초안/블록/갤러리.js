@@ -17,9 +17,10 @@
         mount(el) {
             const store = NB.store
             // 저장소로 옮길 것: 갤러리의 보기(scenes | images), 이미지 정렬(new | name), 이미지 보기의 커서와 그 폴더. 다른 블록은 읽지 않는다.
-            const view = store.session.gallery ??= { mode: 'scenes', sort: 'new', imageId: '', folder: '' }
-            el.innerHTML = '<div class="gallery-head"></div><div class="gallery" tabindex="0" aria-label="갤러리"></div><div class="gallery-foot"></div>'
+            const view = store.session.gallery ??= { mode: 'scenes', sort: 'new', imageId: '', folder: '', selectMode: false }
+            el.innerHTML = '<div class="gallery-head"></div><div class="select-bar" hidden></div><div class="gallery" tabindex="0" aria-label="갤러리"></div><div class="gallery-foot"></div>'
             const head = $('.gallery-head', el)
+            const selectBar = $('.select-bar', el)
             const list = $('.gallery', el)
             const foot = $('.gallery-foot', el)
             const scenesMode = () => view.mode === 'scenes'
@@ -27,7 +28,7 @@
             let preview = null
             const hidePreview = () => { if (preview?.isConnected) NB.hideCard(); preview = null }
             NB.zone({
-                name: 'gallery', title: '이미지', letter: 'Z', home: true, el: () => el,
+                name: 'gallery', title: '이미지', letter: 'G', home: true, el: () => el,
                 rest: () => list.focus(),
                 focus() {
                     // 시트가 화면 전체를 덮는 좁은 폭에서는 갤러리가 가려지므로 시트를 닫고 이동한다.
@@ -54,8 +55,31 @@
                     <b>${esc(parts.at(-1))}</b><span class="folder-keys" data-zone-only="gallery"><kbd data-do="folder-step" data-arg="-1" data-keep-focus>PgUp</kbd><kbd data-do="folder-step" data-arg="1" data-keep-focus>PgDn</kbd></span><span class="meta">${pics ? `${NB.count(images().length)}장` : `${store.sceneList().length}개`}</span>
                     <div class="switch mode-toggle">${option('gallery-mode', 'scenes', !pics, '씬')}${option('gallery-mode', 'images', pics, '이미지')}${icon('swap')}<kbd data-zone-only="gallery">I</kbd></div>
                     ${pics ? `<div class="switch sort-toggle">${option('gallery-sort', 'new', view.sort === 'new', '최신순')}${option('gallery-sort', 'name', view.sort === 'name', '이름순')}${icon('swap')}<kbd data-zone-only="gallery">S</kbd></div>`
-                        : `<button type="button" tabindex="-1" class="act dashed head-new" data-do="scene-new">${icon('plus')}새 씬<kbd data-zone-off="folders">Alt+N</kbd></button>`}
+                        : `<button type="button" tabindex="-1" class="act" data-do="gallery-select-mode" data-keep-focus ${view.selectMode ? 'data-current' : ''}>${icon('check')}씬 선택<kbd data-zone-only="gallery">S</kbd></button>
+                           <button type="button" tabindex="-1" class="act dashed head-new" data-do="scene-new">${icon('plus')}새 씬<kbd data-zone-off="folders">Alt+N</kbd></button>`}
                     <div class="switch view-toggle">${option('view', 'grid', layout === 'grid', icon('grid', '그리드'))}${option('view', 'list', layout === 'list', icon('list', '리스트'))}${icon('swap')}<kbd data-zone-only="gallery">V</kbd></div>`
+                drawSelectBar()
+            }
+            const visibleQueued = () => store.sceneList().map(({ scene }) => store.jobOf(scene.id)).filter(job => job && job.state !== 'done')
+            const drawSelectBar = () => {
+                const on = scenesMode() && view.selectMode
+                el.toggleAttribute('data-select-mode', on)
+                selectBar.hidden = !on
+                if (!on) return
+                const jobs = visibleQueued()
+                const total = jobs.reduce((sum, job) => sum + job.count, 0)
+                const allScenes = store.sceneList()
+                const allPicked = allScenes.length > 0 && jobs.length === allScenes.length
+                selectBar.innerHTML = `<span class="select-info"><b>씬 선택 모드</b> · 카드를 눌러 바로 선택해요 · <em>${NB.count(jobs.length)}개 · 총 ${NB.count(total)}장</em></span>
+                    <span class="select-acts">
+                        <button type="button" tabindex="-1" class="act" data-do="gallery-select-all" data-keep-focus>${allPicked ? '선택 해제' : '모두 선택'}<kbd>Ctrl+A</kbd></button>
+                        <span class="bulk-count"><span>전체 장수</span>
+                            <button type="button" tabindex="-1" class="act" data-do="gallery-bulk-count" data-arg="-1" data-keep-focus ${jobs.length ? '' : 'aria-disabled="true"'}>−1</button>
+                            <button type="button" tabindex="-1" class="act" data-do="gallery-bulk-count" data-arg="1" data-keep-focus ${jobs.length ? '' : 'aria-disabled="true"'}>＋1</button>
+                            <button type="button" tabindex="-1" class="act" data-do="gallery-bulk-count" data-arg="5" data-keep-focus ${jobs.length ? '' : 'aria-disabled="true"'}>＋5</button>
+                        </span>
+                        <button type="button" tabindex="-1" class="act select-done" data-do="gallery-select-mode" data-keep-focus>완료<kbd>Esc</kbd></button>
+                    </span>`
             }
 
             // ---- 페이지 나누기: 칸에 스크롤 없이 들어가는 만큼. 카드 줄과 하위 폴더 소제목의 높이를 쌓아 본다 ----
@@ -70,7 +94,7 @@
                     gap, item, heading: measured.heading ?? 60,
                     columns: grid ? Math.max(1, style.gridTemplateColumns.split(' ').length) : 1,
                     // 리스트 보기는 맨 위 열 이름 줄이 한 줄을 차지한다.
-                    room: el.clientHeight - head.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - (grid ? 0 : item * 0.5 + gap),
+                    room: el.clientHeight - head.offsetHeight - (selectBar.hidden ? 0 : selectBar.offsetHeight) - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - (grid ? 0 : item * 0.5 + gap),
                 }
             }
             /** Where each page starts: cards fill rows of `columns`, and a new subfolder starts a row under its heading (repeated at the top of a page). */
@@ -121,19 +145,27 @@
                 if (had !== starts.length > 1) store.touch('legend')
                 return [starts[page], starts[page + 1] ?? ids.length]
             }
-            const pickMark = (id, job) => job && job.state !== 'done'
-                ? `<span class="pick" data-on><button type="button" tabindex="-1" class="pick-mark" data-do="scene-queue" data-arg="${id}" data-keep-focus title="고르기 풀기 · Space">${icon('check')}</button><button type="button" tabindex="-1" class="pick-count" data-do="scene-count" data-arg="${id}" data-keep-focus title="장수 바꾸기 · 숫자 키">${NB.count(job.count)}장</button></span>`
-                : `<span class="pick"><button type="button" tabindex="-1" class="pick-mark" data-do="scene-queue" data-arg="${id}" data-keep-focus title="고르기 · Space" aria-label="고르기"></button></span>`
+            const pickMark = (id, job) => {
+                const on = job && job.state !== 'done'
+                if (!on) return `<span class="pick"><button type="button" tabindex="-1" class="pick-mark" data-do="scene-queue" data-arg="${id}" data-keep-focus title="고르기 · Space" aria-label="고르기"></button></span>`
+                if (view.selectMode) return `<span class="pick" data-on><button type="button" tabindex="-1" class="pick-mark" data-do="scene-queue" data-arg="${id}" data-keep-focus title="고르기 풀기 · Space">${icon('check')}</button></span>`
+                return `<span class="pick" data-on><button type="button" tabindex="-1" class="pick-mark" data-do="scene-queue" data-arg="${id}" data-keep-focus title="고르기 풀기 · Space">${icon('check')}</button><button type="button" tabindex="-1" class="pick-count" data-do="scene-count" data-arg="${id}" data-keep-focus title="장수 바꾸기 · 숫자 키">${NB.count(job.count)}장</button></span>`
+            }
+            const cardStepper = (id, job) => view.selectMode && job && job.state !== 'done'
+                ? `<div class="card-stepper" data-keep-focus><button type="button" tabindex="-1" class="step-btn" data-do="scene-step" data-arg="${id}:-1" data-keep-focus title="1장 줄이기">${icon('minus', '1장 줄이기')}</button><button type="button" tabindex="-1" class="step-num" data-do="scene-count" data-arg="${id}" data-keep-focus title="장수 직접 입력">${NB.count(job.count)}장</button><button type="button" tabindex="-1" class="step-btn" data-do="scene-step" data-arg="${id}:1" data-keep-focus title="1장 늘리기">${icon('plus', '1장 늘리기')}</button></div>`
+                : ''
             const sceneCard = (entry, heading, current) => {
                 const shots = store.resultsOf(entry.id)
                 const queued = store.queuedItem(entry.id)
+                const job = store.jobOf(entry.id)
                 const presets = store.presetsOf(entry).map(preset => preset.name)
                 const characters = store.charactersOf(entry).map(character => character.name)
                 const links = linkLine([...presets, ...characters])
                 const linksHtml = `<p class="card-links" title="${esc(linkTitle(presets, characters))}">${links ? esc(links) : '<span class="none">조합 없음</span>'}</p>`
                 const attrs = `data-do="card-open" data-arg="${entry.id}" data-card="${entry.id}" data-item="${entry.id}" ${current ? 'data-current' : ''} ${queued ? `data-queued="${queued.state}"` : ''}`
                 const shot = shots.length ? `<img src="${shots[0].image}" alt="">` : icon('noimage', '이미지 없음')
-                const pick = pickMark(entry.id, store.jobOf(entry.id))
+                const pick = pickMark(entry.id, job)
+                const stepper = cardStepper(entry.id, job)
                 const count = shots.length ? `<button type="button" tabindex="-1" class="shot-count" data-do="history-open" data-arg="${entry.id}" data-keep-focus title="이 씬의 생성 기록 보기">${icon('expand')}${shots.length}</button>` : ''
                 const fresh = store.freshOf(entry.id)
                 const freshMark = fresh ? `<button type="button" tabindex="-1" class="fresh" data-do="fresh-open" data-arg="${entry.id}" data-keep-focus title="새 결과부터 기록에서 보기 · Alt+S">새 결과 ${NB.count(fresh)}</button>` : ''
@@ -141,10 +173,10 @@
                     return `${heading}<div class="card row" ${attrs}>${pick}<div class="card-shot">${shot}</div>
                         <div class="row-name"><b>${esc(entry.name)}</b><span>${esc(cut(entry.prompt, 80)) || '—'}</span></div>
                         ${linksHtml.replace('class="card-links"', 'class="row-cell card-links"')}
-                        <div class="row-params" title="Steps · Guidance · Sampler · Rescale · 해상도">${paramText(entry)}</div>
+                        <div class="row-params" title="Steps · Guidance · Sampler · Rescale · 해상도">${stepper || paramText(entry)}</div>
                         <div class="row-count">${freshMark}${count || '—'}</div></div>`
                 }
-                return `${heading}<div class="card" ${attrs}><div class="card-shot">${shot}${pick}${count}${freshMark}</div><b>${esc(entry.name)}</b>${linksHtml}</div>`
+                return `${heading}<div class="card" ${attrs}><div class="card-shot">${shot}${pick}${count}${freshMark}${stepper}</div><b>${esc(entry.name)}</b>${linksHtml}</div>`
             }
             const picCard = (item, current) => {
                 const scene = item.sceneId ? store.sceneOf(item.sceneId) : null
@@ -366,13 +398,30 @@
                 if (view.mode === mode) return
                 hidePreview()
                 view.mode = mode
+                if (mode === 'images') view.selectMode = false
                 store.touch('gallery', 'legend')
+            }
+            const toggleSelectMode = () => {
+                if (!scenesMode()) return
+                view.selectMode = !view.selectMode
+                store.touch('gallery', 'legend')
+            }
+            const stepSceneCount = (id, delta) => {
+                const job = store.jobOf(id)
+                if (!job || job.state === 'done') return
+                store.setJob(id, null, Math.max(1, job.count + delta))
+            }
+            const bulkStepCount = delta => {
+                const jobs = visibleQueued()
+                if (!jobs.length) { NB.toast('먼저 씬을 하나 이상 골라 주세요'); return }
+                for (const job of jobs) store.setJob(job.sceneId, null, Math.max(1, job.count + delta))
             }
             const setSort = sort => { view.sort = sort; store.touch('gallery') }
 
 
             // 프리셋·캐릭터 화면의 'scene-open'(내비)과 이름이 겹치지 않게 카드 열기는 따로 둔다.
             NB.on('card-open', (id, card, event) => {
+                if (view.selectMode) { store.selectScene(id); return store.toggleQueue(id) }
                 if (event.ctrlKey || event.metaKey) return store.toggleQueue(id)
                 if (event.shiftKey) return queueRange(id)
                 // 이미 열려 있는 씬 카드를 다시 클릭하면 시트를 닫는다. 습관적인 더블클릭의 두 번째 클릭으로는 닫지 않는다.
@@ -382,6 +431,10 @@
             })
             NB.on('scene-queue', id => { typed.id = ''; store.toggleQueue(id) })
             NB.on('scene-count', (id, button) => editCount(id, button))
+            NB.on('scene-step', arg => { const [id, delta] = String(arg).split(':'); stepSceneCount(id, +delta) })
+            NB.on('gallery-select-mode', toggleSelectMode)
+            NB.on('gallery-select-all', () => queueAll())
+            NB.on('gallery-bulk-count', delta => bulkStepCount(+delta))
 
             NB.on('pic-open', id => { select(id); store.flush(); openImage(imageOf(id)) })
             NB.on('gallery-page', page => goPage(+page))
@@ -404,14 +457,16 @@
                 // 이름 변경은 안내 줄에서 뺐다(안내 줄이 한 줄을 넘지 않게). 새 씬 토스트와 편집 시트가 알린다.
                 { on: 'F2', when: scenesMode, run: () => NB.editItem('scene', store.scene()) },
                 { on: 'Escape', when: () => Boolean(preview?.isConnected), run: hidePreview },
-                { on: 'Escape', caps: ['Esc'], label: '시트 닫기', when: () => store.session.sheet.open, run: () => store.closeSheet() },
+                { on: 'Escape', caps: ['Esc'], label: '선택 모드 끝내기', when: () => scenesMode() && view.selectMode && !store.session.sheet.open, run: toggleSelectMode },
+                { on: 'Escape', caps: ['Esc'], label: '시트 닫기', when: () => store.session.sheet.open, run: () => NB.closeSheet() },
                 { on: ['PageUp', 'PageDown'], run: (event, key) => stepFolder(key === 'PageDown' ? 1 : -1) },
                 { on: 'V', run: () => store.setView(store.db.view === 'grid' ? 'list' : 'grid') },
                 { on: 'I', run: () => setMode(imagesMode() ? 'scenes' : 'images') },
+                { on: 'S', when: scenesMode, run: toggleSelectMode },
                 { on: 'S', when: imagesMode, run: () => setSort(view.sort === 'new' ? 'name' : 'new') },
             ])
             NB.bind(['gallery', 'board', 'editor'], [{ on: 'Alt+N', run: newScene }])
-            store.watch(['folders', 'select', 'view', 'gallery', 'results'], drawHead)
+            store.watch(['folders', 'select', 'view', 'gallery', 'results', 'queue'], drawHead)
             store.watch(['data', 'select', 'view', 'queue', 'results', 'fresh', 'gallery'], drawList)
         },
     }

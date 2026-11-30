@@ -107,7 +107,7 @@
             const name = zoneOf(page, 'list')
             const editZone = zoneOf(page, 'edit')
             el.classList.add('pg-main')
-            NB.zone({ name, title: word, letter: 'Z', page, home: true, el: () => el, focus() { body.focus(); store.touch('lib') } })
+            NB.zone({ name, title: word, letter: 'G', page, home: true, el: () => el, focus() { body.focus(); store.touch('lib') } })
             NB.digitFree.push(name)
             const GUIDE = [
                 [`${word} 만들기`, `<em>새 ${word}</em>${NB.kbd('Alt+N')}를 누르면 지금 폴더에 하나가 생기고 오른쪽 <em>편집</em>으로 넘어가요. 이미지 화면에서 씬 프롬프트를 <em>프리셋으로 저장</em>하거나 캐릭터를 적어도 여기에 모여요.`],
@@ -298,9 +298,9 @@
                 rest() { if (lastField?.isConnected && lastField.offsetParent !== null) lastField.focus({ preventScroll: true }); else enterStep() },
                 leave: NB.floating(el, listZone),
             })
-            const order = kind === 'character' ? NB.orderList({
-                name: `${slot}-order`, kind: 'character', id: () => item()?.id ?? '', zone: name,
-                onEdit: row => { if (row.kind !== 'self') return false; $('[data-f="prompt"]', el)?.focus(); return true },
+            const flow = kind === 'character' ? NB.promptFlow({
+                name: `${slot}-flow`, kind: 'character', id: () => item()?.id ?? '', zone: name,
+                onFocusPrompt: () => $('[data-f="prompt"]', el)?.focus(),
             }) : null
             const form = NB.form(el, {
                 read: key => { const now = item(); return !now ? '' : key === 'precise' ? (now.precise ? 'on' : 'off') : key === 'refType' ? now.refType ?? 'both' : key === 'preciseStrength' || key === 'fidelity' ? now[key] ?? 0.6 : now[key] ?? '' },
@@ -335,19 +335,22 @@
             })[key]()
             const paintFinal = now => {
                 if (kind !== 'character') return
-                const rows = store.orderRows('character', now.id)
-                const seg = (row, text) => `<span class="seg ${row.kind === 'preset' ? 'preset' : ''}">${row.kind === 'preset' ? `<b>${esc(row.name)}</b>` : ''}${esc(text)}</span>`
-                const promptEl = $('[data-final="prompt"]', el)
-                if (promptEl) promptEl.innerHTML = rows.filter(row => row.prompt.trim()).map(row => seg(row, row.prompt)).join('') || '<span class="none">비어 있음</span>'
+                flow?.paint(el)
                 const ucEl = $('[data-final="uc"]', el)
-                if (ucEl) ucEl.innerHTML = rows.filter(row => row.uc.trim()).map(row => seg(row, row.uc)).join('') || '<span class="none">없음</span>'
+                if (ucEl) {
+                    const seg = (isPreset, label, text) => `<span class="seg ${isPreset ? 'preset' : ''}">${isPreset ? `<b>${esc(label)}</b>` : ''}${esc(text)}</span>`
+                    const parts = [
+                        ...store.presetsOf(now).filter(p => p.uc.trim()).map(p => seg(true, p.name, p.uc)),
+                        ...(now.uc.trim() ? [seg(false, '', now.uc)] : []),
+                    ]
+                    ucEl.innerHTML = parts.join('') || '<span class="none">없음</span>'
+                }
             }
             const bodies = {
                 prompt: now => `${F.text('name', '이름')}
                     <div class="field"><span>폴더</span><button type="button" tabindex="0" data-tab data-do="lib-move" data-arg="${slot}:one">${icon('folder')}${esc(folderOf(now))}</button></div>
-                    ${order ? `<div class="order-box">${order.html()}</div>` : ''}
-                    ${F.area('prompt', kind === 'character' ? '캐릭터 프롬프트' : '프롬프트', { primary: true, placeholder: kind === 'preset' ? '씬에 연결하면 글로벌 베이스 뒤, 씬 프롬프트 앞에 붙어요' : '외모와 의상처럼 이 캐릭터를 늘 따라다니는 프롬프트' })}
-                    ${kind === 'character' ? '<div class="field"><span>최종 프롬프트</span><p class="final" data-final="prompt" data-select></p></div>' : ''}`,
+                    ${F.area('prompt', kind === 'character' ? '캐릭터 프롬프트' : '프롬프트', { primary: true, placeholder: kind === 'preset' ? '씬에 연결하면 글로벌 베이스 뒤, 씬 프롬프트 앞에 붙어요' : '외모와 의상처럼 이 캐릭터를 늘 따라다니는 프롬프트 (Shift+Enter로 줄바꿈)' })}
+                    ${flow ? flow.html() : ''}`,
                 uc: () => `${F.area('uc', 'UC', { primary: true, placeholder: `이 ${word}${kind === 'preset' ? '을' : '를'} 쓸 때만 더할 UC` })}
                     ${kind === 'character' ? '<div class="field"><span>최종 UC</span><p class="final" data-final="uc" data-select></p></div>' : ''}`,
                 refs: now => `${F.choice('precise', 'Precise Reference', [['off', '끄기'], ['on', '켜기']])}
@@ -389,7 +392,7 @@
                 const signature = [now.id, view.step, shape[view.step]()].join('|')
                 if (signature !== built) {
                     const inside = el.contains(document.activeElement) && document.activeElement !== el
-                    const held = document.activeElement?.dataset?.f ?? document.activeElement?.dataset?.do ?? document.activeElement?.dataset?.order
+                    const held = document.activeElement?.dataset?.f ?? document.activeElement?.dataset?.do ?? document.activeElement?.dataset?.flow
                     built = signature
                     el.innerHTML = `${embed ? '' : `<div class="zone-head"><b>편집</b>${NB.zoneKey(name)}${NB.floatClose(listZone)}</div>
                         <div class="side-name"><b data-title></b><small>${word}</small></div>`}
@@ -400,13 +403,12 @@
                             <button type="button" tabindex="-1" class="act danger" data-do="lib-remove" data-arg="${page}:one" data-keep-focus>삭제<kbd data-zone-only="${listZone}">Delete</kbd></button></div></div>`}`
                     // 새로 만든 칸에 값을 먼저 적은 뒤(포커스가 있는 칸은 다시 적지 않으므로), 잃은 포커스를 같은 칸(없으면 단계의 첫 칸)으로 돌려놓는다.
                     form.paint()
-                    if (inside) ($(`[data-f="${held}"], [data-do="${held}"][data-tab], [data-order="${held}"]`, el) ?? stepFields()[0] ?? el).focus()
+                    if (inside) ($(`[data-f="${held}"], [data-do="${held}"][data-tab], [data-flow="${held}"]`, el) ?? stepFields()[0] ?? el).focus()
                 }
                 const title = $('[data-title]', el)
                 if (title) title.textContent = now.name
                 for (const span of $$('[data-summary]', el)) span.textContent = summary(span.dataset.summary, now)
                 form.paint()
-                order?.paint(el)
                 paintFinal(now)
             }
             const setStep = key => { view.step = key; store.touch('lib'); store.flush(); enterStep() }
@@ -450,8 +452,8 @@
                 enter: (field, move) => { if (field.dataset.f === 'name') move(1); else nextStep() },
             })
             NB.bind(name, [
-                // 조립 순서 목록에 있는 동안은 목록 키가 안내 줄에 더해지므로 안내 항목만 뺀다(키는 그대로 통한다).
-                { on: /^Alt\+[1-5]$/, caps: ['Alt+숫자'], label: '단계 바로 이동', when: () => !document.activeElement?.closest('[data-order]'), run: (event, key) => { const step = steps[+key.slice(-1) - 1]; if (!step) return false; setStep(step[0]) } },
+                // 최종 프롬프트 보드에 있는 동안은 보드 키가 안내 줄에 더해지므로 안내 항목만 뺀다(키는 그대로 통한다).
+                { on: /^Alt\+[1-5]$/, caps: ['Alt+숫자'], label: '단계 바로 이동', when: () => !document.activeElement?.closest('[data-flow]'), run: (event, key) => { const step = steps[+key.slice(-1) - 1]; if (!step) return false; setStep(step[0]) } },
                 { on: /^Alt\+[1-5]$/, run: (event, key) => { const step = steps[+key.slice(-1) - 1]; if (!step) return false; setStep(step[0]) } },
             ])
             store.watch(embed ? ['data', 'typing', 'lib', 'page', 'sheet', 'select', 'trash'] : ['data', 'typing', 'lib', 'page', 'select', 'trash'], draw)

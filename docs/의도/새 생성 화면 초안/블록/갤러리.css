@@ -18,6 +18,18 @@
 .head-new .icon { font-size: 14px; }
 .view-toggle button { width: 38px; min-height: 28px; padding: 0; font-size: 18px; }
 
+/* 씬 선택 모드 전용 바: 카드 전체 클릭 선택과 전체 장수 일괄 조절을 제공한다. */
+.select-bar { position: sticky; top: 58px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 24px 8px; padding: 10px 14px; border: 1px solid oklch(var(--primary) / .45); border-radius: var(--radius-control); background: oklch(var(--accent)); font-size: var(--text-label); }
+.select-bar[hidden] { display: none; }
+.select-info { color: oklch(var(--muted-foreground)); }
+.select-info b { color: oklch(var(--foreground)); font-weight: 700; }
+.select-info em { font-style: normal; font-weight: 650; color: oklch(var(--primary)); }
+.select-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.bulk-count { display: inline-flex; align-items: center; gap: 6px; padding-left: 8px; border-left: 1px solid oklch(var(--input) / .6); font-size: var(--text-meta); color: oklch(var(--muted-foreground)); }
+.bulk-count .act { min-height: 28px; padding: 0 8px; font-family: var(--font-mono); }
+.select-done { background-color: oklch(var(--primary)); border-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
+.select-done kbd { background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }
+
 .gallery { flex: none; container-type: inline-size; display: grid; grid-template-columns: repeat(auto-fill, minmax(192px, 1fr)); gap: 20px; padding: 8px 24px 24px; outline: none; align-content: start; }
 .gallery:focus-visible { outline: none; }
 .gallery-empty { grid-column: 1 / -1; padding: 24px 0; font-size: var(--text-body); }
@@ -34,14 +46,23 @@
 /* 장수 배지: 클릭하면 이 씬의 기록 블록을 연다. */
 .shot-count { display: inline-flex; gap: 4px; align-items: center; padding: 0 4px; border-radius: var(--radius-control); background-color: oklch(var(--scrim) / .78); font: 600 var(--text-meta)/1.5 var(--font-mono); color: oklch(var(--on-scrim)); }
 .card-shot .shot-count { position: absolute; right: 8px; top: 8px; }
-/* 고르는 자리: 왼쪽 위 동그라미. 고르면 동그라미가 체크가 되고 옆에 장수가 붙는다(장수를 누르면 작은 입력 칸). */
-.pick { position: absolute; left: 8px; top: 8px; display: flex; align-items: center; height: 28px; border-radius: 14px; background-color: oklch(var(--scrim) / .78); color: oklch(var(--on-scrim)); }
+/* 고르는 자리: 일반 모드에서는 호버 시와 선택된 카드에만 보이고, 씬 선택 모드에서는 모든 카드에 늘 보인다. */
+.pick { position: absolute; left: 8px; top: 8px; display: flex; align-items: center; height: 28px; border-radius: 14px; background-color: oklch(var(--scrim) / .78); color: oklch(var(--on-scrim)); transition: opacity 120ms; }
+.pick:not([data-on]) { opacity: 0; }
+.card:hover .pick:not([data-on]), [data-block="gallery"][data-select-mode] .pick:not([data-on]) { opacity: 1; }
 .pick-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 14px; font-size: 14px; }
 .pick:not([data-on]) .pick-mark::before { content: ''; width: 14px; height: 14px; border: 2px solid oklch(var(--on-scrim) / .8); border-radius: 50%; }
 .pick:not([data-on]) .pick-mark:hover::before { border-color: oklch(var(--on-scrim)); background: oklch(var(--on-scrim) / .25); }
 .pick[data-on] { background-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .pick-count { height: 28px; padding: 0 10px 0 0; font: 700 var(--text-label)/1 var(--font-mono); }
 .pick-count:hover { text-decoration: underline; }
+/* 씬 선택 모드의 카드별 장수 조절 스테퍼(카드 높이를 늘리지 않고 썸네일 하단에 겹친다). */
+.card-stepper { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 4px; height: 32px; padding: 2px; border-radius: var(--radius-control); background: oklch(var(--scrim) / .88); color: oklch(var(--on-scrim)); }
+.card-stepper .step-btn { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 3px; font-size: 14px; color: inherit; }
+.card-stepper .step-btn:hover { background: oklch(var(--on-scrim) / .18); }
+.card-stepper .step-num { flex: 1; height: 28px; font: 700 var(--text-label)/1 var(--font-mono); color: inherit; text-align: center; }
+.card-stepper .step-num:hover { text-decoration: underline; }
+.row .card-stepper { position: static; width: 112px; background: oklch(var(--accent)); color: oklch(var(--foreground)); border: 1px solid oklch(var(--primary) / .5); }
 /* 새 결과 표시: 그림 왼쪽 아래. 누르면 그 씬의 기록이 새 결과부터 열린다(Alt+S도 같다). */
 .fresh { position: absolute; left: 8px; bottom: 8px; padding: 0 8px; border-radius: var(--radius-control); background-color: oklch(var(--success)); color: oklch(var(--primary-foreground)); font: 700 var(--text-meta)/1.7 var(--font-sans); white-space: nowrap; }
 .card > b { min-width: 0; font-size: var(--text-body); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

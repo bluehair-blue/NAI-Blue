@@ -48,17 +48,16 @@
                     if (lastField?.isConnected && lastField.offsetParent !== null) lastField.focus({ preventScroll: true }); else enterStep(currentStep())
                 },
             })
-            const order = NB.orderList({
-                name: 'scene-order', kind: 'scene', id: () => store.db.sceneId, zone: 'editor',
-                onEdit: row => { if (row.kind !== 'self') return false; focusField($('[data-field="scene"]', el)); return true },
+            const flow = NB.promptFlow({
+                name: 'scene-flow', kind: 'scene', id: () => store.db.sceneId, zone: 'editor',
+                onFocusPrompt: () => focusField($('[data-field="scene"]', el)),
             })
             const BODIES = {
                 prompt: `
                     <div class="part-head"><span>모델 · 옵션</span>${pin('settings')}</div>
                     <div class="settings prompt-opts">${cycle('모델', 'model', true)}${cycle('Mode', 'mode')}${cycle('품질 태그', 'quality')}${toggle('Transparent BG', 'transparent')}</div>
-                    <div class="order-box">${order.html()}</div>
-                    <div class="assist"><div class="field"><span>씬 프롬프트<button type="button" tabindex="-1" class="act" data-do="preset-save" data-keep-focus>프리셋으로 저장<kbd>Ctrl+S</kbd></button></span><textarea data-field="scene" data-primary data-assist rows="1" placeholder="이 씬에만 적용되는 프롬프트" spellcheck="false"></textarea></div>${tokens('scene')}</div>
-                    <div class="field"><span>최종 프롬프트</span><p class="final" data-final="prompt" data-select></p></div>`,
+                    <div class="assist"><div class="field"><span>씬 프롬프트<button type="button" tabindex="-1" class="act" data-do="preset-save" data-keep-focus>프리셋으로 저장<kbd>Ctrl+S</kbd></button></span><textarea data-field="scene" data-primary data-assist rows="2" placeholder="이 씬에만 적용되는 프롬프트 (Shift+Enter로 줄바꿈)" spellcheck="false"></textarea></div>${tokens('scene')}</div>
+                    ${flow.html()}`,
                 uc: `
                     <div class="settings">${cycle('UC 프리셋', 'ucPreset')}<div class="field pin-field"><span>세팅 범위</span>${pin('settings')}</div></div>
                     <div class="assist"><div class="field"><span>글로벌 UC <em class="scope">모든 씬</em></span><textarea data-field="uc" data-primary data-assist rows="3" spellcheck="false"></textarea></div>${tokens('uc')}</div>
@@ -79,7 +78,7 @@
             }
             el.innerHTML = `<div class="zone-head"><b>편집</b>${NB.zoneKey('editor')}</div><div class="editor-grid">${STEPS.map(([key, title], index) =>
                 `<section data-step="${key}"><button type="button" class="line" tabindex="-1" data-do="step" data-arg="${key}"><i>${index + 1}</i><b>${title}</b><span data-summary="${key}"></span></button><div data-body>${BODIES[key]}</div></section>`).join('')}</div>
-                <div class="side-foot editor-foot"><div class="gen-row"><button type="button" tabindex="-1" class="primary" data-generate data-do="generate" data-keep-focus>이 씬 생성<em data-cost></em><kbd>Ctrl+Enter</kbd></button><span class="gen-note" data-opus></span></div></div>`
+                <div class="side-foot editor-foot"><div class="gen-row"><button type="button" tabindex="-1" class="primary" data-generate data-do="generate" data-keep-focus>생성<em data-cost></em><kbd>Ctrl+Enter</kbd></button><span class="gen-note" data-opus></span></div></div>`
             const box = $('[data-characters]', el)
             let charSignature = ''
 
@@ -214,8 +213,10 @@
                 for (const line of $$('[data-tokens]', el)) {
                     if (line.offsetParent === null) continue
                     const { count, limit } = tokenCount(line.dataset.tokens)
+                    const pct = Math.min(100, Math.round((count / Math.max(1, limit)) * 100))
                     line.toggleAttribute('data-over', count > limit)
-                    line.innerHTML = `토큰 <b>${NB.count(count)}</b> / ${NB.count(limit)}${count > limit ? ' · 넘쳤어요' : ''}<kbd>Alt+T</kbd>`
+                    line.toggleAttribute('data-warn', count > limit * 0.8 && count <= limit)
+                    line.innerHTML = `<span class="tokens-num">토큰 <b>${NB.count(count)}</b> / ${NB.count(limit)}${count > limit ? ' · 넘쳤어요' : ''}</span><span class="tokens-bar" aria-hidden="true"><i style="width:${pct}%"></i></span><kbd>Alt+T</kbd>`
                     line.title = `${TOKEN_TITLES[line.dataset.tokens] ?? '이 캐릭터의 프롬프트'} 기준 · 눌러서 토큰 분해 보기`
                 }
             }
@@ -439,18 +440,12 @@
             const drawFinal = () => {
                 const entry = store.scene()
                 const resolved = store.resolve(entry)
-                const rows = store.orderRows('scene', entry.id)
-                const quality = table().quality.find(item => item.id === resolved.quality)
                 const ucPreset = table().ucPresets.find(item => item.id === resolved.ucPreset)
-                $('[data-final="prompt"]', el).innerHTML = finalHtml(resolved.prompt, [
-                    { kind: 'base', title: '글로벌 베이스', text: store.db.base },
-                    ...rows.map(row => row.kind === 'self' ? { kind: 'scene', title: '씬 프롬프트', text: row.prompt } : { kind: 'preset', title: `프리셋 ${row.name}`, text: row.prompt, name: row.name }),
-                    { kind: 'base', title: '품질 태그', text: quality?.prompt ?? '', name: quality?.prompt ? quality.name : '' },
-                ])
+                flow.paint(el)
                 $('[data-final="uc"]', el).innerHTML = finalHtml(resolved.uc, [
                     { kind: 'base', title: 'UC 프리셋', text: ucPreset?.uc ?? '', name: ucPreset?.uc ? ucPreset.name : '' },
                     { kind: 'base', title: '글로벌 UC', text: store.db.uc },
-                    ...rows.filter(row => row.kind === 'preset').map(row => ({ kind: 'preset', title: `프리셋 ${row.name}`, text: row.uc, name: row.name })),
+                    ...store.presetsOf(entry).map(preset => ({ kind: 'preset', title: `프리셋 ${preset.name}`, text: preset.uc, name: preset.name })),
                 ])
             }
             const drawFoot = () => {
@@ -489,7 +484,7 @@
                     paintDims()
                     paintShots()
                 }
-                order.paint(el)
+                flow.paint(el)
                 if (whole || topics.has('step') || topics.has('sheet')) $$('textarea', currentStep()).forEach(grow)
                 drawSummary()
             }
@@ -644,8 +639,8 @@
                 { on: 'Tab', caps: ['Tab', 'Shift+Tab'], label: '다음·이전 칸', run: () => onTab(false) },
                 { on: 'Shift+Tab', run: () => onTab(true) },
                 { on: 'Enter', label: '다음 단계', run: onEnter },
-                // 조립 순서 목록에 있는 동안은 목록의 키가 안내 줄에 더해지므로, 한 줄을 넘지 않게 이 항목만 안내에서 뺀다(키는 그대로 통한다).
-                { on: /^Alt\+[1-9]$/, caps: ['Alt+숫자'], label: '단계 바로 이동', when: () => !document.activeElement?.closest('[data-order]'), run: (event, key) => goStep(+key.slice(-1) - 1) },
+                // 최종 프롬프트 보드에 있는 동안은 보드 키가 안내 줄에 더해지므로, 한 줄을 넘지 않게 이 항목만 안내에서 뺀다(키는 그대로 통한다).
+                { on: /^Alt\+[1-9]$/, caps: ['Alt+숫자'], label: '단계 바로 이동', when: () => !document.activeElement?.closest('[data-flow]'), run: (event, key) => goStep(+key.slice(-1) - 1) },
                 { on: /^Alt\+[1-9]$/, run: (event, key) => goStep(+key.slice(-1) - 1) },
                 { on: ['Alt+ArrowDown', 'Alt+ArrowUp'], run: (event, key) => { if (!moveStep(currentStep(), key.endsWith('Down') ? 1 : -1) && key.endsWith('Up')) NB.go('board') } },
                 { on: /^(Shift\+)?Arrow(Up|Down|Left|Right)$/, run: onArrow },

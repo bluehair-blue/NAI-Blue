@@ -87,9 +87,9 @@
     // 숨은 동안은 html[data-keys-hidden]이 붙고, 표기의 모양은 부품.css가 자리를 그대로 둔 채 바꾼다(배치가 밀리지 않게).
     NB.hintModes = [['always', '늘 보임'], ['alt', 'Alt 누르는 동안'], ['keyboard', '키보드 쓸 때']]
     const hintMode = () => NB.store.db.settings?.keyHints ?? 'always'
-    let altPeek = false     // Alt를 0.5초 넘게 누르고 있는 중
+    let altPeek = false     // Alt를 누르고 있는 중
     let byKeyboard = false  // 마지막으로 쓴 것이 탐색 키(마우스 버튼이 아니라)
-    let altTimer = 0
+    const isAltKey = event => event.key === 'Alt' || event.code === 'AltLeft' || event.code === 'AltRight'
     const paintHints = () => {
         const mode = hintMode()
         const shown = mode === 'always' || (mode === 'alt' ? altPeek : byKeyboard)
@@ -106,18 +106,16 @@
         && (/^(Tab|Escape|F\d\d?)$/.test(event.key) || event.altKey || event.ctrlKey || (event.key.startsWith('Arrow') && !typingIn(document.activeElement)))
     const watchHints = () => {
         document.addEventListener('keydown', event => {
-            if (event.key === 'Alt' && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
+            if (isAltKey(event) && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
                 // Alt만 눌렀다 떼면 브라우저·창의 메뉴로 포커스가 빠진다.
                 event.preventDefault()
-                if (!event.repeat && !altTimer && hintMode() === 'alt') altTimer = setTimeout(() => { altPeek = true; paintHints() }, 500)
+                if (hintMode() === 'alt' && !altPeek) { altPeek = true; paintHints() }
                 return
             }
-            // Alt+문자를 곧바로 누른 것은 표기를 보려던 것이 아니다.
-            if (!altPeek) { clearTimeout(altTimer); altTimer = 0 }
             if (steersByKeyboard(event) && !byKeyboard) { byKeyboard = true; paintHints() }
         }, true)
-        const dropAlt = () => { clearTimeout(altTimer); altTimer = 0; if (altPeek) { altPeek = false; paintHints() } }
-        document.addEventListener('keyup', event => { if (event.key === 'Alt') { event.preventDefault(); dropAlt() } }, true)
+        const dropAlt = () => { if (altPeek) { altPeek = false; paintHints() } }
+        document.addEventListener('keyup', event => { if (isAltKey(event)) { event.preventDefault(); dropAlt() } }, true)
         window.addEventListener('blur', dropAlt)
         document.addEventListener('mousedown', () => { if (byKeyboard) { byKeyboard = false; paintHints() } }, true)
         NB.on('key-hints', NB.setHintMode)
@@ -197,6 +195,7 @@
         NB.on('go', name => NB.go(name, true))
         NB.on('legend', index => { const binding = bindings[+index]; binding?.run({ shiftKey: false, preventDefault() {} }, binding.on[0]) })
         NB.on('toast-undo', NB.undoToast)
+        NB.on('toast-close', NB.hideToast)
         // 각 블록 제목 옆의 Alt+문자 단축키로 이동한다. 같은 문자를 화면별로 공유한다(Alt+A: 이미지의 폴더, 생산의 재료).
         NB.bind('*', [...new Set(zones.filter(zone => zone.letter).map(zone => zone.letter))].map(letter => ({ on: `Alt+${letter}`, run: () => {
             const zone = zones.find(entry => entry.letter === letter && onPage(entry))

@@ -211,7 +211,7 @@
                 write(key, value) { const [group, name] = key.split('.'); db()[group][name] = value; save() },
             })
             // 안내 줄의 블록 이름은 제목과 같게 지금 단계의 이름을 쓴다.
-            NB.zone({ name: 'lab-main', get title() { return STEPS.find(([key]) => key === db().step)[1] }, letter: 'Z', page: PAGE, home: true, el: () => el, focus() { store.flush(); body.focus(); touch() } })
+            NB.zone({ name: 'lab-main', get title() { return STEPS.find(([key]) => key === db().step)[1] }, letter: 'G', page: PAGE, home: true, el: () => el, focus() { store.flush(); body.focus(); touch() } })
             NB.digitFree.push('lab-main', 'lab-menu')
             const GUIDE = [
                 ['작가 모으기', `<em>1 작가 모으기</em>에서 작가 태그를 붙여 넣거나 <em>이미지에서 뽑기</em>로 그림의 메타데이터에서 가져와요.`],

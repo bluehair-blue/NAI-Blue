@@ -1,18 +1,24 @@
 /* 대기열 바: 모든 화면의 맨 아래 한 줄. 높이(--bar, 바탕/배치.css)는 상태가 바뀌어도 같아 위의 블록이 밀리지 않는다.
-   아래 띠는 지켜보는 자리라 고치는 자리의 밝은 면을 쓰지 않는다(스마트 툴의 거쳐 온 길과 같은 면). */
-[data-block="tray"] { display: flex; align-items: center; gap: var(--gap-inline); height: var(--bar); padding: 0 16px; --surface: var(--background); background: oklch(var(--surface)); border-top: 1px solid oklch(var(--card)); min-width: 0; overflow: hidden; white-space: nowrap; }
+   편집 시트가 열리면 시트 왼쪽 경계에서 멈추며, 시작·일시정지 버튼은 중간 이미지 구획의 중앙에 두어 개별 생성과 구분한다. */
+[data-block="tray"] { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--gap-inline); height: var(--bar); padding: 0 16px; --surface: var(--background); background: oklch(var(--surface)); border-top: 1px solid oklch(var(--card)); min-width: 0; overflow: hidden; white-space: nowrap; }
+/* 넓은 이미지 화면에서는 왼쪽 폴더 트리 폭을 감안해 중앙 버튼을 이미지 구획의 가운데에 맞춘다. */
+@media (min-width: 1201px) {
+  body[data-page="images"] > [data-block="tray"] { grid-template-columns: minmax(0, 1.45fr) auto minmax(0, 0.85fr); }
+}
+.tray-left { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
 .tray-title { flex: none; font-size: var(--text-label); font-weight: 700; }
 /* 요약 글은 남는 폭만 쓰고 넘치면 말줄임한다(버튼이 밀려 줄이 바뀌지 않게). */
 .tray-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 4px 6px; border-radius: var(--radius-control); font-size: var(--text-label); line-height: 1.35; color: oklch(var(--muted-foreground)); text-align: left; }
 .tray-sum b { font-weight: 600; color: oklch(var(--foreground)); }
 .tray-sum em { font-style: normal; font-weight: 600; color: oklch(var(--destructive-text)); }
-.tray-bar { flex: 0 1 120px; min-width: 48px; height: 4px; border-radius: 2px; background: oklch(var(--muted)); overflow: hidden; }
+.tray-bar { flex: 0 1 110px; min-width: 44px; height: 4px; border-radius: 2px; background: oklch(var(--muted)); overflow: hidden; }
 .tray-bar i { display: block; height: 100%; background: oklch(var(--primary)); transition: width 240ms; }
 .tray-shots { display: flex; flex: none; gap: 6px; }
 .tray-shots button { width: 28px; height: 28px; border-radius: var(--radius-control); overflow: hidden; background-color: oklch(var(--canvas)); }
 .tray-shots img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.tray-acts { display: flex; flex: none; gap: 10px; margin-left: auto; }
-.tray-acts .icon { font-size: 14px; }
+.tray-center { display: flex; justify-content: center; flex: none; }
+.tray-acts { display: flex; justify-content: flex-end; flex: none; gap: 10px; min-width: 0; }
+.tray-center .icon, .tray-acts .icon { font-size: 14px; }
 .tray-go { background-color: oklch(var(--primary)); border-color: oklch(var(--primary)); color: oklch(var(--primary-foreground)); }
 .tray-go kbd { background: oklch(var(--primary-foreground) / .16); color: oklch(var(--primary-foreground)); }
 /* 생산 팝업이 열려 있는 동안 여는 버튼을 켜 둔다(다시 누르면 닫힌다). */

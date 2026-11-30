@@ -48,10 +48,11 @@ body[data-sheet-open] > [data-block="production"] { right: calc(var(--sheet) + v
 .app[data-page="presets"] > .pg[data-for="presets"], .app[data-page="characters"] > .pg[data-for="characters"], .app[data-page="tools"] > .pg[data-for="tools"],
 .app[data-page="stylelab"] > .pg[data-for="stylelab"], .app[data-page="data"] > .pg[data-for="data"], .app[data-page="settings"] > .pg[data-for="settings"] { display: grid; }
 
-/* 편집 시트: 갤러리를 유지한 채 우측에 고정 배치한다. 대기열 바는 시트 밑으로 화면 폭 전체를 쓴다. 안내 줄 높이는 입력.js가 --legend로 측정한다. */
+/* 편집 시트: 갤러리를 유지한 채 우측에 고정 배치하고 앱 최하단까지 늘려 세로 공간을 확보한다.
+   대기열 바와 단축키 안내 줄은 시트가 열리면 시트 왼쪽 경계에서 멈춰 대량 생산과 단일 생성을 시각적으로 분리한다. */
 [data-block="sheet"] { display: none; }
-[data-block="sheet"][data-open] { position: fixed; inset: var(--nav) 0 var(--foot) auto; width: var(--sheet); display: flex; flex-direction: column; z-index: 10; }
-body[data-sheet-open] :is([data-block="gallery"], [data-block="history"]) { margin-right: var(--sheet); }
+[data-block="sheet"][data-open] { position: fixed; inset: var(--nav) 0 0 auto; width: var(--sheet); display: flex; flex-direction: column; z-index: 10; }
+body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-block="tray"], .legend) { margin-right: var(--sheet); }
 /* 시트 자리의 캐릭터 편집: 생산 팝업에서 캐릭터를 고칠 때(시트의 data-kind가 character)만 보이고, 그동안 씬의 조합·편집을 숨긴다. */
 [data-block="sheet"] > [data-block="lib-edit"] { display: none; }
 [data-block="sheet"][data-kind="character"] > [data-block="lib-edit"] { display: flex; flex: 1 1 0; min-height: 0; }
@@ -83,7 +84,8 @@ body[data-sheet-open] :is([data-block="gallery"], [data-block="history"]) { marg
   .pg > :is(.pg-left, .pg-side)[data-here] { display: flex; position: fixed; inset: var(--nav) 0 var(--foot) 0; z-index: 12; }
   .pg .pg-open, .pg .float-close { display: inline-flex; }
   .app { --sheet: 100vw; }
-  body[data-sheet-open] :is([data-block="gallery"], [data-block="history"]) { margin-right: 0; }
+  body[data-sheet-open] [data-block="sheet"] { z-index: 12; }
+  body[data-sheet-open] :is([data-block="gallery"], [data-block="history"], [data-block="tray"], .legend) { margin-right: 0; }
   body[data-sheet-open][data-zone="folders"] > [data-block="folders"] { right: 0; }
   [data-split="sheet"] { display: none; }
   /* 시트가 화면 전체를 덮는 폭에서는 기록 블록이 시트 위에 뜨며, 조합·편집으로 이동하면 닫힌다(기록.js). */

@@ -189,7 +189,7 @@
             { on: ['ArrowLeft', 'ArrowRight'], caps: ['← →'], label: '선택', when: () => Boolean(active('[data-choice]')), run: (event, key) => { const group = active('[data-choice]'); if (!group) return false; form.turn(group, key === 'ArrowRight' ? 1 : -1) } },
             { on: ['ArrowUp', 'ArrowDown'], caps: ['↑ ↓'], label: '값 조절', when: () => Boolean(active('[data-num]')), run: (event, key) => { const field = active('[data-num]'); if (!field) return false; form.nudge(field, key === 'ArrowUp' ? 1 : -1) } },
             { on: ['Enter', 'Space'], run: () => { const group = active('[data-choice]'); if (!group) return false; form.turn(group, 1) } },
-            { on: 'Enter', caps: ['Enter'], label: enterLabel, run: () => { const field = active('input, textarea, [data-order]'); if (!field) return false; return enter ? enter(field, move) : move(1) } },
+            { on: 'Enter', caps: ['Enter'], label: enterLabel, run: () => { const field = active('input, textarea, [data-flow]'); if (!field) return false; return enter ? enter(field, move) : move(1) } },
             { on: 'Escape', caps: ['Esc'], label: backLabel, run: () => { if (typeof back === 'function') back(); else NB.go(back) } },
         ])
     }

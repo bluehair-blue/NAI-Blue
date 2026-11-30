@@ -62,7 +62,7 @@
                     save()
                 },
             })
-            NB.zone({ name: 'data-main', get title() { return ITEMS.find(([id]) => id === db().item)[1] }, letter: 'Z', page: PAGE, home: true, el: () => el, focus() { store.flush(); body.focus(); touch() } })
+            NB.zone({ name: 'data-main', get title() { return ITEMS.find(([id]) => id === db().item)[1] }, letter: 'G', page: PAGE, home: true, el: () => el, focus() { store.flush(); body.focus(); touch() } })
             el.innerHTML = `<div class="pg-head"><div class="zone-head"><b data-title></b>${NB.zoneKey('data-main')}</div><span class="meta" data-meta></span><span class="right" data-right></span></div><div class="pg-body" tabindex="-1" data-tab></div>`
             const body = $('.pg-body', el)
             const typing = () => document.activeElement?.matches('input, textarea')

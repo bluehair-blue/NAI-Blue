@@ -26,9 +26,11 @@
                     : queue.nextAt ? `다음 장까지 <b data-countdown></b>`
                     : job ? `생성 중 · <b>${esc(store.jobName(job))}</b> ${NB.count(job.done + 1)}/${NB.count(job.count)}장째` : '생성 중'
                 const part = stats.total ? stats.done / stats.total : 0
-                return `${summary(`${now} · 전체 ${NB.count(stats.done)} / ${NB.count(stats.total)} · 남은 ${NB.span(stats.leftMs)}${stats.errors ? ` · <em>오류 ${NB.count(stats.errors)}</em>` : ''}`)}
-                    <span class="tray-bar"><i style="width:${(part * 100).toFixed(1)}%"></i></span>
-                    <span class="tray-acts">${setting()}${act('tray-stop', `${icon('stop')}일시정지`, 'Ctrl+.', 'tray-go')}</span>`
+                return {
+                    left: `${summary(`${now} · 전체 ${NB.count(stats.done)} / ${NB.count(stats.total)} · 남은 ${NB.span(stats.leftMs)}${stats.errors ? ` · <em>오류 ${NB.count(stats.errors)}</em>` : ''}`)}<span class="tray-bar"><i style="width:${(part * 100).toFixed(1)}%"></i></span>`,
+                    center: act('tray-stop', `${icon('stop')}일시정지`, 'Ctrl+.', 'tray-go'),
+                    right: setting(),
+                }
             }
             const waiting = stats => {
                 const scenes = stats.scenes ?? new Set(store.unfinished().map(job => job.sceneId)).size
@@ -41,24 +43,36 @@
                 const text = redoOnly ? `완료 ${NB.count(stats.done)}장 · 제외 ${NB.count(redo)}장은 다시 생성 대기${errors}`
                     : paused ? `일시정지 · ${NB.count(stats.done)} / ${NB.count(stats.total)} · 남은 ${NB.count(stats.left)}장${errors}`
                     : `씬 ${NB.count(scenes)}개 · ${characters ? `캐릭터 ${NB.count(characters)}명 · ` : ''}${NB.count(stats.left)}장 · 예상 ${NB.count(stats.cost ?? 0)} Anlas${errors}`
-                return `${summary(text)}<span class="tray-acts">${setting()}${act('tray-start', `${icon('play')}${paused && !redoOnly ? '이어서 시작' : '시작'}`, 'Ctrl+Enter', 'tray-go')}</span>`
+                return {
+                    left: summary(text),
+                    center: act('tray-start', `${icon('play')}${paused && !redoOnly ? '이어서 시작' : '시작'}`, 'Ctrl+Enter', 'tray-go'),
+                    right: setting(),
+                }
             }
-            const failed = stats => `${summary(`멈춤 · <em>오류 ${NB.count(stats.errors)}</em> · 남은 장은 다시 시도하면 이어서 만들어요`)}
-                <span class="tray-acts">${setting()}${act('tray-retry', `${icon('retry')}다시 시도`, '', 'tray-go')}</span>`
+            const failed = stats => ({
+                left: summary(`멈춤 · <em>오류 ${NB.count(stats.errors)}</em> · 남은 장은 다시 시도하면 이어서 만들어요`),
+                center: act('tray-retry', `${icon('retry')}다시 시도`, '', 'tray-go'),
+                right: setting(),
+            })
             const finished = stats => {
                 const shots = recent()
-                return `${summary(`완료 ${NB.count(stats.done)}장`)}
-                    <span class="tray-shots">${shots.map(result => `<button type="button" tabindex="-1" data-do="tray-shot" data-arg="${result.id}" data-keep-focus title="${esc(result.label)} · 대기열 결과에서 보기"><img src="${result.image}" alt=""></button>`).join('')}</span>
-                    ${shots.length ? act('tray-shot', '새 결과 보기') : ''}
-                    <span class="tray-acts">${act('tray-clear', '비우기')}</span>`
+                return {
+                    left: `${summary(`완료 ${NB.count(stats.done)}장`)}<span class="tray-shots">${shots.map(result => `<button type="button" tabindex="-1" data-do="tray-shot" data-arg="${result.id}" data-keep-focus title="${esc(result.label)} · 대기열 결과에서 보기"><img src="${result.image}" alt=""></button>`).join('')}</span>`,
+                    center: shots.length ? act('tray-shot', '새 결과 보기') : '',
+                    right: act('tray-clear', '비우기'),
+                }
             }
-            const empty = () => summary(`비어 있음 · ${onImages() ? '씬에서 Space로 고르면 여기에 모여요' : '이미지 화면에서 씬을 고르면 여기에 모여요'}`)
+            const empty = () => ({
+                left: summary(`비어 있음 · ${onImages() ? '씬 선택 모드나 Space로 고르면 여기에 모여요' : '이미지 화면에서 씬을 고르면 여기에 모여요'}`),
+                center: '',
+                right: '',
+            })
 
             const countdown = () => { const node = $('[data-countdown]', el); if (node) node.textContent = `${Math.max(0, Math.ceil((queue.nextAt - Date.now()) / 1000))}초` }
             const draw = () => {
                 const stats = store.queueStats()
-                const body = queue.running ? running(stats) : stats.left ? waiting(stats) : stats.errors ? failed(stats) : stats.finished ? finished(stats) : empty()
-                el.innerHTML = `<b class="tray-title">대기열</b>${body}`
+                const { left, center, right } = queue.running ? running(stats) : stats.left ? waiting(stats) : stats.errors ? failed(stats) : stats.finished ? finished(stats) : empty()
+                el.innerHTML = `<div class="tray-left"><b class="tray-title">대기열</b>${left}</div><div class="tray-center">${center}</div><div class="tray-acts">${right}</div>`
                 countdown()
             }
             setInterval(() => { if (queue.nextAt) countdown() }, 500)

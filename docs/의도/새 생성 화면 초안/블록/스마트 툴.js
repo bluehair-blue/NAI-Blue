@@ -93,13 +93,13 @@
         mount(el) {
             const store = NB.store
             el.classList.add('pg-main')
-            NB.zone({ name: 'tool-stage', title: '작업대', letter: 'Z', page: PAGE, home: true, el: () => el, focus() { body.focus(); touch() } })
+            NB.zone({ name: 'tool-stage', title: '작업대', letter: 'G', page: PAGE, home: true, el: () => el, focus() { body.focus(); touch() } })
             NB.digitFree.push('tool-stage')
             const GUIDE = [
                 ['이미지 열기', `<em>열기</em>${NB.kbd('Ctrl+O')}로 파일을 고르거나 이 자리에 끌어다 놓아요. 위의 최근 생성 이미지는 ${NB.kbd('←', '→')}로 고르고 ${NB.kbd('Enter')}로 열어요.`],
                 ['도구 고르기', `왼쪽 <em>도구</em>${NB.kbd('Alt+A')}에서 ${NB.kbd('↑', '↓')}로 고르고 ${NB.kbd('Enter')}로 옵션에 들어가요. <em>Anlas</em>는 비용이 드는 도구, <em>외부</em>는 그림을 외부 서버로 보내는 도구예요.`],
                 ['옵션 정하고 실행', `오른쪽 <em>옵션</em>${NB.kbd('Alt+S')}에서 값을 정하고 <em>실행</em>${NB.kbd('Enter')}을 눌러요. Inpainting과 모자이크는 먼저 작업대의 그림에 붓으로 자리를 칠해요.`],
-                ['전후 비교', `작업대${NB.kbd('Alt+Z')}에서 ${NB.kbd('C')}로 <em>나란히 · 결과 · 원본</em>을 바꿔 가며 봐요.`],
+                ['전후 비교', `작업대${NB.kbd('Alt+G')}에서 ${NB.kbd('C')}로 <em>나란히 · 결과 · 원본</em>을 바꿔 가며 봐요.`],
                 ['저장하거나 이어 가기', `결과는 도구 폴더에 자동으로 저장돼요. 결과에 다른 도구를 이어 쓰거나, 아래 <em>거쳐 온 길</em>${NB.kbd('Alt+V')}에서 앞 단계로 돌아가 다른 도구를 써요.`],
             ]
             el.innerHTML = `<div class="pg-head"><div class="zone-head"><b>작업대</b>${NB.zoneKey('tool-stage')}<span data-help></span></div><b data-name></b><span class="meta" data-size></span>
