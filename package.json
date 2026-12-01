@@ -11,6 +11,7 @@
     "dev": "vite",
     "dev:mobile": "vite --host 0.0.0.0",
     "build": "tsc && vite build",
+    "build:qa": "node scripts/qa/build-qa-frontend.mjs",
     "preview": "vite preview",
     "test:remote-runtime-removal": "node scripts/verify-remote-runtime-removal.mjs",
     "test:smart-tools": "node scripts/test-smart-tools-contract.mjs",

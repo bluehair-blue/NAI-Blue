@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 const NOVELAI_CREDENTIAL_SERVICE: &str = "blue.bluehair.naiblue.novelai";
+const NOVELAI_QA_CREDENTIAL_SERVICE: &str = "blue.bluehair.naiblue.qa.novelai";
 const MAX_TOKEN_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, Clone, Serialize)]
@@ -48,9 +49,20 @@ fn validate_credential_ref(credential_ref: &str) -> Result<(), NativeNovelAiCred
 mod desktop {
     use super::*;
 
+    fn service_name() -> Result<&'static str, NativeNovelAiCredentialError> {
+        match crate::app_identity::is_qa_build() {
+            Ok(true) => Ok(NOVELAI_QA_CREDENTIAL_SERVICE),
+            Ok(false) => Ok(NOVELAI_CREDENTIAL_SERVICE),
+            Err(_) => Err(NativeNovelAiCredentialError::new(
+                "E_NOVELAI_VAULT_UNAVAILABLE",
+                "The operating-system credential vault is unavailable.",
+            )),
+        }
+    }
+
     fn entry(credential_ref: &str) -> Result<keyring::Entry, NativeNovelAiCredentialError> {
         validate_credential_ref(credential_ref)?;
-        keyring::Entry::new(NOVELAI_CREDENTIAL_SERVICE, credential_ref).map_err(|_| {
+        keyring::Entry::new(service_name()?, credential_ref).map_err(|_| {
             NativeNovelAiCredentialError::new(
                 "E_NOVELAI_VAULT_UNAVAILABLE",
                 "The operating-system credential vault is unavailable.",

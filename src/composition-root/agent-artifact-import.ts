@@ -5,10 +5,15 @@ import type { ArtifactRecord, CreateArtifactRecordInput } from '@/domain/organiz
 import { sha256Bytes } from '@/lib/binary-digest'
 import { MAX_AGENT_IMAGE_PIXELS, MAX_AGENT_ORIGINAL_IMAGE_BYTES } from '@/services/agent/saved-artifact-image'
 import { reportDiagnostic } from '@/services/diagnostics/error-registry'
+import { IS_QA_BUILD } from '@/platform/qa-runtime'
 import { childOutputRef, type OutputFileRef, type OutputPlatformAdapter } from '@/services/output/platform-adapter'
 
-/** The only place an agent may register a local image from: Pictures/NAI_Blue_Import, never a caller path. */
-export const AGENT_IMPORT_DIRECTORY: Readonly<StandardPortablePathRef> = Object.freeze({ kind: 'standard', root: 'pictures', segments: ['NAI_Blue_Import'] })
+/** The only place an agent may register a local image from: Pictures/NAI_Blue_Import (AppData in QA builds), never a caller path. */
+export const AGENT_IMPORT_DIRECTORY: Readonly<StandardPortablePathRef> = Object.freeze({
+    kind: 'standard',
+    root: IS_QA_BUILD ? 'app-data' : 'pictures',
+    segments: ['NAI_Blue_Import'],
+})
 
 export interface AgentArtifactImportPorts {
     readonly artifacts: { get(id: string): Promise<ArtifactRecord | null>; putOriginal(input: CreateArtifactRecordInput): Promise<ArtifactRecord> }

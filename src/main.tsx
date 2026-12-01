@@ -6,6 +6,7 @@ import { observeStartupResponsiveness } from './lib/startup-responsiveness'
 
 import ReactDOM from 'react-dom/client'
 import { runtimeCapabilities } from './platform/capabilities'
+import { assertQaRuntimeMatchesNative } from './platform/qa-runtime'
 import './styles/globals.css'
 import './i18n'
 import { BACKUP_STORE_KEYS, migrateFromLocalStorage, initializeIndexedDB, resetIndexedDBConnectionForRetry, indexedDBStorage } from './lib/indexed-db'
@@ -722,6 +723,7 @@ async function runStartupMigrations(): Promise<void> {
 
 async function runStartupAttempt(): Promise<void> {
     console.log('[Startup] Starting app initialization...')
+    await assertQaRuntimeMatchesNative()
     setSplashStage('Starting database')
 
     const startup = await runStartupGate({

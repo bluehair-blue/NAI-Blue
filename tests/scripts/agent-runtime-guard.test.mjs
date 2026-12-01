@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import path from 'node:path'
 import { test } from 'node:test'
-import { createRuntimeGuard } from '../../scripts/agent-runtime-guard.mjs'
+import { createRuntimeGuard, resolveQaRuntime } from '../../scripts/agent-runtime-guard.mjs'
 
 function fixture() {
     const executable = { path: 'E:\\Apps\\NAI Blue\\NAI-Blue.exe', version: '1.3.6', sha256: 'a'.repeat(64) }
@@ -103,4 +104,11 @@ test('inspection failure is public and bounded, with no guessed ready state', as
     const guard = createRuntimeGuard({ initialFingerprint: 'a', fingerprint: async () => 'a',
         resolve: async () => { throw new Error('private path') }, inbox: {} })
     assert.deepEqual(await guard.status(), { status: 'unavailable', code: 'APP_RUNTIME_CHECK_FAILED' })
+})
+
+test('resolveQaRuntime fails closed for non-QA filenames or paths outside src-tauri/target', async () => {
+    const repo = path.resolve('E:/AI_Project_Library/projects/nais/NAI-Blue')
+    await assert.rejects(() => resolveQaRuntime(repo, ''), /QA_EXE_REQUIRED/)
+    await assert.rejects(() => resolveQaRuntime(repo, path.join(repo, 'src-tauri/target/release/NAI-Blue.exe')), /QA_EXE_OUTSIDE_TARGET/)
+    await assert.rejects(() => resolveQaRuntime(repo, 'E:/Apps/NAI Blue/NAI-Blue-QA.exe'), /QA_EXE_OUTSIDE_TARGET/)
 })

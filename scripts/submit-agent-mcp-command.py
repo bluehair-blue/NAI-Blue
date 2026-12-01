@@ -129,10 +129,34 @@ def validate_payload(payload, identifier):
     return connection, signing
 
 
-def submit(payload, inbox, identifier):
+QA_SERVICE = "blue.bluehair.naiblue.qa.agent-commands"
+
+
+def qa_inbox_path():
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return None
+    return (Path(appdata) / "blue.bluehair.naiblue.qa" / "agent-commands" / "inbox").resolve()
+
+
+def require_qa_inbox(inbox):
+    expected = qa_inbox_path()
+    require(expected is not None, "UNSAFE_PATH")
+    require(os.path.normcase(str(inbox)) == os.path.normcase(str(expected)), "UNSAFE_PATH")
+
+
+def submit(payload, inbox, identifier, target="production"):
     connection, signing = validate_payload(payload, identifier)
     inbox = base.safe_path(inbox, directory=True)
     require(inbox.name == "inbox", "UNSAFE_PATH")
+    if target == "qa":
+        require_qa_inbox(inbox)
+        base.SERVICE = QA_SERVICE
+    else:
+        require(target == "production", "INVALID_ARGUMENTS")
+        qa_expected = qa_inbox_path()
+        if qa_expected is not None:
+            require(os.path.normcase(str(inbox)) != os.path.normcase(str(qa_expected)), "UNSAFE_PATH")
     archive = inbox / (identifier + ".submitted.json")
     ready = inbox / (identifier + ".ready.json")
     temporary = inbox / (identifier + ".tmp")
@@ -167,10 +191,11 @@ def main():
         parser = base.PublicParser(description=__doc__)
         parser.add_argument("--inbox-dir", required=True)
         parser.add_argument("--request-id", required=True)
+        parser.add_argument("--target", choices=("production", "qa"), default="production")
         args = parser.parse_args()
         raw = sys.stdin.buffer.read(MAX_STDIN_BYTES + 1)
         require(len(raw) <= MAX_STDIN_BYTES, "INPUT_TOO_LARGE")
-        result = submit(decode_json(raw), args.inbox_dir, args.request_id)
+        result = submit(decode_json(raw), args.inbox_dir, args.request_id, target=args.target)
         print(json.dumps(result, separators=(",", ":")))
         return 0
     except Exception as error:

@@ -66,6 +66,8 @@ mod native {
 
     #[cfg(not(test))]
     const SERVICE: &str = "blue.bluehair.naiblue.agent-commands";
+    #[cfg(not(test))]
+    const QA_SERVICE: &str = "blue.bluehair.naiblue.qa.agent-commands";
     #[cfg(test)]
     const SERVICE: &str = "blue.bluehair.naiblue.agent-commands.test";
     const LIMIT: usize = 65_536;
@@ -481,9 +483,23 @@ mod native {
         }
         atomic_write(&root.join("control/clients.json"), &bytes, true, user)
     }
+    fn service_name() -> Result<&'static str> {
+        #[cfg(test)]
+        {
+            Ok(SERVICE)
+        }
+        #[cfg(not(test))]
+        {
+            match crate::app_identity::is_qa_build() {
+                Ok(true) => Ok(QA_SERVICE),
+                Ok(false) => Ok(SERVICE),
+                Err(_) => Err(fail("AGENT_VAULT_UNAVAILABLE")),
+            }
+        }
+    }
     fn entry(workspace: &str, client: &AgentClient) -> Result<keyring::Entry> {
         keyring::Entry::new(
-            SERVICE,
+            service_name()?,
             &format!("{workspace}:{}:{}", client.client_id, client.key_id),
         )
         .map_err(|_| fail("AGENT_VAULT_UNAVAILABLE"))

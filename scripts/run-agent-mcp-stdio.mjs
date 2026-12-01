@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { inspectAgentCommand, inspectPath, readText, readBytes } from './inspect-agent-command.mjs'
 import { createHash } from 'node:crypto'
-import { adapterFingerprint, createRuntimeGuard, resolveInstalledRuntime } from './agent-runtime-guard.mjs'
+import { adapterFingerprint, createRuntimeGuard, resolveInstalledRuntime, resolveQaRuntime } from './agent-runtime-guard.mjs'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const maxBytes = 65_536
@@ -20,10 +20,11 @@ function requireInput(condition) {
 }
 
 /** Private key access remains inside the existing Windows Python bridge. Stdout is only a submission receipt. */
-export function submitAgentMcpCommand(python, inboxDir, requestId, payload) {
+export function submitAgentMcpCommand(python, inboxDir, requestId, payload, target = 'production') {
     return new Promise((resolve, reject) => {
+        const extraArgs = target === 'qa' ? ['--target', 'qa'] : []
         const child = spawn(python, ['-B', '-X', 'utf8', path.join(repo, 'scripts/submit-agent-mcp-command.py'),
-            '--inbox-dir', inboxDir, '--request-id', requestId], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+            '--inbox-dir', inboxDir, '--request-id', requestId, ...extraArgs], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
         let stdout = '', stderr = '', failed = false
         const fail = () => { failed = true; child.kill(); reject(new Error('Agent signing bridge failed.')) }
         const timer = setTimeout(fail, 10_000)
@@ -49,11 +50,17 @@ export function submitAgentMcpCommand(python, inboxDir, requestId, payload) {
 
 /** One concrete inbox bridge: files own request identity; an in-flight map only serializes same-ID publication. */
 export async function createAgentMcpInbox(options, modules, submit = submitAgentMcpCommand) {
-    const { connection, python, waitMs = 3000 } = options
+    const { connection, python, waitMs = 3000, target = 'production' } = options
+    requireInput(target === 'production' || target === 'qa')
     requireInput(Number.isSafeInteger(waitMs) && waitMs >= 0 && waitMs <= 30_000)
     requireInput(connection && Object.keys(connection).sort().join() === 'actorKind,clientId,keyId,workspaceId')
     const inboxDir = await inspectPath(options.inboxDir, true)
     requireInput(path.basename(inboxDir) === 'inbox')
+    if (target === 'qa') {
+        requireInput(Boolean(process.env.APPDATA))
+        const expectedQaInbox = path.resolve(process.env.APPDATA, 'blue.bluehair.naiblue.qa', 'agent-commands', 'inbox')
+        requireInput(path.win32.normalize(inboxDir).toLowerCase() === path.win32.normalize(expectedQaInbox).toLowerCase())
+    }
     await Promise.all(['results', 'rejections'].map(name => inspectPath(path.join(inboxDir, '..', name), true)))
     const { parseAgentCommandEnvelope, assertAgentRequestId, assertAgentPublicValue,
         agentRequestHash, canonicalAgentSigningPayload, AgentCommandError } = modules.contract
@@ -113,8 +120,10 @@ export async function createAgentMcpInbox(options, modules, submit = submitAgent
         // No ready file: the earlier publication, if any, stopped between archive and ready.
         const signed = envelope ?? build(command, requestId)
         const { requestHash: _requestHash, authentication: _authentication, ...unsigned } = signed
-        await submit(python, inboxDir, requestId, { connection,
-            unsignedPayload: canonicalSerialize(unsigned), signingPayload: canonicalAgentSigningPayload(signed) })
+        const submitPayload = { connection,
+            unsignedPayload: canonicalSerialize(unsigned), signingPayload: canonicalAgentSigningPayload(signed) }
+        if (target === 'qa') await submit(python, inboxDir, requestId, submitPayload, 'qa')
+        else await submit(python, inboxDir, requestId, submitPayload)
         return null
     }
 
@@ -186,15 +195,20 @@ async function main() {
     try {
         const { values } = parseArgs({ options: {
             connection: { type: 'string' }, 'inbox-dir': { type: 'string' }, python: { type: 'string' },
-            'wait-ms': { type: 'string', default: '3000' }, 'no-usage-log': { type: 'boolean' }, help: { type: 'boolean' },
+            'wait-ms': { type: 'string', default: '3000' }, 'no-usage-log': { type: 'boolean' },
+            target: { type: 'string', default: 'production' }, 'qa-exe': { type: 'string' },
+            help: { type: 'boolean' },
         } })
         if (values.help) {
             console.log('NAI Blue development MCP stdio spike.\n'
-                + 'node scripts/run-agent-mcp-stdio.mjs --connection <public connection JSON> --inbox-dir <existing inbox> --python <Python executable> [--wait-ms 0..30000] [--no-usage-log]\n'
+                + 'node scripts/run-agent-mcp-stdio.mjs --connection <public connection JSON> --inbox-dir <existing inbox> --python <Python executable> [--wait-ms 0..30000] [--no-usage-log] [--target qa --qa-exe <NAI-Blue-QA.exe>]\n'
                 + 'Response sizes are appended to output/mcp-usage/<date>.jsonl for scripts/measure-agent-mcp-inflow.mjs.\n'
                 + 'Requires an existing registered client. Only plan and mutation requests can launch the registered Windows app. Read nai-blue://runtime for passive status.')
             return
         }
+        const target = values.target
+        requireInput(target === 'production' || target === 'qa')
+        requireInput(target === 'qa' ? Boolean(values['qa-exe']) : !values['qa-exe'])
         requireInput(values.connection && values['inbox-dir'] && values.python && /^\d+$/.test(values['wait-ms']))
         requireInput(process.platform === 'win32')
         const initialFingerprint = await adapterFingerprint(repo)
@@ -210,10 +224,14 @@ async function main() {
         ].map(file => loader.ssrLoadModule(file)))
         let targetRuntimeHash
         const inbox = await createAgentMcpInbox({ connection, inboxDir: values['inbox-dir'], python: values.python,
+            target,
             getRuntimeHash: () => targetRuntimeHash,
             waitMs: Number(values['wait-ms']) }, { contract, canonical, inputs, projection })
         const guard = createRuntimeGuard({ inbox, initialFingerprint,
-            fingerprint: () => adapterFingerprint(repo), resolve: allowLaunch => resolveInstalledRuntime(repo, allowLaunch),
+            fingerprint: () => adapterFingerprint(repo),
+            resolve: target === 'qa'
+                ? () => resolveQaRuntime(repo, values['qa-exe'])
+                : allowLaunch => resolveInstalledRuntime(repo, allowLaunch),
             onTarget: value => { targetRuntimeHash = value } })
         inbox.runtimeStatus = allowLaunch => guard.status(allowLaunch)
         if (!values['no-usage-log']) inbox.recordUsage = createUsageLog(path.join(repo, 'output', 'mcp-usage'))

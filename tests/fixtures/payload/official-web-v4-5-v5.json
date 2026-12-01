@@ -18,7 +18,7 @@
   "sanitizationNotes": [
     "No Authorization headers, cookies, account balances, or hostnames were captured.",
     "Random seeds were normalized to fixed synthetic values (100001..100005).",
-    "In v5_curated_furry_transparent_light, use_coords was true due to leftover Character Custom position toggle in the UI session rather than an effect of Furry/Transparent BG/Light."
+    "v5_curated_furry_transparent_light was re-verified clean on 2026-12-02 with 0 characters and AI's Choice (use_coords: false)."
   ],
   "payloads": {
     "v4_5_full_default": {
@@ -151,7 +151,7 @@
         "add_original_image": true,
         "cfg_rescale": 0,
         "legacy_v3_extend": false,
-        "use_coords": true,
+        "use_coords": false,
         "legacy_uc": false,
         "normalize_reference_strength_multiple": true,
         "inpaintImg2ImgStrength": 1,
@@ -165,7 +165,7 @@
             "base_caption": "fur dataset, 1girl, blue hair, smile, transparent background, very aesthetic, amazing quality, no text",
             "char_captions": []
           },
-          "use_coords": true,
+          "use_coords": false,
           "use_order": true
         },
         "v4_negative_prompt": {

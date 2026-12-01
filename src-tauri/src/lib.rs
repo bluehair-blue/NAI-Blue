@@ -3,6 +3,7 @@ use std::path::PathBuf;
 mod nai_transport;
 mod agent_commands;
 mod agent_runtime_identity;
+mod app_identity;
 mod novelai_credentials;
 mod r2_native;
 mod sync_transport;
@@ -936,7 +937,9 @@ fn spawn_tagger_sidecar(app: &AppHandle) -> Result<(), String> {
         .shell()
         .sidecar("tagger-server")
         .map_err(|error| format!("Sidecar config error: {}", error))?;
-    let command = command.args(["--port", "8002"]);
+    let port = app_identity::tagger_port()?;
+    let port_arg = port.to_string();
+    let command = command.args(["--port", &port_arg]);
     let (_events, child) = command
         .spawn()
         .map_err(|error| format!("Failed to spawn sidecar: {}", error))?;
@@ -1012,8 +1015,13 @@ pub fn run() {
                 .build(),
         );
 
+    let context = tauri::generate_context!();
+    app_identity::init(&context.config().identifier)
+        .expect("unsupported NAI Blue application identifier");
+    let is_qa_build = app_identity::is_qa_build().expect("application identity initialized");
+
     #[cfg(not(mobile))]
-    {
+    if !is_qa_build {
         // The updater process consumes this argument after Tauri exits. NSIS
         // requires /D to be last; perMachine mode deliberately avoids Tauri's
         // multi-user initializer, which otherwise overwrites this directory.
@@ -1098,7 +1106,7 @@ pub fn run() {
             sync_transport::sync_transport_exchange,
             sync_transport::sync_transport_cancel_request,
         ])
-        .setup(|_app| {
+        .setup(move |_app| {
             // Public capabilities bind this process to the installed executable,
             // including different builds that intentionally share a version.
             let _ = agent_runtime_identity::capture();
@@ -1109,12 +1117,15 @@ pub fn run() {
             {
                 if let Some(window) = _app.get_webview_window("main") {
                     let _ = window.set_decorations(true);
+                    if is_qa_build {
+                        let _ = window.set_title("NAI Blue QA - Isolated Test Build");
+                    }
                 }
             }
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(move |_app_handle, event| {
             #[cfg(not(mobile))]

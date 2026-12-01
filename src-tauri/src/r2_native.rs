@@ -7,6 +7,7 @@ use std::{
 };
 
 const R2_CREDENTIAL_SERVICE: &str = "blue.bluehair.naiblue.r2";
+const R2_QA_CREDENTIAL_SERVICE: &str = "blue.bluehair.naiblue.qa.r2";
 const R2_HASH_METADATA_KEY: &str = "nai-blue-sha256";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -444,9 +445,22 @@ mod desktop {
     };
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    fn service_name() -> Result<&'static str, NativeR2Error> {
+        match crate::app_identity::is_qa_build() {
+            Ok(true) => Ok(R2_QA_CREDENTIAL_SERVICE),
+            Ok(false) => Ok(R2_CREDENTIAL_SERVICE),
+            Err(_) => Err(NativeR2Error::new(
+                "E_R2_VAULT_UNAVAILABLE",
+                "The operating-system credential vault is unavailable.",
+                false,
+                None,
+            )),
+        }
+    }
+
     fn keyring_entry(credential_ref: &str) -> Result<keyring::Entry, NativeR2Error> {
         validate_identifier(credential_ref)?;
-        keyring::Entry::new(R2_CREDENTIAL_SERVICE, credential_ref).map_err(|_| {
+        keyring::Entry::new(service_name()?, credential_ref).map_err(|_| {
             NativeR2Error::new(
                 "E_R2_VAULT_UNAVAILABLE",
                 "The operating-system credential vault is unavailable.",

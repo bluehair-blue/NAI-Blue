@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile, readdir, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
@@ -35,6 +35,40 @@ export async function resolveInstalledRuntime(repo, allowLaunch = false) {
         path.join(repo, 'scripts/inspect-agent-runtime.ps1'), ...(allowLaunch ? ['-EnsureRunning'] : [])],
     { windowsHide: true, timeout: 30_000, maxBuffer: 131_072, encoding: 'utf8' })
     return JSON.parse(stdout.replace(/^\uFEFF/, ''))
+}
+
+/**
+ * Explicit QA runtime resolver: inspects ONLY a NAI-Blue-QA.exe inside this checkout's
+ * src-tauri/target tree, verifies its hash differs from the installed production binary,
+ * and never launches hidden processes without CDP flags or touches NAI-Blue.exe.
+ */
+export async function resolveQaRuntime(repo, qaExePath) {
+    if (typeof qaExePath !== 'string' || qaExePath.trim().length === 0) {
+        throw new Error('QA_EXE_REQUIRED')
+    }
+    const resolvedExe = await realpath(path.resolve(qaExePath)).catch(() => path.resolve(qaExePath))
+    const targetRoot = await realpath(path.resolve(repo, 'src-tauri', 'target')).catch(() => path.resolve(repo, 'src-tauri', 'target'))
+    const rel = path.relative(targetRoot, resolvedExe)
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)
+        || path.win32.basename(resolvedExe).toLowerCase() !== 'nai-blue-qa.exe') {
+        throw new Error('QA_EXE_OUTSIDE_TARGET')
+    }
+    const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
+    const { stdout } = await execute(powershell, ['-NoProfile', '-NonInteractive', '-File',
+        path.join(repo, 'scripts/qa/inspect-qa-runtime.ps1'), '-QaExePath', resolvedExe],
+    { windowsHide: true, timeout: 30_000, maxBuffer: 131_072, encoding: 'utf8' })
+    const qaState = JSON.parse(stdout.replace(/^\uFEFF/, ''))
+    const qaHash = qaState.registeredInstallations?.[0]?.executable?.sha256
+    if (qaHash) {
+        const installedState = await resolveInstalledRuntime(repo, false)
+        const installedHashes = (installedState.registeredInstallations ?? [])
+            .map(item => item.executable?.sha256)
+            .filter(Boolean)
+        if (installedHashes.includes(qaHash)) {
+            throw new Error('QA_EXE_MATCHES_PRODUCTION')
+        }
+    }
+    return qaState
 }
 
 /**

@@ -1,0 +1,18 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "NAI Blue QA",
+  "mainBinaryName": "NAI-Blue-QA",
+  "identifier": "blue.bluehair.naiblue.qa",
+  "build": {
+    "beforeBuildCommand": "npm run build:qa"
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": []
+    }
+  },
+  "bundle": {
+    "active": false,
+    "createUpdaterArtifacts": false
+  }
+}

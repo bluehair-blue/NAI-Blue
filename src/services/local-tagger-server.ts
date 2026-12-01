@@ -3,10 +3,13 @@ import {
     requireRuntimeCapability,
     runtimeCapabilities,
 } from '@/platform/capabilities'
+import { IS_QA_BUILD } from '@/platform/qa-runtime'
 
 const supportsLocalTaggerSidecar = runtimeCapabilities.localTaggerSidecar.supported
 
-export const LOCAL_TAGGER_BASE_URL = 'http://127.0.0.1:8002'
+export const LOCAL_TAGGER_BASE_URL = IS_QA_BUILD
+    ? 'http://127.0.0.1:8012'
+    : 'http://127.0.0.1:8002'
 
 const HEALTH_URL = `${LOCAL_TAGGER_BASE_URL}/health`
 const HEALTH_POLL_INTERVAL_MS = 500
