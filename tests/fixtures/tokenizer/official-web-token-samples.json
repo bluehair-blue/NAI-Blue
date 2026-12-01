@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "source": "NovelAI official web (novelai.net/image) Prompt bar tooltip and Tokenizer modal measurements across 20 diverse synthetic prompts (Quality Tags=None, Anime mode, Transparent BG=off, 0 Anlas spent).",
+  "captureDate": "2026-12-01",
+  "limits": {
+    "nai-diffusion-5-curated": {
+      "maxCount": 703,
+      "emptyQualityStandardCount": 7,
+      "emptyQualityNoneCount": 0,
+      "matchedEncoder": "Qwen 3.5"
+    },
+    "nai-diffusion-5-full-medium": {
+      "maxCount": 1471,
+      "emptyQualityStandardCount": 7,
+      "emptyQualityNoneCount": 0,
+      "matchedEncoder": "Qwen 3.5"
+    },
+    "nai-diffusion-5-full": {
+      "maxCount": 1471,
+      "emptyQualityStandardCount": 7,
+      "emptyQualityNoneCount": 0,
+      "matchedEncoder": "Qwen 3.5"
+    },
+    "nai-diffusion-4-5-full": {
+      "maxCount": 512,
+      "emptyQualityStandardCount": 8,
+      "emptyQualityNoneCount": 1,
+      "matchedEncoder": "T5"
+    },
+    "nai-diffusion-4-full": {
+      "maxCount": 512,
+      "emptyQualityStandardCount": 35,
+      "emptyQualityNoneCount": 1,
+      "matchedEncoder": "T5"
+    }
+  },
+  "samples": [
+    { "id": 1, "prompt": "", "v5Curated": 0, "v5FullMedium": 0, "v5FullHigh": 0, "v45Full": 1, "v4Full": 1 },
+    { "id": 2, "prompt": "1girl", "v5Curated": 2, "v5FullMedium": 2, "v5FullHigh": 2, "v45Full": 3, "v4Full": 3 },
+    { "id": 3, "prompt": "1girl, solo, blue hair, long hair, looking at viewer, smile", "v5Curated": 16, "v5FullMedium": 16, "v5FullHigh": 16, "v45Full": 17, "v4Full": 17 },
+    { "id": 4, "prompt": "2::1girl::, 0.5::blue background::, -1::blurry::", "v5Curated": 21, "v5FullMedium": 21, "v5FullHigh": 21, "v45Full": 9, "v4Full": 9 },
+    { "id": 5, "prompt": "{{{masterpiece}}}, [[best quality]], {detailed eyes}", "v5Curated": 14, "v5FullMedium": 14, "v5FullHigh": null, "v45Full": 8, "v4Full": 8 },
+    { "id": 6, "prompt": "artist:wlop, character:hatsune miku, copyright:vocaloid", "v5Curated": 15, "v5FullMedium": 15, "v5FullHigh": null, "v45Full": 20, "v4Full": 20 },
+    { "id": 7, "prompt": "1girl, ||red dress|blue dress|white dress||, outdoors", "v5Curated": 7, "v5FullMedium": 7, "v5FullHigh": null, "v45Full": 8, "v4Full": 8 },
+    { "id": 8, "prompt": "A young woman standing on a sunlit balcony overlooking the sea, soft wind blowing through her silver hair, cinematic lighting.", "v5Curated": 24, "v5FullMedium": 24, "v5FullHigh": 24, "v45Full": 29, "v4Full": 29 },
+    { "id": 9, "prompt": "1girl, school uniform, classroom, window, sunset, orange sky, lens flare, depth of field, bokeh, detailed background, sitting on desk, holding book, gentle smile, warm colors", "v5Curated": 40, "v5FullMedium": 40, "v5FullHigh": null, "v45Full": 43, "v4Full": 43 },
+    { "id": 10, "prompt": "1girl, solo\nblue hair, twintails\nred ribbon", "v5Curated": 14, "v5FullMedium": 14, "v5FullHigh": null, "v45Full": 13, "v4Full": 13 },
+    { "id": 11, "prompt": "# comment line\n1girl, smile", "v5Curated": 8, "v5FullMedium": 8, "v5FullHigh": 8, "v45Full": 8, "v4Full": 8 },
+    { "id": 12, "prompt": "Text: \"Hello, World!\" 12345 @#$%^&*()", "v5Curated": 19, "v5FullMedium": 19, "v5FullHigh": null, "v45Full": 20, "v4Full": 20 },
+    { "id": 13, "prompt": "파란 머리의 소녀가 창가에서 웃고 있다", "v5Curated": 12, "v5FullMedium": 12, "v5FullHigh": 12, "v45Full": 23, "v4Full": 23 },
+    { "id": 14, "prompt": "青い髪の少女が窓辺で微笑んでいる", "v5Curated": 10, "v5FullMedium": 10, "v5FullHigh": null, "v45Full": 18, "v4Full": 18 },
+    { "id": 15, "prompt": "1girl, 2boys, 3girls, multiple views, 4koma, comic, speech bubble, English text", "v5Curated": 26, "v5FullMedium": 26, "v5FullHigh": null, "v45Full": 26, "v4Full": 26 },
+    { "id": 16, "prompt": "target#smile, source#happy, mutual#holding hands", "v5Curated": 13, "v5FullMedium": 13, "v5FullHigh": null, "v45Full": 15, "v4Full": 15 },
+    { "id": 17, "prompt": "0.8::artist:ciloranko::, 0.6::artist:ask (askzy)::, 1.2::dramatic shadows::, rim lighting, chiaroscuro", "v5Curated": 40, "v5FullMedium": 40, "v5FullHigh": null, "v45Full": 32, "v4Full": 32 },
+    { "id": 18, "prompt": "1girl, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed, detailed", "v5Curated": 82, "v5FullMedium": 82, "v5FullHigh": 82, "v45Full": 83, "v4Full": 83 },
+    { "id": 19, "prompt": "very_long_underscored_tag_name_with_numbers_2026_v5_test", "v5Curated": 17, "v5FullMedium": 17, "v5FullHigh": null, "v45Full": 26, "v4Full": 26 },
+    { "id": 20, "prompt": "1girl, blue hair, smile, very aesthetic, masterpiece, no text", "v5Curated": 15, "v5FullMedium": 15, "v5FullHigh": 15, "v45Full": 16, "v4Full": 16 }
+  ],
+  "modalCrossCheck": {
+    "sampleIds": [3, 4, 8, 11, 13, 14, 18, 20],
+    "qwen35": [16, 21, 24, 8, 12, 10, 82, 15],
+    "t5": [17, 9, 29, 8, 23, 18, 83, 16],
+    "glm": [16, 21, 24, 8, 18, 14, 82, 15],
+    "clip": [16, 19, 24, 7, 31, 35, 82, 15]
+  }
+}

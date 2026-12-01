@@ -241,6 +241,43 @@
       "captureKind": "local-characterization",
       "transformed": true,
       "sensitiveDataRemoved": true
+    },
+    {
+      "path": "cost/official-web-cost-samples.json",
+      "source": "NovelAI official web (novelai.net/image) live UI cost display on Opus account across generation settings, Vibe Transfer, Precise Reference, Image2Image, and 7 Director Tools (95 samples, 0 Anlas spent).",
+      "model": "V5 Curated / V5 Full (Medium, High) / V4.5 Full / V4 Full / Director Tools",
+      "captureDate": "2026-12-01",
+      "captureKind": "synthetic-derived",
+      "transformed": true,
+      "sensitiveDataRemoved": true,
+      "transformations": [
+        "Removed account Anlas balance and session metadata, keeping only public UI-quoted Anlas costs."
+      ]
+    },
+    {
+      "path": "payload/official-web-v4-5-v5.json",
+      "source": "NovelAI official web (novelai.net/image) client-side intercepted request bodies via approved window.fetch blocker before network send (0 requests sent, 0 Anlas spent).",
+      "model": "nai-diffusion-4-5-full / nai-diffusion-5-curated / nai-diffusion-5-full-medium / nai-diffusion-5-full",
+      "captureDate": "2026-12-01",
+      "captureKind": "synthetic-derived",
+      "transformed": true,
+      "sensitiveDataRemoved": true,
+      "transformations": [
+        "Omitted headers, credentials, hostnames, and account balances.",
+        "Normalized random seeds to fixed synthetic integers (100001..100005)."
+      ]
+    },
+    {
+      "path": "tokenizer/official-web-token-samples.json",
+      "source": "NovelAI official web (novelai.net/image) Prompt bar tooltip and Tokenizer modal counts for 20 synthetic test prompts across V5 Curated, V5 Full, V4.5 Full, and V4 Full (0 Anlas spent).",
+      "model": "V5 Curated / V5 Full (Medium, High) / V4.5 Full / V4 Full",
+      "captureDate": "2026-12-01",
+      "captureKind": "synthetic-derived",
+      "transformed": true,
+      "sensitiveDataRemoved": true,
+      "transformations": [
+        "Uses 20 synthetic test prompts only; omitted account balances and session data."
+      ]
     }
   ]
 }

@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "source": "NovelAI official web (novelai.net/image) live UI cost display on Opus account (100% V5 Opus allowance, Generate/Encode/Transform never clicked, 0 Anlas spent).",
+  "captureDate": "2026-12-01",
+  "pricingContext": {
+    "subscriptionTier": "opus",
+    "v5OpusAllowanceAvailable": true,
+    "freeZoneRule": "n=1, steps<=28, pixels<=1048576 (1024x1024) -> 0 Anlas across V5 Curated, V5 Full (Medium/High), V4.5, V4"
+  },
+  "sampleCounts": {
+    "generationPanel": 40,
+    "vibeTransferUnencoded": 8,
+    "preciseReference": 9,
+    "image2imageSmall": 10,
+    "directorTools": 28,
+    "total": 95
+  },
+  "generationPanel": [
+    { "model": "nai-diffusion-5-curated", "width": 832, "height": 1216, "steps": 23, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-5-curated", "width": 832, "height": 1216, "steps": 23, "n": 2, "anlas": 26 },
+    { "model": "nai-diffusion-5-curated", "width": 832, "height": 1216, "steps": 23, "n": 4, "anlas": 78 },
+    { "model": "nai-diffusion-5-curated", "width": 832, "height": 1216, "steps": 28, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-5-curated", "width": 832, "height": 1216, "steps": 29, "n": 1, "anlas": 30 },
+    { "model": "nai-diffusion-5-curated", "width": 832, "height": 1216, "steps": 50, "n": 1, "anlas": 50 },
+    { "model": "nai-diffusion-5-curated", "width": 1024, "height": 1024, "steps": 23, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-5-curated", "width": 1024, "height": 1024, "steps": 28, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-5-curated", "width": 1024, "height": 1024, "steps": 29, "n": 1, "anlas": 32 },
+    { "model": "nai-diffusion-5-curated", "width": 1024, "height": 1536, "steps": 23, "n": 1, "anlas": 39 },
+    { "model": "nai-diffusion-5-curated", "width": 1024, "height": 1536, "steps": 28, "n": 1, "anlas": 45 },
+    { "model": "nai-diffusion-5-curated", "width": 1024, "height": 1536, "steps": 50, "n": 1, "anlas": 75 },
+    { "model": "nai-diffusion-5-curated", "width": 1472, "height": 1472, "steps": 23, "n": 1, "anlas": 54 },
+    { "model": "nai-diffusion-5-curated", "width": 1088, "height": 1920, "steps": 23, "n": 1, "anlas": 51 },
+    { "model": "nai-diffusion-5-curated", "width": 512, "height": 768, "steps": 23, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-5-curated", "width": 512, "height": 768, "steps": 23, "n": 2, "anlas": 11 },
+    { "model": "nai-diffusion-5-curated", "width": 1536, "height": 2048, "steps": 23, "n": 1, "anlas": 77 },
+
+    { "model": "nai-diffusion-5-full-medium", "width": 832, "height": 1216, "steps": 14, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-5-full-medium", "width": 832, "height": 1216, "steps": 14, "n": 2, "anlas": 15 },
+    { "model": "nai-diffusion-5-full-medium", "width": 1024, "height": 1536, "steps": 14, "n": 1, "anlas": 22 },
+    { "model": "nai-diffusion-5-full-medium", "width": 1088, "height": 1920, "steps": 14, "n": 1, "anlas": 29 },
+
+    { "model": "nai-diffusion-5-full", "width": 832, "height": 1216, "steps": 23, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-5-full", "width": 832, "height": 1216, "steps": 23, "n": 2, "anlas": 26 },
+    { "model": "nai-diffusion-5-full", "width": 832, "height": 1216, "steps": 28, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-5-full", "width": 832, "height": 1216, "steps": 29, "n": 1, "anlas": 30 },
+    { "model": "nai-diffusion-5-full", "width": 1024, "height": 1536, "steps": 23, "n": 1, "anlas": 39 },
+
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 23, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 23, "n": 2, "anlas": 17 },
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 23, "n": 4, "anlas": 51 },
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 28, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 29, "n": 1, "anlas": 20 },
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 50, "n": 1, "anlas": 33 },
+    { "model": "nai-diffusion-4-5-full", "width": 1024, "height": 1536, "steps": 23, "n": 1, "anlas": 26 },
+    { "model": "nai-diffusion-4-5-full", "width": 1024, "height": 1536, "steps": 28, "n": 1, "anlas": 30 },
+    { "model": "nai-diffusion-4-5-full", "width": 512, "height": 768, "steps": 23, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-4-5-full", "width": 512, "height": 768, "steps": 23, "n": 2, "anlas": 7 },
+    { "model": "nai-diffusion-4-5-full", "width": 1536, "height": 2048, "steps": 23, "n": 1, "anlas": 51 },
+
+    { "model": "nai-diffusion-4-full", "width": 832, "height": 1216, "steps": 23, "n": 1, "anlas": 0 },
+    { "model": "nai-diffusion-4-full", "width": 832, "height": 1216, "steps": 23, "n": 2, "anlas": 17 },
+    { "model": "nai-diffusion-4-full", "width": 1024, "height": 1536, "steps": 23, "n": 1, "anlas": 26 }
+  ],
+  "vibeTransferUnencoded": {
+    "model": "nai-diffusion-4-5-full",
+    "width": 832,
+    "height": 1216,
+    "steps": 23,
+    "n": 1,
+    "formulaObserved": "2 * vibes (unencoded encode fee) + 2 * max(0, vibes - 4) (surcharge after 4th vibe)",
+    "samples": [
+      { "vibes": 0, "anlas": 0 },
+      { "vibes": 1, "anlas": 2 },
+      { "vibes": 2, "anlas": 4 },
+      { "vibes": 3, "anlas": 6 },
+      { "vibes": 4, "anlas": 8 },
+      { "vibes": 5, "anlas": 12, "surchargeAfterFourth": 2 },
+      { "vibes": 6, "anlas": 16, "surchargeAfterFourth": 4 },
+      { "vibes": 7, "anlas": 20, "surchargeAfterFourth": 6 }
+    ]
+  },
+  "preciseReference": [
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 23, "n": 1, "refs": 0, "anlas": 0 },
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 23, "n": 1, "refs": 1, "anlas": 5 },
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 23, "n": 1, "refs": 2, "anlas": 10 },
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 23, "n": 1, "refs": 3, "anlas": 15 },
+    { "model": "nai-diffusion-4-5-full", "width": 832, "height": 1216, "steps": 23, "n": 1, "refs": 4, "anlas": 20 },
+    { "model": "nai-diffusion-5-curated", "width": 1536, "height": 2048, "steps": 23, "n": 1, "refs": 0, "anlas": 77 },
+    { "model": "nai-diffusion-5-curated", "width": 1536, "height": 2048, "steps": 23, "n": 1, "refs": 1, "anlas": 82 },
+    { "model": "nai-diffusion-5-curated", "width": 1536, "height": 2048, "steps": 23, "n": 1, "refs": 2, "anlas": 87 },
+    { "model": "nai-diffusion-5-curated", "width": 1536, "height": 2048, "steps": 23, "n": 1, "refs": 3, "anlas": 92 }
+  ],
+  "image2imageSmall": {
+    "note": "Attaching a 64x64 synthetic PNG switched panel resolution to 64x64 (free zone = 0 Anlas). Larger-resolution strength scaling and Inpaint/Enhance/Upscale costs remain to be measured in Phases 5 and 9.",
+    "samples": [
+      { "model": "nai-diffusion-4-5-full", "width": 64, "height": 64, "strength": 0.7, "anlas": 0 },
+      { "model": "nai-diffusion-4-5-full", "width": 64, "height": 64, "strength": 0.5, "anlas": 0 },
+      { "model": "nai-diffusion-4-5-full", "width": 64, "height": 64, "strength": 0.99, "anlas": 0 },
+      { "model": "nai-diffusion-4-5-full", "width": 64, "height": 64, "strength": 0.01, "anlas": 0 },
+      { "model": "nai-diffusion-4-5-full", "width": 64, "height": 64, "strength": null, "anlas": 0 },
+      { "model": "nai-diffusion-5-curated", "width": 64, "height": 64, "strength": 0.7, "anlas": 0 },
+      { "model": "nai-diffusion-5-curated", "width": 64, "height": 64, "strength": 0.5, "anlas": 0 },
+      { "model": "nai-diffusion-5-curated", "width": 64, "height": 64, "strength": 0.99, "anlas": 0 },
+      { "model": "nai-diffusion-5-curated", "width": 64, "height": 64, "strength": 0.01, "anlas": 0 },
+      { "model": "nai-diffusion-5-curated", "width": 64, "height": 64, "strength": null, "anlas": 0 }
+    ]
+  },
+  "directorTools": [
+    { "tool": "Remove BG", "width": 64, "height": 64, "anlas": 65 },
+    { "tool": "Line Art", "width": 64, "height": 64, "anlas": 0 },
+    { "tool": "Sketch", "width": 64, "height": 64, "anlas": 0 },
+    { "tool": "Colorize", "width": 64, "height": 64, "anlas": 0 },
+    { "tool": "Emotion", "width": 64, "height": 64, "anlas": 0 },
+    { "tool": "Declutter", "width": 64, "height": 64, "anlas": 0 },
+    { "tool": "Pixel Snap", "width": 64, "height": 64, "anlas": 0 },
+
+    { "tool": "Remove BG", "width": 832, "height": 1216, "anlas": 65 },
+    { "tool": "Line Art", "width": 832, "height": 1216, "anlas": 0 },
+    { "tool": "Sketch", "width": 832, "height": 1216, "anlas": 0 },
+    { "tool": "Colorize", "width": 832, "height": 1216, "anlas": 0 },
+    { "tool": "Emotion", "width": 832, "height": 1216, "anlas": 0 },
+    { "tool": "Declutter", "width": 832, "height": 1216, "anlas": 0 },
+    { "tool": "Pixel Snap", "width": 832, "height": 1216, "anlas": 0 },
+
+    { "tool": "Remove BG", "width": 1024, "height": 1024, "anlas": 65 },
+    { "tool": "Line Art", "width": 1024, "height": 1024, "anlas": 0 },
+    { "tool": "Sketch", "width": 1024, "height": 1024, "anlas": 0 },
+    { "tool": "Colorize", "width": 1024, "height": 1024, "anlas": 0 },
+    { "tool": "Emotion", "width": 1024, "height": 1024, "anlas": 0 },
+    { "tool": "Declutter", "width": 1024, "height": 1024, "anlas": 0 },
+    { "tool": "Pixel Snap", "width": 1024, "height": 1024, "anlas": 0 },
+
+    { "tool": "Remove BG", "width": 1536, "height": 2048, "anlas": 185 },
+    { "tool": "Line Art", "width": 1536, "height": 2048, "anlas": 60 },
+    { "tool": "Sketch", "width": 1536, "height": 2048, "anlas": 60 },
+    { "tool": "Colorize", "width": 1536, "height": 2048, "anlas": 60 },
+    { "tool": "Emotion", "width": 1536, "height": 2048, "anlas": 60 },
+    { "tool": "Declutter", "width": 1536, "height": 2048, "anlas": 60 },
+    { "tool": "Pixel Snap", "width": 1536, "height": 2048, "anlas": 0 }
+  ]
+}

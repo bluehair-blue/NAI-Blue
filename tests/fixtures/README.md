@@ -31,6 +31,9 @@
 | `workflows/stylelab/prompt-template.json` | current Style Lab prompt formatter | `nai-diffusion-4-5-full` | 2026-07-11 | 예 | 예 |
 | `workflows/stylelab/current-workflow.json` | current Style Lab multi-preview golden capture | `nai-diffusion-4-5-full` | 2026-07-11 | 예 | 예 |
 | `product-guidance/token-gate-current-models.json` | NovelAI 공식 model/quality-tag 문서와 합성 prompt | current registered models | 2026-07-16 | 예 | 예 |
+| `cost/official-web-cost-samples.json` | NovelAI 공식 웹 UI 표시 비용 95건(Opus 계정, 생성·전송 0회) | V5/V4.5/V4/Director Tools | 2026-12-01 | 예 | 예 |
+| `payload/official-web-v4-5-v5.json` | NovelAI 공식 웹 `window.fetch` 차단기로 채집한 기본 요청 본문 5종(송신 0회) | V4.5 Full / V5 Curated / V5 Full (Medium·High) | 2026-12-01 | 예 | 예 |
+| `tokenizer/official-web-token-samples.json` | NovelAI 공식 웹 프롬프트 바·Tokenizer 모달 표본 프롬프트 20개 측정값 | V5 Curated / V5 Full / V4.5 Full / V4 Full | 2026-12-01 | 예 | 예 |
 
 `product-guidance/token-gate-current-models.json`은 provider payload나 tokenizer 파일을 포함하지 않는다. 공식 tokenizer artifact와 golden 결과가 확보되기 전까지 계산 사용량과 safety margin은 `null`이다.
 

@@ -1,0 +1,295 @@
+{
+  "schemaVersion": 1,
+  "source": "NovelAI official web (novelai.net/image) client-side intercepted request bodies via user-approved window.fetch blocker (aborted before transmission, 0 requests sent, 0 Anlas spent, no headers/credentials captured).",
+  "captureDate": "2026-12-01",
+  "transport": {
+    "endpoint": "ai/generate-image-stream",
+    "method": "POST",
+    "bodyKind": "multipart/form-data",
+    "partName": "request",
+    "partMimeType": "application/json"
+  },
+  "testInput": {
+    "prompt": "1girl, blue hair, smile",
+    "negativePrompt": "lowres",
+    "width": 832,
+    "height": 1216
+  },
+  "sanitizationNotes": [
+    "No Authorization headers, cookies, account balances, or hostnames were captured.",
+    "Random seeds were normalized to fixed synthetic values (100001..100005).",
+    "In v5_curated_furry_transparent_light, use_coords was true due to leftover Character Custom position toggle in the UI session rather than an effect of Furry/Transparent BG/Light."
+  ],
+  "payloads": {
+    "v4_5_full_default": {
+      "input": "1girl, blue hair, smile, very aesthetic, masterpiece, no text",
+      "model": "nai-diffusion-4-5-full",
+      "action": "generate",
+      "parameters": {
+        "params_version": 4,
+        "width": 832,
+        "height": 1216,
+        "scale": 5,
+        "sampler": "k_euler_ancestral",
+        "steps": 23,
+        "n_samples": 1,
+        "ucPresetId": "heavy",
+        "qualityPresetId": "standard",
+        "autoSmea": false,
+        "dynamic_thresholding": false,
+        "controlnet_strength": 1,
+        "legacy": false,
+        "add_original_image": true,
+        "cfg_rescale": 0,
+        "noise_schedule": "karras",
+        "legacy_v3_extend": false,
+        "skip_cfg_above_sigma": null,
+        "use_coords": false,
+        "legacy_uc": false,
+        "normalize_reference_strength_multiple": true,
+        "inpaintImg2ImgStrength": 1,
+        "seed": 100001,
+        "characterPrompts": [],
+        "tag_hint_qt": 1,
+        "tag_hint_uc_preset": 2,
+        "v4_prompt": {
+          "caption": {
+            "base_caption": "1girl, blue hair, smile, very aesthetic, masterpiece, no text",
+            "char_captions": []
+          },
+          "use_coords": false,
+          "use_order": true
+        },
+        "v4_negative_prompt": {
+          "caption": {
+            "base_caption": "nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page, lowres",
+            "char_captions": []
+          },
+          "legacy_uc": false
+        },
+        "negative_prompt": "nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page, lowres",
+        "deliberate_euler_ancestral_bug": false,
+        "prefer_brownian": true,
+        "image_format": "webp",
+        "stream": "msgpack"
+      },
+      "use_new_shared_trial": true
+    },
+    "v5_curated_default_anime": {
+      "input": "1girl, blue hair, smile, very aesthetic, masterpiece, no text",
+      "model": "nai-diffusion-5-curated",
+      "action": "generate",
+      "parameters": {
+        "params_version": 4,
+        "width": 832,
+        "height": 1216,
+        "scale": 7,
+        "sampler": "k_euler_ancestral",
+        "steps": 23,
+        "n_samples": 1,
+        "ucPresetId": "heavy",
+        "qualityPresetId": "standard",
+        "autoSmea": false,
+        "dynamic_thresholding": false,
+        "controlnet_strength": 1,
+        "legacy": false,
+        "add_original_image": true,
+        "cfg_rescale": 0,
+        "legacy_v3_extend": false,
+        "use_coords": false,
+        "legacy_uc": false,
+        "normalize_reference_strength_multiple": true,
+        "inpaintImg2ImgStrength": 1,
+        "seed": 100002,
+        "characterPrompts": [],
+        "straight_alpha": true,
+        "tag_hint_qt": 1,
+        "tag_hint_uc_preset": 2,
+        "v4_prompt": {
+          "caption": {
+            "base_caption": "1girl, blue hair, smile, very aesthetic, masterpiece, no text",
+            "char_captions": []
+          },
+          "use_coords": false,
+          "use_order": true
+        },
+        "v4_negative_prompt": {
+          "caption": {
+            "base_caption": "lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page, lowres",
+            "char_captions": []
+          },
+          "legacy_uc": false
+        },
+        "negative_prompt": "lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page, lowres",
+        "deliberate_euler_ancestral_bug": false,
+        "prefer_brownian": true,
+        "noise_schedule": "karras",
+        "image_format": "webp",
+        "stream": "msgpack"
+      },
+      "use_new_shared_trial": true
+    },
+    "v5_curated_furry_transparent_light": {
+      "input": "fur dataset, 1girl, blue hair, smile, transparent background, very aesthetic, amazing quality, no text",
+      "model": "nai-diffusion-5-curated",
+      "action": "generate",
+      "parameters": {
+        "params_version": 4,
+        "width": 832,
+        "height": 1216,
+        "scale": 7,
+        "sampler": "k_euler_ancestral",
+        "steps": 23,
+        "n_samples": 1,
+        "ucPresetId": "light",
+        "qualityPresetId": "light",
+        "tag_hint_transparent_background": true,
+        "autoSmea": false,
+        "dynamic_thresholding": false,
+        "controlnet_strength": 1,
+        "legacy": false,
+        "add_original_image": true,
+        "cfg_rescale": 0,
+        "legacy_v3_extend": false,
+        "use_coords": true,
+        "legacy_uc": false,
+        "normalize_reference_strength_multiple": true,
+        "inpaintImg2ImgStrength": 1,
+        "seed": 100003,
+        "characterPrompts": [],
+        "straight_alpha": true,
+        "tag_hint_qt": 3,
+        "tag_hint_uc_preset": 3,
+        "v4_prompt": {
+          "caption": {
+            "base_caption": "fur dataset, 1girl, blue hair, smile, transparent background, very aesthetic, amazing quality, no text",
+            "char_captions": []
+          },
+          "use_coords": true,
+          "use_order": true
+        },
+        "v4_negative_prompt": {
+          "caption": {
+            "base_caption": "lowres, bad hands, bad anatomy, artistic error, sepia, white haze, worst quality, very displeasing, jpeg artifacts, 0::ai-generated::, lowres",
+            "char_captions": []
+          },
+          "legacy_uc": false
+        },
+        "negative_prompt": "lowres, bad hands, bad anatomy, artistic error, sepia, white haze, worst quality, very displeasing, jpeg artifacts, 0::ai-generated::, lowres",
+        "deliberate_euler_ancestral_bug": false,
+        "prefer_brownian": true,
+        "noise_schedule": "karras",
+        "image_format": "webp",
+        "stream": "msgpack"
+      },
+      "use_new_shared_trial": true
+    },
+    "v5_full_medium": {
+      "input": "1girl, blue hair, smile, very aesthetic, masterpiece, no text",
+      "model": "nai-diffusion-5-full-medium",
+      "action": "generate",
+      "parameters": {
+        "params_version": 4,
+        "width": 832,
+        "height": 1216,
+        "scale": 7,
+        "sampler": "k_euler_ancestral",
+        "steps": 14,
+        "seed": 100004,
+        "n_samples": 1,
+        "ucPresetId": "heavy",
+        "qualityPresetId": "standard",
+        "autoSmea": false,
+        "dynamic_thresholding": false,
+        "controlnet_strength": 1,
+        "legacy": false,
+        "add_original_image": true,
+        "legacy_v3_extend": false,
+        "use_coords": false,
+        "legacy_uc": false,
+        "normalize_reference_strength_multiple": true,
+        "inpaintImg2ImgStrength": 1,
+        "characterPrompts": [],
+        "straight_alpha": true,
+        "tag_hint_qt": 1,
+        "tag_hint_uc_preset": 2,
+        "v4_prompt": {
+          "caption": {
+            "base_caption": "1girl, blue hair, smile, very aesthetic, masterpiece, no text",
+            "char_captions": []
+          },
+          "use_coords": false,
+          "use_order": true
+        },
+        "v4_negative_prompt": {
+          "caption": {
+            "base_caption": "nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page",
+            "char_captions": []
+          },
+          "legacy_uc": false
+        },
+        "negative_prompt": "nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page",
+        "deliberate_euler_ancestral_bug": false,
+        "prefer_brownian": true,
+        "noise_schedule": "karras",
+        "image_format": "webp",
+        "stream": "msgpack"
+      },
+      "use_new_shared_trial": true
+    },
+    "v5_full_high": {
+      "input": "1girl, blue hair, smile, very aesthetic, masterpiece, no text",
+      "model": "nai-diffusion-5-full",
+      "action": "generate",
+      "parameters": {
+        "params_version": 4,
+        "width": 832,
+        "height": 1216,
+        "scale": 7,
+        "sampler": "k_euler_ancestral",
+        "steps": 23,
+        "seed": 100005,
+        "n_samples": 1,
+        "ucPresetId": "heavy",
+        "qualityPresetId": "standard",
+        "autoSmea": false,
+        "dynamic_thresholding": false,
+        "controlnet_strength": 1,
+        "legacy": false,
+        "add_original_image": true,
+        "cfg_rescale": 0,
+        "legacy_v3_extend": false,
+        "use_coords": false,
+        "legacy_uc": false,
+        "normalize_reference_strength_multiple": true,
+        "inpaintImg2ImgStrength": 1,
+        "characterPrompts": [],
+        "straight_alpha": true,
+        "tag_hint_qt": 1,
+        "tag_hint_uc_preset": 2,
+        "v4_prompt": {
+          "caption": {
+            "base_caption": "1girl, blue hair, smile, very aesthetic, masterpiece, no text",
+            "char_captions": []
+          },
+          "use_coords": false,
+          "use_order": true
+        },
+        "v4_negative_prompt": {
+          "caption": {
+            "base_caption": "nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page, lowres",
+            "char_captions": []
+          },
+          "legacy_uc": false
+        },
+        "negative_prompt": "nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page, lowres",
+        "deliberate_euler_ancestral_bug": false,
+        "prefer_brownian": true,
+        "noise_schedule": "karras",
+        "image_format": "webp",
+        "stream": "msgpack"
+      },
+      "use_new_shared_trial": true
+    }
+  }
+}
