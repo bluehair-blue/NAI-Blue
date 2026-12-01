@@ -15,7 +15,7 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const PLAYWRIGHT = 'E:/AI_Project_Library/projects/CodexNext/ADE/node_modules/playwright/index.mjs'
+const PLAYWRIGHT = 'E:/AI_Project_Library/projects/ADE-next/ADE/node_modules/playwright/index.mjs'
 const args = process.argv.slice(2)
 const options = { file: path.join(import.meta.dirname, '옆 시트 초안.html'), viewport: '1440x1000', steps: [] }
 for (let index = 0; index < args.length; index += 2) {
