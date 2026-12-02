@@ -1,39 +1,102 @@
-import type { ShortcutAction } from '@/stores/shortcut-store'
+import type { WorkbenchPageId } from '@/domain/shortcuts/types'
 
 export interface NavigationItem {
+    readonly id: WorkbenchPageId
     readonly path: string
     readonly labelKey: string
     readonly fallbackLabel: string
-    readonly shortcutAction?: ShortcutAction
+    readonly tabNumber: number
+    readonly iconOnly?: boolean
+    /** Legacy routes temporarily hosted under this top-level tab during incremental migration. */
+    readonly aliases?: readonly string[]
 }
 
-/** Screens that survive the generation-screen teardown; the interim menu and page-cycling keys share this order. */
-export const NAVIGATION_ITEMS: readonly NavigationItem[] = [
-    { path: '/tools', labelKey: 'smartTools.title', fallbackLabel: '스마트 툴', shortcutAction: 'navigate:tools' },
-    { path: '/style-lab', labelKey: 'nav.styleLab', fallbackLabel: '그림체 연구소' },
-    { path: '/library', labelKey: 'nav.library', fallbackLabel: '라이브러리', shortcutAction: 'navigate:library' },
-    { path: '/trash', labelKey: 'nav.trash', fallbackLabel: '휴지통' },
-    { path: '/data', labelKey: 'nav.dataHub', fallbackLabel: '데이터 허브' },
-    { path: '/r2', labelKey: 'nav.r2Upload', fallbackLabel: 'R2 업로드' },
-    { path: '/web', labelKey: 'nav.web', fallbackLabel: '웹', shortcutAction: 'navigate:web' },
-    { path: '/settings', labelKey: 'nav.settings', fallbackLabel: '설정', shortcutAction: 'navigate:settings' },
-]
+/**
+ * Seven top-level navigation tabs matching the new workbench shell (Decision 16).
+ * Order drives both the top bar and fixed Ctrl+1~7 / Ctrl+PgUp/PgDn switching.
+ */
+export const NAVIGATION_ITEMS: readonly NavigationItem[] = Object.freeze([
+    {
+        id: 'images',
+        path: '/',
+        labelKey: 'nav.images',
+        fallbackLabel: '이미지',
+        tabNumber: 1,
+        aliases: ['/library'],
+    },
+    {
+        id: 'presets',
+        path: '/presets',
+        labelKey: 'nav.presets',
+        fallbackLabel: '프리셋',
+        tabNumber: 2,
+    },
+    {
+        id: 'characters',
+        path: '/characters',
+        labelKey: 'nav.characters',
+        fallbackLabel: '캐릭터',
+        tabNumber: 3,
+    },
+    {
+        id: 'tools',
+        path: '/tools',
+        labelKey: 'smartTools.title',
+        fallbackLabel: '스마트 툴',
+        tabNumber: 4,
+    },
+    {
+        id: 'stylelab',
+        path: '/style-lab',
+        labelKey: 'nav.styleLab',
+        fallbackLabel: '그림체 연구소',
+        tabNumber: 5,
+    },
+    {
+        id: 'data',
+        path: '/data',
+        labelKey: 'nav.data',
+        fallbackLabel: '데이터',
+        tabNumber: 6,
+        aliases: ['/trash', '/r2'],
+    },
+    {
+        id: 'settings',
+        path: '/settings',
+        labelKey: 'nav.settings',
+        fallbackLabel: '설정',
+        tabNumber: 7,
+        iconOnly: true,
+    },
+])
 
-export const NAVIGATION_SHORTCUT_ROUTES: Partial<Record<ShortcutAction, string>> = Object.fromEntries(
-    NAVIGATION_ITEMS.flatMap((item): Array<[ShortcutAction, string]> => (
-        item.shortcutAction ? [[item.shortcutAction, item.path]] : []
-    )),
-)
-
-export function isNavigationPathActive(pathname: string, itemPath: string): boolean {
-    return pathname === itemPath || pathname.startsWith(`${itemPath}/`)
+export function isNavigationPathActive(pathname: string, item: NavigationItem | string): boolean {
+    if (typeof item === 'string') {
+        if (item === '/') return pathname === '/'
+        return pathname === item || pathname.startsWith(`${item}/`)
+    }
+    const candidates = [item.path, ...(item.aliases ?? [])]
+    return candidates.some(candidate => {
+        if (candidate === '/') return pathname === '/'
+        return pathname === candidate || pathname.startsWith(`${candidate}/`)
+    })
 }
 
-/** Routes outside the menu start the cycle from its first (next) or last (previous) entry. */
+export function resolvePageIdFromPathname(pathname: string): WorkbenchPageId {
+    const matched = NAVIGATION_ITEMS.find(item => isNavigationPathActive(pathname, item))
+    return matched?.id ?? 'images'
+}
+
+export function getNavigationRouteByNumber(tabNumber: number): string | null {
+    return NAVIGATION_ITEMS.find(item => item.tabNumber === tabNumber)?.path ?? null
+}
+
+/** Cycles through the seven top-level tabs in order, wrapping at both ends. */
 export function getAdjacentNavigationRoute(pathname: string, direction: 'next' | 'prev'): string {
-    const order = NAVIGATION_ITEMS.map(item => item.path)
-    const currentIndex = order.findIndex(path => isNavigationPathActive(pathname, path))
-    if (currentIndex === -1) return direction === 'next' ? order[0] : order[order.length - 1]
+    const currentIndex = NAVIGATION_ITEMS.findIndex(item => isNavigationPathActive(pathname, item))
+    if (currentIndex === -1) {
+        return direction === 'next' ? NAVIGATION_ITEMS[0].path : NAVIGATION_ITEMS[NAVIGATION_ITEMS.length - 1].path
+    }
     const offset = direction === 'next' ? 1 : -1
-    return order[(currentIndex + offset + order.length) % order.length]
+    return NAVIGATION_ITEMS[(currentIndex + offset + NAVIGATION_ITEMS.length) % NAVIGATION_ITEMS.length].path
 }

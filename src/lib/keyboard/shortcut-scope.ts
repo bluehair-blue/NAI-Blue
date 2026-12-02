@@ -61,7 +61,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
     }
 
     if (typeof element.closest === 'function') {
-        return Boolean(element.closest('[contenteditable=""], [contenteditable="true"], [role="textbox"]'))
+        return Boolean(element.closest('[contenteditable=""], [contenteditable="true"], [role="textbox"], [data-flow="true"], [data-flow=""]'))
     }
 
     return false

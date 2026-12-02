@@ -261,7 +261,7 @@ export function LibraryImageWorkflowDialog({
                                 </label>
                                 {!r2Ready && requestedProfileId !== null && (
                                     <Button asChild type="button" variant="outline" size="sm" className="mt-3 opacity-100">
-                                        <Link to="/guided-preview/task/library/r2"><UploadCloud className="mr-2 h-4 w-4" />{t('library.workflow.setupR2', 'R2 업로드 설정하기')}</Link>
+                                        <Link to="/r2"><UploadCloud className="mr-2 h-4 w-4" />{t('library.workflow.setupR2', 'R2 업로드 설정하기')}</Link>
                                     </Button>
                                 )}
                             </div>

@@ -257,7 +257,7 @@ const storage = read('src/platform/storage.ts')
 const capabilities = read('src/platform/capabilities.ts')
 const portableResources = read('src/platform/portable-resources.ts')
 const webView = read('src/pages/WebView.tsx')
-const shell = read('src/components/shell/InterimShell.tsx')
+const shell = read('src/components/shell/AppShell.tsx')
 const sheet = read('src/components/ui/sheet.tsx')
 const localTagger = read('src/services/local-tagger-server.ts')
 const shortcuts = read('src/hooks/useShortcuts.ts')
@@ -337,7 +337,7 @@ for (const sourcePath of listSourceFiles('src')) {
 }
 assert.ok(
     updateChecker.includes("@/platform/runtime") &&
-        /useEffect\(\(\) => \{\s*if \(isMobileRuntime\) return/.test(updateChecker),
+        /useEffect\(\(\) => \{\s*if \(isMobileRuntime(?:\s*\|\|\s*IS_QA_BUILD)?\) return/.test(updateChecker),
     'automatic updater checks must stop before scheduling native IPC on mobile',
 )
 assert.ok(

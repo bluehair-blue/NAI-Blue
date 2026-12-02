@@ -262,7 +262,7 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
 
             toast({ title: t('smartTools.upscaleComplete', '업스케일 완료'), description: t('smartTools.upscaleCompleteDesc', 'NovelAI가 현재 이미지에 맞춰 업스케일했습니다.'), variant: 'success' })
 
-            if (!guided) navigate('/advanced')
+            if (!guided) navigate('/')
         } catch (e) {
             if (e instanceof SmartToolCostCancelledError) return
             console.error(e)
@@ -322,7 +322,7 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
 
             toast({ title: t('smartTools.enhanceMaxComplete', 'Enhance MAX 완료'), description: t('smartTools.enhanceMaxCompleteDesc', 'NovelAI가 3MP 목표로 인핸스했습니다.'), variant: 'success' })
 
-            if (!guided) navigate('/advanced')
+            if (!guided) navigate('/')
         } catch (e) {
             if (e instanceof SmartToolCostCancelledError) return
             console.error(e)
@@ -566,7 +566,7 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
                                 const { setSourceImage, setI2IMode } = useGenerationStore.getState()
                                 setSourceImage(processedImage)
                                 setI2IMode('i2i')
-                                navigate('/advanced')
+                                navigate('/')
                             }}
                             disabled={!processedImage || isLoading}
                         >
@@ -593,7 +593,7 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
                                 const { setSourceImage, setI2IMode } = useGenerationStore.getState()
                                 setSourceImage(processedImage)
                                 setI2IMode('inpaint')
-                                navigate('/advanced')  // Navigate directly, mask editing done from sidebar
+                                navigate('/')  // Navigate directly, mask editing done from sidebar
                             }}
                             disabled={!processedImage || isLoading}
                         >
@@ -782,7 +782,7 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
                     setIsInpaintingOpen(open)
                     // Navigate to main mode after mask editing is done
                     if (!guided && !open && useGenerationStore.getState().i2iMode === 'inpaint') {
-                        navigate('/advanced')
+                        navigate('/')
                     }
                 }}
                 sourceImage={processedImage}

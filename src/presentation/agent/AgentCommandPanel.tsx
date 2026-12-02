@@ -272,7 +272,7 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
             </details>
             {state.recent.length > 0 && <div><p className="mb-2 text-sm font-medium">{t('agentInbox.recent', '이번 실행의 최근 요청')}</p>
                 <ul className="space-y-1">{state.recent.map(item => <li key={item.requestId} className="flex flex-wrap justify-between gap-2 text-xs"><span className="break-all">{item.requestId}</span><span>{item.cancelRequested ? t('agentInbox.cancelRequested') : item.storageRegistered ? t('agentInbox.storageRegistered') : item.state}</span>
-                    {item.batchId && <Link className="break-all underline" to="/queue" onClick={() => useQueueStore.getState().setSelectedBatchId(item.batchId!)}>{t(item.cancelRequested || item.storageRegistered ? 'agentInbox.openTargetBatch' : 'agentInbox.openBatch')}: {item.batchId}</Link>}
+                    {item.batchId && <Link className="break-all underline" to="/" onClick={() => useQueueStore.getState().setSelectedBatchId(item.batchId!)}>{t(item.cancelRequested || item.storageRegistered ? 'agentInbox.openTargetBatch' : 'agentInbox.openBatch')}: {item.batchId}</Link>}
                 </li>)}</ul>
             </div>}
         </CardContent>

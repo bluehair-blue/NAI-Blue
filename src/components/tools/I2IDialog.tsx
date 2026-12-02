@@ -52,7 +52,7 @@ export function I2IDialog({
         await generate()
         onGenerated?.(useGenerationStore.getState().previewImage)
         onOpenChange(false)
-        if (navigateOnComplete) navigate('/advanced')
+        if (navigateOnComplete) navigate('/')
     }
 
     return (

@@ -285,7 +285,7 @@ export function GenerationFolderForm({
                 </label>
                 {!r2Ready && selectedProfileId !== null && (
                     <Button asChild type="button" variant="outline" size="sm" className="mt-3 opacity-100">
-                        <Link to={mode === 'stacked' ? '/r2' : '/guided-preview/task/library/r2'}><CloudUpload className="mr-2 h-4 w-4" />{t('generationFolders.manager.setupR2', '인터넷에 올리기 설정')}</Link>
+                        <Link to="/r2"><CloudUpload className="mr-2 h-4 w-4" />{t('generationFolders.manager.setupR2', '인터넷에 올리기 설정')}</Link>
                     </Button>
                 )}
             </div>

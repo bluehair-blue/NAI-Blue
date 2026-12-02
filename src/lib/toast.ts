@@ -4,11 +4,14 @@ import * as React from "react"
 // success/error feedback without letting transient notifications cover the app.
 const TOAST_LIMIT = 3
 const TOAST_REMOVE_DELAY = 5000
+const DEFAULT_TOAST_DURATION_MS = 3200
+const UNDO_TOAST_DURATION_MS = 7000
 
 type ToastProps = {
     open?: boolean
     onOpenChange?: (open: boolean) => void
     variant?: 'default' | 'destructive' | 'success'
+    duration?: number
 }
 
 type ToastActionElement = React.ReactElement
@@ -18,6 +21,9 @@ type ToasterToast = ToastProps & {
     title?: React.ReactNode
     description?: React.ReactNode
     action?: ToastActionElement
+    /** Optional undo callback invoked via the toast button or global Ctrl+Z. */
+    onUndo?: () => void
+    undoLabel?: string
 }
 
 const actionTypes = {
@@ -59,8 +65,18 @@ interface State {
 }
 
 const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
+const autoDismissTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+const clearAutoDismiss = (toastId: string) => {
+    const timer = autoDismissTimers.get(toastId)
+    if (timer) {
+        clearTimeout(timer)
+        autoDismissTimers.delete(toastId)
+    }
+}
 
 const addToRemoveQueue = (toastId: string) => {
+    clearAutoDismiss(toastId)
     if (toastTimeouts.has(toastId)) {
         return
     }
@@ -144,11 +160,12 @@ type Toast = Omit<ToasterToast, "id">
 
 function toast({ ...props }: Toast) {
     const id = genId()
+    const duration = props.duration ?? (props.onUndo ? UNDO_TOAST_DURATION_MS : DEFAULT_TOAST_DURATION_MS)
 
-    const update = (props: ToasterToast) =>
+    const update = (nextProps: ToasterToast) =>
         dispatch({
             type: "UPDATE_TOAST",
-            toast: { ...props, id },
+            toast: { ...nextProps, id },
         })
     const dismiss = () => dispatch({ type: "DISMISS_TOAST", toastId: id })
 
@@ -157,6 +174,7 @@ function toast({ ...props }: Toast) {
         toast: {
             ...props,
             id,
+            duration,
             open: true,
             onOpenChange: (open) => {
                 if (!open) dismiss()
@@ -164,10 +182,37 @@ function toast({ ...props }: Toast) {
         },
     })
 
+    if (duration > 0) {
+        const timer = setTimeout(() => {
+            autoDismissTimers.delete(id)
+            dismiss()
+        }, duration)
+        autoDismissTimers.set(id, timer)
+    }
+
     return {
         id: id,
         dismiss,
         update,
+    }
+}
+
+/** Triggers the newest open undo-capable toast (bound to Ctrl+Z fallback). */
+function triggerActiveToastUndo(): boolean {
+    const target = memoryState.toasts.find(item => item.open !== false && typeof item.onUndo === 'function')
+    if (!target || !target.onUndo) return false
+    const run = target.onUndo
+    dispatch({ type: "DISMISS_TOAST", toastId: target.id })
+    run()
+    return true
+}
+
+/** Dismisses any active undo-capable toast when subsequent edits invalidate the undo snapshot. */
+function dropActiveToastUndo(): void {
+    for (const item of memoryState.toasts) {
+        if (item.open !== false && typeof item.onUndo === 'function') {
+            dispatch({ type: "DISMISS_TOAST", toastId: item.id })
+        }
     }
 }
 
@@ -191,4 +236,4 @@ function useToast() {
     }
 }
 
-export { useToast, toast }
+export { useToast, toast, triggerActiveToastUndo, dropActiveToastUndo }

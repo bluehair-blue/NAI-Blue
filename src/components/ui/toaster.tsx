@@ -9,23 +9,39 @@ import {
     ToastViewport,
 } from "@/components/ui/toast"
 import { useToast } from "@/components/ui/use-toast"
+import { formatKeyChordDisplay, useShortcutStore } from "@/stores/shortcut-store"
 
 export function Toaster() {
-    const { toasts } = useToast()
+    const { toasts, dismiss } = useToast()
+    const undoChord = useShortcutStore(state => state.bindings['global.undoToast'])
 
     return (
         <ToastProvider>
-            {toasts.map(function ({ id, title, description, action, ...props }) {
+            {toasts.map(function ({ id, title, description, action, onUndo, undoLabel, ...props }) {
                 return (
                     <Toast key={id} {...props}>
-                        <div className="grid gap-1">
+                        {/* Decision 24: always-visible left close button while keeping auto-dismiss. */}
+                        <ToastClose />
+                        <div className="grid min-w-0 flex-1 gap-0.5">
                             {title && <ToastTitle>{title}</ToastTitle>}
                             {description && (
                                 <ToastDescription>{description}</ToastDescription>
                             )}
                         </div>
+                        {onUndo && (
+                            <button
+                                type="button"
+                                className="nb-act shrink-0"
+                                onClick={() => {
+                                    dismiss(id)
+                                    onUndo()
+                                }}
+                            >
+                                <span>{undoLabel ?? '되돌리기'}</span>
+                                {undoChord && <kbd className="nb-kbd">{formatKeyChordDisplay(undoChord)}</kbd>}
+                            </button>
+                        )}
                         {action}
-                        <ToastClose />
                     </Toast>
                 )
             })}

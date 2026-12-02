@@ -1,0 +1,98 @@
+import { create } from 'zustand'
+
+const SPLIT_STORAGE_KEY = 'nai-blue-workbench-splits-v1'
+
+interface SavedSplits {
+    treeWidth: number | null
+    sheetWidth: number | null
+    boardHeight: number | null
+}
+
+function readSavedSplits(): SavedSplits {
+    if (typeof window === 'undefined') {
+        return { treeWidth: null, sheetWidth: null, boardHeight: null }
+    }
+    try {
+        const raw = window.localStorage.getItem(SPLIT_STORAGE_KEY)
+        if (!raw) return { treeWidth: null, sheetWidth: null, boardHeight: null }
+        const parsed = JSON.parse(raw) as Partial<SavedSplits>
+        return {
+            treeWidth: typeof parsed.treeWidth === 'number' && parsed.treeWidth > 0 ? parsed.treeWidth : null,
+            sheetWidth: typeof parsed.sheetWidth === 'number' && parsed.sheetWidth > 0 ? parsed.sheetWidth : null,
+            boardHeight: typeof parsed.boardHeight === 'number' && parsed.boardHeight > 0 ? parsed.boardHeight : null,
+        }
+    } catch {
+        return { treeWidth: null, sheetWidth: null, boardHeight: null }
+    }
+}
+
+function writeSavedSplits(splits: SavedSplits): void {
+    if (typeof window === 'undefined') return
+    try {
+        window.localStorage.setItem(SPLIT_STORAGE_KEY, JSON.stringify(splits))
+    } catch {
+        // Ignore storage restrictions.
+    }
+}
+
+function applySplitsToRoot(splits: SavedSplits): void {
+    if (typeof document === 'undefined') return
+    const style = document.documentElement.style
+    if (splits.treeWidth) style.setProperty('--tree-set', `${splits.treeWidth}px`)
+    else style.removeProperty('--tree-set')
+    if (splits.sheetWidth) style.setProperty('--sheet-set', `${splits.sheetWidth}px`)
+    else style.removeProperty('--sheet-set')
+    if (splits.boardHeight) style.setProperty('--board-set', `${splits.boardHeight}px`)
+    else style.removeProperty('--board-set')
+}
+
+export interface WorkbenchShellState extends SavedSplits {
+    sheetOpen: boolean
+    sheetKind: 'scene' | 'character'
+    productionOpen: boolean
+    historyOpen: boolean
+    openSheet: (kind?: 'scene' | 'character') => void
+    closeSheet: () => void
+    toggleSheet: () => void
+    openProduction: () => void
+    closeProduction: () => void
+    toggleProduction: () => void
+    openHistory: () => void
+    closeHistory: () => void
+    toggleHistory: () => void
+    setSplitSize: (name: 'treeWidth' | 'sheetWidth' | 'boardHeight', value: number | null) => void
+}
+
+const initialSplits = readSavedSplits()
+applySplitsToRoot(initialSplits)
+
+export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) => ({
+    ...initialSplits,
+    sheetOpen: false,
+    sheetKind: 'scene',
+    productionOpen: false,
+    historyOpen: false,
+
+    openSheet: (kind = 'scene') => set({ sheetOpen: true, sheetKind: kind }),
+    closeSheet: () => set({ sheetOpen: false }),
+    toggleSheet: () => set(state => ({ sheetOpen: !state.sheetOpen })),
+
+    openProduction: () => set({ productionOpen: true }),
+    closeProduction: () => set({ productionOpen: false }),
+    toggleProduction: () => set(state => ({ productionOpen: !state.productionOpen })),
+
+    openHistory: () => set({ historyOpen: true }),
+    closeHistory: () => set({ historyOpen: false }),
+    toggleHistory: () => set(state => ({ historyOpen: !state.historyOpen })),
+
+    setSplitSize: (name, value) => {
+        const next: SavedSplits = {
+            treeWidth: name === 'treeWidth' ? value : get().treeWidth,
+            sheetWidth: name === 'sheetWidth' ? value : get().sheetWidth,
+            boardHeight: name === 'boardHeight' ? value : get().boardHeight,
+        }
+        set(next)
+        writeSavedSplits(next)
+        applySplitsToRoot(next)
+    },
+}))

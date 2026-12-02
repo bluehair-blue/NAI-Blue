@@ -2,35 +2,42 @@ import { describe, expect, it } from 'vitest'
 
 import {
     getAdjacentNavigationRoute,
+    getNavigationRouteByNumber,
+    isNavigationPathActive,
     NAVIGATION_ITEMS,
-    NAVIGATION_SHORTCUT_ROUTES,
+    resolvePageIdFromPathname,
 } from '@/components/shell/navigation-items'
 
-describe('Ctrl+PageDown/PageUp navigation cycle', () => {
+describe('7-tab workbench navigation and Ctrl+PageDown/PageUp cycle', () => {
     const order = NAVIGATION_ITEMS.map(item => item.path)
 
-    it('steps through the menu in order and wraps at both ends', () => {
+    it('exposes the 7 workbench tabs in draft order without a separate production tab', () => {
+        expect(NAVIGATION_ITEMS.map(item => item.id)).toEqual([
+            'images',
+            'presets',
+            'characters',
+            'tools',
+            'stylelab',
+            'data',
+            'settings',
+        ])
+        expect(getNavigationRouteByNumber(1)).toBe('/')
+        expect(getNavigationRouteByNumber(7)).toBe('/settings')
+        expect(getNavigationRouteByNumber(8)).toBeNull()
+    })
+
+    it('steps through the 7 tabs in order and wraps at both ends', () => {
         expect(getAdjacentNavigationRoute(order[0], 'next')).toBe(order[1])
         expect(getAdjacentNavigationRoute(order[1], 'prev')).toBe(order[0])
         expect(getAdjacentNavigationRoute(order.at(-1)!, 'next')).toBe(order[0])
         expect(getAdjacentNavigationRoute(order[0], 'prev')).toBe(order.at(-1))
     })
 
-    it('resolves a nested path to its menu entry', () => {
-        expect(getAdjacentNavigationRoute('/library/abc', 'next')).toBe(order[order.indexOf('/library') + 1])
-    })
-
-    it('starts from the menu ends on routes outside the menu', () => {
-        expect(getAdjacentNavigationRoute('/', 'next')).toBe(order[0])
-        expect(getAdjacentNavigationRoute('/', 'prev')).toBe(order.at(-1))
-    })
-
-    it('derives direct navigation shortcuts from the same menu definition', () => {
-        expect(NAVIGATION_SHORTCUT_ROUTES).toEqual({
-            'navigate:tools': '/tools',
-            'navigate:library': '/library',
-            'navigate:web': '/web',
-            'navigate:settings': '/settings',
-        })
+    it('maps temporarily hosted legacy routes (/library, /trash, /r2) to their parent tab', () => {
+        expect(resolvePageIdFromPathname('/library')).toBe('images')
+        expect(resolvePageIdFromPathname('/trash')).toBe('data')
+        expect(resolvePageIdFromPathname('/r2')).toBe('data')
+        expect(isNavigationPathActive('/trash', NAVIGATION_ITEMS[5])).toBe(true)
+        expect(getAdjacentNavigationRoute('/trash', 'next')).toBe('/settings')
     })
 })

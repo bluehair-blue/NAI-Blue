@@ -56,7 +56,7 @@ describe('human execution controls in the existing inbox panel', () => {
         const runtime = { subscribe: () => () => undefined, getSnapshot: () => snapshot, decideApproval } as unknown as ForegroundAgentCommandRuntime
         const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(AgentCommandPanel, { runtime })))
         for (const fact of ['request-review', 'client-human', 'reviewed-source', 'captured-pass', '2099-01-01',
-            'agentInbox.approveOnce', 'agentInbox.rejectApproval', 'agentInbox.reviewCost', 'agentInbox.outputLocal', 'batch-existing', 'href="/queue"']) expect(html).toContain(fact)
+            'agentInbox.approveOnce', 'agentInbox.rejectApproval', 'agentInbox.reviewCost', 'agentInbox.outputLocal', 'batch-existing', 'href="/"']) expect(html).toContain(fact)
         for (const fact of ['rainy bookshop', 'evening greenhouse', 'nai-diffusion-5-full', 'Steps 28', '프롬프트 강도',
             'reader by window', 'extra fingers', '프롬프트와 생성 설정 확인']) expect(html).toContain(fact)
         expect(html).toContain('value="suggest" selected=""')

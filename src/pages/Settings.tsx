@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type ChangeEvent } from 'react'
+import { useState, useEffect, useRef, useMemo, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
@@ -11,13 +11,10 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select'
-import { Tip } from '@/components/ui/tooltip'
 import {
     Key,
     Settings2,
     Save,
-    Check,
-    X,
     Sun,
     Moon,
     Monitor,
@@ -42,8 +39,16 @@ import {
 import { Slider } from '@/components/ui/slider'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/theme-store'
+import { DEFAULT_THEME_BRIGHTNESS, getThemeBaseLightness } from '@/domain/theme/brightness'
+import { PAGE_LABELS } from '@/domain/shortcuts/keymap'
 import { useSettingsStore } from '@/stores/settings-store'
-import { useShortcutStore, SHORTCUT_ACTIONS, findConflictingActions, formatKeyBinding, getShortcutActionDescription, type ShortcutAction, type KeyBinding } from '@/stores/shortcut-store'
+import {
+    DEFAULT_ACTIONS,
+    FIXED_SHORTCUTS,
+    formatKeyChordDisplay,
+    SHORTCUT_HINT_MODES,
+    useShortcutStore,
+} from '@/stores/shortcut-store'
 import { toast } from '@/components/ui/use-toast'
 import GeminiIcon from '@/assets/gemini-color.svg'
 import { openNativeFileDialog, saveNativeFileDialog } from '@/platform/native-file-dialog'
@@ -97,7 +102,17 @@ const SECTIONS = [
 export default function Settings({ guidedSection }: SettingsProps = {}) {
     const { t, i18n } = useTranslation()
     const [searchParams, setSearchParams] = useSearchParams()
-    const { theme, setTheme } = useThemeStore()
+    const {
+        theme,
+        resolvedTheme,
+        lightBrightness,
+        darkBrightness,
+        setTheme,
+        setActiveBrightness,
+        resetBrightness,
+    } = useThemeStore()
+    const activeBrightness = resolvedTheme === 'dark' ? darkBrightness : lightBrightness
+    const activeBaseLightness = getThemeBaseLightness(resolvedTheme, activeBrightness)
     const {
         savePath,
         autoSave,
@@ -131,7 +146,16 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
         metadataMode,
         setMetadataMode,
     } = useSettingsStore()
-    const { bindings, enabled: shortcutsEnabled, setBinding, resetBinding, resetAllBindings, setEnabled: setShortcutsEnabled } = useShortcutStore()
+    const {
+        bindings,
+        overrides: shortcutOverrides,
+        enabled: shortcutsEnabled,
+        hintMode,
+        setHintMode,
+        resetAll: resetAllBindings,
+        setEnabled: setShortcutsEnabled,
+    } = useShortcutStore()
+    const [shortcutQuery, setShortcutQuery] = useState('')
     const [localGeminiKey, setLocalGeminiKey] = useState(geminiApiKey)
 
     const [activeSection, setActiveSection] = useState<SettingsSection>(() => {
@@ -176,9 +200,47 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
         }
     }, [activeSection, guidedSection, searchParams])
 
-    // 키바인드 편집 상태
-    const [editingAction, setEditingAction] = useState<ShortcutAction | null>(null)
-    const [recordedBinding, setRecordedBinding] = useState<KeyBinding | null>(null)
+    // 단축키 목록 검색 필터 (v2 읽기 전용 목록, 편집 녹화 UI는 11단계에서 구현)
+    const filteredShortcutRows = useMemo(() => {
+        const needle = shortcutQuery.trim().toLowerCase()
+        const editableRows = DEFAULT_ACTIONS.map(action => {
+            const pageMeta = PAGE_LABELS[action.page]
+            const pageLabel = t(pageMeta.key, pageMeta.fallback)
+            const blockLabel = t(action.blockTitleKey, action.defaultBlockTitle)
+            const actionLabel = t(action.labelKey, action.defaultLabel)
+            const chord = bindings[action.id]
+            const displayKey = chord ? formatKeyChordDisplay(chord) : t('settingsPage.shortcuts.unassigned', '지정 없음')
+            const modified = Object.prototype.hasOwnProperty.call(shortcutOverrides, action.id)
+            return {
+                id: action.id,
+                pageLabel,
+                blockLabel,
+                actionLabel,
+                displayKey,
+                fixed: !action.customizable,
+                modified,
+            }
+        })
+        const fixedRows = FIXED_SHORTCUTS.map(item => {
+            const pageMeta = PAGE_LABELS[item.page]
+            return {
+                id: item.id,
+                pageLabel: t(pageMeta.key, pageMeta.fallback),
+                blockLabel: t(item.blockTitleKey, item.defaultBlockTitle),
+                actionLabel: t(item.labelKey, item.defaultLabel),
+                displayKey: item.displayKeys.join(' · '),
+                fixed: true,
+                modified: false,
+            }
+        })
+        const combined = [...editableRows, ...fixedRows]
+        if (!needle) return combined
+        return combined.filter(row =>
+            `${row.pageLabel} ${row.blockLabel} ${row.actionLabel} ${row.displayKey}`
+                .toLowerCase()
+                .includes(needle),
+        )
+    }, [bindings, shortcutOverrides, shortcutQuery, t])
     
     // 백업 관련 상태
     const [isExporting, setIsExporting] = useState(false)
@@ -917,6 +979,45 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                                     </div>
                                 </div>
                                 <div className="space-y-3">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <label className="text-sm font-medium flex items-center gap-2">
+                                            <Sun className="h-4 w-4" />
+                                            {resolvedTheme === 'dark'
+                                                ? t('settingsPage.theme.brightnessDark', '어두운 테마 밝기')
+                                                : t('settingsPage.theme.brightnessLight', '밝은 테마 밝기')}
+                                        </label>
+                                        <div className="flex items-center gap-2">
+                                            <span className="font-mono text-sm text-muted-foreground">
+                                                {activeBrightness}% (L {activeBaseLightness.toFixed(3)})
+                                            </span>
+                                            {activeBrightness !== DEFAULT_THEME_BRIGHTNESS && (
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-8 px-2 text-xs"
+                                                    onClick={() => resetBrightness(resolvedTheme)}
+                                                >
+                                                    <RotateCcw className="mr-1 h-3 w-3" />
+                                                    {t('settingsPage.theme.resetBrightness', '기본값 (75%)')}
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <Slider
+                                        aria-label={t('settingsPage.theme.brightnessSlider', '테마 밝기')}
+                                        value={[activeBrightness]}
+                                        onValueChange={([v]) => setActiveBrightness(v)}
+                                        min={0}
+                                        max={100}
+                                        step={1}
+                                        className="w-full"
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        {t('settingsPage.theme.brightnessHelp', '각 테마의 기본 밝기는 75%이며, 슬라이더를 움직여도 본문과 상태 글자 대비(4.5:1 이상)가 자동으로 유지됩니다.')}
+                                    </p>
+                                </div>
+                                <div className="space-y-3">
                                     <div className="flex items-center justify-between">
                                         <label className="text-sm font-medium flex items-center gap-2">
                                             <Type className="h-4 w-4" />
@@ -934,6 +1035,33 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                                     />
                                     <p className="text-xs text-muted-foreground">
                                         {t('settingsPage.theme.fontSizeHelp', 'Adjust the font size of the prompt input areas.')}
+                                    </p>
+                                </div>
+                                <div className="space-y-3">
+                                    <label className="text-sm font-medium flex items-center gap-2">
+                                        <Keyboard className="h-4 w-4" />
+                                        {t('settingsPage.theme.shortcutHints', '단축키 표기 방식')}
+                                    </label>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {SHORTCUT_HINT_MODES.map((option) => (
+                                            <button
+                                                key={option.id}
+                                                type="button"
+                                                onClick={() => setHintMode(option.id)}
+                                                aria-pressed={hintMode === option.id}
+                                                className={cn(
+                                                    'min-h-11 rounded-control px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                    hintMode === option.id
+                                                        ? 'bg-accent text-accent-foreground'
+                                                        : 'bg-muted/30 text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                                                )}
+                                            >
+                                                {t(option.labelKey, option.fallback)}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <p className="text-xs text-muted-foreground">
+                                        {t('settingsPage.theme.shortcutHintsHelp', '화면 하단 오른쪽 스위치나 Ctrl+/로도 바로 전환할 수 있어요.')}
                                     </p>
                                 </div>
                             </div>
@@ -1339,113 +1467,63 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                                 </div>
                             </div>
 
-                            {/* Shortcut Bindings */}
-                            <div className="space-y-4 rounded-panel bg-card p-5">
-                                <div className="flex items-center justify-between">
-                                    <h3 className="text-sm font-medium">{t('settingsPage.shortcuts.bindings', '키 바인딩')}</h3>
-                                    <Button variant="ghost" size="sm" className="h-11" onClick={resetAllBindings}>
+                            {/* Shortcut Bindings (v2 read-only list until Phase 11 recording UI) */}
+                            <div className="nb-keys-table space-y-4 rounded-panel bg-card p-5">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                    <div>
+                                        <h3 className="text-sm font-medium">{t('settingsPage.shortcuts.bindings', '단축키 목록')}</h3>
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            {t('settingsPage.shortcuts.v2ReadonlyNote', '단일 키맵 기준 목록입니다. 키 녹화와 충돌 편집 UI는 11단계 새 설정 화면에서 연결됩니다.')}
+                                        </p>
+                                    </div>
+                                    <Button variant="ghost" size="sm" className="h-11 shrink-0" onClick={resetAllBindings}>
                                         <RotateCcw className="h-3 w-3 mr-1" />
-                                        {t('settingsPage.shortcuts.resetAll', '전체 초기화')}
+                                        {t('settingsPage.shortcuts.resetAll', '전체 기본값 복원')}
                                     </Button>
                                 </div>
 
-                                {/* Navigation */}
-                                <div className="space-y-2">
-                                    <h4 className="text-xs text-muted-foreground uppercase tracking-wider">
-                                        {t('settingsPage.shortcuts.navigation', '네비게이션')}
-                                    </h4>
-                                    {SHORTCUT_ACTIONS.filter(a => a.category === 'navigation').map(({ action }) => (
-                                        <ShortcutRow
-                                            key={action}
-                                            action={action}
-                                            binding={bindings[action]}
-                                            allBindings={bindings}
-                                            isEditing={editingAction === action}
-                                            recordedBinding={editingAction === action ? recordedBinding : null}
-                                            onStartEdit={() => {
-                                                setEditingAction(action)
-                                                setRecordedBinding(null)
-                                            }}
-                                            onSave={(binding) => {
-                                                setBinding(action, binding)
-                                                setEditingAction(null)
-                                                setRecordedBinding(null)
-                                            }}
-                                            onCancel={() => {
-                                                setEditingAction(null)
-                                                setRecordedBinding(null)
-                                            }}
-                                            onReset={() => resetBinding(action)}
-                                            onKeyRecord={setRecordedBinding}
-                                            t={t}
-                                        />
-                                    ))}
-                                </div>
+                                <Input
+                                    value={shortcutQuery}
+                                    onChange={(e) => setShortcutQuery(e.target.value)}
+                                    placeholder={t('settingsPage.shortcuts.searchPlaceholder', '화면, 블록, 동작 또는 키로 찾기')}
+                                    aria-label={t('settingsPage.shortcuts.searchLabel', '단축키 찾기')}
+                                />
 
-                                {/* Dialogs */}
-                                <div className="space-y-2">
-                                    <h4 className="text-xs text-muted-foreground uppercase tracking-wider">
-                                        {t('settingsPage.shortcuts.dialogs', '다이얼로그')}
-                                    </h4>
-                                    {SHORTCUT_ACTIONS.filter(a => a.category === 'dialog').map(({ action }) => (
-                                        <ShortcutRow
-                                            key={action}
-                                            action={action}
-                                            binding={bindings[action]}
-                                            allBindings={bindings}
-                                            isEditing={editingAction === action}
-                                            recordedBinding={editingAction === action ? recordedBinding : null}
-                                            onStartEdit={() => {
-                                                setEditingAction(action)
-                                                setRecordedBinding(null)
-                                            }}
-                                            onSave={(binding) => {
-                                                setBinding(action, binding)
-                                                setEditingAction(null)
-                                                setRecordedBinding(null)
-                                            }}
-                                            onCancel={() => {
-                                                setEditingAction(null)
-                                                setRecordedBinding(null)
-                                            }}
-                                            onReset={() => resetBinding(action)}
-                                            onKeyRecord={setRecordedBinding}
-                                            t={t}
-                                        />
-                                    ))}
-                                </div>
-
-                                {/* Actions */}
-                                <div className="space-y-2">
-                                    <h4 className="text-xs text-muted-foreground uppercase tracking-wider">
-                                        {t('settingsPage.shortcuts.actions', '액션')}
-                                    </h4>
-                                    {SHORTCUT_ACTIONS.filter(a => a.category === 'action').map(({ action }) => (
-                                        <ShortcutRow
-                                            key={action}
-                                            action={action}
-                                            binding={bindings[action]}
-                                            allBindings={bindings}
-                                            isEditing={editingAction === action}
-                                            recordedBinding={editingAction === action ? recordedBinding : null}
-                                            onStartEdit={() => {
-                                                setEditingAction(action)
-                                                setRecordedBinding(null)
-                                            }}
-                                            onSave={(binding) => {
-                                                setBinding(action, binding)
-                                                setEditingAction(null)
-                                                setRecordedBinding(null)
-                                            }}
-                                            onCancel={() => {
-                                                setEditingAction(null)
-                                                setRecordedBinding(null)
-                                            }}
-                                            onReset={() => resetBinding(action)}
-                                            onKeyRecord={setRecordedBinding}
-                                            t={t}
-                                        />
-                                    ))}
+                                <div className="divide-y divide-border/50">
+                                    {filteredShortcutRows.length === 0 ? (
+                                        <p className="py-4 text-sm text-muted-foreground">
+                                            {t('settingsPage.shortcuts.noResults', '찾는 단축키가 없어요.')}
+                                        </p>
+                                    ) : (
+                                        filteredShortcutRows.map(row => (
+                                            <div
+                                                key={row.id}
+                                                className="flex flex-col gap-1.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                                            >
+                                                <div className="min-w-0">
+                                                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                                        <span>{row.pageLabel}</span>
+                                                        <span>›</span>
+                                                        <span>{row.blockLabel}</span>
+                                                        {row.fixed && (
+                                                            <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium">
+                                                                {t('settingsPage.shortcuts.fixedBadge', '고정')}
+                                                            </span>
+                                                        )}
+                                                        {row.modified && (
+                                                            <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                                                                {t('settingsPage.shortcuts.modifiedBadge', '변경됨')}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <p className="text-sm text-foreground">{row.actionLabel}</p>
+                                                </div>
+                                                <kbd className="nb-kbd shrink-0 self-start sm:self-center">
+                                                    {row.displayKey}
+                                                </kbd>
+                                            </div>
+                                        ))
+                                    )}
                                 </div>
                             </div>
                         </section>
@@ -1665,153 +1743,6 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                     )}
                 </div>
             </div>
-        </div>
-    )
-}
-
-// 단축키 행 컴포넌트
-interface ShortcutRowProps {
-    action: ShortcutAction
-    binding: KeyBinding | null
-    allBindings: Record<ShortcutAction, KeyBinding | null>
-    isEditing: boolean
-    recordedBinding: KeyBinding | null
-    onStartEdit: () => void
-    onSave: (binding: KeyBinding) => void
-    onCancel: () => void
-    onReset: () => void
-    onKeyRecord: (binding: KeyBinding) => void
-    t: ReturnType<typeof useTranslation>['t']
-}
-
-function ShortcutRow({ action, binding, allBindings, isEditing, recordedBinding, onStartEdit, onSave, onCancel, onReset, onKeyRecord, t }: ShortcutRowProps) {
-    const [conflictAction, setConflictAction] = useState<ShortcutAction | null>(null)
-
-    const handleSave = () => {
-        if (!recordedBinding) return
-
-        const [conflict] = findConflictingActions(allBindings, action, recordedBinding)
-        if (conflict) {
-            setConflictAction(conflict)
-            return
-        }
-
-        onSave(recordedBinding)
-        setConflictAction(null)
-    }
-
-    // setBinding unassigns the conflicting action, so the override leaves one owner per chord.
-    const handleForceOverride = () => {
-        if (!recordedBinding) return
-        onSave(recordedBinding)
-        setConflictAction(null)
-    }
-    useEffect(() => {
-        if (!isEditing) return
-
-        const handleKeyDown = (e: KeyboardEvent) => {
-            e.preventDefault()
-            e.stopPropagation()
-
-            // Escape로 취소
-            if (e.key === 'Escape') {
-                onCancel()
-                return
-            }
-
-            // 단독 modifier 키는 무시
-            if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) {
-                return
-            }
-
-            const newBinding: KeyBinding = {
-                key: e.key,
-                ctrl: e.ctrlKey || e.metaKey,
-                shift: e.shiftKey,
-                alt: e.altKey,
-                label: '',
-                description: getShortcutActionDescription(action),
-            }
-            newBinding.label = formatKeyBinding(newBinding)
-            onKeyRecord(newBinding)
-        }
-
-        window.addEventListener('keydown', handleKeyDown, true)
-        return () => window.removeEventListener('keydown', handleKeyDown, true)
-    }, [isEditing, action, onCancel, onKeyRecord])
-
-    const displayBinding = recordedBinding || binding
-
-    return (
-        <div className="space-y-2">
-            <div className="flex flex-col gap-2 rounded-control px-3 py-2 hover:bg-muted/50 sm:flex-row sm:items-center sm:justify-between">
-                <span className="text-sm">{t(getShortcutActionDescription(action), getShortcutActionDescription(action))}</span>
-                <div className="flex items-center gap-2">
-                    {isEditing ? (
-                        <>
-                            <div className={cn(
-                                "px-3 py-1.5 rounded-md text-sm font-mono min-w-[100px] text-center",
-                                recordedBinding ? "bg-primary text-primary-foreground" : "bg-muted animate-pulse"
-                            )}>
-                                {recordedBinding ? recordedBinding.label : t('settingsPage.shortcuts.pressKey', '키 입력...')}
-                            </div>
-                            <Button size="sm" variant="ghost" className="h-11 w-11 px-0" onClick={onCancel} aria-label={t('common.cancel', '취소')}>
-                                <X className="h-4 w-4" />
-                            </Button>
-                            {recordedBinding && (
-                                <Button size="sm" variant="default" className="h-11 w-11 px-0" onClick={handleSave} aria-label={t('settingsPage.saveBtn')}>
-                                    <Check className="h-4 w-4" />
-                                </Button>
-                            )}
-                        </>
-                    ) : (
-                        <>
-                            <button
-                                type="button"
-                                onClick={onStartEdit}
-                                className="min-h-11 min-w-[100px] rounded-control bg-muted px-3 text-center font-mono text-sm hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                                {displayBinding ? displayBinding.label : t('settingsPage.shortcuts.unassigned', '지정 없음')}
-                            </button>
-                            <Tip content={t('settingsPage.shortcuts.reset', '초기화')}>
-                                <Button size="sm" variant="ghost" className="h-11 w-11 px-0" onClick={onReset} aria-label={t('settingsPage.shortcuts.reset', '초기화')}>
-                                    <RotateCcw className="h-3 w-3" />
-                                </Button>
-                            </Tip>
-                        </>
-                    )}
-                </div>
-            </div>
-
-            {/* 충돌 경고 */}
-            {conflictAction && recordedBinding && (
-                <div className="flex flex-col gap-3 rounded-control bg-destructive/10 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-2 text-sm text-destructive">
-                        <Info className="h-4 w-4" />
-                        <span>
-                            {t('settingsPage.shortcuts.conflict', '이미 사용 중:')} {t(getShortcutActionDescription(conflictAction), getShortcutActionDescription(conflictAction))}
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setConflictAction(null)}
-                            className="h-11 text-destructive hover:text-destructive"
-                        >
-                            {t('common.cancel', '취소')}
-                        </Button>
-                        <Button
-                            size="sm"
-                            variant="destructive"
-                            className="h-11"
-                            onClick={handleForceOverride}
-                        >
-                            {t('settingsPage.shortcuts.override', '덮어쓰기')}
-                        </Button>
-                    </div>
-                </div>
-            )}
         </div>
     )
 }

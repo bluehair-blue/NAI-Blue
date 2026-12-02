@@ -4,9 +4,7 @@ import { useLocation } from 'react-router'
 const R2FeatureRuntime = lazy(() => import('./R2FeatureRuntime'))
 
 function isR2Route(pathname: string): boolean {
-    return pathname === '/r2'
-        || pathname.startsWith('/r2/')
-        || /^\/guided-preview\/(?:guide|task|work)\/library\/r2(?:\/|$)/.test(pathname)
+    return pathname === '/r2' || pathname.startsWith('/r2/')
 }
 
 /**

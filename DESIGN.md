@@ -29,27 +29,37 @@ store remains authoritative. Background lightness is restrained in both themes,
 with enough blue chroma to avoid a gray haze. Native controls use the matching
 `color-scheme`. All color declarations consume OKLCH channel tokens.
 
-| Semantic tokens | Light channels | Dark channels |
+| Semantic tokens | Light channels (default brightness 75%) | Dark channels (default brightness 75%) |
 | --- | --- | --- |
-| background | `0.945 0.014 265` | `0.225 0.037 265` |
-| canvas | `0.915 0.021 265` | `0.195 0.032 265` |
-| card, popover | `0.975 0.007 265` | `0.270 0.044 265` |
+| background | `0.918 0.022 265` | `0.225 0.037 265` |
+| canvas (`--surface-view`) | `0.891 0.011 265` | `0.195 0.032 265` |
+| card, popover (`--surface-edit`) | `0.945 0.013 265` | `0.270 0.044 265` |
 | foreground, card-foreground, popover-foreground | `0.255 0.045 265` | `0.950 0.008 265` |
-| primary, ring | `0.505 0.195 264` | `0.700 0.155 264` |
+| primary, ring | `0.425 0.195 264` | `0.700 0.155 264` |
 | primary-foreground | `0.985 0.004 265` | `0.170 0.038 265` |
-| secondary, muted | `0.895 0.025 265` | `0.300 0.045 265` |
+| secondary, muted | `0.871 0.028 265` | `0.300 0.045 265` |
 | secondary-foreground | `0.330 0.045 265` | `0.915 0.014 265` |
-| muted-foreground | `0.475 0.035 265` | `0.750 0.030 265` |
-| accent | `0.875 0.050 265` | `0.315 0.077 264` |
+| muted-foreground | `0.441 0.035 265` | `0.750 0.030 265` |
+| accent | `0.851 0.052 265` | `0.315 0.077 264` |
 | accent-foreground | `0.345 0.130 264` | `0.895 0.050 264` |
-| border | `0.820 0.025 265` | `0.380 0.041 265` |
-| input | `0.735 0.035 265` | `0.475 0.047 265` |
+| border | `0.801 0.027 265` | `0.380 0.041 265` |
+| input | `0.721 0.034 265` | `0.475 0.047 265` |
 | destructive | `0.550 0.215 26` | `0.540 0.205 25` |
-| destructive-text | `0.520 0.215 26` | `0.740 0.150 25` |
+| destructive-text | `0.440 0.215 26` | `0.740 0.150 25` |
 | destructive-foreground | `0.985 0.005 260` | `0.985 0.005 260` |
-| warning-text | `0.480 0.105 75` | `0.780 0.140 75` |
-| success-text | `0.460 0.115 150` | `0.690 0.160 150` |
-| info-text | `0.470 0.145 250` | `0.720 0.150 250` |
+| warning-text | `0.435 0.105 75` | `0.780 0.140 75` |
+| success-text | `0.435 0.115 150` | `0.700 0.160 150` |
+| info-text | `0.425 0.145 250` | `0.720 0.150 250` |
+| on-scrim | `0.950 0.008 265` | `0.950 0.008 265` |
+| guide-strong / guide-text / guide-mark | `0.200 0.045 265` / `0.380 0.040 265` / `0.425 0.195 264` | `0.985 0.004 265` / `0.875 0.018 265` / `0.780 0.130 264` |
+
+### Surface Categories & Per-Theme Brightness (`L`) Slider
+
+- `--surface-view: var(--canvas)` is used for browsing/selecting areas (folder tree, lists, gallery, history, board).
+- `--surface-edit: var(--card)` is used for authoring/editing areas (top navigation, edit sheet, options, detail, forms).
+- `--background` is reserved for monitoring bands (bottom queue bar, shortcut legend, tool trail).
+- Both themes expose a persisted brightness slider (`0%–100%`, default `75%` per theme) in Settings > Appearance (`src/domain/theme/brightness.ts`). At `75%`, surfaces match the default pastel light (`card L=0.945`) and dark (`card L=0.270`) tables above. Across the full `0%–100%` range, `computeThemeTokens` adjusts text and status-text lightness so every text × surface pair maintains `>= 4.5:1` WCAG contrast.
+- Theme polarity stays `:root` (light) and `html.dark` (dark).
 
 All CSS values are OKLCH channels consumed as `oklch(var(--token) / alpha)`.
 `--brand-core: 0.316 0.1719 263.65` is the requested anchor. Interactive primary
@@ -79,12 +89,14 @@ token with alpha.
   Roboto are not defaults.
 - Mono stack: `JetBrains Mono`, `D2Coding`, `Consolas`, `monospace`, reserved for
   seeds, balances, paths, dimensions, and job timing.
-- Page title: mobile `30px / 700 / 1.2`; desktop `36px / 700 / 1.2`.
-- Section title: `22px / 600 / 1.4`.
-- Control/body: `16px / 450 / 1.5`.
-- Quiet metadata on pages: `14px / 1.5`.
-- Label: `12px / 550 / 1.35`.
-- Metadata: `11px / 500 / 1.35`; never use below `11px`.
+- Workbench 6-step typography scale (authoritative for new screens & common shell):
+  - `--text-meta: 13px` (counts, shortcut badges, paths, secondary metadata)
+  - `--text-label: 14px` (field labels, chips, bottom shortcut legend)
+  - `--text-body: 16px` (prompts, list item names)
+  - `--text-control: 18px` (top navigation, default body control copy)
+  - `--text-title: 20px` (block headings; row height aligned via `--head-row: 36px`)
+  - `--text-head: 24px` (currently open scene/item title)
+- Legacy page scale (retained during migration): Page title `30px`/`36px`, Section title `22px`, Control/body `16px`, Quiet metadata `14px`, Label `12px`, Metadata `11px` (never below `11px`).
 - Prompt text: user-configurable `12–24px`; default `14px / 400 / 1.5`.
 - Letter spacing is normal. Uppercase tracking is reserved for machine metadata,
   not headings.
@@ -95,6 +107,13 @@ The base unit is `4px`, with the main rhythm aligned to an `8px` grid.
 Allowed rhythm tokens are `4, 8, 12, 16, 20, 24, 32, 40, 44, 48, 64px`; `1px`
 is allowed only for borders. Tailwind equivalents are `1, 2, 3, 4, 5, 6, 8,
 10, 11, 12, 16`, backed by `--space-1` through `--space-12` where defined.
+
+- Workbench coupling gap scale (4 steps):
+  - `--gap-pair: 10px` (label ↔ field)
+  - `--gap-inline: 12px` (same-row text ↔ control)
+  - `--gap-field: 28px` (between fields)
+  - `--gap-group: 36px` (between sections)
+- Shell chrome rhythm: `--nav: 52px` (top navigation), `--bar: 52px` (bottom queue bar), `--head-row: 36px` (block title row height), `--more: 44px` (scroll-more indicator height), `--key-idle: 0.45` (dark) / `0.60` (light), `--key-ghost: 0.14`.
 
 - `--touch-target = 44px`; every coarse-pointer action uses at least this hit box.
 - Control padding: `8px 12px`; dense icon controls keep a 44px hit box and a

@@ -5,10 +5,16 @@ import { DiagnosticsSurface } from '@/components/diagnostics/DiagnosticsSurface'
 import { ApiTokenDialog } from '@/components/credentials/ApiTokenDialog'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { RuntimeProviders } from '@/components/runtime/RuntimeProviders'
+import { WorkbenchBackendProvider } from '@/composition-root/workbench-backend-provider'
 import { useTrashStore } from '@/stores/trash-store'
 import { pruneExpiredTrashItems } from '@/services/trash/asset-trash-service'
+import {
+    CharactersShellSlot,
+    ImagesShellSlot,
+    PresetsShellSlot,
+} from '@/components/shell/PlaceholderSlots'
 
-const InterimShell = lazy(() => import('@/components/shell/InterimShell').then(module => ({ default: module.InterimShell })))
+const AppShell = lazy(() => import('@/components/shell/AppShell').then(module => ({ default: module.AppShell })))
 const WebView = lazy(() => import('@/pages/WebView'))
 const Library = lazy(() => import('@/pages/Library'))
 const Settings = lazy(() => import('@/pages/Settings'))
@@ -52,7 +58,9 @@ function AppContent() {
         <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
                 <Route element={<Shell />}>
-                    <Route path="/" element={<GenerationSlot />} />
+                    <Route path="/" element={<ImagesShellSlot />} />
+                    <Route path="/presets" element={<PresetsShellSlot />} />
+                    <Route path="/characters" element={<CharactersShellSlot />} />
                     <Route path="/tools" element={<ToolsMode />} />
                     <Route path="/style-lab" element={<StyleLab />} />
                     <Route path="/r2" element={<R2Upload />} />
@@ -68,16 +76,11 @@ function AppContent() {
     )
 }
 
-/** Empty on purpose: the new generation screen mounts here. */
-function GenerationSlot() {
-    return <div className="h-full" data-testid="generation-slot" />
-}
-
 function Shell() {
     return (
-        <InterimShell>
+        <AppShell>
             <Outlet />
-        </InterimShell>
+        </AppShell>
     )
 }
 
@@ -85,13 +88,15 @@ function App() {
     return (
         <TooltipProvider delayDuration={300}>
             <BrowserRouter>
-                <RuntimeProviders>
-                    <TrashRetentionSweep />
-                    <AppContent />
-                    <ApiTokenDialog />
-                    <Toaster />
-                    <DiagnosticsSurface />
-                </RuntimeProviders>
+                <WorkbenchBackendProvider>
+                    <RuntimeProviders>
+                        <TrashRetentionSweep />
+                        <AppContent />
+                        <ApiTokenDialog />
+                        <Toaster />
+                        <DiagnosticsSurface />
+                    </RuntimeProviders>
+                </WorkbenchBackendProvider>
             </BrowserRouter>
         </TooltipProvider>
     )

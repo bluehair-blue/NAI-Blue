@@ -12,79 +12,63 @@ vi.mock('@/lib/indexed-db', () => {
 })
 
 import {
-    assignBindingExclusively,
-    DEFAULT_BINDINGS,
-    findConflictingActions,
+    DEFAULT_KEYMAP,
+    findKeymapConflicts,
     useShortcutStore,
-    type KeyBinding,
-    type ShortcutAction,
 } from '@/stores/shortcut-store'
 
-const chord = (key: string, ctrl = true): KeyBinding => ({ key, ctrl, label: '', description: '' })
-
-function boundActions(bindings: Record<ShortcutAction, KeyBinding | null>, binding: KeyBinding): ShortcutAction[] {
-    return (Object.keys(bindings) as ShortcutAction[]).filter(action => {
-        const current = bindings[action]
-        return current !== null
-            && current.key.toLowerCase() === binding.key.toLowerCase()
-            && !!current.ctrl === !!binding.ctrl
-            && !!current.shift === !!binding.shift
-            && !!current.alt === !!binding.alt
-    })
-}
-
-describe('shortcut binding conflicts', () => {
+describe('shortcut store v2 overrides & conflict resolution', () => {
     beforeEach(() => {
-        useShortcutStore.getState().resetAllBindings()
+        useShortcutStore.getState().resetAll()
     })
 
-    it('finds other actions on the same chord, ignoring key case and the action itself', () => {
-        const bindings = { ...DEFAULT_BINDINGS }
-        expect(findConflictingActions(bindings, 'navigate:main', chord('K'))).toEqual(['open:commandPalette'])
-        expect(findConflictingActions(bindings, 'open:commandPalette', chord('k'))).toEqual([])
-        expect(findConflictingActions(bindings, 'navigate:main', chord('k', false))).toEqual([])
-        expect(findConflictingActions(bindings, 'navigate:main', null)).toEqual([])
-    })
+    it('detects overlapping action conflicts and supports replace resolution', () => {
+        const conflicts = findKeymapConflicts('gallery.toggleView', 'I', {})
+        expect(conflicts.some(c => c.kind === 'action' && c.targetActionId === 'gallery.toggleMode')).toBe(true)
 
-    it('assignBindingExclusively leaves exactly one owner and unassigns the other', () => {
-        const next = assignBindingExclusively({ ...DEFAULT_BINDINGS }, 'navigate:main', chord('k'))
-        expect(next['navigate:main']?.key).toBe('k')
-        expect(next['open:commandPalette']).toBeNull()
-        expect(boundActions(next, chord('k'))).toEqual(['navigate:main'])
-    })
-
-    it('override (setBinding onto a taken chord) unassigns the previous owner', () => {
-        useShortcutStore.getState().setBinding('navigate:main', chord('k'))
-        const { bindings } = useShortcutStore.getState()
-        expect(bindings['navigate:main']?.label).toBe('Ctrl+K')
-        expect(bindings['open:commandPalette']).toBeNull()
-        expect(boundActions(bindings, chord('k'))).toEqual(['navigate:main'])
-    })
-
-    it('row reset keeps the reset action and unassigns whoever took its default chord', () => {
-        const store = useShortcutStore.getState()
-        store.setBinding('navigate:main', chord('k'))
-        // Command palette is now unassigned; another action takes Ctrl+2 (navigate:main's default).
-        store.setBinding('navigate:settings', chord('2'))
-        store.resetBinding('navigate:main')
+        const result = useShortcutStore.getState().setOverride('gallery.toggleView', 'I', 'replace')
+        expect(result.ok).toBe(true)
 
         const { bindings } = useShortcutStore.getState()
-        expect(bindings['navigate:main']?.label).toBe('Ctrl+2')
-        expect(bindings['navigate:settings']).toBeNull()
-        expect(boundActions(bindings, chord('2'))).toEqual(['navigate:main'])
+        expect(bindings['gallery.toggleView']).toBe('I')
+        expect(bindings['gallery.toggleMode']).toBeNull()
     })
 
-    it('row reset without a collision changes nothing else', () => {
-        const store = useShortcutStore.getState()
-        store.setBinding('navigate:main', chord('m'))
-        store.resetBinding('navigate:main')
-        expect(useShortcutStore.getState().bindings).toEqual({ ...DEFAULT_BINDINGS })
-    })
+    it('supports swap (맞바꾸기) conflict resolution between two customizable actions', () => {
+        const result = useShortcutStore.getState().setOverride('gallery.toggleView', 'I', 'swap')
+        expect(result.ok).toBe(true)
 
-    it('clearing a binding (null) never unassigns other actions', () => {
-        useShortcutStore.getState().setBinding('navigate:main', null)
         const { bindings } = useShortcutStore.getState()
-        expect(bindings['navigate:main']).toBeNull()
-        expect(bindings['open:commandPalette']?.label).toBe('Ctrl+K')
+        expect(bindings['gallery.toggleView']).toBe('I')
+        expect(bindings['gallery.toggleMode']).toBe('V')
+    })
+
+    it('rejects blocked or reserved keys without mutating overrides', () => {
+        const blocked = useShortcutStore.getState().setOverride('zone.main', 'Tab')
+        expect(blocked.ok).toBe(false)
+        expect(useShortcutStore.getState().bindings['zone.main']).toBe('Alt+G')
+
+        const reserved = useShortcutStore.getState().setOverride('gallery.toggleView', '3')
+        expect(reserved.ok).toBe(false)
+        expect(useShortcutStore.getState().bindings['gallery.toggleView']).toBe('V')
+    })
+
+    it('clears a single action to null without disturbing other actions', () => {
+        useShortcutStore.getState().clearOverride('gallery.toggleView')
+        const { bindings, overrides } = useShortcutStore.getState()
+        expect(bindings['gallery.toggleView']).toBeNull()
+        expect(overrides['gallery.toggleView']).toBeNull()
+        expect(bindings['gallery.toggleMode']).toBe('I')
+    })
+
+    it('resets a single action or all actions cleanly back to DEFAULT_KEYMAP', () => {
+        useShortcutStore.getState().setOverride('gallery.toggleView', 'U')
+        useShortcutStore.getState().resetAction('gallery.toggleView')
+        expect(useShortcutStore.getState().bindings['gallery.toggleView']).toBe('V')
+        expect(useShortcutStore.getState().overrides).toEqual({})
+
+        useShortcutStore.getState().setOverride('pager.prev', 'Alt+ArrowLeft')
+        useShortcutStore.getState().resetAll()
+        expect(useShortcutStore.getState().bindings).toEqual(DEFAULT_KEYMAP)
     })
 })

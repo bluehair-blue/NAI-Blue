@@ -11,16 +11,16 @@ const source = (path: string) => readFile(resolve(process.cwd(), path), 'utf8')
 describe('External review regression fixes', () => {
 
     it('preserves native Tab traversal and assigns page cycling to modified keys', async () => {
-        const [hook, store] = await Promise.all([
+        const [hook, normalize] = await Promise.all([
             source('src/hooks/useShortcuts.ts'),
-            source('src/stores/shortcut-store.ts'),
+            source('src/domain/shortcuts/normalize.ts'),
         ])
 
-        expect(hook).toContain('if (shouldPreserveNativeTabNavigation(e)) return')
+        expect(hook).toContain('if (shouldPreserveNativeTabNavigation(event)) return')
         expect(hook).toContain("event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey")
-        expect(store).toContain("'navigate:next': { key: 'PageDown', ctrl: true")
-        expect(store).toContain("'navigate:prev': { key: 'PageUp', ctrl: true")
-        expect(store).toContain("binding.key.toLowerCase() === 'tab'")
+        expect(hook).toContain("chord === 'Ctrl+PageDown' || chord === 'Ctrl+PageUp'")
+        expect(normalize).toContain("'Tab'")
+        expect(normalize).toContain("'Shift+Tab'")
     })
 
     it('keeps three recent notifications instead of silently replacing each one', () => {
