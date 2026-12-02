@@ -109,6 +109,8 @@ export interface GenerationParams {
     /** Local platform materialization hint; the NAI request adapter never serializes it. */
     portableOutputDirectory?: PortablePathRef
     qualityToggle?: boolean
+    qualityPreset?: 'standard' | 'light' | 'none'
+    promptMode?: 'anime' | 'furry'
     ucPreset?: number
     /** V5 alpha-background request; false/undefined preserves opaque generation. */
     transparentBackground?: boolean

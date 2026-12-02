@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { generateImage } from '@/services/nai/client'
+import { NaiRequestGate, setNaiRequestGateForTests } from '@/services/nai/request-gate'
 import { NaiTransportNetworkError } from '@/services/nai/transport'
 import { NovelAIHttpError, type GenerationParams } from '@/services/novelai-types'
 
@@ -21,7 +22,12 @@ const params: GenerationParams = {
     seed: 1,
 }
 
+beforeEach(() => {
+    setNaiRequestGateForTests(new NaiRequestGate({ minIntervalMs: 0, storage: null }))
+})
+
 afterEach(() => {
+    setNaiRequestGateForTests(null)
     vi.unstubAllGlobals()
 })
 
@@ -31,6 +37,7 @@ describe('NovelAI client provider observation', () => {
         vi.stubGlobal('fetch', vi.fn(async () => { throw cause }))
 
         await expect(generateImage('token', params)).resolves.toMatchObject({ success: false })
+        setNaiRequestGateForTests(new NaiRequestGate({ minIntervalMs: 0, storage: null }))
         const thrown = await generateImage(
             'token',
             params,

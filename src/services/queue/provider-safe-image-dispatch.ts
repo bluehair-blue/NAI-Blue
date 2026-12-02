@@ -11,7 +11,7 @@ import { ProviderResultSpoolError, type ProviderResultSpool } from '@/applicatio
 import type { GenerationParams } from '@/services/novelai-types'
 import { NovelAiModelCapabilityError } from '@/services/nai/adapter'
 import { NovelAIHttpError as NovelAIHttpErrorClass } from '@/services/novelai-types'
-import type { NaiProviderObservation, NaiProviderFaultInjector } from '@/services/nai/transport'
+import { NaiTransportBusyError, type NaiProviderObservation, type NaiProviderFaultInjector } from '@/services/nai/transport-types'
 import { executeNovelAIImageTransport } from '@/services/generation/novelai-image-transport'
 import type { QueueExecutorContext } from './durable-queue-coordinator'
 import { QueueExecutionError } from './durable-queue-coordinator'
@@ -141,8 +141,21 @@ export async function dispatchAndSpool(
             executionHooks: { observer: observe, errorMode: 'throw' },
         })
     } catch (error) {
+        if (error instanceof NaiTransportBusyError) {
+            if (evidence.dispatchState === 'prepared') {
+                await advance({ ...evidence, dispatchState: 'connect-failed-before-dispatch', providerOutcome: 'known-failure' })
+                throw new QueueExecutionError('transient', error.message, { retryAfterMs: 5_000 })
+            }
+            await context.recordProviderTransition(
+                { ...evidence, providerOutcome: 'unknown' },
+                { blockReason: 'provider-outcome-unknown' },
+            )
+            throw error
+        }
         if (error instanceof NovelAIHttpErrorClass && evidence.dispatchState === 'response-complete') {
             if (error.status === 401) throw new QueueExecutionError('authentication', 'Provider authentication failed')
+            if (error.status === 402) throw new QueueExecutionError('insufficient-anlas', 'Provider Anlas balance is insufficient')
+            if (error.status === 409) throw new QueueExecutionError('concurrent-generation', 'Provider concurrent generation lock (409)')
             const retryAfterMs = error.status === 429
                 ? retryAfterMilliseconds(error.retryAfter, Date.now())
                 : undefined

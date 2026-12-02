@@ -26,7 +26,7 @@ import type {
 } from '@/domain/composition/fragment-resolver'
 import type { DeepReadonly } from '@/domain/composition/provenance'
 import { createWildcardResolutionSession } from '@/lib/fragment-processor'
-import { calculateAnlasCost } from '@/lib/anlas-calculator'
+import { calculateGenerationParamsAnlasCost } from '@/lib/anlas-calculator'
 import {
     prepareMainGeneration,
     type PreparedMainGeneration,
@@ -390,14 +390,7 @@ export function createWorkflowDraftGenerationPlanDependencies(
             maxConcurrency: CURRENT_MAIN_QUEUE_POLICY.maxConcurrency,
             pricingBasis: options.pricingBasis,
         },
-        estimateAnlas: job => calculateAnlasCost({
-            model: job.semantic.model,
-            width: job.semantic.width,
-            height: job.semantic.height,
-            steps: job.semantic.steps,
-            imageCount: 1,
-            pricingBasis: options.pricingBasis,
-        }),
+        estimateAnlas: job => calculateGenerationParamsAnlasCost(job.prepared.params, options.pricingBasis),
         resolveCompatibility: job => {
             const profile = queryNaiGenerationCompatibility(
                 job.prepared.params,

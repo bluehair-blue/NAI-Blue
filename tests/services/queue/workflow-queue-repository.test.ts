@@ -231,7 +231,7 @@ describe('workflow durable queue repository', () => {
         expect(await queue.getJob('job:1')).toMatchObject({ state: 'queued', leaseOwner: null })
     })
 
-    it('fences stale executors by lease token and rejects success after durable cancellation', async () => {
+    it('fences stale executors by lease token and lets an active running job finish after durable cancellation', async () => {
         const factory = new IDBFactory()
         const queue = repository(factory, 'cancel-fence')
         await enqueueOne(queue)
@@ -264,16 +264,16 @@ describe('workflow durable queue repository', () => {
 
         await expect(queue.completeSucceeded({
             jobId: running.id,
-            now: LATER,
+            now: SECOND,
             leaseOwner: 'worker:stable-name',
             leaseToken: leased?.leaseToken ?? '',
-            outputTransactionId: 'txn:cancelled',
+            outputTransactionId: 'txn:completed-in-flight',
             artifactReference: {
                 kind: 'output-writer',
-                artifactId: 'artifact:cancelled',
-                digest: 'sha256:cancelled',
+                artifactId: 'artifact:completed-in-flight',
+                digest: 'sha256:completed-in-flight',
             },
-        })).rejects.toMatchObject({ code: 'E_QUEUE_CANCEL_REQUESTED' })
+        })).resolves.toMatchObject({ state: 'succeeded', cancelReason: 'user' })
     })
 
     it('persists 429 ready-at backoff and only claims the item after the bound', async () => {

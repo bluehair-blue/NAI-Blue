@@ -21,7 +21,7 @@ import { CURRENT_MAIN_QUEUE_POLICY } from '@/domain/queue/types'
 import { hashCanonicalValue } from '@/domain/composition/canonical-serialize'
 import type { R2QueueDeliverySnapshot } from '@/domain/r2/types'
 import { planR2Release } from '@/application/r2/plan-r2-release'
-import { calculateAnlasCost } from '@/lib/anlas-calculator'
+import { calculateGenerationParamsAnlasCost } from '@/lib/anlas-calculator'
 import {
     createDetachedMainGenerationCapture,
 } from '@/services/generation/main-generation-capture'
@@ -78,14 +78,7 @@ function dependencies(pricingBasis: AnlasPricingBasis, maxAttempts: number): Pla
             maxConcurrency: CURRENT_MAIN_QUEUE_POLICY.maxConcurrency,
             pricingBasis,
         },
-        estimateAnlas: job => calculateAnlasCost({
-            model: job.semantic.model,
-            width: job.semantic.width,
-            height: job.semantic.height,
-            steps: job.semantic.steps,
-            imageCount: 1,
-            pricingBasis,
-        }),
+        estimateAnlas: job => calculateGenerationParamsAnlasCost(job.prepared.params, pricingBasis),
         resolveCompatibility: job => {
             const profile = queryNaiGenerationCompatibility(
                 job.prepared.params,
@@ -183,14 +176,7 @@ export async function enqueuePreparedMainGeneration(
     }
 
     const replan = dependencies(input.pricingBasis, maxAttempts)
-    const estimatedAnlas = preparedJobs.reduce((sum, prepared) => sum + calculateAnlasCost({
-        model: prepared.params.model,
-        width: prepared.params.width,
-        height: prepared.params.height,
-        steps: prepared.params.steps,
-        imageCount: 1,
-        pricingBasis: input.pricingBasis,
-    }), 0)
+    const estimatedAnlas = preparedJobs.reduce((sum, prepared) => sum + calculateGenerationParamsAnlasCost(prepared.params, input.pricingBasis), 0)
     const capture = createDetachedMainGenerationCapture({
         captureId: input.captureId,
         prepared: preparedJobs,

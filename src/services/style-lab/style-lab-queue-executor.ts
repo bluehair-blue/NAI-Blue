@@ -173,6 +173,10 @@ export async function executeStyleLabQueueJob(
                 previewNeedsCleanup = false
             },
         })
+        if (context.executionMode === 'provider') {
+            const slot = context.tokenSlotId === 'slot-2' ? 2 : 1
+            presentation.refreshAnlas?.(slot)
+        }
     } finally {
         if (previewNeedsCleanup) presentation.clearPreview(workflow.comboId)
     }

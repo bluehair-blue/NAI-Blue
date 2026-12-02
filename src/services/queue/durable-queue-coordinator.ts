@@ -3,7 +3,6 @@ import { isTerminalJobState } from '@/domain/queue/state-machine'
 import { reportDiagnostic } from '@/services/diagnostics/error-registry'
 import type { QueueTokenSlot } from '@/application/queue/queue-token-provider'
 import {
-    CURRENT_MAIN_QUEUE_POLICY,
     isQueueCancelReason,
     type GenerationAttempt,
     type GenerationJob,
@@ -25,6 +24,8 @@ export interface QueueExecutorContext {
     readonly token: string
     /** Present on current runtime leases; absent only in legacy test/provider adapters. */
     readonly activeCredentialsAreOpus?: boolean
+    /** True only when V5 Opus allowance has been verified as still available. */
+    readonly v5OpusAllowanceAvailable?: boolean
     readonly signal: AbortSignal
     readonly providerAttempt: GenerationAttempt
     canCommit(): boolean
@@ -149,12 +150,9 @@ function sequenceDependencyDisposition(
     return waitsForPredecessor ? 'wait' : 'ready'
 }
 
-function executionLimit(workflow: GenerationWorkflow): number {
-    // Main sequence dependencies are ordered separately below. Ordinary Main and
-    // Scene jobs may use both configured provider accounts; Style Lab keeps its
-    // existing single-worker presentation contract.
-    if (workflow === 'main') return CURRENT_MAIN_QUEUE_POLICY.maxConcurrency
-    return workflow === 'style-lab' ? 1 : 2
+function executionLimit(_workflow: GenerationWorkflow): number {
+    // Phase 1 single-request gate: never allow more than 1 concurrent Provider request.
+    return 1
 }
 
 interface ScheduledExecutionSlot {
@@ -166,6 +164,12 @@ function classifyFailure(error: unknown): QueueExecutionError {
     if (error instanceof QueueExecutionError) return error
     if (isRecord(error) && error.status === 401) {
         return new QueueExecutionError('authentication', 'Provider authentication failed')
+    }
+    if (isRecord(error) && error.status === 402) {
+        return new QueueExecutionError('insufficient-anlas', 'Provider Anlas balance is insufficient')
+    }
+    if (isRecord(error) && error.status === 409) {
+        return new QueueExecutionError('concurrent-generation', 'Provider concurrent generation lock (409)')
     }
     if (isRecord(error) && error.status === 429) {
         return new QueueExecutionError('rate-limited', 'Provider rate limit reached')
@@ -232,33 +236,20 @@ export class DurableQueueCoordinator {
 
     async cancelJob(jobId: string, reason: QueueCancelReason = 'user'): Promise<void> {
         if (!isQueueCancelReason(reason)) throw new TypeError('Queue cancellation reason is invalid')
-        // Persist the command marker before abort can make a fast executor terminal.
+        // Decision 10 / Phase 1: persist the cancellation marker and cancel queued
+        // work immediately, while letting an already-dispatched in-flight image finish
+        // and save instead of aborting mid-flight.
         await this.repository.requestCancel({ jobId, now: this.now(), reason })
-        const execution = this.active.get(jobId)
-        if (execution !== undefined) {
-            execution.abortMode = 'cancel'
-            execution.controller.abort(reason.startsWith('agent-cancel:') ? reason : 'durable-queue-cancelled')
-        }
     }
 
     async cancelBatch(batchId: string, reason: QueueCancelReason = 'batch'): Promise<void> {
         if (!isQueueCancelReason(reason)) throw new TypeError('Queue cancellation reason is invalid')
+        // Decision 10 / Phase 1: finish the single in-flight image and cancel remaining queued jobs.
         await this.repository.requestCancelBatch({ batchId, now: this.now(), reason })
-        for (const execution of this.active.values()) {
-            if (execution.job.batchId === batchId) {
-                execution.abortMode = 'cancel'
-                execution.controller.abort(reason.startsWith('agent-cancel:') ? reason : 'durable-queue-batch-cancelled')
-            }
-        }
     }
 
     async cancelWorkflow(workflow: GenerationWorkflow): Promise<void> {
-        for (const execution of this.active.values()) {
-            if (execution.job.workflow === workflow) {
-                execution.abortMode = 'cancel'
-                execution.controller.abort('durable-queue-workflow-cancelled')
-            }
-        }
+        // Decision 10 / Phase 1: mark running jobs and cancel queued jobs without aborting in-flight generation.
         let cursor: string | null = null
         do {
             const page = await this.repository.listJobs({ cursor, limit: 250 })
@@ -382,11 +373,14 @@ export class DurableQueueCoordinator {
                 const activeMainSequence = activeExecutions.some(execution => (
                     isMainSequenceDependent(execution.job)
                 ))
+                const activeProviderCount = activeExecutions.filter(execution => (
+                    !execution.slotId.startsWith('storage-only:')
+                )).length
                 const activeForWorkflow = activeExecutions.filter(execution => (
                     execution.job.workflow === candidate.workflow
                 )).length
-                // Preview streams share one presentation channel and serialize with each other.
-                // Non-streaming Main and Scene jobs may still use another provider token.
+                // App-wide single-request limit: never run more than 1 provider execution across all workflows/slots.
+                if (scheduled.executionMode === 'provider' && activeProviderCount >= 1) continue
                 if (previewStreamActive && needsPreviewStreamLock) continue
                 if (sequenceDependent && activeMainSequence) continue
                 if (activeForWorkflow >= executionLimit(candidate.workflow)) continue
@@ -515,6 +509,9 @@ export class DurableQueueCoordinator {
             ...(slot.activeCredentialsAreOpus === undefined
                 ? {}
                 : { activeCredentialsAreOpus: slot.activeCredentialsAreOpus }),
+            ...(slot.v5OpusAllowanceAvailable === undefined
+                ? {}
+                : { v5OpusAllowanceAvailable: slot.v5OpusAllowanceAvailable }),
             signal: controller.signal,
             providerAttempt,
             canCommit: () => !controller.signal.aborted && !terminalCommitted,
@@ -618,7 +615,7 @@ export class DurableQueueCoordinator {
                     // A journal read failure cannot safely authorize another Provider attempt.
                     return
                 }
-                if (controller.signal.aborted || current.cancelRequestedAt !== null) {
+                if (controller.signal.aborted && providerAttempt.providerEvidence?.dispatchState !== 'result-spooled') {
                     if (current.state === 'running') {
                         await this.finishAbortedExecution(current, owner, token, providerAttempt)
                     }
@@ -745,6 +742,8 @@ export class DurableQueueCoordinator {
         const now = this.now()
         const diagnostic = failure.options.diagnosticEventId
         if (failure.kind === 'authentication'
+            || failure.kind === 'insufficient-anlas'
+            || failure.kind === 'concurrent-generation'
             || failure.kind === 'r2-readiness'
             || failure.kind === 'local-io'
             || failure.kind === 'compatibility') {

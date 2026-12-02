@@ -6,7 +6,6 @@ const runtime = vi.hoisted(() => ({
         generatingMode: null as 'main' | 'scene' | 'styleLab' | null,
         cancelGeneration: vi.fn(),
     },
-    rotation: { active: false, stop: vi.fn() },
     queue: { executionAuthority: 'durable' as 'durable' | 'legacy' },
     auth: {
         getActiveTokens: vi.fn(() => [{ slot: 1, token: 'token' }]),
@@ -25,7 +24,6 @@ const runtime = vi.hoisted(() => ({
 }))
 
 vi.mock('@/stores/generation-store', () => ({ useGenerationStore: { getState: () => runtime.main } }))
-vi.mock('@/stores/character-rotation-store', () => ({ useRotationStore: { getState: () => runtime.rotation } }))
 vi.mock('@/stores/queue-store', () => ({ useQueueStore: { getState: () => runtime.queue } }))
 vi.mock('@/stores/auth-store', () => ({ useAuthStore: { getState: () => runtime.auth } }))
 vi.mock('@/stores/scene-store', () => ({ useSceneStore: { getState: () => runtime.scene } }))
@@ -40,7 +38,6 @@ describe('prompt route generation command adapter', () => {
     beforeEach(() => {
         runtime.main.isGenerating = false
         runtime.main.generatingMode = null
-        runtime.rotation.active = false
         runtime.queue.executionAuthority = 'durable'
         runtime.auth.getActiveTokens.mockReturnValue([{ slot: 1, token: 'token' }])
         runtime.scene.activePresetId = 'preset:1'
@@ -97,15 +94,6 @@ describe('prompt route generation command adapter', () => {
         runtime.scene.isGenerating = false
         runtime.main.generatingMode = 'main'
         await expect(executePromptGenerationCommand('scene')).resolves.toBe('blocked-conflict')
-        expect(runtime.scene.startNewGenerationSession).not.toHaveBeenCalled()
-    })
-
-    it('stops rotation before any Scene executor is selected', async () => {
-        runtime.rotation.active = true
-
-        await expect(executePromptGenerationCommand('scene')).resolves.toBe('rotation-stopped')
-
-        expect(runtime.rotation.stop).toHaveBeenCalledWith({ reason: 'prompt controls stop', keepSnapshot: true })
         expect(runtime.scene.startNewGenerationSession).not.toHaveBeenCalled()
     })
 

@@ -9,7 +9,7 @@ import { createAgentGenerationPlanHandler } from '@/application/agent/agent-gene
 import { getAgentCommandInputContract } from '@/application/agent/agent-command-input'
 import type { AgentCommandHandler } from '@/application/agent/runtime-capability-registry'
 import { createWorkflowDraftGenerationPlanDependencies } from '@/presentation/generation/workflow-draft-main-batch-planner'
-import { selectActiveCredentialsAreOpus, useAuthStore } from '@/stores/auth-store'
+import { selectActiveCredentialsAreOpus, selectV5OpusAllowanceAvailable, useAuthStore } from '@/stores/auth-store'
 import { useFragmentStore } from '@/stores/fragment-store'
 import { resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
 import { runtimeCapabilities } from '@/platform/capabilities'
@@ -48,8 +48,10 @@ async function createHandlers(workspaceId: string): Promise<readonly AgentComman
         }
         const source = input.source as { draftId: string }
         const draft = await drafts.get(source.draftId)
+        const auth = useAuthStore.getState()
         const pricingBasis = resolveAnlasPricingBasis({ model: draft?.payload.model ?? '',
-            activeCredentialsAreOpus: selectActiveCredentialsAreOpus(useAuthStore.getState()) })
+            activeCredentialsAreOpus: selectActiveCredentialsAreOpus(auth),
+            v5OpusAllowanceAvailable: typeof selectV5OpusAllowanceAvailable === 'function' ? selectV5OpusAllowanceAvailable(auth) : undefined })
         return planner(pricingBasis).execute(input, context)
     } }, {
         command: 'workspace.get_snapshot', effect: 'read',

@@ -12,7 +12,7 @@ import {
 import { CURRENT_NAI_MODEL_CATALOG_REVISION } from '@/services/nai/model-catalog'
 import { hashGenerationSemanticIntent } from '@/application/generation/plan-generation'
 import { assertAnlasCostConsentAllows } from '@/domain/queue/anlas-cost-consent'
-import { calculateAnlasCost, resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
+import { calculateGenerationParamsAnlasCost, resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
 import { projectMainGenerationSemantic } from '@/services/generation/main-generation-semantic'
 import { reportDiagnostic } from '@/services/diagnostics/error-registry'
 import { getRuntimeOutputWriter, OutputWriterError } from '@/services/output/output-writer'
@@ -138,19 +138,13 @@ export async function executeMainQueueJob(job: GenerationJob, context: QueueExec
             const pricingBasis = resolveAnlasPricingBasis({
                 model: params.model,
                 activeCredentialsAreOpus: context.activeCredentialsAreOpus,
+                v5OpusAllowanceAvailable: context.v5OpusAllowanceAvailable,
             })
             const costConsent = payload.mainWorkflow.costConsent
             if (costConsent?.pricingBasis !== pricingBasis) {
                 throw new Error('Queue credential pricing changed after approval')
             }
-            assertAnlasCostConsentAllows(costConsent, calculateAnlasCost({
-                model: params.model,
-                width: params.width,
-                height: params.height,
-                steps: params.steps,
-                imageCount: 1,
-                pricingBasis,
-            }))
+            assertAnlasCostConsentAllows(costConsent, calculateGenerationParamsAnlasCost(params, pricingBasis, context.v5OpusAllowanceAvailable))
         } catch {
             throw new QueueExecutionError('fatal', 'Anlas cost consent is no longer valid before Provider dispatch')
         }

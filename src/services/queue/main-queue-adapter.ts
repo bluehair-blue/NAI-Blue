@@ -26,7 +26,7 @@ import {
     type GenerationJobSnapshot,
 } from '@/domain/queue/types'
 import { canonicalSerialize, hashCanonicalValue } from '@/domain/composition/canonical-serialize'
-import { calculateAnlasCost } from '@/lib/anlas-calculator'
+import { calculateGenerationParamsAnlasCost } from '@/lib/anlas-calculator'
 import type { PreparedMainGeneration } from '@/services/generation/main-generation-plan'
 import {
     CURRENT_NAI_PAYLOAD_BUILDER_REVISION,
@@ -133,17 +133,7 @@ function estimatePreparedBatchAnlas(
     prepared: readonly PreparedMainGeneration[],
     pricingBasis: AnlasCostConsentSnapshot['pricingBasis'],
 ): number {
-    return prepared.reduce((total, item) => {
-        const params = item.params
-        return total + calculateAnlasCost({
-            model: params.model,
-            width: params.width,
-            height: params.height,
-            steps: params.steps,
-            imageCount: 1,
-            pricingBasis,
-        })
-    }, 0)
+    return prepared.reduce((total, item) => total + calculateGenerationParamsAnlasCost(item.params, pricingBasis), 0)
 }
 
 /**

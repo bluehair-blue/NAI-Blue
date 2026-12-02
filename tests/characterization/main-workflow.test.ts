@@ -6,6 +6,7 @@ import type { GenerationParams } from '@/services/novelai-types'
 import { readNaiBlueParams } from '@/lib/nai-blue-metadata'
 import { buildNaiBlueParams, redactSentPayloadForMetadata } from '@/lib/generation-metadata'
 import { sha256Utf8 } from '@/domain/composition/canonical-serialize'
+import { NaiRequestGate, setNaiRequestGateForTests } from '@/services/nai/request-gate'
 import { NaiTransportTimeoutError } from '@/services/nai/transport'
 import { useDiagnosticsStore } from '@/stores/diagnostics-store'
 import { createDefaultGenerationFolder, type GenerationFolder } from '@/domain/generation-folders'
@@ -623,6 +624,7 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
+    setNaiRequestGateForTests(new NaiRequestGate({ minIntervalMs: 0, storage: null }))
     vi.spyOn(Date, 'now').mockReturnValue(FIXED_TIME)
     vi.spyOn(Math, 'random').mockReturnValue(0.75)
     resetStores()

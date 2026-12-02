@@ -33,4 +33,5 @@ export interface StyleLabQueuePresentationPort {
     commitResult(result: StyleLabQueueResultProjection): void
     rollbackResult(comboId: string, historyId: string): void
     clearPreview(comboId: string): void
+    refreshAnlas?(slot: 1 | 2): void
 }

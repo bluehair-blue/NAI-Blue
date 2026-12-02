@@ -39,18 +39,35 @@ function appendPromptPart(prompt: string, part: string): string {
     return prompt.trim().length > 0 ? `${prompt}, ${part}` : part
 }
 
+const V5_LIGHT_QUALITY_TAGS = 'very aesthetic, amazing quality, no text'
+
+function prependPromptPart(prompt: string, prefix: string): string {
+    if (!prefix) return prompt
+    return prompt.trim().length > 0 ? `${prefix}, ${prompt}` : prefix
+}
+
 export function mergeQualityTags(
     prompt: string,
     qualityToggle: boolean,
     model = 'nai-diffusion-4-5-full',
     transparentBackground = false,
+    options?: {
+        readonly qualityPreset?: 'standard' | 'light' | 'none'
+        readonly promptMode?: 'anime' | 'furry'
+    },
 ): string {
     const manualText = isV5Model(model) ? splitManualTextPrompt(prompt) : null
     let merged = manualText?.beforeMarker ?? prompt
+    if (options?.promptMode === 'furry') {
+        merged = prependPromptPart(merged, 'fur dataset')
+    }
     if (transparentBackground && isV5Model(model)) {
         merged = appendPromptPart(merged, 'transparent background')
     }
-    if (qualityToggle) {
+    const effectivePreset = options?.qualityPreset ?? (qualityToggle ? 'standard' : 'none')
+    if (effectivePreset === 'light' && isV5Model(model)) {
+        merged = appendPromptPart(merged, V5_LIGHT_QUALITY_TAGS)
+    } else if (effectivePreset === 'standard' || (effectivePreset === 'light' && !isV5Model(model))) {
         const suffix = QUALITY_TAGS_BY_SELECTABLE_MODEL[model]
             ?? QUALITY_TAGS_SUFFIX.replace(/^,\s*/, '')
         merged = appendPromptPart(merged, suffix)
@@ -68,7 +85,13 @@ export function mergeUcPreset(
     return negativePrompt ? `${preset}, ${negativePrompt}` : preset
 }
 
-export function qualityPresetTagHint(qualityToggle: boolean): number {
+export function qualityPresetTagHint(
+    qualityToggle: boolean,
+    qualityPreset?: 'standard' | 'light' | 'none',
+): number {
+    if (qualityPreset === 'none') return 0
+    if (qualityPreset === 'light') return 3
+    if (qualityPreset === 'standard') return 1
     return qualityToggle ? 1 : 0
 }
 

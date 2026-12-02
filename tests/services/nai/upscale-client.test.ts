@@ -1,8 +1,9 @@
 import JSZip from 'jszip'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { NAI_ENDPOINTS } from '@/services/nai/endpoints'
 import { upscaleImage } from '@/services/nai/client'
+import { NaiRequestGate, setNaiRequestGateForTests } from '@/services/nai/request-gate'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }))
 
@@ -16,7 +17,12 @@ async function zipWithImage(): Promise<Uint8Array> {
 }
 
 describe('NovelAI upscale client', () => {
+    beforeEach(() => {
+        setNaiRequestGateForTests(new NaiRequestGate({ minIntervalMs: 0, storage: null }))
+    })
+
     afterEach(() => {
+        setNaiRequestGateForTests(null)
         vi.unstubAllGlobals()
         vi.restoreAllMocks()
     })

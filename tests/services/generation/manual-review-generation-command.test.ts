@@ -31,6 +31,7 @@ const runtime = vi.hoisted(() => ({
 vi.mock('@/stores/auth-store', () => ({
     useAuthStore: { getState: () => runtime.auth },
     selectActiveCredentialsAreOpus: () => false,
+    selectV5OpusAllowanceAvailable: () => false,
 }))
 vi.mock('@/stores/queue-store', () => ({ useQueueStore: { getState: () => runtime.queue } }))
 vi.mock('@/stores/settings-store', () => ({ useSettingsStore: { getState: () => runtime.settings } }))

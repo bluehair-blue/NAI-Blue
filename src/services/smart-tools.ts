@@ -1,6 +1,18 @@
 // @ts-ignore
 import { Client } from "@gradio/client";
 import { augmentImage, generateImage, upscaleImage, type GenerationParams } from '@/services/novelai-api'
+import {
+    assertAnlasCostConsentAllows,
+    type AnlasCostConsentSnapshot,
+    type AnlasPricingBasis,
+} from '@/domain/queue/anlas-cost-consent'
+import {
+    calculateAnlasCost,
+    calculateDirectorToolAnlasCost,
+    calculateUpscaleAnlasCost,
+    resolveAnlasPricingBasis,
+    type DirectorToolCostKind,
+} from '@/lib/anlas-calculator'
 import { canUseEnhanceMaxForPixels } from '@/services/nai/enhance-max'
 import { getNovelAiModelProfile } from '@/services/nai/model-catalog'
 import { assertRemoteImageProcessingConsent } from '@/services/privacy/remote-image-processing'
@@ -44,6 +56,48 @@ export type EnhanceMaxSettings = Pick<GenerationParams,
 export interface TagResult {
     label: string
     score: number
+}
+
+export interface SmartToolCostEstimate {
+    readonly tool: string
+    readonly estimatedAnlas: number
+    readonly pricingBasis: AnlasPricingBasis
+    readonly width: number
+    readonly height: number
+}
+
+export interface SmartToolBillingOptions {
+    readonly activeCredentialsAreOpus?: boolean
+    readonly v5OpusAllowanceAvailable?: boolean
+    readonly costConsent?: AnlasCostConsentSnapshot
+    readonly onRequestConsent?: (estimate: SmartToolCostEstimate) => boolean | Promise<boolean>
+    readonly onBalanceRefresh?: () => void | Promise<void>
+}
+
+export class SmartToolCostCancelledError extends Error {
+    constructor(readonly estimate: SmartToolCostEstimate) {
+        super(`Anlas cost consent declined (${estimate.estimatedAnlas} Anlas)`)
+        this.name = 'SmartToolCostCancelledError'
+    }
+}
+
+async function verifySmartToolCostConsent(
+    estimate: SmartToolCostEstimate,
+    billing?: SmartToolBillingOptions,
+): Promise<void> {
+    if (billing?.costConsent !== undefined) {
+        if (billing.costConsent.pricingBasis !== estimate.pricingBasis) {
+            throw new Error('Smart tool pricing basis changed after approval')
+        }
+        assertAnlasCostConsentAllows(billing.costConsent, estimate.estimatedAnlas)
+        return
+    }
+    if (estimate.estimatedAnlas > 0 && billing?.onRequestConsent !== undefined) {
+        const approved = await billing.onRequestConsent(estimate)
+        if (!approved) {
+            throw new SmartToolCostCancelledError(estimate)
+        }
+    }
 }
 
 /**
@@ -237,8 +291,8 @@ class SmartToolsService {
     public async directorTool(
         imageInput: string,
         token: string,
-        reqType: 'bg-removal' | 'lineart' | 'sketch' | 'colorize' | 'emotion' | 'declutter',
-        options?: { defry?: number; prompt?: string; emotion?: string }
+        reqType: Exclude<DirectorToolCostKind, 'pixel-snap'>,
+        options?: { defry?: number; prompt?: string; emotion?: string; billing?: SmartToolBillingOptions }
     ): Promise<string> {
         // Convert URL to base64 data URL if needed
         let imageBase64 = imageInput
@@ -264,27 +318,48 @@ class SmartToolsService {
             prompt = `${options.emotion};;${options.prompt || ''}`
         }
 
-        const result = await augmentImage(
-            token,
-            imageBase64,
+        const activeCredentialsAreOpus = options?.billing?.activeCredentialsAreOpus === true
+        const pricingBasis: AnlasPricingBasis = activeCredentialsAreOpus ? 'all-active-opus' : 'paid'
+        const estimatedAnlas = calculateDirectorToolAnlasCost({
+            tool: reqType,
             width,
             height,
-            reqType,
-            options?.defry,
-            prompt,
+            pricingBasis,
+        })
+        await verifySmartToolCostConsent(
+            { tool: `director:${reqType}`, estimatedAnlas, pricingBasis, width, height },
+            options?.billing,
         )
 
-        if (!result.success || !result.imageData) {
-            throw new Error(result.error || 'Director tool failed')
-        }
+        try {
+            const result = await augmentImage(
+                token,
+                imageBase64,
+                width,
+                height,
+                reqType,
+                options?.defry,
+                prompt,
+            )
 
-        return `data:image/png;base64,${result.imageData}`
+            if (!result.success || !result.imageData) {
+                throw new Error(result.error || 'Director tool failed')
+            }
+
+            return `data:image/png;base64,${result.imageData}`
+        } finally {
+            void options?.billing?.onBalanceRefresh?.()
+        }
     }
 
     /**
      * Upscale image using NovelAI's provider-sized V5 upscale API.
      */
-    public async upscale(imageInput: string, token: string): Promise<string> {
+    public async upscale(
+        imageInput: string,
+        token: string,
+        billing?: SmartToolBillingOptions,
+    ): Promise<string> {
         // Convert URL to base64 data URL if needed
         let imageBase64 = imageInput
         if (!imageInput.startsWith('data:')) {
@@ -311,19 +386,31 @@ class SmartToolsService {
             throw new Error('업스케일 입력은 PNG 이미지만 지원합니다.')
         }
 
-        const result = await upscaleImage(token, imageBase64, width, height)
+        const pricingBasis: AnlasPricingBasis = billing?.activeCredentialsAreOpus === true ? 'all-active-opus' : 'paid'
+        const estimatedAnlas = calculateUpscaleAnlasCost({ width, height })
+        await verifySmartToolCostConsent(
+            { tool: 'upscale', estimatedAnlas, pricingBasis, width, height },
+            billing,
+        )
 
-        if (!result.success || !result.imageData) {
-            throw new Error(result.error || 'Upscale failed')
+        try {
+            const result = await upscaleImage(token, imageBase64, width, height)
+
+            if (!result.success || !result.imageData) {
+                throw new Error(result.error || 'Upscale failed')
+            }
+
+            return `data:image/png;base64,${result.imageData}`
+        } finally {
+            void billing?.onBalanceRefresh?.()
         }
-
-        return `data:image/png;base64,${result.imageData}`
     }
 
     public async enhanceMax(
         imageInput: string,
         token: string,
         settings: EnhanceMaxSettings,
+        billing?: SmartToolBillingOptions,
     ): Promise<string> {
         const profile = getNovelAiModelProfile(settings.model)
         if (!profile?.capabilities.enhanceMax) {
@@ -352,6 +439,27 @@ class SmartToolsService {
             throw new Error('Enhance MAX는 3MP 목표 해상도의 80% 미만 이미지에서만 사용할 수 있습니다.')
         }
 
+        const pricingBasis = resolveAnlasPricingBasis({
+            model: profile.modelId,
+            activeCredentialsAreOpus: billing?.activeCredentialsAreOpus === true,
+            v5OpusAllowanceAvailable: billing?.v5OpusAllowanceAvailable,
+        })
+        const estimatedAnlas = calculateAnlasCost({
+            model: profile.modelId,
+            width,
+            height,
+            steps: settings.steps,
+            imageCount: 1,
+            pricingBasis,
+            isImageToImage: true,
+            isEnhance: true,
+            strength: settings.strength,
+        })
+        await verifySmartToolCostConsent(
+            { tool: 'enhance-max', estimatedAnlas, pricingBasis, width, height },
+            billing,
+        )
+
         const params: GenerationParams = {
             ...settings,
             model: profile.modelId,
@@ -363,13 +471,17 @@ class SmartToolsService {
             imageFormat: 'png',
             metadataMode: 'strip-only',
         }
-        const result = await generateImage(token, params)
+        try {
+            const result = await generateImage(token, params)
 
-        if (!result.success || !result.imageData) {
-            throw new Error(result.error || 'Enhance MAX failed')
+            if (!result.success || !result.imageData) {
+                throw new Error(result.error || 'Enhance MAX failed')
+            }
+
+            return `data:image/png;base64,${result.imageData}`
+        } finally {
+            void billing?.onBalanceRefresh?.()
         }
-
-        return `data:image/png;base64,${result.imageData}`
     }
 }
 

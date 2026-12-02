@@ -10,17 +10,11 @@ import type { GenerationParams } from '@/services/novelai-api'
 import type { ResolvedGenerationFolder } from '@/domain/generation-folders'
 import { resolveGenerationFolderAuthority } from '@/lib/generation-folder-authority-runtime'
 import { useAssetModuleStore } from '@/stores/asset-module-store'
-import { useCharacterPromptStore } from '@/stores/character-prompt-store'
 import {
     createCharacterStoreResourceRepository,
     useCharacterStore,
 } from '@/stores/character-store'
 import { useGenerationStore } from '@/stores/generation-store'
-import {
-    createRuntimeCharacterOverrides,
-    getRuntimeSelection,
-    useRotationStore,
-} from '@/stores/character-rotation-store'
 import {
     resolveSceneCharacterCaptions,
     resolveSceneGeneration,
@@ -263,9 +257,7 @@ async function createSceneCompositionSnapshot(
     }
     const sceneGeneration = resolveSceneGeneration(scene)
     const settings = useSettingsStore.getState()
-    const characterPromptState = useCharacterPromptStore.getState()
     const referenceState = useCharacterStore.getState()
-    const rotation = useRotationStore.getState()
     // The active preset remains the default for interactive generation; a
     // durable cross-folder job provides its target preset explicitly.
     const sceneState = useSceneStore.getState()
@@ -278,29 +270,9 @@ async function createSceneCompositionSnapshot(
     }
     const sourceDimensions = await resolveSourceDimensions(generation.sourceImage, fallbackDimensions)
 
-    // Normal Scene work owns its character prompt. The explicit rotation
-    // workflow remains an opt-in exception and projects its selected stage.
-    const excludedPinnedIds = rotation.active && scene.excludePinned
-        ? new Set(rotation.pinnedCharacterIds)
-        : null
-    const sceneCharacterCaptions = resolveSceneCharacterCaptions(scene)
-    const characters = rotation.active
-        ? characterPromptState.characters.filter(character => !excludedPinnedIds?.has(character.id))
-        : sceneCharacterCaptions
-    const characterPositionEnabled = rotation.active
-        ? characterPromptState.positionEnabled
-        : scene.characterPositionEnabled === true
-    const rotationSelection = rotation.active ? getRuntimeSelection(rotation, seed) : null
-    const runtimeCharacterOverride = rotationSelection === null
-        ? undefined
-        : {
-            characterPatches: createRuntimeCharacterOverrides(
-                rotationSelection,
-                characters.map(character => character.id),
-                { excludePinned: scene.excludePinned },
-            ),
-            randomTrace: rotationSelection.trace,
-        }
+    const characters = resolveSceneCharacterCaptions(scene)
+    const characterPositionEnabled = scene.characterPositionEnabled === true
+    const runtimeCharacterOverride: SceneRuntimeCharacterOverride | undefined = undefined
     const snapshot: SceneCompositionSnapshot = {
         profile: useAssetModuleStore.getState().profile,
         scene: {

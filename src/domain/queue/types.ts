@@ -107,17 +107,19 @@ export type QueueFailurePolicy = 'continue' | 'pause-on-fatal' | 'stop-on-first-
 /** Keeps canonical Main plans aligned with the Queue policy actually enforced at runtime. */
 export const CURRENT_MAIN_QUEUE_POLICY = Object.freeze({
     retryPolicyId: 'main-queue-retry-v1',
-    maxConcurrency: 2,
+    maxConcurrency: 1,
 })
 
 export type GenerationBatchState = 'active' | 'paused' | 'stopped'
-export type QueuePauseReason = 'user' | 'authentication' | 'r2-readiness' | 'local-io' | 'compatibility' | 'fatal' | 'first-error'
+export type QueuePauseReason = 'user' | 'authentication' | 'insufficient-anlas' | 'concurrent-generation' | 'r2-readiness' | 'local-io' | 'compatibility' | 'fatal' | 'first-error'
 export type QueueBatchOrigin = 'fresh' | 'legacy-conversion' | 'retry'
 export type QueueFailureKind =
     | 'transient'
     | 'rate-limited'
     | 'timeout'
     | 'authentication'
+    | 'insufficient-anlas'
+    | 'concurrent-generation'
     | 'r2-readiness'
     | 'decode'
     | 'local-io'

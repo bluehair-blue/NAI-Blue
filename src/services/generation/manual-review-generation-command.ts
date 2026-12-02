@@ -11,7 +11,7 @@ import {
 } from '@/services/generation/main-application-generation-command'
 import { credentialReadinessFingerprint } from '@/services/generation/generation-command'
 import { getRuntimeR2UploadRepository } from '@/services/r2/runtime'
-import { selectActiveCredentialsAreOpus, useAuthStore } from '@/stores/auth-store'
+import { selectActiveCredentialsAreOpus, selectV5OpusAllowanceAvailable, useAuthStore } from '@/stores/auth-store'
 import { useQueueStore } from '@/stores/queue-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import type { GenerationParams } from '@/services/novelai-types'
@@ -105,6 +105,7 @@ export async function queueManualReviewGeneration(
             pricingBasis: resolveAnlasPricingBasis({
                 model: seededParams.model,
                 activeCredentialsAreOpus: selectActiveCredentialsAreOpus(auth),
+                v5OpusAllowanceAvailable: typeof selectV5OpusAllowanceAvailable === 'function' ? selectV5OpusAllowanceAvailable(auth) : undefined,
             }),
             approvedAt: new Date().toISOString(),
             credentialReadinessFingerprint: credentialReadinessFingerprint(auth),

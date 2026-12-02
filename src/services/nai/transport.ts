@@ -1,44 +1,53 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 
-import { isAndroidRuntime } from '@/platform/runtime'
 import { NAI_ENDPOINTS } from '@/services/nai/endpoints'
+import {
+    recordJsNaiAuditEvent,
+    type NaiAuditRequestKind,
+    type NaiAuditStatus,
+} from '@/services/nai/audit-log'
+import {
+    assertValidNaiGateTicket,
+    type NaiGateTicket,
+} from '@/services/nai/request-gate'
 
-export type NaiTransportKind = 'browser-fetch' | 'tauri-http-plugin' | 'android-rust-reqwest'
-export type NaiGenerationEndpoint = 'standard' | 'stream'
-export type NaiTransportStage =
-    | 'dns-connect'
-    | 'request-sent'
-    | 'response-headers'
-    | 'body-first-byte'
-    | 'stream-heartbeat'
+import {
+    NaiTransportBusyError,
+    NaiTransportCancelledError,
+    NaiTransportNetworkError,
+    NaiTransportTimeoutError,
+    type NaiGenerationEndpoint,
+    type NaiProviderFaultInjector,
+    type NaiProviderObservation,
+    type NaiProviderObserver,
+    type NaiTransportKind,
+    type NaiTransportStage,
+} from '@/services/nai/transport-types'
 
-export type NaiProviderObservation =
-    | { readonly stage: 'before-request' }
-    | { readonly stage: 'possibly-dispatched' }
-    | { readonly stage: 'response-started'; readonly status: number; readonly retryAfter: string | null }
-    | { readonly stage: 'response-complete'; readonly status: number; readonly retryAfter: string | null }
-
-export type NaiProviderObserver = (
-    observation: NaiProviderObservation,
-) => void | Promise<void>
-
-export type NaiProviderFaultPoint =
-    | 'before-request'
-    | 'after-dispatch'
-    | 'after-first-stream-chunk'
-    | 'after-response-received'
-    | 'after-spool-commit'
-
-export type NaiProviderFaultInjector = (
-    point: NaiProviderFaultPoint,
-) => void | Promise<void>
+export {
+    NaiTransportBusyError,
+    NaiTransportCancelledError,
+    NaiTransportNetworkError,
+    NaiTransportTimeoutError,
+    type NaiGenerationEndpoint,
+    type NaiProviderFaultInjector,
+    type NaiProviderFaultPoint,
+    type NaiProviderObservation,
+    type NaiProviderObserver,
+    type NaiTransportKind,
+    type NaiTransportStage,
+} from '@/services/nai/transport-types'
 
 export interface NaiTransportRequest {
     endpoint: NaiGenerationEndpoint
     token: string
     payload: string
+    /** Required for multipart endpoints ('augment' | 'upscale'). */
+    imageBase64?: string
     timeoutMs: number
+    /** Required branded ticket from NaiRequestGate; transport refuses un-gated calls. */
+    ticket: NaiGateTicket
     signal?: AbortSignal
     onStage?: (stage: NaiTransportStage) => void
     /** Awaited evidence seam; callers persist each observation before transport advances. */
@@ -50,37 +59,6 @@ export interface NaiTransportRequest {
 export interface NaiTransport {
     readonly kind: NaiTransportKind
     request: (request: NaiTransportRequest) => Promise<Response>
-}
-
-export class NaiTransportCancelledError extends Error {
-    readonly kind = 'cancelled' as const
-    readonly phase = 'transport-cancelled'
-
-    constructor() {
-        super('NovelAI request was cancelled')
-        this.name = 'NaiTransportCancelledError'
-    }
-}
-
-export class NaiTransportTimeoutError extends Error {
-    readonly kind = 'timeout' as const
-    readonly phase = 'transport-timeout'
-
-    constructor(readonly timeoutMs: number) {
-        super('NovelAI request timed out')
-        this.name = 'NaiTransportTimeoutError'
-    }
-}
-
-export class NaiTransportNetworkError extends Error {
-    readonly kind = 'network' as const
-    readonly phase = 'transport-network'
-
-    constructor(cause?: unknown) {
-        super('NovelAI network transport failed')
-        this.name = 'NaiTransportNetworkError'
-        if (cause !== undefined) (this as Error & { cause?: unknown }).cause = cause
-    }
 }
 
 class RequestLifetime {
@@ -143,7 +121,11 @@ class RequestLifetime {
 
     normalize(error: unknown): Error {
         if (this.failureValue) return this.failureValue
-        if (error instanceof NaiTransportCancelledError || error instanceof NaiTransportTimeoutError) return error
+        if (
+            error instanceof NaiTransportCancelledError
+            || error instanceof NaiTransportTimeoutError
+            || error instanceof NaiTransportBusyError
+        ) return error
         if (error instanceof DOMException && error.name === 'AbortError') return new NaiTransportCancelledError()
         if (error instanceof Error && error.name === 'AbortError') return new NaiTransportCancelledError()
         return new NaiTransportNetworkError(error)
@@ -169,15 +151,100 @@ function validateTimeout(timeoutMs: number): void {
 }
 
 function endpointUrl(endpoint: NaiGenerationEndpoint): string {
-    return endpoint === 'stream' ? NAI_ENDPOINTS.generateImageStream : NAI_ENDPOINTS.generateImage
+    switch (endpoint) {
+        case 'standard': return NAI_ENDPOINTS.generateImage
+        case 'stream': return NAI_ENDPOINTS.generateImageStream
+        case 'augment': return NAI_ENDPOINTS.augmentImage
+        case 'upscale': return NAI_ENDPOINTS.upscale
+        case 'encode-vibe': return NAI_ENDPOINTS.encodeVibe
+    }
 }
 
-function requestHeaders(request: NaiTransportRequest): Record<string, string> {
+function auditKindForEndpoint(endpoint: NaiGenerationEndpoint): NaiAuditRequestKind {
+    switch (endpoint) {
+        case 'standard': return 'generate'
+        case 'stream': return 'generate-stream'
+        case 'augment': return 'augment'
+        case 'upscale': return 'upscale'
+        case 'encode-vibe': return 'encode-vibe'
+    }
+}
+
+function isMultipartEndpoint(endpoint: NaiGenerationEndpoint): boolean {
+    return endpoint === 'augment' || endpoint === 'upscale'
+}
+
+function buildFetchBodyAndHeaders(request: NaiTransportRequest): {
+    headers: Record<string, string>
+    body: BodyInit
+} {
+    if (isMultipartEndpoint(request.endpoint)) {
+        const raw = (request.imageBase64 ?? '').replace(/^data:[^,]+,/, '')
+        if (!raw) throw new Error('Multipart NovelAI request requires imageBase64')
+        const imageBytes = Uint8Array.from(globalThis.atob(raw), char => char.charCodeAt(0))
+        const formData = new FormData()
+        formData.append('image', new Blob([imageBytes], { type: 'image/png' }), 'image.png')
+        formData.append('request', new Blob([request.payload], { type: 'application/json' }), 'blob')
+        return {
+            headers: { Authorization: `Bearer ${request.token.trim()}` },
+            body: formData,
+        }
+    }
     return {
-        'Content-Type': 'application/json',
-        'User-Agent': 'NAI-Blue/1.0',
-        Authorization: `Bearer ${request.token.trim()}`,
-        ...(request.endpoint === 'stream' ? { Accept: 'application/x-msgpack' } : {}),
+        headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'NAI-Blue/1.0',
+            Authorization: `Bearer ${request.token.trim()}`,
+            ...(request.endpoint === 'stream' ? { Accept: 'application/x-msgpack' } : {}),
+        },
+        body: request.payload,
+    }
+}
+
+function auditStatusFromError(error: unknown): NaiAuditStatus {
+    if (error instanceof NaiTransportCancelledError) return 'aborted'
+    if (error instanceof NaiTransportTimeoutError) return 'timeout'
+    return 'network_error'
+}
+
+function createAuditTracker(request: NaiTransportRequest) {
+    const { ticket } = request
+    const kind = auditKindForEndpoint(request.endpoint)
+    let started = false
+    let ended = false
+    return {
+        start(): void {
+            if (started) return
+            started = true
+            recordJsNaiAuditEvent({
+                event: 'start',
+                requestId: ticket.requestId,
+                gateTicketId: ticket.ticketId,
+                slotId: ticket.slotId,
+                attempt: ticket.attempt,
+                kind,
+                model: ticket.model,
+                status: 'pending',
+                httpStatus: null,
+                estimatedAnlas: ticket.estimatedAnlas,
+            })
+        },
+        end(status: NaiAuditStatus, httpStatus: number | null = null): void {
+            if (!started || ended) return
+            ended = true
+            recordJsNaiAuditEvent({
+                event: 'end',
+                requestId: ticket.requestId,
+                gateTicketId: ticket.ticketId,
+                slotId: ticket.slotId,
+                attempt: ticket.attempt,
+                kind,
+                model: ticket.model,
+                status,
+                httpStatus,
+                estimatedAnlas: ticket.estimatedAnlas,
+            })
+        },
     }
 }
 
@@ -198,13 +265,16 @@ async function observeResponse(
     onStage: NaiTransportRequest['onStage'],
     faultInjector: NaiTransportRequest['faultInjector'],
     observer: NaiTransportRequest['observer'],
+    audit: ReturnType<typeof createAuditTracker>,
 ): Promise<Response> {
     const responseObservation = {
         status: response.status,
         retryAfter: response.headers.get('Retry-After'),
     }
+    const okStatus: NaiAuditStatus = response.status >= 200 && response.status < 300 ? 'ok' : 'http_error'
     if (!response.body) {
         await observeProvider(lifetime, observer, { stage: 'response-complete', ...responseObservation })
+        audit.end(okStatus, response.status)
         lifetime.finish()
         return response
     }
@@ -236,6 +306,7 @@ async function observeResponse(
                     if (faultInjector !== undefined) {
                         await faultInjector('after-response-received')
                     }
+                    audit.end(okStatus, response.status)
                     release()
                     controller.close()
                     return
@@ -251,12 +322,14 @@ async function observeResponse(
                 controller.enqueue(value)
             } catch (error) {
                 const normalized = lifetime.normalize(error)
+                audit.end(auditStatusFromError(normalized), response.status)
                 release()
                 controller.error(normalized)
             }
         },
         async cancel(reason) {
             lifetime.cancel()
+            audit.end('aborted', response.status)
             try {
                 await reader.cancel(reason)
             } finally {
@@ -279,8 +352,10 @@ export function createFetchNaiTransport(
     return {
         kind,
         async request(request) {
+            assertValidNaiGateTicket(request.ticket)
             validateTimeout(request.timeoutMs)
             const lifetime = new RequestLifetime(request.signal, request.timeoutMs)
+            const audit = createAuditTracker(request)
             let preservePreparationError = false
             try {
                 await observeProvider(lifetime, request.observer, { stage: 'before-request' })
@@ -290,12 +365,14 @@ export function createFetchNaiTransport(
                     preservePreparationError = false
                     if (request.signal?.aborted) throw new NaiTransportCancelledError()
                 }
+                const { headers, body } = buildFetchBodyAndHeaders(request)
                 await observeProvider(lifetime, request.observer, { stage: 'possibly-dispatched' })
+                audit.start()
                 request.onStage?.('dns-connect')
                 const pending = fetchImpl(endpointUrl(request.endpoint), {
                     method: 'POST',
-                    headers: requestHeaders(request),
-                    body: request.payload,
+                    headers,
+                    body,
                     signal: lifetime.signal,
                 })
                 request.onStage?.('request-sent')
@@ -318,11 +395,13 @@ export function createFetchNaiTransport(
                     request.onStage,
                     request.faultInjector,
                     request.observer,
+                    audit,
                 )
             } catch (error) {
                 const normalized = preservePreparationError && lifetime.failure === null
                     ? error
                     : lifetime.normalize(error)
+                audit.end(auditStatusFromError(normalized), null)
                 lifetime.finish()
                 throw normalized
             }
@@ -333,7 +412,7 @@ export function createFetchNaiTransport(
 export type NaiNativeTransportEvent =
     | { type: 'dns-connect' }
     | { type: 'request-sent' }
-    | { type: 'response-headers', status: number, contentType?: string | null }
+    | { type: 'response-headers', status: number, contentType?: string | null, retryAfter?: string | null }
     | { type: 'body-chunk', bytesBase64: string }
     | { type: 'end' }
     | { type: 'cancelled' }
@@ -354,13 +433,6 @@ const defaultRustBindings: RustNaiTransportBindings = {
     invoke: (command, args) => invoke(command, args),
 }
 
-let requestCounter = 0
-
-function nativeRequestId(): string {
-    const uuid = globalThis.crypto?.randomUUID?.()
-    return uuid ?? `nai-request-${Date.now()}-${++requestCounter}`
-}
-
 function decodeNativeBodyChunk(value: string): Uint8Array {
     const binary = globalThis.atob(value)
     const bytes = new Uint8Array(binary.length)
@@ -370,14 +442,21 @@ function decodeNativeBodyChunk(value: string): Uint8Array {
     return bytes
 }
 
+function isNativeBusyError(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error)
+    return message.includes('E_NATIVE_TRANSPORT_BUSY')
+}
+
 export function createRustNaiTransport(
     bindings: RustNaiTransportBindings = defaultRustBindings,
 ): NaiTransport {
     return {
         kind: 'android-rust-reqwest',
         async request(request) {
+            assertValidNaiGateTicket(request.ticket)
             validateTimeout(request.timeoutMs)
             const lifetime = new RequestLifetime(request.signal, request.timeoutMs)
+            const audit = createAuditTracker(request)
             let preservePreparationError = false
             try {
                 await observeProvider(lifetime, request.observer, { stage: 'before-request' })
@@ -388,7 +467,14 @@ export function createRustNaiTransport(
                     if (request.signal?.aborted) throw new NaiTransportCancelledError()
                 }
                 await observeProvider(lifetime, request.observer, { stage: 'possibly-dispatched' })
-                const requestId = nativeRequestId()
+                const requestId = request.ticket.requestId
+                let nativeAccepted = false
+                const markNativeAccepted = (): void => {
+                    if (!nativeAccepted) {
+                        nativeAccepted = true
+                        audit.start()
+                    }
+                }
                 let responseResolved = false
                 let nativeComplete = false
                 let bodyController: ReadableStreamDefaultController<Uint8Array> | null = null
@@ -415,22 +501,26 @@ export function createRustNaiTransport(
 
                 const onEvent = bindings.createChannel<NaiNativeTransportEvent>(event => {
                     if (event.type === 'dns-connect' || event.type === 'request-sent') {
+                        markNativeAccepted()
                         request.onStage?.(event.type)
                         return
                     }
                     if (event.type === 'response-headers') {
                         if (responseResolved) return
                         responseResolved = true
+                        markNativeAccepted()
                         request.onStage?.('response-headers')
+                        const headers: Record<string, string> = {}
+                        if (event.contentType) headers['content-type'] = event.contentType
+                        if (event.retryAfter) headers['retry-after'] = event.retryAfter
                         const response = new Response(body, {
                             status: event.status,
-                            headers: event.contentType ? { 'content-type': event.contentType } : undefined,
+                            headers,
                         })
                         void observeProvider(lifetime, request.observer, {
                             stage: 'response-started',
                             status: event.status,
-                            // The current Rust event does not expose Retry-After.
-                            retryAfter: null,
+                            retryAfter: event.retryAfter ?? null,
                         }).then(() => resolveResponse(response)).catch(error => {
                             rejectNative(error instanceof Error ? error : new NaiTransportNetworkError(error))
                         })
@@ -473,11 +563,21 @@ export function createRustNaiTransport(
                     endpoint: request.endpoint,
                     token: request.token,
                     payload: request.payload,
+                    ...(request.imageBase64 === undefined ? {} : { imageBase64: request.imageBase64 }),
                     timeoutMs: request.timeoutMs,
+                    audit: {
+                        gateTicketId: request.ticket.ticketId,
+                        slotId: request.ticket.slotId,
+                        attempt: request.ticket.attempt,
+                        model: request.ticket.model,
+                        estimatedAnlas: request.ticket.estimatedAnlas,
+                    },
                     onEvent,
-                }).catch(() => {
+                }).catch((invokeError: unknown) => {
                     if (nativeComplete || lifetime.failure) return
-                    const error = new NaiTransportNetworkError()
+                    const error = isNativeBusyError(invokeError)
+                        ? new NaiTransportBusyError()
+                        : new NaiTransportNetworkError(invokeError)
                     nativeComplete = true
                     if (!responseResolved) rejectResponse(error)
                     lifetime.fail(error)
@@ -486,6 +586,7 @@ export function createRustNaiTransport(
                 const observedResponse = lifetime.race(responsePromise)
                 void observedResponse.catch(() => undefined)
                 if (request.faultInjector !== undefined) {
+                    markNativeAccepted()
                     await request.faultInjector('after-dispatch')
                 }
                 const response = await observedResponse
@@ -496,11 +597,13 @@ export function createRustNaiTransport(
                     request.onStage,
                     request.faultInjector,
                     request.observer,
+                    audit,
                 )
             } catch (error) {
                 const normalized = preservePreparationError && lifetime.failure === null
                     ? error
                     : lifetime.normalize(error)
+                audit.end(auditStatusFromError(normalized), null)
                 lifetime.finish()
                 throw normalized
             }
@@ -515,15 +618,22 @@ const browserTransport = createFetchNaiTransport('browser-fetch', (input, init) 
     return browserFetch(input, init)
 })
 
-const tauriHttpTransport = createFetchNaiTransport('tauri-http-plugin', tauriFetch)
-const androidRustTransport = createRustNaiTransport()
+const nativeRustTransport = createRustNaiTransport()
 
+/**
+ * In Tauri (both desktop and Android), every NovelAI generation/transform call
+ * goes through the single Rust `nai_generate_request` command so the native
+ * single-slot guard and Rust audit log protect against WebView reload races.
+ */
 export function getRuntimeNaiTransport(): NaiTransport {
-    if (!isTauri()) return browserTransport
-    return isAndroidRuntime ? androidRustTransport : tauriHttpTransport
+    return isTauri() ? nativeRustTransport : browserTransport
 }
 
-export function getNaiAuxiliaryFetch(): typeof fetch {
+/**
+ * Retained strictly for read-only auxiliary endpoints (e.g. suggest-tags).
+ * Generation, augment, upscale, and Vibe encoding must use getRuntimeNaiTransport.
+ */
+export function getNaiReadOnlyFetch(): typeof fetch {
     if (isTauri()) return tauriFetch
     return typeof window !== 'undefined' && typeof window.fetch === 'function'
         ? window.fetch.bind(window)

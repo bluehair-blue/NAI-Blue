@@ -11,14 +11,13 @@ import {
     NovelAiModelCapabilityError,
     adaptGenerationParams,
 } from '@/services/nai/adapter'
-import { NAI_ENDPOINTS } from '@/services/nai/endpoints'
 import { buildGenerateImagePayload } from '@/services/nai/payload'
 import { stripBase64Header } from '@/services/nai/refs'
+import { getNaiRequestGate } from '@/services/nai/request-gate'
 import { readNaiImageStream } from '@/services/nai/stream'
 import {
     NaiTransportCancelledError,
     NaiTransportTimeoutError,
-    getNaiAuxiliaryFetch,
     getRuntimeNaiTransport,
     type NaiProviderFaultInjector,
     type NaiProviderObserver,
@@ -211,38 +210,63 @@ export async function generateImage(
 ): Promise<GenerateImageResult> {
     if (!token) return { success: false, error: 'API 토큰이 필요합니다' }
 
-    const operation = naiOperationMonitor.start({ operation: 'nai.generate', stage: 'prepare', prompt: params.prompt })
     try {
-        operation.stageStart('payload')
-        const adapted = await adaptGenerationParams(token, params)
+        // Adapt and encode Vibe references BEFORE acquiring the generation gate ticket
+        // so Vibe encoding acquires its own sequential ticket without self-deadlock.
+        const adapted = await adaptGenerationParams(token, params, undefined, signal)
         const payload = buildGenerateImagePayload(adapted.request, adapted.buildOptions)
         const sentPayload = JSON.stringify(payload)
-        const response = await getRuntimeNaiTransport().request({
-            endpoint: 'standard',
-            token,
-            payload: sentPayload,
-            signal,
-            timeoutMs: NAI_STANDARD_TIMEOUT_MS,
-            onStage: observeTransportStage(operation),
-            faultInjector,
-            observer: hooks?.observer,
-        })
 
-        if (!response.ok) {
-            const errorText = await response.text()
-            throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
-        }
+        return await getNaiRequestGate().runWithTicket(
+            {
+                kind: 'generate',
+                model: adapted.request.model,
+                signal,
+            },
+            async (ticket, leaseSignal) => {
+                // Start the operation timeout monitor only after the gate ticket is issued
+                // so cooldown waiting never triggers false timeouts.
+                const operation = naiOperationMonitor.start({
+                    operation: 'nai.generate',
+                    stage: 'payload',
+                    prompt: params.prompt,
+                })
+                try {
+                    const response = await getRuntimeNaiTransport().request({
+                        endpoint: 'standard',
+                        token,
+                        payload: sentPayload,
+                        signal: leaseSignal,
+                        timeoutMs: NAI_STANDARD_TIMEOUT_MS,
+                        ticket,
+                        onStage: observeTransportStage(operation),
+                        faultInjector,
+                        observer: hooks?.observer,
+                    })
 
-        const sentPayloadSummary = makeSentPayloadSummary(sentPayload)
-        const responseBody = await response.arrayBuffer()
-        operation.stageStart('decode')
-        const imageData = await firstZipEntryBase64(responseBody, 'ZIP 파일이 비어있습니다.')
-        return {
-            success: true,
-            imageData: taggedImage(imageData, { ...params, sentPayloadSummary }),
-            encodedVibes: adapted.encodedVibes,
-            sentPayloadSummary,
-        }
+                    if (!response.ok) {
+                        const errorText = await response.text()
+                        throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
+                    }
+
+                    const sentPayloadSummary = makeSentPayloadSummary(sentPayload)
+                    const responseBody = await response.arrayBuffer()
+                    operation.stageStart('decode')
+                    const imageData = await firstZipEntryBase64(responseBody, 'ZIP 파일이 비어있습니다.')
+                    return {
+                        result: {
+                            success: true,
+                            imageData: taggedImage(imageData, { ...params, sentPayloadSummary }),
+                            encodedVibes: adapted.encodedVibes,
+                            sentPayloadSummary,
+                        },
+                        outcome: { status: 'ok' as const, httpStatus: response.status },
+                    }
+                } finally {
+                    operation.finish()
+                }
+            },
+        )
     } catch (error) {
         if (error instanceof NovelAIHttpError) throw error
         const event = reportDiagnostic(error, {
@@ -259,8 +283,6 @@ export async function generateImage(
             ...(isAbortError(error) ? { termination: 'cancelled' as const } : {}),
             ...(isTimeoutError(error) ? { termination: 'timeout' as const } : {}),
         }
-    } finally {
-        operation.finish()
     }
 }
 
@@ -274,59 +296,86 @@ export async function generateImageStream(
 ): Promise<GenerateImageResult> {
     if (!token) return { success: false, error: 'API 토큰이 필요합니다' }
 
-    const operation = naiOperationMonitor.start({ operation: 'nai.generate-stream', stage: 'prepare', prompt: params.prompt })
     try {
-        operation.stageStart('payload')
-        const adapted = await adaptGenerationParams(token, params, 'msgpack')
+        // Adapt and encode Vibe references BEFORE acquiring the generation gate ticket.
+        const adapted = await adaptGenerationParams(token, params, 'msgpack', signal)
         const payload = buildGenerateImagePayload(adapted.request, adapted.buildOptions)
         const sentPayload = JSON.stringify(payload)
-        const response = await getRuntimeNaiTransport().request({
-            endpoint: 'stream',
-            token,
-            payload: sentPayload,
-            signal,
-            timeoutMs: NAI_STREAM_TIMEOUT_MS,
-            onStage: observeTransportStage(operation),
-            faultInjector,
-            observer: hooks?.observer,
-        })
 
-        if (!response.ok) {
-            const errorText = await response.text()
-            throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
-        }
-        if (!response.body) return { success: false, error: '스트리밍 응답 없음' }
-
-        let lastStepShown = -1
-        const totalSteps = params.steps || 28
-        const sentPayloadSummary = makeSentPayloadSummary(sentPayload)
-        let decodeStarted = false
-        const imageData = await readNaiImageStream(response.body, {
-            onEvent: event => {
-                if (!decodeStarted) {
-                    decodeStarted = true
-                    operation.stageStart('decode')
-                }
-                operation.heartbeat('streaming-progress')
-                if (typeof event.stepIx === 'number') {
-                    const progress = Math.round((event.stepIx / totalSteps) * 100)
-                    if (event.eventType === 'intermediate' && event.imageBase64 && event.stepIx > lastStepShown + 1) {
-                        lastStepShown = event.stepIx
-                        onProgress?.(progress, event.imageBase64)
-                    } else if (event.eventType === 'intermediate') {
-                        onProgress?.(progress)
-                    }
-                }
-                if (event.eventType === 'final') onProgress?.(100, event.imageBase64)
+        return await getNaiRequestGate().runWithTicket<GenerateImageResult>(
+            {
+                kind: 'generate-stream',
+                model: adapted.request.model,
+                signal,
             },
-        }, signal)
+            async (ticket, leaseSignal) => {
+                const operation = naiOperationMonitor.start({
+                    operation: 'nai.generate-stream',
+                    stage: 'payload',
+                    prompt: params.prompt,
+                })
+                try {
+                    const response = await getRuntimeNaiTransport().request({
+                        endpoint: 'stream',
+                        token,
+                        payload: sentPayload,
+                        signal: leaseSignal,
+                        timeoutMs: NAI_STREAM_TIMEOUT_MS,
+                        ticket,
+                        onStage: observeTransportStage(operation),
+                        faultInjector,
+                        observer: hooks?.observer,
+                    })
 
-        return {
-            success: true,
-            imageData: taggedImage(imageData, { ...params, sentPayloadSummary }),
-            encodedVibes: adapted.encodedVibes,
-            sentPayloadSummary,
-        }
+                    if (!response.ok) {
+                        const errorText = await response.text()
+                        throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
+                    }
+                    if (!response.body) {
+                        return {
+                            result: { success: false, error: '스트리밍 응답 없음' },
+                            outcome: { status: 'ok' as const, httpStatus: response.status },
+                        }
+                    }
+
+                    let lastStepShown = -1
+                    const totalSteps = params.steps || 28
+                    const sentPayloadSummary = makeSentPayloadSummary(sentPayload)
+                    let decodeStarted = false
+                    const imageData = await readNaiImageStream(response.body, {
+                        onEvent: event => {
+                            if (!decodeStarted) {
+                                decodeStarted = true
+                                operation.stageStart('decode')
+                            }
+                            operation.heartbeat('streaming-progress')
+                            if (typeof event.stepIx === 'number') {
+                                const progress = Math.round((event.stepIx / totalSteps) * 100)
+                                if (event.eventType === 'intermediate' && event.imageBase64 && event.stepIx > lastStepShown + 1) {
+                                    lastStepShown = event.stepIx
+                                    onProgress?.(progress, event.imageBase64)
+                                } else if (event.eventType === 'intermediate') {
+                                    onProgress?.(progress)
+                                }
+                            }
+                            if (event.eventType === 'final') onProgress?.(100, event.imageBase64)
+                        },
+                    }, leaseSignal)
+
+                    return {
+                        result: {
+                            success: true,
+                            imageData: taggedImage(imageData, { ...params, sentPayloadSummary }),
+                            encodedVibes: adapted.encodedVibes,
+                            sentPayloadSummary,
+                        },
+                        outcome: { status: 'ok' as const, httpStatus: response.status },
+                    }
+                } finally {
+                    operation.finish()
+                }
+            },
+        )
     } catch (error) {
         if (error instanceof NovelAIHttpError) throw error
         const event = reportDiagnostic(error, {
@@ -343,12 +392,10 @@ export async function generateImageStream(
             ...(isAbortError(error) ? { termination: 'cancelled' as const } : {}),
             ...(isTimeoutError(error) ? { termination: 'timeout' as const } : {}),
         }
-    } finally {
-        operation.finish()
     }
 }
 
-async function augmentViaFormData(
+async function augmentViaGate(
     token: string,
     imageBase64: string,
     width: number,
@@ -356,6 +403,7 @@ async function augmentViaFormData(
     reqType: string,
     defry?: number,
     prompt?: string,
+    signal?: AbortSignal,
 ): Promise<string> {
     const rawBase64 = stripBase64Header(imageBase64)
     const payload: Record<string, unknown> = {
@@ -369,22 +417,33 @@ async function augmentViaFormData(
         payload.prompt = prompt || ''
     }
 
-    const imageBytes = Uint8Array.from(atob(rawBase64), char => char.charCodeAt(0))
-    const formData = new FormData()
-    formData.append('image', new Blob([imageBytes], { type: 'image/png' }), 'image.png')
-    formData.append('request', new Blob([JSON.stringify(payload)], { type: 'application/json' }), 'blob')
+    return getNaiRequestGate().runWithTicket(
+        {
+            kind: 'augment',
+            model: reqType,
+            signal,
+        },
+        async (ticket, leaseSignal) => {
+            const response = await getRuntimeNaiTransport().request({
+                endpoint: 'augment',
+                token,
+                payload: JSON.stringify(payload),
+                imageBase64: rawBase64,
+                timeoutMs: NAI_STANDARD_TIMEOUT_MS,
+                ticket,
+                signal: leaseSignal,
+            })
 
-    const response = await getNaiAuxiliaryFetch()(NAI_ENDPOINTS.augmentImage, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token.trim()}` },
-        body: formData,
-    })
-
-    if (!response.ok) {
-        const errorText = await response.text()
-        throw new NovelAIHttpError(response.status, errorText)
-    }
-    return firstZipEntryBase64(await response.arrayBuffer(), 'ZIP 파일이 비어있습니다')
+            if (!response.ok) {
+                const errorText = await response.text()
+                throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
+            }
+            return {
+                result: await firstZipEntryBase64(await response.arrayBuffer(), 'ZIP 파일이 비어있습니다'),
+                outcome: { status: 'ok' as const, httpStatus: response.status },
+            }
+        },
+    )
 }
 
 export async function augmentImage(
@@ -395,11 +454,12 @@ export async function augmentImage(
     reqType: string,
     defry?: number,
     prompt?: string,
+    signal?: AbortSignal,
 ): Promise<{ success: boolean; imageData?: string; error?: string }> {
     try {
         return {
             success: true,
-            imageData: await augmentViaFormData(token, imageBase64, width, height, reqType, defry, prompt),
+            imageData: await augmentViaGate(token, imageBase64, width, height, reqType, defry, prompt, signal),
         }
     } catch (error) {
         const event = reportDiagnostic(error, { operation: 'nai.augment', stage: 'request', prompt })
@@ -412,6 +472,7 @@ export async function upscaleImage(
     imageBase64: string,
     width: number,
     height: number,
+    signal?: AbortSignal,
 ): Promise<{ success: boolean; imageData?: string; error?: string }> {
     try {
         if (width * height > 3_145_728) {
@@ -422,42 +483,50 @@ export async function upscaleImage(
         }
 
         const rawBase64 = stripBase64Header(imageBase64)
-        const imageBytes = Uint8Array.from(atob(rawBase64), char => char.charCodeAt(0))
-        const formData = new FormData()
-        formData.append('image', new Blob([imageBytes], { type: 'image/png' }), 'image.png')
-        formData.append('request', new Blob([JSON.stringify({
+        const payload = JSON.stringify({
             image: 'image',
             model: 'nai-diffusion-5-curated',
             declared_blur_sigma: 0,
-        })], { type: 'application/json' }), 'blob')
-
-        const response = await getNaiAuxiliaryFetch()(NAI_ENDPOINTS.upscale, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token.trim()}` },
-            body: formData,
         })
 
-        if (!response.ok) {
-            const errorText = await response.text()
-            throw new NovelAIHttpError(response.status, errorText)
-        }
+        const imageData = await getNaiRequestGate().runWithTicket(
+            {
+                kind: 'upscale',
+                model: 'nai-diffusion-5-curated',
+                signal,
+            },
+            async (ticket, leaseSignal) => {
+                const response = await getRuntimeNaiTransport().request({
+                    endpoint: 'upscale',
+                    token,
+                    payload,
+                    imageBase64: rawBase64,
+                    timeoutMs: NAI_STANDARD_TIMEOUT_MS,
+                    ticket,
+                    signal: leaseSignal,
+                })
+
+                if (!response.ok) {
+                    const errorText = await response.text()
+                    throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
+                }
+
+                return {
+                    result: await firstZipEntryBase64(
+                        await response.arrayBuffer(),
+                        '업스케일 응답에 image*.png 파일이 없습니다.',
+                        true,
+                    ),
+                    outcome: { status: 'ok' as const, httpStatus: response.status },
+                }
+            },
+        )
 
         return {
             success: true,
-            imageData: await firstZipEntryBase64(
-                await response.arrayBuffer(),
-                '업스케일 응답에 image*.png 파일이 없습니다.',
-                true,
-            ),
+            imageData,
         }
     } catch (error) {
-        if (error instanceof NovelAIHttpError) {
-            const event = reportDiagnostic(error, {
-                operation: 'nai.upscale',
-                stage: 'request',
-            })
-            return { success: false, error: event.userSummary }
-        }
         const event = reportDiagnostic(error, { operation: 'nai.upscale', stage: 'request' })
         return { success: false, error: event.userSummary }
     }

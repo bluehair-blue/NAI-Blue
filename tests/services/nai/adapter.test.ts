@@ -115,13 +115,20 @@ describe('adaptGenerationParams V5 capability boundary', () => {
         expect(prepareReferences).not.toHaveBeenCalled()
     })
 
-    it('keeps legacy model character prompts unrestricted by the V5 cap', async () => {
+    it('allows 6 V4.5 character prompts and rejects the 7th before transport work', async () => {
         await expect(adaptGenerationParams('token', params({
             model: 'nai-diffusion-4-5-full',
-            characterPrompts: characterPrompts(33),
+            characterPrompts: characterPrompts(6),
         }))).resolves.toMatchObject({ request: { characterPrompts: expect.arrayContaining([
-            expect.objectContaining({ prompt: 'character 33' }),
+            expect.objectContaining({ prompt: 'character 6' }),
         ]) } })
+
+        prepareReferences.mockClear()
+        await expect(adaptGenerationParams('token', params({
+            model: 'nai-diffusion-4-5-full',
+            characterPrompts: characterPrompts(7),
+        }))).rejects.toThrow('최대 6개')
+        expect(prepareReferences).not.toHaveBeenCalled()
     })
 
     it('allows V5 Enhance MAX while preserving the V4/V4.5 img2img payload', async () => {
@@ -199,20 +206,22 @@ describe('adaptGenerationParams V5 capability boundary', () => {
         expect(prepareReferences).not.toHaveBeenCalled()
     })
 
-    it('accepts V5 Full and Curated Precise References up to strength 5, including outfit references', async () => {
+    it('accepts V5 Full, Curated, and Medium Precise References up to strength 5, including outfit references', async () => {
         const references = { charImages: ['data:image/png;base64,AA==', 'data:image/png;base64,AQ=='],
             charStrength: [5, 0], charReferenceType: ['costume' as const, 'character_mainoutfit' as const] }
-        for (const model of ['nai-diffusion-5-full', 'nai-diffusion-5-curated']) {
-            await expect(adaptGenerationParams('token', params({ model, ...references }))).resolves.toBeDefined()
+        for (const model of ['nai-diffusion-5-full', 'nai-diffusion-5-curated', 'nai-diffusion-5-full-medium']) {
+            const extra = model === 'nai-diffusion-5-full-medium' ? { steps: 14 } : {}
+            await expect(adaptGenerationParams('token', params({ model, ...extra, ...references }))).resolves.toBeDefined()
             // Image2Image keeps its references; only inpainting does not support them on V5.
-            await expect(adaptGenerationParams('token', params({ model, ...references, sourceImage: 'data:image/png;base64,source' })))
+            await expect(adaptGenerationParams('token', params({ model, ...extra, ...references, sourceImage: 'data:image/png;base64,source' })))
                 .resolves.toBeDefined()
         }
-        expect(prepareReferences).toHaveBeenCalledTimes(4)
+        expect(prepareReferences).toHaveBeenCalledTimes(6)
     })
 
     it.each([
-        ['V5 Full Medium', { model: 'nai-diffusion-5-full-medium', steps: 14 }, 'V5 Full Medium은 Precise Reference', 'model'],
+        ['V4 Full', { model: 'nai-diffusion-4-full' }, 'Precise Reference', 'model'],
+        ['V4 Curated', { model: 'nai-diffusion-4-curated-preview' }, 'Precise Reference', 'model'],
         ['V5 inpainting', { sourceImage: 'data:image/png;base64,source', mask: 'data:image/png;base64,mask' }, '인페인트', 'model'],
         ['a V5 strength above 5', { charStrength: [5.01] }, '최대 5', 'preciseReferences'],
         ['a V4.5 strength above 1', { model: 'nai-diffusion-4-5-full', charStrength: [1.01] }, '최대 1', 'preciseReferences'],

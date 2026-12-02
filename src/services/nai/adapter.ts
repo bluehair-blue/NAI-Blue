@@ -89,7 +89,7 @@ export function validateNovelAiGenerationParams(params: GenerationParams) {
     if (profile.capabilities.maxCharacters !== undefined
         && activeCharacterCount > profile.capabilities.maxCharacters) {
         throw new NovelAiModelCapabilityError(
-            `NAI Diffusion V5의 캐릭터 프롬프트는 최대 ${profile.capabilities.maxCharacters}개입니다.`,
+            `${profile.entry.name}의 캐릭터 프롬프트는 최대 ${profile.capabilities.maxCharacters}개입니다.`,
         )
     }
 
@@ -102,9 +102,10 @@ export async function adaptGenerationParams(
     token: string,
     params: GenerationParams,
     stream?: 'msgpack',
+    signal?: AbortSignal,
 ): Promise<AdaptedGenerationParams> {
     const profile = validateNovelAiGenerationParams(params)
-    const refs = await prepareReferences(token, params)
+    const refs = await prepareReferences(token, params, signal)
     if (params.upscaledEnhance === true
         && refs.source !== undefined
         && !canUseEnhanceMaxForPixels(refs.source.width, refs.source.height)) {
@@ -135,6 +136,8 @@ export async function adaptGenerationParams(
         smea: params.smea,
         smeaDyn: params.smea_dyn,
         qualityToggle: params.qualityToggle ?? false,
+        ...(params.qualityPreset === undefined ? {} : { qualityPreset: params.qualityPreset }),
+        ...(params.promptMode === undefined ? {} : { promptMode: params.promptMode }),
         ucPreset: normalizeUcPreset(params.ucPreset),
         transparentBackground: params.transparentBackground ?? false,
         characterPrompts: (params.characterPrompts ?? [])

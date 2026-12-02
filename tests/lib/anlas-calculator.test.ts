@@ -72,16 +72,16 @@ describe('NovelAI base-generation Anlas estimate', () => {
     })
 
     it.each([
-        [832, 1_216, 28, 29],
+        [832, 1_216, 28, 30],
         [1_024, 1_024, 28, 30],
-        [1_024, 1_024, 29, 31],
-        [1_536, 1_536, 20, 52],
+        [1_024, 1_024, 29, 32],
+        [1_536, 1_536, 20, 53],
         [2_048, 2_048, 50, 150],
     ])('matches the V5 paid 1.5x production quote for %ix%i at %i steps', (width, height, steps, expected) => {
         expect(v5Paid({ width, height, steps, imageCount: 1 })).toBe(expected)
     })
 
-    it('uses paid maximum pricing for V5 even when every active credential is Opus', () => {
+    it('uses paid maximum pricing for V5 when live Opus V5 allowance is unverified', () => {
         const pricingBasis = resolveAnlasPricingBasis({
             model: v5Model,
             activeCredentialsAreOpus: true,
@@ -95,7 +95,7 @@ describe('NovelAI base-generation Anlas estimate', () => {
             steps: 28,
             imageCount: 1,
             pricingBasis,
-        })).toBe(29)
+        })).toBe(30)
         expect(calculateAnlasCost({
             model: v5Model,
             width: 832,
@@ -103,7 +103,25 @@ describe('NovelAI base-generation Anlas estimate', () => {
             steps: 28,
             imageCount: 1,
             pricingBasis: 'all-active-opus',
-        })).toBe(29)
+            v5OpusAllowanceAvailable: false,
+        })).toBe(30)
+        expect(calculateAnlasCost({
+            model: v5Model,
+            width: 832,
+            height: 1_216,
+            steps: 28,
+            imageCount: 1,
+            pricingBasis: 'all-active-opus',
+        })).toBe(0)
+        expect(calculateAnlasCost({
+            model: legacyModel,
+            width: 832,
+            height: 1_216,
+            steps: 28,
+            imageCount: 1,
+            pricingBasis: 'all-active-opus',
+            isEnhance: true,
+        })).toBe(60)
     })
 
     it.each([

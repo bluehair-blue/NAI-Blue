@@ -9,7 +9,7 @@ describe('Artifact lifecycle routing', () => {
         const publishers = await Promise.all([
             'src/services/generation/generation-runtime-store.ts',
             'src/presentation/scene/zustand-scene-result-presentation.ts',
-            'src/services/style-lab-generation.ts',
+            'src/presentation/queue/zustand-style-lab-queue-presentation.ts',
             'src/presentation/queue/zustand-main-queue-presentation.ts',
             'src/pages/ToolsMode.tsx',
         ].map(source))

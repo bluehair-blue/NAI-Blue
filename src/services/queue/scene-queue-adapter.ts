@@ -5,7 +5,7 @@ import type {
     QueueResourceRecord,
 } from '@/domain/queue/types'
 import { canonicalSerialize, hashCanonicalValue } from '@/domain/composition/canonical-serialize'
-import { calculateAnlasCost, resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
+import { calculateGenerationParamsAnlasCost, resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
 import {
     approveSceneQueueCostEstimates,
     assertSceneQueueReviewCondition,
@@ -19,7 +19,7 @@ import {
 } from '@/application/scene/scene-queue-review'
 export { SceneQueueReviewConflict }
 export type { SceneQueueReplanIssue }
-import { selectActiveCredentialsAreOpus, useAuthStore } from '@/stores/auth-store'
+import { selectActiveCredentialsAreOpus, selectV5OpusAllowanceAvailable, useAuthStore } from '@/stores/auth-store'
 import { createGenerationFolderDocumentBinding } from '@/application/folder/generation-folder-binding'
 import type { SceneAuthoringRecord, SceneDocument } from '@/application/scene/scene-repository'
 import {
@@ -38,10 +38,8 @@ import { DEFAULT_R2_PROFILE_ID } from '@/domain/r2/types'
 import { plannedR2PublicUrl } from '@/domain/r2/public-url'
 import { buildSceneGenerationParams } from '@/lib/scene-generation/build-scene-params'
 import type { SaveSceneResultContext } from '@/lib/scene-generation/save-scene-result'
-import { getRotationCharacterFolderName } from '@/lib/scene-output-path'
 import { useCharacterStore } from '@/stores/character-store'
 import { useQueueStore } from '@/stores/queue-store'
-import { useRotationStore } from '@/stores/character-rotation-store'
 import {
     getScenePresetPathSegments,
     resolveSceneGeneration,
@@ -489,13 +487,11 @@ async function prepareSceneQueueReviewOnce(
             }
             return pending
         }
-        const rotation = useRotationStore.getState()
-        const rotationCharacterId = rotation.active && rotation.snapshot
-            ? rotation.characterIds[rotation.currentIndex]
-            : undefined
         // One enqueue operation must use one credential-tier pricing authority;
         // reading auth per image could otherwise mix consent bases mid-batch.
-        const activeCredentialsAreOpus = selectActiveCredentialsAreOpus(useAuthStore.getState())
+        const authState = useAuthStore.getState()
+        const activeCredentialsAreOpus = selectActiveCredentialsAreOpus(authState)
+        const v5OpusAllowanceAvailable = typeof selectV5OpusAllowanceAvailable === 'function' ? selectV5OpusAllowanceAvailable(authState) : undefined
         const prepared: Array<Omit<PlannedSceneBatchJob<PreparedSceneQueueJob>, 'ordinal'>> = []
 
         await measureSpan('scene-review:prepare-images', async imagesDetail => {
@@ -541,15 +537,6 @@ async function prepareSceneQueueReviewOnce(
                 const saveContext: SaveSceneResultContext = {
                     activePresetId: preset.id,
                     sceneSavePath: settings.sceneSavePath,
-                    ...(rotationCharacterId === undefined ? {} : { rotationCharacterId }),
-                    ...(rotationCharacterId === undefined
-                        ? {}
-                        : {
-                            rotationCharacterFolderName: getRotationCharacterFolderName(
-                                rotationCharacterId,
-                                rotation.currentIndex,
-                            ) ?? undefined,
-                        }),
                 }
                 const directory = generationFolder?.directory ?? settings.sceneSavePath
                 const capabilityFallbackDirectory = generationFolder?.useAbsolutePath
@@ -616,15 +603,9 @@ async function prepareSceneQueueReviewOnce(
                     const pricingBasis = resolveAnlasPricingBasis({
                         model: built.params.model,
                         activeCredentialsAreOpus,
+                        v5OpusAllowanceAvailable,
                     })
-                    const estimatedAnlas = calculateAnlasCost({
-                        model: built.params.model,
-                        width: built.params.width,
-                        height: built.params.height,
-                        steps: built.params.steps,
-                        imageCount: 1,
-                        pricingBasis,
-                    })
+                    const estimatedAnlas = calculateGenerationParamsAnlasCost(built.params, pricingBasis, v5OpusAllowanceAvailable)
                     const costEstimate = Object.freeze({
                         pricingBasis,
                         estimatedAnlas,
@@ -963,7 +944,9 @@ async function enqueueReviewedSceneQueueOnce(
                     }
                 })
 
-                const activeCredentialsAreOpus = selectActiveCredentialsAreOpus(useAuthStore.getState())
+                const currentAuth = useAuthStore.getState()
+                const activeCredentialsAreOpus = selectActiveCredentialsAreOpus(currentAuth)
+                const v5OpusAllowanceAvailable = typeof selectV5OpusAllowanceAvailable === 'function' ? selectV5OpusAllowanceAvailable(currentAuth) : undefined
                 for (const delivery of data.r2Deliveries) {
                     if (delivery.planned === null) continue
                     const checked = await measureSpan('scene-enqueue:r2-revalidate',
@@ -974,15 +957,9 @@ async function enqueueReviewedSceneQueueOnce(
                     const pricingBasis = resolveAnlasPricingBasis({
                         model: item.prepared.params.model,
                         activeCredentialsAreOpus,
+                        v5OpusAllowanceAvailable,
                     })
-                    const estimatedAnlas = calculateAnlasCost({
-                        model: item.prepared.params.model,
-                        width: item.prepared.params.width,
-                        height: item.prepared.params.height,
-                        steps: item.prepared.params.steps,
-                        imageCount: 1,
-                        pricingBasis,
-                    })
+                    const estimatedAnlas = calculateGenerationParamsAnlasCost(item.prepared.params, pricingBasis, v5OpusAllowanceAvailable)
                     return pricingBasis !== item.prepared.costEstimate.pricingBasis
                         || estimatedAnlas !== item.prepared.costEstimate.estimatedAnlas
                 })) {

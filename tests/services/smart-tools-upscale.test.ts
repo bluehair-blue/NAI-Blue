@@ -163,3 +163,89 @@ describe('Smart Tools Enhance MAX', () => {
         expect(generateImageMock).not.toHaveBeenCalled()
     })
 })
+
+
+describe('Smart Tools Anlas estimate, consent, and balance refresh', () => {
+    afterEach(() => {
+        delete globalThis.__smartToolsImageWidth
+        delete globalThis.__smartToolsImageHeight
+        vi.unstubAllGlobals()
+        vi.clearAllMocks()
+    })
+
+    it('requests consent with exact Anlas estimate and refreshes balance after upscale', async () => {
+        vi.stubGlobal('Image', TestImage)
+        globalThis.__smartToolsImageWidth = 832
+        globalThis.__smartToolsImageHeight = 1216
+        upscaleImageMock.mockResolvedValue({ success: true, imageData: btoa('upscaled') })
+        const { smartTools } = await import('@/services/smart-tools')
+
+        const onRequestConsent = vi.fn(() => true)
+        const onBalanceRefresh = vi.fn()
+
+        const result = await smartTools.upscale(`data:image/png;base64,${btoa('source')}`, 'token', {
+            activeCredentialsAreOpus: true,
+            onRequestConsent,
+            onBalanceRefresh,
+        })
+
+        expect(result).toBe(`data:image/png;base64,${btoa('upscaled')}`)
+        expect(onRequestConsent).toHaveBeenCalledWith(expect.objectContaining({
+            tool: 'upscale',
+            estimatedAnlas: 1,
+        }))
+        expect(upscaleImageMock).toHaveBeenCalledOnce()
+        expect(onBalanceRefresh).toHaveBeenCalledOnce()
+    })
+
+    it('aborts paid director tool before calling provider when user declines consent', async () => {
+        vi.stubGlobal('Image', TestImage)
+        globalThis.__smartToolsImageWidth = 832
+        globalThis.__smartToolsImageHeight = 1216
+        const { smartTools, SmartToolCostCancelledError } = await import('@/services/smart-tools')
+        const { augmentImage } = await import('@/services/novelai-api')
+
+        const onRequestConsent = vi.fn(() => false)
+        const onBalanceRefresh = vi.fn()
+
+        await expect(smartTools.directorTool(`data:image/png;base64,${btoa('source')}`, 'token', 'bg-removal', {
+            billing: {
+                activeCredentialsAreOpus: true,
+                onRequestConsent,
+                onBalanceRefresh,
+            },
+        })).rejects.toBeInstanceOf(SmartToolCostCancelledError)
+
+        expect(onRequestConsent).toHaveBeenCalledWith(expect.objectContaining({
+            tool: 'director:bg-removal',
+            estimatedAnlas: 65,
+        }))
+        expect(augmentImage).not.toHaveBeenCalled()
+        expect(onBalanceRefresh).not.toHaveBeenCalled()
+    })
+
+    it('skips consent prompt for Opus-free <=1MP lineart and still refreshes balance', async () => {
+        vi.stubGlobal('Image', TestImage)
+        globalThis.__smartToolsImageWidth = 832
+        globalThis.__smartToolsImageHeight = 1216
+        const { smartTools } = await import('@/services/smart-tools')
+        const { augmentImage } = await import('@/services/novelai-api')
+        vi.mocked(augmentImage).mockResolvedValue({ success: true, imageData: btoa('lineart') })
+
+        const onRequestConsent = vi.fn(() => false)
+        const onBalanceRefresh = vi.fn()
+
+        const result = await smartTools.directorTool(`data:image/png;base64,${btoa('source')}`, 'token', 'lineart', {
+            billing: {
+                activeCredentialsAreOpus: true,
+                onRequestConsent,
+                onBalanceRefresh,
+            },
+        })
+
+        expect(result).toBe(`data:image/png;base64,${btoa('lineart')}`)
+        expect(onRequestConsent).not.toHaveBeenCalled()
+        expect(augmentImage).toHaveBeenCalledOnce()
+        expect(onBalanceRefresh).toHaveBeenCalledOnce()
+    })
+})

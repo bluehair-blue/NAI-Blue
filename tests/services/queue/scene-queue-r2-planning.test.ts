@@ -16,9 +16,8 @@ vi.mock('@/adapters/folder/indexeddb-generation-folder-repository', () => ({
 }))
 vi.mock('@/lib/scene-migration-startup', () => ({ getRuntimeSceneRepository: () => ({ getDocument: runtime.scene }) }))
 vi.mock('@/lib/scene-authority-runtime', () => ({ flushSceneAuthorityRuntime: async () => undefined }))
-vi.mock('@/stores/auth-store', () => ({ selectActiveCredentialsAreOpus: () => true, useAuthStore: { getState: () => ({}) } }))
+vi.mock('@/stores/auth-store', () => ({ selectActiveCredentialsAreOpus: () => true, selectV5OpusAllowanceAvailable: () => true, useAuthStore: { getState: () => ({}) } }))
 vi.mock('@/stores/character-store', () => ({ useCharacterStore: { getState: () => ({ releaseImageData: () => undefined }) } }))
-vi.mock('@/stores/character-rotation-store', () => ({ useRotationStore: { getState: () => ({ active: false }) } }))
 vi.mock('@/stores/queue-store', () => ({ useQueueStore: { getState: () => ({
     beginEnqueueOperation: () => 'operation', completeEnqueueOperation: () => undefined,
 }) } }))
@@ -35,7 +34,6 @@ vi.mock('@/stores/scene-store', () => ({
     }) },
 }))
 vi.mock('@/lib/scene-generation/build-scene-params', () => ({ buildSceneGenerationParams: runtime.build }))
-vi.mock('@/lib/scene-output-path', () => ({ getRotationCharacterFolderName: () => null }))
 vi.mock('@/lib/workspace-mutation-gate', () => ({ runtimeWorkspaceMutationGate: {
     runExclusive: async (_key: string, work: () => Promise<unknown>) => work(),
 } }))

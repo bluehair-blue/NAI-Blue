@@ -390,7 +390,7 @@ const PROVIDER_OUTCOMES = new Set<ProviderOutcome>(['running', 'known-failure', 
 const PROVIDER_BILLING_RISKS = new Set<ProviderBillingRisk>(['none', 'possible', 'confirmed'])
 const PROVIDER_ATTEMPT_OUTCOMES = new Set(['running', 'succeeded', 'failed', 'cancelled', 'interrupted'])
 const QUEUE_FAILURE_KINDS = new Set<QueueFailureKind>([
-    'transient', 'rate-limited', 'timeout', 'authentication', 'r2-readiness', 'decode', 'local-io', 'compatibility', 'fatal',
+    'transient', 'rate-limited', 'timeout', 'authentication', 'insufficient-anlas', 'concurrent-generation', 'r2-readiness', 'decode', 'local-io', 'compatibility', 'fatal',
 ])
 const PROVIDER_STATE_ORDER: Readonly<Record<ProviderDispatchState, number>> = Object.freeze({
     prepared: 0,
@@ -740,6 +740,8 @@ function parseBatch(value: unknown): GenerationBatch {
     if (value.pauseReason !== null
         && value.pauseReason !== 'user'
         && value.pauseReason !== 'authentication'
+        && value.pauseReason !== 'insufficient-anlas'
+        && value.pauseReason !== 'concurrent-generation'
         && value.pauseReason !== 'r2-readiness'
         && value.pauseReason !== 'local-io'
         && value.pauseReason !== 'compatibility'
@@ -2874,7 +2876,7 @@ export class IndexedDBQueueRepository {
             if (input.to === 'leased') {
                 throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Leases must be acquired through CAS')
             }
-            if (input.to === 'succeeded' && stored.cancelRequestedAt !== null) {
+            if (input.to === 'succeeded' && stored.cancelRequestedAt !== null && stored.state !== 'running') {
                 throw new QueueRepositoryError('E_QUEUE_CANCEL_REQUESTED', 'Queue job was cancelled before output commit')
             }
             if (input.to === 'succeeded'
@@ -3164,7 +3166,7 @@ export class IndexedDBQueueRepository {
             }
             const batch = parseBatch(batchValue)
             const lease = parseLease(leaseValue)
-            if (stored.cancelRequestedAt !== null) {
+            if (stored.cancelRequestedAt !== null && stored.state !== 'running') {
                 throw new QueueRepositoryError('E_QUEUE_CANCEL_REQUESTED', 'Queue job was cancelled before output bind')
             }
             if (stored.state !== 'running'

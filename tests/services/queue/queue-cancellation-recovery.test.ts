@@ -215,7 +215,7 @@ describe('durable cancellation recovery', () => {
         releaseExecution()
         await draining
         expect(abortedBeforePersistence).toBe(false)
-        expect(context.signal.reason).toBe(AGENT_REASON)
+        expect(context.signal.aborted).toBe(false)
         expect(execute).toHaveBeenCalledOnce()
         expect(await queue.getJob('job:1')).toMatchObject({ state: 'cancelled', cancelReason: AGENT_REASON })
         const [attempt] = await queue.listAttempts('job:1')

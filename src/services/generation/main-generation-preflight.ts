@@ -3,7 +3,7 @@ import type { AnlasPricingBasis } from '@/domain/queue/anlas-cost-consent'
 import type { CharacterGroup, CharacterPreset, CharacterPrompt } from '@/stores/character-prompt-store'
 import type { ReferenceImage } from '@/stores/character-store'
 import type { AssetProfile } from '@/types/asset-profile'
-import { calculateAnlasCost } from '@/lib/anlas-calculator'
+import { calculateGenerationParamsAnlasCost } from '@/lib/anlas-calculator'
 import { sha256Utf8 } from '@/domain/composition/canonical-serialize'
 import { createStoreFragmentResolverInput } from '@/lib/fragment-processor'
 import type { FragmentLookupRepository } from '@/stores/fragment-store'
@@ -283,14 +283,7 @@ export function preflightMainGeneration(
     })
     const estimatedCost = params === undefined
         ? null
-        : calculateAnlasCost({
-            model: params.model,
-            width: params.width,
-            height: params.height,
-            steps: params.steps,
-            imageCount: 1,
-            pricingBasis: options.pricingBasis,
-        }) * options.batchCount
+        : calculateGenerationParamsAnlasCost(params, options.pricingBasis) * options.batchCount
 
     return Object.freeze({ resolution, diagnostics, estimatedCost, providerCompatibility })
 }

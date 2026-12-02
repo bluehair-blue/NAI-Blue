@@ -325,182 +325,6 @@ async fn get_anlas_balance(token: String) -> AnlasResult {
     }
 }
 
-#[derive(Debug, Serialize)]
-pub struct AugmentResult {
-    pub success: bool,
-    pub image_data: Option<String>,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct AugmentPayload {
-    image: String,
-    width: i32,
-    height: i32,
-    req_type: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    defry: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    prompt: Option<String>,
-}
-
-#[tauri::command]
-async fn augment_image(
-    token: String,
-    image: String,
-    width: i32,
-    height: i32,
-    #[allow(non_snake_case)] reqType: String,
-    defry: Option<i32>,
-    prompt: Option<String>,
-) -> AugmentResult {
-    let client = reqwest::Client::new();
-
-    let payload = AugmentPayload {
-        image,
-        width,
-        height,
-        req_type: reqType,
-        defry,
-        prompt,
-    };
-
-    let result = client
-        .post("https://image.novelai.net/ai/augment-image")
-        .header("Authorization", format!("Bearer {}", token.trim()))
-        .header("Content-Type", "application/json")
-        .timeout(std::time::Duration::from_secs(120))
-        .json(&payload)
-        .send()
-        .await;
-
-    match result {
-        Ok(response) => {
-            if response.status().is_success() {
-                match response.bytes().await {
-                    Ok(bytes) => match extract_image_from_zip(&bytes) {
-                        Ok(base64_image) => AugmentResult {
-                            success: true,
-                            image_data: Some(base64_image),
-                            error: None,
-                        },
-                        Err(_) => AugmentResult {
-                            success: false,
-                            image_data: None,
-                            error: Some("ZIP 처리 오류".to_string()),
-                        },
-                    },
-                    Err(_) => AugmentResult {
-                        success: false,
-                        image_data: None,
-                        error: Some("응답 읽기 오류".to_string()),
-                    },
-                }
-            } else {
-                let status = response.status().as_u16();
-                AugmentResult {
-                    success: false,
-                    image_data: None,
-                    error: Some(format!("API 오류 {}", status)),
-                }
-            }
-        }
-        Err(_) => AugmentResult {
-            success: false,
-            image_data: None,
-            error: Some("네트워크 오류".to_string()),
-        },
-    }
-}
-
-fn extract_image_from_zip(zip_bytes: &[u8]) -> Result<String, String> {
-    use base64::{engine::general_purpose::STANDARD, Engine as _};
-    use std::io::{Cursor, Read};
-    use zip::ZipArchive;
-
-    let cursor = Cursor::new(zip_bytes);
-    let mut archive = ZipArchive::new(cursor).map_err(|e| e.to_string())?;
-
-    if archive.is_empty() {
-        return Err("ZIP 파일이 비어있습니다".to_string());
-    }
-
-    let mut file = archive.by_index(0).map_err(|e| e.to_string())?;
-    let mut contents = Vec::new();
-    file.read_to_end(&mut contents).map_err(|e| e.to_string())?;
-
-    Ok(STANDARD.encode(&contents))
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct RemoveBackgroundResult {
-    pub success: bool,
-    pub image_data: Option<String>,
-    pub error: Option<String>,
-}
-
-#[tauri::command]
-async fn remove_background(image_base64: String) -> RemoveBackgroundResult {
-    use base64::{engine::general_purpose::STANDARD, Engine as _};
-
-    // Decode base64 image
-    let image_bytes = match STANDARD.decode(&image_base64) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            return RemoveBackgroundResult {
-                success: false,
-                image_data: None,
-                error: Some("Base64 디코딩 오류".to_string()),
-            }
-        }
-    };
-
-    let client = reqwest::Client::new();
-
-    // Use Hugging Face Inference API (free tier available)
-    // Note: For production, consider getting an HF API token
-    let result = client
-        .post("https://router.huggingface.co/hf-inference/models/briaai/RMBG-1.4")
-        .header("Content-Type", "application/octet-stream")
-        .body(image_bytes)
-        .send()
-        .await;
-
-    match result {
-        Ok(response) => {
-            if response.status().is_success() {
-                match response.bytes().await {
-                    Ok(bytes) => {
-                        let base64_result = STANDARD.encode(&bytes);
-                        RemoveBackgroundResult {
-                            success: true,
-                            image_data: Some(format!("data:image/png;base64,{}", base64_result)),
-                            error: None,
-                        }
-                    }
-                    Err(_) => RemoveBackgroundResult {
-                        success: false,
-                        image_data: None,
-                        error: Some("응답 읽기 오류".to_string()),
-                    },
-                }
-            } else {
-                let status = response.status().as_u16();
-                RemoveBackgroundResult {
-                    success: false,
-                    image_data: None,
-                    error: Some(format!("API 오류 {}", status)),
-                }
-            }
-        }
-        Err(_) => RemoveBackgroundResult {
-            success: false,
-            image_data: None,
-            error: Some("네트워크 오류".to_string()),
-        },
-    }
-}
-
 #[cfg(not(mobile))]
 use std::collections::HashMap;
 #[cfg(not(mobile))]
@@ -1056,8 +880,6 @@ pub fn run() {
             agent_commands::agent_commands_authenticate,
             verify_token,
             get_anlas_balance,
-            augment_image,
-            remove_background,
             start_tagger,
             check_tagger_binary,
             open_embedded_browser,
@@ -1074,6 +896,7 @@ pub fn run() {
             record_diagnostic_event,
             nai_transport::nai_generate_request,
             nai_transport::cancel_nai_request,
+            nai_transport::append_js_nai_audit_log,
             novelai_credentials::novelai_store_credential,
             novelai_credentials::novelai_load_credential,
             novelai_credentials::novelai_credential_status,

@@ -16,7 +16,7 @@ import {
 import { CURRENT_NAI_MODEL_CATALOG_REVISION } from '@/services/nai/model-catalog'
 import { projectMainGenerationSemantic } from '@/services/generation/main-generation-semantic'
 import { assertAnlasCostConsentAllows } from '@/domain/queue/anlas-cost-consent'
-import { calculateAnlasCost, resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
+import { calculateGenerationParamsAnlasCost, resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
 import type { QueueExecutorContext } from './durable-queue-coordinator'
 import { QueueExecutionError } from './durable-queue-coordinator'
 import {
@@ -164,19 +164,13 @@ export async function executeSceneQueueJob(
             const pricingBasis = resolveAnlasPricingBasis({
                 model: params.model,
                 activeCredentialsAreOpus: context.activeCredentialsAreOpus,
+                v5OpusAllowanceAvailable: context.v5OpusAllowanceAvailable,
             })
             const costConsent = payload.sceneWorkflow.costConsent
             if (costConsent?.pricingBasis !== pricingBasis) {
                 throw new Error('Queue credential pricing changed after approval')
             }
-            assertAnlasCostConsentAllows(costConsent, calculateAnlasCost({
-                model: params.model,
-                width: params.width,
-                height: params.height,
-                steps: params.steps,
-                imageCount: 1,
-                pricingBasis,
-            }))
+            assertAnlasCostConsentAllows(costConsent, calculateGenerationParamsAnlasCost(params, pricingBasis, context.v5OpusAllowanceAvailable))
         } catch {
             throw new QueueExecutionError('fatal', 'Anlas cost consent is no longer valid before Provider dispatch')
         }
@@ -398,6 +392,10 @@ export async function executeSceneQueueJob(
             )
             if (!saved && !context.signal.aborted) {
                 throw new QueueExecutionError('transient', 'Scene output was not committed')
+            }
+            if (context.executionMode === 'provider') {
+                const slot = context.tokenSlotId === 'slot-2' ? 2 : 1
+                dependencies.presentation.refreshAnlas?.(slot)
             }
         } catch (error) {
             if (outputReservation !== null && isLateReservedOutputCollision(error)) {

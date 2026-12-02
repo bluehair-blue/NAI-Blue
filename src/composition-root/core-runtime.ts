@@ -5,7 +5,7 @@ import { createZustandStyleLabQueuePresentation } from '@/presentation/queue/zus
 import { createZustandSceneResultPresentation } from '@/presentation/scene/zustand-scene-result-presentation'
 import { configureRuntimeQueueDependencies } from '@/services/queue/runtime'
 import { DesktopProviderResultSpool } from '@/adapters/generation/desktop-provider-result-spool'
-import { selectActiveCredentialsAreOpus, useAuthStore } from '@/stores/auth-store'
+import { selectActiveCredentialsAreOpus, selectV5OpusAllowanceAvailable, useAuthStore } from '@/stores/auth-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { createGenerationFolderDocumentBinding } from '@/application/folder/generation-folder-binding'
 import {
@@ -257,10 +257,12 @@ const queueTokenProvider: QueueTokenProvider = {
     getActiveTokenSlots: () => {
         const auth = useAuthStore.getState()
         const activeCredentialsAreOpus = selectActiveCredentialsAreOpus(auth)
+        const v5OpusAllowanceAvailable = selectV5OpusAllowanceAvailable(auth)
         return auth.getActiveTokens().map(entry => ({
             slotId: `slot-${entry.slot}`,
             token: entry.token,
             activeCredentialsAreOpus,
+            v5OpusAllowanceAvailable,
         }))
     },
 }

@@ -5,6 +5,7 @@ import type {
 import { toast } from '@/components/ui/use-toast'
 import i18n from '@/i18n'
 import { publishGeneratedArtifact } from '@/stores/artifact-lifecycle-store'
+import { useAuthStore } from '@/stores/auth-store'
 import { useCharacterStore } from '@/stores/character-store'
 import { useGenerationStore } from '@/stores/generation-store'
 import { getScenePresetPathSegments, useSceneStore } from '@/stores/scene-store'
@@ -103,6 +104,9 @@ export function createZustandSceneResultPresentation(): SceneResultPresentationP
                     encodedIndex += 1
                 }
             }
+        },
+        refreshAnlas: slot => {
+            void useAuthStore.getState().refreshAnlas(slot)
         },
     }
     return Object.freeze(presentation)

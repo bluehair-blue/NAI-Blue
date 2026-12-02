@@ -1,9 +1,7 @@
 import { preciseReferenceCaption } from '@/domain/generation/precise-reference'
 import { useCharacterStore } from '@/stores/character-store'
-import { useCharacterPromptStore } from '@/stores/character-prompt-store'
 import { useGenerationStore } from '@/stores/generation-store'
 import { useSettingsStore } from '@/stores/settings-store'
-import { useRotationStore } from '@/stores/character-rotation-store'
 import {
     resolveSceneCharacterCaptions,
     resolveSceneGeneration,
@@ -126,31 +124,16 @@ export async function buildLegacySceneGenerationParams(
     const latestCharStore = useCharacterStore.getState()
     const characterImages = latestCharStore.characterImages.filter(img => img.enabled !== false && img.base64)
     const vibeImages = latestCharStore.vibeImages.filter(img => img.enabled !== false && img.base64)
-    const rotation = useRotationStore.getState()
-    const characterState = useCharacterPromptStore.getState()
-    const excludedPinnedIds = rotation.active && scene.excludePinned
-        ? new Set(rotation.pinnedCharacterIds)
-        : null
     const sceneCharacterCaptions = resolveSceneCharacterCaptions(scene)
-    const processedCharacterPrompts = rotation.active
-        ? await Promise.all(characterState.characters
-            .filter(character => character.enabled && !excludedPinnedIds?.has(character.id))
-            .map(async character => ({
-                stableId: character.id,
-                prompt: await fragmentSession.process(character.prompt),
-                negative: await fragmentSession.process(character.negative),
-                enabled: true,
-                position: character.position,
-            })))
-        : await Promise.all(sceneCharacterCaptions
-            .filter(character => character.enabled)
-            .map(async character => ({
-                stableId: character.id,
-                prompt: await fragmentSession.process(character.prompt),
-                negative: await fragmentSession.process(character.negative),
-                enabled: true,
-                position: character.position,
-            })))
+    const processedCharacterPrompts = await Promise.all(sceneCharacterCaptions
+        .filter(character => character.enabled)
+        .map(async character => ({
+            stableId: character.id,
+            prompt: await fragmentSession.process(character.prompt),
+            negative: await fragmentSession.process(character.negative),
+            enabled: true,
+            position: character.position,
+        })))
 
     let finalWidth = roundTo64(scene.width || genState.selectedResolution.width)
     let finalHeight = roundTo64(scene.height || genState.selectedResolution.height)
@@ -212,9 +195,7 @@ export async function buildLegacySceneGenerationParams(
             vibeStrength: vibeImagesWithData.map(img => img.strength),
             preEncodedVibes: vibeImagesWithData.map(img => img.encodedVibe || null),
             characterPrompts: processedCharacterPrompts,
-            characterPositionEnabled: rotation.active
-                ? characterState.positionEnabled
-                : scene.characterPositionEnabled === true,
+            characterPositionEnabled: scene.characterPositionEnabled === true,
             imageFormat,
             metadataMode: effectiveMetadataMode,
             qualityToggle: sceneGeneration.qualityToggle,

@@ -1,7 +1,7 @@
 import type { MainQueuePresentationPort } from '@/application/generation/main-queue-presentation-port'
 import type { MainBatchPlannerPort } from '@/application/generation/plan-main-batch'
 import type { PreparedMainGeneration } from '@/services/generation/main-generation-plan'
-import type { NaiProviderFaultInjector } from '@/services/nai/transport'
+import type { NaiProviderFaultInjector } from '@/services/nai/transport-types'
 import type { ProviderResultSpool } from '@/application/generation/provider-result-spool'
 import type { OutputReservationFolderBinding } from '@/domain/queue/types'
 import type {

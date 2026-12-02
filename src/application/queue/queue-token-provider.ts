@@ -8,6 +8,8 @@ export interface QueueTokenSlot {
     readonly token: string
     /** Cost authority for the whole active rotation set at lease time. */
     readonly activeCredentialsAreOpus?: boolean
+    /** True only when V5 Opus allowance has been verified as still available. */
+    readonly v5OpusAllowanceAvailable?: boolean
 }
 
 export interface QueueTokenProvider {

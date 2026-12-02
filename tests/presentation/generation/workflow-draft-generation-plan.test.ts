@@ -147,7 +147,7 @@ describe('Workflow Draft canonical generation adapter', () => {
             failurePolicy: 'continue',
             retryPolicyId: WORKFLOW_DRAFT_RETRY_POLICY_ID,
             maxAttempts: 3,
-            maxConcurrency: 2,
+            maxConcurrency: 1,
             pricingBasis: 'all-active-opus',
         })
         expect(wrapped.plan.issues).toHaveLength(3)

@@ -42,11 +42,20 @@ describe('NovelAI model catalog', () => {
         })
         expect(getNovelAiModelProfile('nai-diffusion-5-curated')?.capabilities.preciseReferenceRules)
             .toBe(NAI_IMAGE_MODELS[0].capabilities.preciseReferenceRules)
-        // NovelAI announced V5 Precise Reference for Full and Curated only.
+        // Phase 0 official web capture (2026-12-01): V5 Full Medium enables Precise Reference;
+        // V4 Full/Curated do not expose Precise Reference; all 6 models expose Anime/Furry mode.
         expect(getNovelAiModelProfile('nai-diffusion-5-full-medium')?.capabilities)
-            .toMatchObject({ preciseReference: false, preciseReferenceRules: null })
-        expect(getNovelAiModelProfile('nai-diffusion-4-5-full')?.capabilities.preciseReferenceRules)
-            .toEqual({ strengthMax: 1, fidelity: true, outfit: false, inpainting: true, imageFit: 'canvas' })
+            .toMatchObject({
+                preciseReference: true,
+                preciseReferenceRules: NAI_IMAGE_MODELS[0].capabilities.preciseReferenceRules,
+            })
+        expect(getNovelAiModelProfile('nai-diffusion-4-full')?.capabilities)
+            .toMatchObject({ preciseReference: false, preciseReferenceRules: null, animeFurryMode: true })
+        expect(getNovelAiModelProfile('nai-diffusion-4-5-full')?.capabilities)
+            .toMatchObject({
+                animeFurryMode: true,
+                preciseReferenceRules: { strengthMax: 1, fidelity: true, outfit: false, inpainting: true, imageFit: 'canvas' },
+            })
         expect(NAI_IMAGE_MODELS[1]).toMatchObject({
             inpaintId: 'nai-diffusion-5-curated-inpainting',
             capabilities: { enhanceMax: true, maxCharacters: 32 },

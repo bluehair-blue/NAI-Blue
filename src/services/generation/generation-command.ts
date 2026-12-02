@@ -9,7 +9,7 @@ import { getRuntimeMainQueueDependencies } from '@/services/queue/main-queue-run
 import { useGenerationStore } from '@/stores/generation-store'
 import { useQueueStore } from '@/stores/queue-store'
 import { assessGenerationStepQuality } from '@/services/generation/generation-quality'
-import { selectActiveCredentialsAreOpus, useAuthStore } from '@/stores/auth-store'
+import { selectActiveCredentialsAreOpus, selectV5OpusAllowanceAvailable, useAuthStore } from '@/stores/auth-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { createGenerationFolderDocumentBinding } from '@/application/folder/generation-folder-binding'
 
@@ -63,6 +63,7 @@ async function enqueueCurrentMainThroughApplication(): Promise<string> {
         pricingBasis: resolveAnlasPricingBasis({
             model: generation.model,
             activeCredentialsAreOpus: selectActiveCredentialsAreOpus(auth),
+            v5OpusAllowanceAvailable: typeof selectV5OpusAllowanceAvailable === 'function' ? selectV5OpusAllowanceAvailable(auth) : undefined,
         }),
         approvedAt: new Date().toISOString(),
         credentialReadinessFingerprint: readinessFingerprint,

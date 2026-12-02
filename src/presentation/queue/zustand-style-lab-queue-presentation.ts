@@ -3,6 +3,7 @@ import type {
     StyleLabQueueResultProjection,
 } from '@/application/style-lab/style-lab-queue-presentation-port'
 import { publishGeneratedArtifact } from '@/stores/artifact-lifecycle-store'
+import { useAuthStore } from '@/stores/auth-store'
 import { useGenerationStore } from '@/stores/generation-store'
 import { useStyleLabStore } from '@/stores/style-lab-store'
 
@@ -49,6 +50,9 @@ export function createZustandStyleLabQueuePresentation(): StyleLabQueuePresentat
             clearPreview(comboId)
         },
         clearPreview,
+        refreshAnlas: slot => {
+            void useAuthStore.getState().refreshAnlas(slot)
+        },
     }
     return Object.freeze(presentation)
 }

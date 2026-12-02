@@ -90,7 +90,10 @@ function classifyCategory(error: unknown, context: DiagnosticContext, status: nu
     if (errorName(error) === 'OutputWriterError' || hasOperation(context, 'output') || /(?:enospc|disk full|eacces|permission denied|write failed)/i.test(errorMessage(error))) return 'local_io'
     if (/(?:invalid zip|zip file|archive|decode response|msgpack)/i.test(errorMessage(error))) return 'response_decode'
     if (/(?:canvas|thumbnail|image decode|image processing)/i.test(errorMessage(error))) return 'image_processing'
+    if (status === 400) return 'invalid_request'
     if (status === 401 || status === 403) return 'auth'
+    if (status === 402) return 'insufficient_anlas'
+    if (status === 409) return 'concurrent_generation'
     if (status === 429) return 'rate_limit'
     if (status !== undefined && status >= 500) return 'novelai_api'
     if (/(?:enotfound|eai_again|dns|network|fetch failed|connection reset|socket)/i.test(errorMessage(error))) return 'network'
@@ -101,6 +104,9 @@ const categoryMetadata: Record<DiagnosticCategory, { code: string, severity: Dia
     auth: { code: 'AUTH_UNAUTHORIZED', severity: 'error', summary: '인증 정보를 확인한 뒤 다시 시도하세요.', action: 'API 토큰을 다시 확인하세요.', recoverable: true },
     network: { code: 'NETWORK_UNAVAILABLE', severity: 'warning', summary: '네트워크 연결을 확인한 뒤 다시 시도하세요.', action: '연결과 DNS 상태를 확인하세요.', recoverable: true },
     rate_limit: { code: 'RATE_LIMITED', severity: 'warning', summary: '요청 한도에 도달했습니다.', action: '잠시 기다린 뒤 다시 시도하세요.', recoverable: true },
+    invalid_request: { code: 'NOVELAI_INVALID_REQUEST', severity: 'error', summary: '요청 설정이나 입력값이 NovelAI 형식과 맞지 않습니다.', action: '모델·해상도·프롬프트 설정을 확인한 뒤 다시 시도하세요.', recoverable: true },
+    insufficient_anlas: { code: 'NOVELAI_INSUFFICIENT_ANLAS', severity: 'error', summary: 'Anlas 잔액이 부족해 생성을 진행할 수 없습니다.', action: 'Anlas 잔액을 확인하거나 Opus 무료 조건으로 설정을 바꾼 뒤 다시 시도하세요.', recoverable: true },
+    concurrent_generation: { code: 'NOVELAI_CONCURRENT_GENERATION', severity: 'warning', summary: '같은 계정에서 다른 생성 요청이 이미 진행 중입니다.', action: '공식 웹이나 다른 기기의 생성이 끝날 때까지 기다린 뒤 대기열을 재개하세요.', recoverable: true },
     novelai_api: { code: 'NOVELAI_API_FAILURE', severity: 'error', summary: '이미지 생성 서비스가 요청을 완료하지 못했습니다.', action: '잠시 후 다시 시도하세요.', recoverable: true },
     response_decode: { code: 'RESPONSE_DECODE_FAILED', severity: 'error', summary: '생성 응답을 해석하지 못했습니다.', action: '같은 요청을 다시 시도하세요.', recoverable: true },
     image_processing: { code: 'IMAGE_PROCESSING_FAILED', severity: 'error', summary: '이미지 처리 작업을 완료하지 못했습니다.', action: '입력 이미지를 확인한 뒤 다시 시도하세요.', recoverable: true },

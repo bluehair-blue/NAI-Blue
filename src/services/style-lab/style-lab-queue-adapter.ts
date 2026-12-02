@@ -13,7 +13,7 @@ import {
     type StyleRenderReservation,
 } from '@/domain/style-lab'
 import type { StyleLabRepository } from '@/application/style-lab/style-lab-repository'
-import { calculateAnlasCost } from '@/lib/anlas-calculator'
+import { calculateGenerationParamsAnlasCost, type GenerationParamsCostLike } from '@/lib/anlas-calculator'
 import { buildStyleLabGenerationParams, formatStyleLabCompositionErrors } from '@/lib/style-lab/build-style-lab-params'
 import type { GenerationParams } from '@/services/novelai-types'
 import { useSettingsStore } from '@/stores/settings-store'
@@ -57,17 +57,10 @@ export type StyleLabPreviewSubmissionPolicy =
     | { readonly kind: 'guided'; readonly costConsent: AnlasCostConsentSnapshot }
 
 export function estimateStyleLabPreviewAnlas(
-    params: readonly Pick<GenerationParams, 'model' | 'width' | 'height' | 'steps'>[],
+    params: readonly GenerationParamsCostLike[],
     pricingBasis: AnlasPricingBasis,
 ): number {
-    return params.reduce((total, item) => total + calculateAnlasCost({
-        model: item.model,
-        width: item.width,
-        height: item.height,
-        steps: item.steps,
-        imageCount: 1,
-        pricingBasis,
-    }), 0)
+    return params.reduce((total, item) => total + calculateGenerationParamsAnlasCost(item, pricingBasis), 0)
 }
 
 export function authorizeStyleLabPreviewAnlas(

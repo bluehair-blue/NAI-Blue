@@ -46,4 +46,5 @@ export interface SceneResultPresentationPort {
     rollbackResult(result: SceneResultRollbackProjection): void
     reportCapabilityFallback(reason?: string, alternative?: string): void
     updateEncodedVibes(encodedVibes: readonly string[]): void
+    refreshAnlas?(slot: 1 | 2): void
 }

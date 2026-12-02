@@ -5,7 +5,7 @@ import {
     type GenerationParams,
 } from '@/services/novelai-api'
 import type { NaiGenerationExecutionHooks } from '@/services/nai/client'
-import type { NaiProviderFaultInjector } from '@/services/nai/transport'
+import type { NaiProviderFaultInjector } from '@/services/nai/transport-types'
 
 export interface NovelAIImageTransportRequest {
     readonly token: string

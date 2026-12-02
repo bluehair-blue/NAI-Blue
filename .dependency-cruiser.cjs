@@ -128,6 +128,18 @@ module.exports = {
             },
         },
         {
+            name: 'nai-transport-only-via-gated-clients',
+            comment: 'NovelAI generation transport must only be invoked through gated NAI client/refs modules.',
+            severity: 'error',
+            from: {
+                path: '^src/',
+                pathNot: '^src/services/nai/(?:client|refs|request-gate|transport)\\.ts$',
+            },
+            to: {
+                path: '^src/services/nai/transport\\.ts$',
+            },
+        },
+        {
             name: 'not-to-unresolvable',
             comment: 'Every import in the production graph must resolve on a clean checkout.',
             severity: 'error',

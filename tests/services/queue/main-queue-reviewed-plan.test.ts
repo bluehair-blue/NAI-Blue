@@ -543,13 +543,13 @@ describe('reviewed Main plan Queue bridge', () => {
             seedPolicy: { kind: 'fixed', seed: 7 },
             budget: { maxImages: 1, maxAnlas: 0 },
         }
-        const deps = withExecutionPolicy(dependencies(), { maxConcurrency: 1 })
+        const deps = withExecutionPolicy(dependencies(), { maxConcurrency: 2 })
         const reviewed = await reviewedPlan(input, deps)
 
         const result = await enqueueReviewedMainPlan({
             reviewed,
             input: { source, count: 1, budget: input.budget },
-            dependencies: withExecutionPolicy(dependencies(), { maxConcurrency: 1 }),
+            dependencies: withExecutionPolicy(dependencies(), { maxConcurrency: 2 }),
             submissionPolicy: { kind: 'guided', costConsent: costConsent() },
         })
 

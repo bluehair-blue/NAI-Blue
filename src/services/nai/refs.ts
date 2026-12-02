@@ -1,8 +1,14 @@
-import { NAI_ENDPOINTS } from '@/services/nai/endpoints'
 import { getNovelAiModelProfile } from '@/services/nai/model-catalog'
 import { fitV5ReferenceBucket } from '@/services/nai/reference-bucket'
+import { getNaiRequestGate } from '@/services/nai/request-gate'
+import { getRuntimeNaiTransport } from '@/services/nai/transport'
 import type { CharacterReferenceOptions, I2iOptions, VibeOptions } from '@/services/nai/payload'
 import type { GenerationParams } from '@/services/novelai-types'
+import {
+    assertAnlasCostConsentAllows,
+    type AnlasCostConsentSnapshot,
+} from '@/domain/queue/anlas-cost-consent'
+import { calculateVibeEncodeAnlasCost } from '@/lib/anlas-calculator'
 
 const MAX_NAI_PIXELS = 1216 * 1216
 
@@ -202,38 +208,92 @@ export async function normalizeSourceForNai(params: GenerationParams): Promise<N
     }
 }
 
-async function encodeVibeImage(
+const NAI_VIBE_ENCODE_TIMEOUT_MS = 60_000
+
+export interface VibeEncodeCostEstimate {
+    readonly estimatedAnlas: number
+    readonly model: string
+}
+
+export interface VibeEncodeBillingOptions {
+    readonly costConsent?: AnlasCostConsentSnapshot
+    readonly onRequestConsent?: (estimate: VibeEncodeCostEstimate) => boolean | Promise<boolean>
+    readonly onBalanceRefresh?: () => void | Promise<void>
+}
+
+export class VibeEncodeCostCancelledError extends Error {
+    constructor(readonly estimate: VibeEncodeCostEstimate) {
+        super(`Vibe encode Anlas consent declined (${estimate.estimatedAnlas} Anlas)`)
+        this.name = 'VibeEncodeCostCancelledError'
+    }
+}
+
+export async function encodeVibeImage(
     token: string,
     imageBase64: string,
     informationExtracted: number,
     model: string,
+    signal?: AbortSignal,
+    billing?: VibeEncodeBillingOptions,
 ): Promise<string> {
-    const response = await fetch(NAI_ENDPOINTS.encodeVibe, {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${token.trim()}`,
-            'Content-Type': 'application/json',
+    const estimatedAnlas = calculateVibeEncodeAnlasCost(1)
+    if (billing?.costConsent !== undefined) {
+        assertAnlasCostConsentAllows(billing.costConsent, estimatedAnlas)
+    } else if (estimatedAnlas > 0 && billing?.onRequestConsent !== undefined) {
+        const approved = await billing.onRequestConsent({ estimatedAnlas, model })
+        if (!approved) {
+            throw new VibeEncodeCostCancelledError({ estimatedAnlas, model })
+        }
+    }
+
+    try {
+        return await getNaiRequestGate().runWithTicket(
+            {
+                kind: 'encode-vibe',
+                model,
+                estimatedAnlas,
+                signal,
+            },
+        async (ticket, leaseSignal) => {
+            const response = await getRuntimeNaiTransport().request({
+                endpoint: 'encode-vibe',
+                token,
+                payload: JSON.stringify({
+                    image: stripBase64Header(imageBase64),
+                    information_extracted: informationExtracted,
+                    model,
+                }),
+                timeoutMs: NAI_VIBE_ENCODE_TIMEOUT_MS,
+                ticket,
+                signal: leaseSignal,
+            })
+
+            if (!response.ok) {
+                const retryAfter = response.headers.get('Retry-After')
+                // Provider bodies can echo request context; retain only the status for
+                // the diagnostic registry and never put the body in Error.message.
+                const error = Object.assign(
+                    new Error(`Vibe encode failed (${response.status})`),
+                    { status: response.status, retryAfter },
+                )
+                throw error
+            }
+
+            const bytes = new Uint8Array(await response.arrayBuffer())
+            let binary = ''
+            const chunkSize = 0x8000
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+            }
+            return {
+                result: btoa(binary),
+                outcome: { status: 'ok' as const, httpStatus: response.status },
+            }
         },
-        body: JSON.stringify({
-            image: stripBase64Header(imageBase64),
-            information_extracted: informationExtracted,
-            model,
-        }),
-    })
-
-    if (!response.ok) {
-        // Provider bodies can echo request context; retain only the status for
-        // the diagnostic registry and never put the body in Error.message.
-        throw new Error(`Vibe encode failed (${response.status})`)
+    )
+    } finally {
+        void billing?.onBalanceRefresh?.()
     }
-
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    let binary = ''
-    const chunkSize = 0x8000
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
-    }
-    return btoa(binary)
 }
 
 export interface PreparedReferences {
@@ -243,7 +303,11 @@ export interface PreparedReferences {
     source?: NormalizedSource
 }
 
-export async function prepareReferences(token: string, params: GenerationParams): Promise<PreparedReferences> {
+export async function prepareReferences(
+    token: string,
+    params: GenerationParams,
+    signal?: AbortSignal,
+): Promise<PreparedReferences> {
     const newlyEncodedVibes: string[] = []
     const vibes: VibeOptions[] = []
     const vibeImages = params.vibeImages ?? []
@@ -252,7 +316,7 @@ export async function prepareReferences(token: string, params: GenerationParams)
         const preEncoded = params.preEncodedVibes?.[index]
         const encodedVibeBase64 = preEncoded
             ? stripBase64Header(preEncoded)
-            : await encodeVibeImage(token, vibeImages[index], params.vibeInfo?.[index] ?? 1, params.model)
+            : await encodeVibeImage(token, vibeImages[index], params.vibeInfo?.[index] ?? 1, params.model, signal)
         if (!preEncoded) newlyEncodedVibes.push(encodedVibeBase64)
         vibes.push({
             encodedVibeBase64,

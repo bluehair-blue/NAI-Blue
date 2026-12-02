@@ -3,14 +3,16 @@ import { useState, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { useToolsStore } from '@/stores/tools-store'
-import { useAuthStore } from '@/stores/auth-store'
+import { selectActiveCredentialsAreOpus, selectV5OpusAllowanceAvailable, useAuthStore } from '@/stores/auth-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { useGenerationStore } from '@/stores/generation-store'
 import { publishGeneratedArtifact } from '@/stores/artifact-lifecycle-store'
 import {
     calculateEnhanceMaxScale,
     canUseEnhanceMaxForPixels,
+    SmartToolCostCancelledError,
     smartTools,
+    type SmartToolBillingOptions,
 } from '@/services/smart-tools'
 import { getNovelAiModelProfile } from '@/services/nai/model-catalog'
 import { Button } from '@/components/ui/button'
@@ -210,6 +212,24 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
 
 
 
+    const buildSmartToolBilling = (): SmartToolBillingOptions => {
+        const auth = useAuthStore.getState()
+        return {
+            activeCredentialsAreOpus: selectActiveCredentialsAreOpus(auth),
+            v5OpusAllowanceAvailable: selectV5OpusAllowanceAvailable(auth),
+            onRequestConsent: estimate => window.confirm(
+                t(
+                    'smartTools.confirmAnlasSpend',
+                    '이 작업은 약 {{anlas}} Anlas를 사용합니다. 계속 진행할까요?',
+                    { anlas: estimate.estimatedAnlas },
+                ),
+            ),
+            onBalanceRefresh: () => {
+                void useAuthStore.getState().refreshAllAnlas()
+            },
+        }
+    }
+
     const handleUpscale = async () => {
         if (!processedImage) return
         if (!token) {
@@ -220,7 +240,7 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
 
         setIsLoading(true)
         try {
-            const result = await smartTools.upscale(processedImage, token)
+            const result = await smartTools.upscale(processedImage, token, buildSmartToolBilling())
 
             const fileName = `NAI_Blue_UPSCALE_${Date.now()}.png`
 
@@ -244,6 +264,7 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
 
             if (!guided) navigate('/advanced')
         } catch (e) {
+            if (e instanceof SmartToolCostCancelledError) return
             console.error(e)
             toast({ title: t('smartTools.error', '작업 실패'), description: String(e), variant: 'destructive' })
         } finally {
@@ -280,7 +301,7 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
                 noise: generation.noise,
                 qualityToggle: generation.qualityToggle,
                 ucPreset: generation.ucPreset,
-            })
+            }, buildSmartToolBilling())
 
             const fileName = `NAI_Blue_ENHANCE_MAX_${Date.now()}.png`
 
@@ -303,6 +324,7 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
 
             if (!guided) navigate('/advanced')
         } catch (e) {
+            if (e instanceof SmartToolCostCancelledError) return
             console.error(e)
             toast({ title: t('smartTools.error', '작업 실패'), description: String(e), variant: 'destructive' })
         } finally {
@@ -321,7 +343,10 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
 
         setIsLoading(true)
         try {
-            const result = await smartTools.directorTool(processedImage, token, reqType, options)
+            const result = await smartTools.directorTool(processedImage, token, reqType, {
+                ...options,
+                billing: buildSmartToolBilling(),
+            })
 
             const label = reqType.toUpperCase().replace('-', '_')
             const fileName = `NAI_Blue_${label}_${Date.now()}.png`
@@ -339,6 +364,7 @@ export default function ToolsMode({ guided = false }: { guided?: boolean } = {})
             setActiveImage(result)
             toast({ title: t('smartTools.directorComplete', '처리 완료'), variant: 'success' })
         } catch (e) {
+            if (e instanceof SmartToolCostCancelledError) return
             console.error(e)
             toast({ title: t('smartTools.error', '작업 실패'), description: String(e), variant: 'destructive' })
         } finally {

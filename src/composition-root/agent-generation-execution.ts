@@ -10,7 +10,7 @@ import { CURRENT_MAIN_QUEUE_POLICY, TERMINAL_JOB_STATES, type GenerationJob } fr
 import { getWorkflowDraftRepository } from '@/adapters/workflow/indexeddb-workflow-draft-repository'
 import { createWorkflowDraftGenerationPlanDependencies } from '@/presentation/generation/workflow-draft-main-batch-planner'
 import { resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
-import { selectActiveCredentialsAreOpus, useAuthStore } from '@/stores/auth-store'
+import { selectActiveCredentialsAreOpus, selectV5OpusAllowanceAvailable, useAuthStore } from '@/stores/auth-store'
 import { useFragmentStore } from '@/stores/fragment-store'
 import type { PreparedMainGeneration } from '@/services/generation/main-generation-plan'
 import { enqueueReviewedMainPlan, hasStrictReviewedMainDestination } from '@/services/queue/main-queue-adapter'
@@ -60,7 +60,8 @@ async function runtimeReplan(plan: GenerationPlan): Promise<PlanGenerationDepend
     return createWorkflowDraftGenerationPlanDependencies({ drafts,
         fragmentRepository: useFragmentStore.getState().getLookupRepository(),
         pricingBasis: resolveAnlasPricingBasis({ model: draft?.payload.model ?? '',
-            activeCredentialsAreOpus: selectActiveCredentialsAreOpus(useAuthStore.getState()) }),
+            activeCredentialsAreOpus: selectActiveCredentialsAreOpus(useAuthStore.getState()),
+            v5OpusAllowanceAvailable: typeof selectV5OpusAllowanceAvailable === 'function' ? selectV5OpusAllowanceAvailable(useAuthStore.getState()) : undefined }),
     })
 }
 

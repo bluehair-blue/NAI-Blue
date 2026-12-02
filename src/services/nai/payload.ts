@@ -41,6 +41,8 @@ export interface GenerationRequest {
     smea?: boolean
     smeaDyn?: boolean
     qualityToggle: boolean
+    qualityPreset?: 'standard' | 'light' | 'none'
+    promptMode?: 'anime' | 'furry'
     ucPreset: UcPresetIndex
     characterPrompts: CharacterPromptInput[]
     useCoords: boolean
@@ -110,18 +112,30 @@ export function buildGenerateImagePayload(
             .map(char => char.negativePrompt ?? ''),
     })
     if (settingsIssue !== null) throw new Error(settingsIssue)
-    const presetModel = getNovelAiModelProfile(req.model)?.modelId ?? req.model
+    const profile = getNovelAiModelProfile(req.model)
+    const presetModel = profile?.modelId ?? req.model
+    const capabilities = profile?.entry.capabilities
     const verbatim = req.promptTextMode === 'verbatim'
     const verbatimIssue = novelAiVerbatimSettingsIssue(req)
     if (verbatimIssue !== null) throw new Error(verbatimIssue)
     const isV5 = isNovelAiV5Model(presetModel)
-    const referenceRules = getNovelAiModelProfile(req.model)?.capabilities.preciseReferenceRules ?? V4_PRECISE_REFERENCE_RULES
-    const skipCfgAboveSigma = varietySigma({ ...req, model: presetModel })
+    const referenceRules = profile?.capabilities.preciseReferenceRules ?? V4_PRECISE_REFERENCE_RULES
+    const allowVariety = capabilities ? capabilities.variety : !isV5
+    const allowVibe = capabilities ? capabilities.vibeTransfer : !isV5
+    const allowPreciseReference = capabilities ? capabilities.preciseReference : true
+    const allowTransparentBackground = capabilities ? capabilities.transparentBackground : isV5
+    const skipCfgAboveSigma = allowVariety ? varietySigma({ ...req, model: presetModel }) : null
     const prompt = verbatim ? req.prompt : mergeQualityTags(
         removeComments(req.prompt),
         req.qualityToggle,
         presetModel,
-        req.transparentBackground,
+        allowTransparentBackground ? req.transparentBackground : false,
+        req.qualityPreset !== undefined || req.promptMode !== undefined
+            ? {
+                ...(req.qualityPreset === undefined ? {} : { qualityPreset: req.qualityPreset }),
+                ...(req.promptMode === undefined ? {} : { promptMode: req.promptMode }),
+            }
+            : undefined,
     )
     const negative = verbatim ? req.negativePrompt : mergeUcPreset(removeComments(req.negativePrompt), req.ucPreset, presetModel)
     const activeChars = req.characterPrompts.filter(char => char.enabled && char.prompt.trim())
@@ -167,12 +181,12 @@ export function buildGenerateImagePayload(
             qualityToggle: req.qualityToggle,
             ...(isV5
                 ? {
-                    tag_hint_qt: qualityPresetTagHint(req.qualityToggle),
+                    tag_hint_qt: qualityPresetTagHint(req.qualityToggle, req.qualityPreset),
                     tag_hint_uc_preset: ucPresetTagHint(req.ucPreset),
-                    tag_hint_transparent_background: req.transparentBackground ?? false,
+                    tag_hint_transparent_background: allowTransparentBackground && (req.transparentBackground ?? false),
                     // V5's transparent PNG contract uses straight alpha alongside
                     // the tag hint; omit it for opaque and legacy requests.
-                    ...(req.transparentBackground ? { straight_alpha: true } : {}),
+                    ...(allowTransparentBackground && req.transparentBackground ? { straight_alpha: true } : {}),
                 }
                 : {}),
             // Keep imported SMEA values in application state for backward compatibility,
@@ -227,13 +241,13 @@ export function buildGenerateImagePayload(
                 center: center(char),
                 enabled: true,
             })),
-            ...(opts.vibes?.length
+            ...(allowVibe && opts.vibes?.length
                 ? {
                     reference_image_multiple: opts.vibes.map(vibe => vibe.encodedVibeBase64),
                     reference_strength_multiple: opts.vibes.map(vibe => vibe.strength),
                 }
                 : {}),
-            ...(opts.characterReferences?.length
+            ...(allowPreciseReference && opts.characterReferences?.length
                 ? {
                     director_reference_descriptions: opts.characterReferences.map(ref => ({
                         caption: { base_caption: preciseReferenceWireCaption(ref.referenceType, referenceRules), char_captions: [] },

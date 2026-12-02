@@ -47,6 +47,7 @@ vi.mock('@/stores/queue-store', () => ({
 vi.mock('@/stores/auth-store', () => ({
     useAuthStore: { getState: () => runtime.auth },
     selectActiveCredentialsAreOpus: () => false,
+    selectV5OpusAllowanceAvailable: () => false,
 }))
 vi.mock('@/stores/settings-store', () => ({
     useSettingsStore: { getState: () => ({ generationFolderDocument: {} }) },

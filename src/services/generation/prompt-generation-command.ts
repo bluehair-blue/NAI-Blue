@@ -3,7 +3,6 @@ import {
     startMainGenerationCommand,
 } from '@/services/generation/generation-command'
 import { ensureActiveGenerationCredential } from '@/services/generation/credential-guard'
-import { useRotationStore } from '@/stores/character-rotation-store'
 import { useGenerationStore } from '@/stores/generation-store'
 import { useQueueStore } from '@/stores/queue-store'
 import { useSceneStore } from '@/stores/scene-store'
@@ -12,7 +11,6 @@ export type PromptGenerationRoute = 'main' | 'scene'
 export type PromptGenerationCommandOutcome =
     | 'started'
     | 'cancel-requested'
-    | 'rotation-stopped'
     | 'no-scene-work'
     | 'review-required'
     | 'credential-required'
@@ -21,8 +19,8 @@ export type PromptGenerationCommandOutcome =
 
 /**
  * Route command adapter used by prompt controls in either a Dock or Sheet. It
- * coordinates the Scene/Rotation/Queue stores and the established Main
- * command boundary, keeping executor selection out of visual components.
+ * coordinates the Scene/Queue stores and the established Main command boundary,
+ * keeping executor selection out of visual components.
  */
 export async function executePromptGenerationCommand(
     route: PromptGenerationRoute,
@@ -41,12 +39,6 @@ export async function executePromptGenerationCommand(
         }
         if (!ensureActiveGenerationCredential()) return 'credential-required'
         return await startMainGenerationCommand()
-    }
-
-    const rotation = useRotationStore.getState()
-    if (rotation.active) {
-        rotation.stop({ reason: 'prompt controls stop', keepSnapshot: true })
-        return 'rotation-stopped'
     }
 
     const scene = useSceneStore.getState()

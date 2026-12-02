@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { NaiRequestGate, type NaiGateTicket } from '@/services/nai/request-gate'
 import {
     NaiTransportCancelledError,
     NaiTransportNetworkError,
@@ -11,11 +12,27 @@ import {
     type RustNaiTransportBindings,
 } from '@/services/nai/transport'
 
+let activeTestGate: NaiRequestGate | null = null
+let activeTestTicket: NaiGateTicket | null = null
+
+beforeEach(async () => {
+    activeTestGate = new NaiRequestGate({ minIntervalMs: 0, storage: null })
+    activeTestTicket = await activeTestGate.acquire({ kind: 'generate', model: 'nai-diffusion-5-curated' })
+})
+
+afterEach(() => {
+    activeTestTicket?.release({ status: 'ok' })
+    activeTestTicket = null
+    activeTestGate?.dispose()
+    activeTestGate = null
+})
+
 const request = (overrides: Partial<NaiTransportRequest> = {}): NaiTransportRequest => ({
     endpoint: 'standard',
     token: 'synthetic-token',
     payload: '{"input":"synthetic"}',
     timeoutMs: 100,
+    ticket: activeTestTicket!,
     ...overrides,
 })
 

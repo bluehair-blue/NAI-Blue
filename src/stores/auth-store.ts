@@ -78,6 +78,24 @@ export function selectActiveCredentialsAreOpus(
     return tiers.length > 0 && tiers.every(tier => tier === 'opus')
 }
 
+/**
+ * Returns true only when live Opus V5 quota data has been fetched and proves
+ * remaining free allowance (> 0% regular or purchased extra usage). Missing or
+ * failed quota queries return false so quotes remain conservatively paid.
+ */
+export function selectV5OpusAllowanceAvailable(
+    state: Pick<AuthState, 'token' | 'token2' | 'slot1Enabled' | 'slot2Enabled' | 'tier' | 'tier2' | 'opusUsage' | 'opusUsage2'>,
+): boolean {
+    if (!selectActiveCredentialsAreOpus(state)) return false
+    const usages: (OpusGenerationUsage | null)[] = [
+        ...(state.slot1Enabled && state.token ? [state.opusUsage] : []),
+        ...(state.slot2Enabled && state.token2 ? [state.opusUsage2] : []),
+    ]
+    return usages.length > 0 && usages.every(usage =>
+        usage !== null && (usage.percent > 0 || (usage.purchasedPercent ?? 0) > 0),
+    )
+}
+
 const DEFAULT_LOCAL_AUTH: LocalAuthState = {
     token: '',
     token2: '',
@@ -346,6 +364,9 @@ export async function initializeAuthCredentialState(): Promise<void> {
                 isCredentialStateInitialized: true,
                 authError: null,
             })
+            if (hydrated.token.length > 0 || hydrated.token2.length > 0) {
+                void useAuthStore.getState().refreshAllAnlas().catch(() => undefined)
+            }
         } catch (error) {
             reportAuthError(error, 'credential-vault.hydration')
             useAuthStore.setState({

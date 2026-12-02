@@ -276,7 +276,7 @@ describe('durable queue coordinator', () => {
         expect((await queue.listJobs()).items.every(job => job.state === 'succeeded' && job.attemptCount === 1)).toBe(true)
         queue.close()
     })
-    it('uses two free token slots for overlapping Main and Scene work', async () => {
+    it('serializes overlapping Main and Scene work even when two token slots are enabled', async () => {
         const queue = repository('mixed-workflow-overlap')
         await enqueueWorkflowBatch(queue, 'batch:main', 'main', [workflowJob({
             id: 'job:main', batchId: 'batch:main', workflow: 'main',
@@ -285,31 +285,26 @@ describe('durable queue coordinator', () => {
             id: 'job:scene', batchId: 'batch:scene', workflow: 'scene',
         })])
 
-        let releaseBoth: () => void = () => undefined
-        const bothStarted = new Promise<void>(resolve => { releaseBoth = resolve })
+        let active = 0
+        let maximum = 0
         const started: string[] = []
-        const slotsByJob = new Map<string, string>()
         const runtime = coordinator(queue, async (context, jobId) => {
             started.push(jobId)
-            slotsByJob.set(jobId, context.tokenSlotId)
-            await bothStarted
+            active += 1
+            maximum = Math.max(maximum, active)
+            await new Promise(resolve => setTimeout(resolve, 5))
             await commit(context, jobId)
+            active -= 1
         })
 
-        const draining = runtime.drain()
-        try {
-            await waitUntil(() => started.length === 2)
-            expect(started).toEqual(expect.arrayContaining(['job:main', 'job:scene']))
-            expect(new Set(slotsByJob.values())).toEqual(new Set(['slot-1', 'slot-2']))
-        } finally {
-            releaseBoth()
-        }
-        await draining
+        await runtime.drain()
+        expect(maximum).toBe(1)
+        expect(started).toHaveLength(2)
         expect(await queue.getJob('job:main')).toMatchObject({ state: 'succeeded' })
         expect(await queue.getJob('job:scene')).toMatchObject({ state: 'succeeded' })
     })
 
-    it('runs a preview stream beside non-streaming work on a different token', async () => {
+    it('serializes a preview stream and non-streaming work even with two tokens enabled', async () => {
         const queue = repository('streaming-mixed-workflow')
         await enqueueWorkflowBatch(queue, 'batch:main', 'main', [workflowJob({
             id: 'job:main', batchId: 'batch:main', workflow: 'main',
@@ -318,31 +313,23 @@ describe('durable queue coordinator', () => {
             id: 'job:scene-stream', batchId: 'batch:scene', workflow: 'scene', streaming: true,
         })])
 
-        let releaseBoth: () => void = () => undefined
-        const bothStarted = new Promise<void>(resolve => { releaseBoth = resolve })
-        const started: string[] = []
-        const slotsByJob = new Map<string, string>()
+        let active = 0
+        let maximum = 0
         const runtime = coordinator(queue, async (context, jobId) => {
-            started.push(jobId)
-            slotsByJob.set(jobId, context.tokenSlotId)
-            await bothStarted
+            active += 1
+            maximum = Math.max(maximum, active)
+            await new Promise(resolve => setTimeout(resolve, 5))
             await commit(context, jobId)
+            active -= 1
         })
 
-        const draining = runtime.drain()
-        try {
-            await waitUntil(() => started.length === 2)
-            expect(started).toEqual(expect.arrayContaining(['job:main', 'job:scene-stream']))
-            expect(new Set(slotsByJob.values())).toEqual(new Set(['slot-1', 'slot-2']))
-        } finally {
-            releaseBoth()
-        }
-        await draining
+        await runtime.drain()
+        expect(maximum).toBe(1)
         expect(await queue.getJob('job:main')).toMatchObject({ state: 'succeeded' })
         expect(await queue.getJob('job:scene-stream')).toMatchObject({ state: 'succeeded' })
     })
 
-    it('runs two normal Main jobs on distinct token slots while a third waits', async () => {
+    it('serializes all Main jobs to max concurrency 1 even with two active token slots', async () => {
         const queue = repository('main-workflow-cap')
         await enqueueWorkflowBatch(queue, 'batch:main', 'main', [
             workflowJob({ id: 'job:main:0', batchId: 'batch:main', workflow: 'main', ordinal: 0 }),
@@ -352,32 +339,19 @@ describe('durable queue coordinator', () => {
 
         let active = 0
         let maximum = 0
-        let releaseFirstPair: () => void = () => undefined
-        const firstPair = new Promise<void>(resolve => { releaseFirstPair = resolve })
         const started: string[] = []
-        const slotsByJob = new Map<string, string>()
         const runtime = coordinator(queue, async (context, jobId) => {
             started.push(jobId)
-            slotsByJob.set(jobId, context.tokenSlotId)
             active += 1
             maximum = Math.max(maximum, active)
-            await firstPair
+            await new Promise(resolve => setTimeout(resolve, 5))
             await commit(context, jobId)
             active -= 1
         })
 
-        const draining = runtime.drain()
-        await waitUntil(() => started.length === 2)
-        expect(started).toEqual(['job:main:0', 'job:main:1'])
-        expect(new Set(started.map(jobId => slotsByJob.get(jobId)))).toEqual(new Set(['slot-1', 'slot-2']))
-        expect(runtime.activeCount).toBe(2)
-        await new Promise(resolve => setTimeout(resolve, 0))
-        expect(started).toHaveLength(2)
-        releaseFirstPair()
-        await draining
-
+        await runtime.drain()
         expect(started).toEqual(['job:main:0', 'job:main:1', 'job:main:2'])
-        expect(maximum).toBe(2)
+        expect(maximum).toBe(1)
         expect((await queue.getBatchSummary('batch:main')).states.succeeded).toBe(3)
     })
 
@@ -460,7 +434,7 @@ describe('durable queue coordinator', () => {
         expect(maximum).toBe(1)
     })
 
-    it('preserves the Scene dual-token maximum concurrency', async () => {
+    it('enforces single-request Scene concurrency even with two active tokens', async () => {
         const queue = repository('dual')
         await enqueue(queue, jobs(5))
         let active = 0
@@ -474,7 +448,7 @@ describe('durable queue coordinator', () => {
         })
 
         await runtime.drain()
-        expect(maximum).toBe(2)
+        expect(maximum).toBe(1)
         expect((await queue.getBatchSummary('batch:1')).states.succeeded).toBe(5)
     })
 
@@ -881,27 +855,54 @@ describe('durable queue coordinator', () => {
         expect(useDiagnosticsStore.getState().events).toHaveLength(diagnosticCount)
     })
 
-    it('aborts an active item and rejects a late output commit after cancel', async () => {
-        const queue = repository('late-cancel')
-        await enqueue(queue, jobs(1))
+    it('lets the in-flight item finish and saves it while cancelling remaining queued items', async () => {
+        const queue = repository('finish-in-flight-cancel')
+        await enqueue(queue, jobs(2))
         let context: QueueExecutorContext | null = null
         let release: (() => void) | null = null
+        const executed: string[] = []
         const runtime = coordinator(queue, async (activeContext, jobId) => {
+            executed.push(jobId)
             context = activeContext
             await new Promise<void>(resolve => { release = resolve })
-            expect(activeContext.canCommit()).toBe(false)
-            await expect(commit(activeContext, jobId)).rejects.toMatchObject({ code: 'E_QUEUE_CANCEL_REQUESTED' })
+            expect(activeContext.signal.aborted).toBe(false)
+            await commit(activeContext, jobId)
         })
 
         const draining = runtime.drain()
         await waitUntil(() => context !== null)
-        await runtime.cancelJob('job:0')
-        expect(context?.signal.aborted).toBe(true)
+        await runtime.cancelBatch('batch:1')
+        expect(context?.signal.aborted).toBe(false)
         release?.()
         await draining
+        expect(executed).toEqual(['job:0'])
         expect(await queue.getJob('job:0')).toMatchObject({
+            state: 'succeeded',
+            cancelReason: 'batch',
+        })
+        expect(await queue.getJob('job:1')).toMatchObject({
             state: 'cancelled',
-            artifactReference: null,
+            cancelReason: 'batch',
+        })
+    })
+
+    it.each([
+        [402, 'insufficient-anlas'],
+        [409, 'concurrent-generation'],
+    ] as const)('pauses the batch without automatic retry on HTTP %i (%s)', async (status, reason) => {
+        const queue = repository('pause-' + status)
+        await enqueue(queue, jobs(2))
+        let calls = 0
+        const runtime = coordinator(queue, async () => {
+            calls += 1
+            throw Object.assign(new Error('HTTP ' + status), { status })
+        })
+
+        await runtime.drain()
+        expect(calls).toBe(1)
+        expect(await queue.getBatch('batch:1')).toMatchObject({
+            state: 'paused',
+            pauseReason: reason,
         })
     })
 })
