@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeftRight, Settings } from 'lucide-react'
@@ -8,8 +8,9 @@ import { DiagnosticDrawer } from '@/components/diagnostics/DiagnosticDrawer'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { useWorkbenchBackend } from '@/composition-root/workbench-backend-provider'
-import { ACTION_BY_ID } from '@/domain/shortcuts/keymap'
+import { ACTION_BY_ID, PAGE_LABELS } from '@/domain/shortcuts/keymap'
 import { formatKeyChordDisplay } from '@/domain/shortcuts/normalize'
+import type { WorkbenchPageId } from '@/domain/shortcuts/types'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { formatNavWalletSummary } from '@/lib/workbench/wallet-format'
 import { cn } from '@/lib/utils'
@@ -20,6 +21,7 @@ import { SHORTCUT_HINT_MODES, useShortcutStore } from '@/stores/shortcut-store'
 import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 import { CustomTitleBar } from './CustomTitleBar'
 import {
+    getAdjacentNavigationRoute,
     isNavigationPathActive,
     NAVIGATION_ITEMS,
     resolvePageIdFromPathname,
@@ -144,6 +146,8 @@ function BottomQueueBar() {
 
 function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
     const { t } = useTranslation()
+    const navigate = useNavigate()
+    const { pathname } = useLocation()
     const legendRef = useRef<HTMLElement | null>(null)
     const hintMode = useShortcutStore(state => state.hintMode)
     const bindings = useShortcutStore(state => state.bindings)
@@ -160,38 +164,83 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
         return workbenchFocusRegistry.getActiveZone()
     }, [registryVersion])
 
-    // Scan visible <ShortcutBadge> elements after paint so shell overlays stay synchronized.
-    useEffect(() => {
+    // Scan visible <ShortcutBadge> elements synchronously before paint (and on resize) to avoid 1-frame legend flicker.
+    useLayoutEffect(() => {
         if (!supportsKeyboardShortcuts || !activeZone) {
             setVisibleUiActionIds(new Set())
             return
         }
-        const frame = window.requestAnimationFrame(() => {
+        const scanNow = () => {
             setVisibleUiActionIds(workbenchFocusRegistry.getVisibleBadgeActionIds(activeZone.id))
-        })
-        return () => window.cancelAnimationFrame(frame)
+        }
+        scanNow()
+        let frame = 0
+        const scheduleScan = () => {
+            if (frame) window.cancelAnimationFrame(frame)
+            frame = window.requestAnimationFrame(() => {
+                frame = 0
+                scanNow()
+            })
+        }
+        window.addEventListener('resize', scheduleScan)
+        return () => {
+            if (frame) window.cancelAnimationFrame(frame)
+            window.removeEventListener('resize', scheduleScan)
+        }
     }, [activeZone, bindings, registryVersion, sheetOpen, historyOpen, productionOpen])
 
     const visibleItems = useMemo(() => {
         void registryVersion
-        if (!activeZone) return []
-        return workbenchFocusRegistry
-            .getLegendActionsForZone(activeZone.id)
-            .filter(handler => {
-                if (visibleUiActionIds.has(handler.actionId)) return false
+        const items: Array<{ readonly id: string; readonly label: string; readonly cap: string; readonly onRun: () => void }> = []
+
+        if (activeZone) {
+            for (const handler of workbenchFocusRegistry.getLegendActionsForZone(activeZone.id)) {
+                if (visibleUiActionIds.has(handler.actionId)) continue
                 const chord = bindings[handler.actionId]
-                return Boolean(chord)
-            })
-            .map(handler => {
+                if (!chord) continue
                 const def = ACTION_BY_ID[handler.actionId]
-                const chord = bindings[handler.actionId]
-                return {
-                    actionId: handler.actionId,
+                items.push({
+                    id: handler.actionId,
                     label: handler.label ?? (def ? t(def.labelKey, def.defaultLabel) : handler.actionId),
                     cap: formatKeyChordDisplay(chord),
-                }
-            })
-    }, [activeZone, bindings, registryVersion, visibleUiActionIds, t])
+                    onRun: () => {
+                        workbenchFocusRegistry.executeAction(handler.actionId, null)
+                    },
+                })
+            }
+
+            if (workbenchFocusRegistry.canEscapeActiveZone()) {
+                items.push({
+                    id: 'fixed.escape',
+                    label: t('workbench.legend.escape', '돌아가기'),
+                    cap: 'Esc',
+                    onRun: () => {
+                        workbenchFocusRegistry.executeEscape()
+                    },
+                })
+            }
+        }
+
+        // Keep working screen-navigation hints visible whenever the active zone has few hidden local shortcuts.
+        if (items.length < 2) {
+            items.push(
+                {
+                    id: 'fixed.prevPage',
+                    label: t('workbench.legend.prevPage', '이전 화면'),
+                    cap: 'Ctrl+PgUp',
+                    onRun: () => navigate(getAdjacentNavigationRoute(pathname, 'prev')),
+                },
+                {
+                    id: 'fixed.nextPage',
+                    label: t('workbench.legend.nextPage', '다음 화면'),
+                    cap: 'Ctrl+PgDn',
+                    onRun: () => navigate(getAdjacentNavigationRoute(pathname, 'next')),
+                },
+            )
+        }
+
+        return items
+    }, [activeZone, bindings, historyOpen, navigate, pathname, productionOpen, registryVersion, sheetOpen, visibleUiActionIds, t])
 
     // Reset reserved height on page change or viewport resize so a transient wrap doesn't stick forever.
     useEffect(() => {
@@ -225,6 +274,9 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
     if (!supportsKeyboardShortcuts) return null
 
     const currentHintMeta = SHORTCUT_HINT_MODES.find(item => item.id === hintMode) ?? SHORTCUT_HINT_MODES[0]
+    const pageMeta = PAGE_LABELS[pageId as WorkbenchPageId]
+    const leftTitle = activeZone?.title
+        ?? (pageMeta ? t(pageMeta.key, pageMeta.fallback) : t('workbench.legend.fallbackZone', '화면'))
 
     return (
         <footer
@@ -233,14 +285,15 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
             data-legend=""
             style={reservedMinHeight > 0 ? { minHeight: `${reservedMinHeight}px` } : undefined}
         >
-            <b>{activeZone?.title ?? t('workbench.legend.fallbackZone', '화면')}</b>
+            <b>{leftTitle}</b>
             {visibleItems.map(item => (
                 <button
-                    key={item.actionId}
+                    key={item.id}
                     type="button"
                     tabIndex={-1}
                     className="nb-legend-item"
-                    onClick={() => workbenchFocusRegistry.executeAction(item.actionId, null)}
+                    onMouseDown={event => event.preventDefault()}
+                    onClick={item.onRun}
                 >
                     <span>{item.label}</span>
                     <kbd className="nb-kbd">{item.cap}</kbd>
@@ -252,6 +305,7 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
                     type="button"
                     tabIndex={-1}
                     className="nb-key-mode-btn"
+                    onMouseDown={event => event.preventDefault()}
                     onClick={cycleHintMode}
                 >
                     <span>{t(currentHintMeta.labelKey, currentHintMeta.fallback)}</span>
@@ -275,6 +329,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     const navigate = useNavigate()
     const pageId = resolvePageIdFromPathname(pathname)
     const sheetOpen = useWorkbenchShellStore(state => state.sheetOpen)
+    const sidePaneCount = useWorkbenchShellStore(state => state.sidePaneCount)
+    const leftPaneCount = useWorkbenchShellStore(state => state.leftPaneCount)
     const openProduction = useWorkbenchShellStore(state => state.openProduction)
     const isVerified = useAuthStore(state => state.isVerified)
     const anlas = useAuthStore(state => state.anlas)
@@ -332,6 +388,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             )}
             data-page={pageId}
             data-sheet-open={isImagesSheetOpen ? 'true' : undefined}
+            data-side-open={!isImagesSheetOpen && sidePaneCount > 0 ? 'true' : undefined}
+            data-has-left={leftPaneCount > 0 ? 'true' : undefined}
             style={isMobileRuntime ? {
                 // Some Android WebViews report zero CSS safe-area insets despite edge-to-edge system bars.
                 paddingTop: isAndroidRuntime ? 'max(1.5rem, env(safe-area-inset-top))' : 'env(safe-area-inset-top)',

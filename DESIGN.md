@@ -29,40 +29,40 @@ store remains authoritative. Background lightness is restrained in both themes,
 with enough blue chroma to avoid a gray haze. Native controls use the matching
 `color-scheme`. All color declarations consume OKLCH channel tokens.
 
-| Semantic tokens | Light channels (default brightness 75%) | Dark channels (default brightness 75%) |
+| Semantic tokens | Light channels (default brightness 75%, 명청색) | Dark channels (default brightness 75%, 암청색) |
 | --- | --- | --- |
-| background | `0.918 0.022 265` | `0.225 0.037 265` |
-| canvas (`--surface-view`) | `0.891 0.011 265` | `0.195 0.032 265` |
-| card, popover (`--surface-edit`) | `0.945 0.013 265` | `0.270 0.044 265` |
-| foreground, card-foreground, popover-foreground | `0.255 0.045 265` | `0.950 0.008 265` |
-| primary, ring | `0.425 0.195 264` | `0.700 0.155 264` |
-| primary-foreground | `0.985 0.004 265` | `0.170 0.038 265` |
-| secondary, muted | `0.871 0.028 265` | `0.300 0.045 265` |
-| secondary-foreground | `0.330 0.045 265` | `0.915 0.014 265` |
-| muted-foreground | `0.441 0.035 265` | `0.750 0.030 265` |
-| accent | `0.851 0.052 265` | `0.315 0.077 264` |
-| accent-foreground | `0.345 0.130 264` | `0.895 0.050 264` |
-| border | `0.801 0.027 265` | `0.380 0.041 265` |
-| input | `0.721 0.034 265` | `0.475 0.047 265` |
+| background | `0.922 0.022 247` | `0.237 0.043 256` |
+| canvas (`--surface-view`) | `0.898 0.014 247` | `0.207 0.038 257` |
+| card, popover (`--surface-edit`) | `0.948 0.014 246` | `0.276 0.052 255` |
+| foreground, card-foreground, popover-foreground | `0.246 0.047 258` | `0.958 0.010 248` |
+| primary, ring (Cobalt/Ultramarine) | `0.460 0.178 259` | `0.725 0.144 257` |
+| primary-foreground | `0.985 0.005 248` | `0.145 0.036 262` |
+| secondary, muted | `0.874 0.029 249` | `0.308 0.056 254` |
+| secondary-foreground | `0.321 0.049 258` | `0.921 0.018 250` |
+| muted-foreground | `0.431 0.041 255` | `0.795 0.037 252` |
+| accent | `0.855 0.052 253` | `0.330 0.091 257` |
+| accent-foreground | `0.352 0.136 259` | `0.923 0.037 255` |
+| border | `0.807 0.030 250` | `0.385 0.052 255` |
+| input | `0.741 0.039 252` | `0.466 0.058 255` |
 | destructive | `0.550 0.215 26` | `0.540 0.205 25` |
-| destructive-text | `0.440 0.215 26` | `0.740 0.150 25` |
+| destructive-text | `0.444 0.180 26` | `0.766 0.138 25` |
 | destructive-foreground | `0.985 0.005 260` | `0.985 0.005 260` |
-| warning-text | `0.435 0.105 75` | `0.780 0.140 75` |
-| success-text | `0.435 0.115 150` | `0.700 0.160 150` |
-| info-text | `0.425 0.145 250` | `0.720 0.150 250` |
-| on-scrim | `0.950 0.008 265` | `0.950 0.008 265` |
-| guide-strong / guide-text / guide-mark | `0.200 0.045 265` / `0.380 0.040 265` / `0.425 0.195 264` | `0.985 0.004 265` / `0.875 0.018 265` / `0.780 0.130 264` |
+| warning-text | `0.439 0.094 72` | `0.802 0.140 75` |
+| success-text | `0.439 0.115 152` | `0.740 0.155 152` |
+| info-text | `0.446 0.141 254` | `0.760 0.127 250` |
+| on-scrim | `0.955 0.008 248` | `0.955 0.008 248` |
+| guide-strong / guide-text / guide-mark | `0.207 0.050 259` / `0.385 0.046 256` / `0.460 0.178 259` | `0.986 0.005 248` / `0.894 0.020 252` / `0.799 0.102 257` |
 
-### Surface Categories & Per-Theme Brightness (`L`) Slider
+### Surface Categories & Per-Theme Brightness (`L·C·H`) Slider
 
 - `--surface-view: var(--canvas)` is used for browsing/selecting areas (folder tree, lists, gallery, history, board).
 - `--surface-edit: var(--card)` is used for authoring/editing areas (top navigation, edit sheet, options, detail, forms).
 - `--background` is reserved for monitoring bands (bottom queue bar, shortcut legend, tool trail).
-- Both themes expose a persisted brightness slider (`0%–100%`, default `75%` per theme) in Settings > Appearance (`src/domain/theme/brightness.ts`). At `75%`, surfaces match the default pastel light (`card L=0.945`) and dark (`card L=0.270`) tables above. Across the full `0%–100%` range, `computeThemeTokens` adjusts text and status-text lightness so every text × surface pair maintains `>= 4.5:1` WCAG contrast.
+- Both themes expose a persisted brightness slider (`0%–100%`, default `75%` per theme) in Settings > Appearance (`src/domain/theme/brightness.ts`). Rather than shifting `L` alone, `computeThemeTokens` co-varies `L`, `C`, and `H` inside the sRGB gamut to respect blue intrinsic luminance: light mode stays clear pastel blue (명청색, `H 244–257`), dark mode stays deep cobalt/ultramarine navy (암청색, `H 252–263`), and the point color (`--primary`, `--ring`, `--guide-mark`) stays unified in Cobalt/Ultramarine (`H 256–261`) with fixed per-theme `--primary-foreground` polarity and `>= 4.5:1` WCAG contrast across the full `0%–100%` range.
 - Theme polarity stays `:root` (light) and `html.dark` (dark).
 
 All CSS values are OKLCH channels consumed as `oklch(var(--token) / alpha)`.
-`--brand-core: 0.316 0.1719 263.65` is the requested anchor. Interactive primary
+`--brand-core: 0.316 0.122 259` is the Cobalt/Ultramarine anchor. Interactive primary
 tokens move lighter in dark mode so text, icons, and focus states remain legible.
 
 Status colors (`success`, `warning`, `destructive`, `info`), scrim and charts

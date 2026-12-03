@@ -53,4 +53,63 @@ describe('workbench focus registry', () => {
             unregGallery()
         }
     })
+
+    it('handles one-layer Esc leave, home return, and page-scoped legend actions without hijacking home', () => {
+        const focusHome = vi.fn()
+        const focusEdit = vi.fn()
+        let guideOpen = true
+        const leaveHome = vi.fn(() => {
+            if (!guideOpen) return false
+            guideOpen = false
+            return true
+        })
+
+        const unregHome = workbenchFocusRegistry.registerZone({
+            id: 'gallery',
+            title: '이미지',
+            slot: 'main',
+            page: 'images',
+            home: true,
+            getElement: () => null,
+            focus: focusHome,
+            canLeave: () => guideOpen,
+            leave: leaveHome,
+        })
+        const unregEdit = workbenchFocusRegistry.registerZone({
+            id: 'lib-edit',
+            title: '편집',
+            slot: 'edit',
+            page: 'images',
+            getElement: () => null,
+            focus: focusEdit,
+        })
+        const unregHelp = workbenchFocusRegistry.registerAction({
+            actionId: 'global.help',
+            blockId: '*',
+            page: 'images',
+            run: () => true,
+        })
+
+        try {
+            workbenchFocusRegistry.setActivePage('images')
+            workbenchFocusRegistry.goToZone('lib-edit')
+            expect(workbenchFocusRegistry.canEscapeActiveZone()).toBe(true)
+            expect(workbenchFocusRegistry.getLegendActionsForZone('lib-edit').map(h => h.actionId)).toContain('global.help')
+
+            // Esc from non-home zone returns to home zone.
+            expect(workbenchFocusRegistry.executeEscape()).toBe(true)
+            expect(workbenchFocusRegistry.getActiveZoneId()).toBe('gallery')
+
+            // Home zone with active guide overlay consumes one Esc to close it, then leaves Esc alone.
+            expect(workbenchFocusRegistry.canEscapeActiveZone()).toBe(true)
+            expect(workbenchFocusRegistry.executeEscape()).toBe(true)
+            expect(guideOpen).toBe(false)
+            expect(workbenchFocusRegistry.canEscapeActiveZone()).toBe(false)
+            expect(workbenchFocusRegistry.executeEscape()).toBe(false)
+        } finally {
+            unregHelp()
+            unregEdit()
+            unregHome()
+        }
+    })
 })

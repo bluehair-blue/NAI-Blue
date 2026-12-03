@@ -8,6 +8,7 @@
   --foot: calc(var(--legend, 40px) + var(--bar));
   --tree: clamp(200px, var(--tree-set, 288px), 40vw);
   --sheet: clamp(400px, var(--sheet-set, clamp(480px, 46vw, 860px)), max(400px, 100vw - 320px));
+  --side: clamp(300px, var(--side-set, 32vw), min(560px, max(300px, calc(100vw - var(--tree) - 340px))));
   --tray-offset: 0px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -23,7 +24,8 @@
   overflow-wrap: break-word;
 }
 
-.nb-app[data-page="images"] {
+.nb-app[data-page="images"],
+.nb-app[data-has-left="true"] {
   --tray-offset: var(--tree);
 }
 
@@ -116,8 +118,9 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
+  border: 1px solid oklch(var(--border) / 0.75);
   border-radius: var(--radius-control);
-  background: oklch(var(--card));
+  background: oklch(var(--background));
   font: 650 var(--text-label) / 1.35 var(--font-sans);
   font-variant-numeric: tabular-nums;
   color: oklch(var(--foreground));
@@ -251,6 +254,8 @@
   position: fixed;
   inset: var(--chrome-top, var(--nav)) 0 0 auto;
   width: var(--sheet);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   display: flex;
   flex-direction: column;
   z-index: 10;
@@ -480,7 +485,7 @@
   display: none;
 }
 
-:root[data-keys-hidden] .nb-legend > :not(.nb-key-mode) {
+:root[data-keys-hidden] .nb-legend > :not(b):not(.nb-key-mode) {
   visibility: hidden;
 }
 
@@ -525,7 +530,8 @@
   height: 2px;
 }
 
-.nb-sheet > .nb-split[data-axis="vertical"] {
+.nb-sheet > .nb-split[data-axis="vertical"],
+.nb-pg-side > .nb-split[data-axis="vertical"] {
   position: absolute;
   left: -4px;
   top: 0;
@@ -536,7 +542,7 @@
 .nb-pg {
   display: grid;
   flex: 1 1 0;
-  grid-template-columns: var(--tree) minmax(0, 1fr) var(--side, clamp(340px, 32vw, 560px));
+  grid-template-columns: var(--tree) minmax(0, 1fr) var(--side);
   grid-template-rows: minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
@@ -573,19 +579,55 @@
 }
 
 .nb-pg-side {
+  position: relative;
   display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  --surface: var(--surface-edit);
+  background: oklch(var(--surface));
+  border-left: 1px solid oklch(var(--input));
+  outline: none;
+}
+
+.nb-pg-side-scroll {
+  display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   gap: var(--gap-field);
   min-width: 0;
   min-height: 0;
-  padding: 14px 20px 24px;
-  --surface: var(--surface-edit);
-  background: oklch(var(--surface));
+  padding: 14px max(20px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px)) 20px;
   --hint-gap: var(--gap-field);
   --hint-pad: 24px;
-  border-left: 1px solid oklch(var(--input));
   overflow: auto;
   scrollbar-gutter: stable;
+}
+
+.android-landscape-safe-inline .nb-pg-side-scroll,
+.android-landscape-safe-inline .nb-sheet {
+  padding-bottom: max(3.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+/* Wide desktop: right edit panes (PageSide) extend to the app bottom just like the
+   Images edit sheet, and the bottom queue bar + shortcut legend stop at its left edge. */
+@media (min-width: 901px) {
+  .nb-app[data-side-open="true"] .nb-pg:not(.nb-pg-two) {
+    grid-template-columns: var(--tree) minmax(0, 1fr);
+    margin-right: var(--side);
+  }
+
+  .nb-app[data-side-open="true"] .nb-pg:not(.nb-pg-two) > .nb-pg-side {
+    position: fixed;
+    inset: var(--chrome-top, var(--nav)) 0 0 auto;
+    width: var(--side);
+    z-index: 10;
+  }
+
+  .nb-app[data-side-open="true"] [data-block="tray"],
+  .nb-app[data-side-open="true"] .nb-legend {
+    margin-right: var(--side);
+  }
 }
 
 .nb-pg-band {
@@ -1114,7 +1156,12 @@
     right: 0;
   }
 
-  .nb-sheet > .nb-split {
+  .nb-app[data-has-left="true"] {
+    --tray-offset: 0px;
+  }
+
+  .nb-sheet > .nb-split,
+  .nb-pg-side > .nb-split {
     display: none;
   }
 }

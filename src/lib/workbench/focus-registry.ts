@@ -21,6 +21,7 @@ export interface FocusZoneRegistration {
     readonly focus: () => void
     readonly rest?: () => void
     readonly leave?: () => boolean | void
+    readonly canLeave?: () => boolean
 }
 
 export interface ActionHandlerRegistration {
@@ -61,6 +62,11 @@ class WorkbenchFocusRegistry {
     private emit(): void {
         this.version += 1
         for (const listener of this.listeners) listener()
+    }
+
+    /** Triggers a subscriber refresh when reactive zone capabilities (e.g. canLeave) change. */
+    notify(): void {
+        this.emit()
     }
 
     setActivePage(page: WorkbenchPageId): void {
@@ -206,6 +212,33 @@ class WorkbenchFocusRegistry {
         return this.goToZone(home.id, false)
     }
 
+    /** Returns true when Esc has a meaningful one-layer close or return-to-home action in the active zone. */
+    canEscapeActiveZone(): boolean {
+        const active = this.getActiveZone()
+        if (!active) return false
+        if (active.canLeave) return active.canLeave()
+        const home = this.getHomeZone()
+        return Boolean(home && home.id !== active.id)
+    }
+
+    /** Closes one active layer or returns focus to the page's home zone without side effects when already home. */
+    executeEscape(): boolean {
+        const active = this.getActiveZone()
+        if (!active) return false
+        if (active.leave) {
+            const closed = active.leave()
+            if (closed !== false) {
+                this.syncZoneFromDocument()
+                return true
+            }
+        }
+        const home = this.getHomeZone()
+        if (home && home.id !== active.id) {
+            return this.goToZone(home.id, false)
+        }
+        return false
+    }
+
     /**
      * Collects handlers eligible for `actionId` in the active zone, ordered with
      * block-local handlers before shared center-pager handlers before globals.
@@ -249,6 +282,7 @@ class WorkbenchFocusRegistry {
             if (handler.page && handler.page !== '*' && handler.page !== this.activePage) continue
             const matches = handler.blockId === zoneId
                 || (handler.blockId === 'center-pager' && isCenter)
+                || (handler.blockId === '*' && handler.page === this.activePage)
             if (!matches) continue
             if (handler.when && !handler.when()) continue
             if (seen.has(handler.actionId)) continue

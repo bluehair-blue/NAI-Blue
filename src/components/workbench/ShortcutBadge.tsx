@@ -18,7 +18,7 @@ function subscribeFocusRegistry(listener: () => void) {
 }
 
 function getActiveZoneSnapshot() {
-    return workbenchFocusRegistry.getActiveZoneId()
+    return workbenchFocusRegistry.getActiveZone()?.id ?? ''
 }
 
 /**

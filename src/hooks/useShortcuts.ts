@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { ACTION_BY_ID, CENTER_PAGER_BLOCKS, DEFAULT_ACTIONS } from '@/domain/shortcuts/keymap'
 import {
@@ -72,6 +72,7 @@ export function useShortcuts() {
     const enabled = useShortcutStore(state => state.enabled)
     const hintMode = useShortcutStore(state => state.hintMode)
     const cycleHintMode = useShortcutStore(state => state.cycleHintMode)
+    const byKeyboardRef = useRef(false)
 
     // Keep registry page synchronized with router path.
     useEffect(() => {
@@ -92,14 +93,13 @@ export function useShortcuts() {
     useEffect(() => {
         if (typeof document === 'undefined') return
         let altPeek = false
-        let byKeyboard = false
 
         const applyHintVisibility = () => {
             document.documentElement.toggleAttribute('data-no-shortcuts', !supportsKeyboardShortcuts)
             const shown = !supportsKeyboardShortcuts || !enabled
                 ? false
                 : hintMode === 'always'
-                    || (hintMode === 'alt' ? altPeek : byKeyboard)
+                    || (hintMode === 'alt' ? altPeek : byKeyboardRef.current)
             document.documentElement.dataset.keys = hintMode
             document.documentElement.toggleAttribute('data-keys-hidden', !shown)
         }
@@ -114,9 +114,9 @@ export function useShortcuts() {
                 }
                 return
             }
-            if (hintMode === 'keyboard' && isNavigationKeyForKeyboardHint(event) && !byKeyboard) {
-                byKeyboard = true
-                applyHintVisibility()
+            if (isNavigationKeyForKeyboardHint(event) && !byKeyboardRef.current) {
+                byKeyboardRef.current = true
+                if (hintMode === 'keyboard') applyHintVisibility()
             }
         }
 
@@ -135,10 +135,12 @@ export function useShortcuts() {
             }
         }
 
-        const handleMouseDown = () => {
-            if (byKeyboard) {
-                byKeyboard = false
-                applyHintVisibility()
+        const handleMouseDown = (event: MouseEvent) => {
+            // Clicking inside the bottom shortcut legend (e.g. hint mode switch) preserves keyboard-hint state.
+            if (event.target instanceof Element && event.target.closest('[data-legend]')) return
+            if (byKeyboardRef.current) {
+                byKeyboardRef.current = false
+                if (hintMode === 'keyboard') applyHintVisibility()
             }
         }
 
@@ -217,6 +219,13 @@ export function useShortcuts() {
             }
 
             const editable = isEditableTarget(event.target)
+            if (chord === 'Escape' && !editable) {
+                if (!event.repeat && workbenchFocusRegistry.executeEscape()) {
+                    event.preventDefault()
+                }
+                return
+            }
+
             const activeZoneId = workbenchFocusRegistry.getActiveZoneId()
                 || workbenchFocusRegistry.getHomeZone()?.id
                 || ''

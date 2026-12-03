@@ -108,7 +108,7 @@ export function CollapsibleTextarea({
                     setFocused(false)
                     fitHeight(false)
                     const nextTarget = event.relatedTarget as Node | null
-                    const scroller = el.closest('[data-block="editor"], .nb-pg-side, .nb-panel') as HTMLElement | null
+                    const scroller = el.closest('[data-block="editor"], .nb-pg-side-scroll, .nb-pg-side, .nb-panel') as HTMLElement | null
                     if (
                         scroller
                         && nextTarget

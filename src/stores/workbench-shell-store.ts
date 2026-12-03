@@ -5,24 +5,26 @@ const SPLIT_STORAGE_KEY = 'nai-blue-workbench-splits-v1'
 interface SavedSplits {
     treeWidth: number | null
     sheetWidth: number | null
+    sideWidth: number | null
     boardHeight: number | null
 }
 
 function readSavedSplits(): SavedSplits {
     if (typeof window === 'undefined') {
-        return { treeWidth: null, sheetWidth: null, boardHeight: null }
+        return { treeWidth: null, sheetWidth: null, sideWidth: null, boardHeight: null }
     }
     try {
         const raw = window.localStorage.getItem(SPLIT_STORAGE_KEY)
-        if (!raw) return { treeWidth: null, sheetWidth: null, boardHeight: null }
+        if (!raw) return { treeWidth: null, sheetWidth: null, sideWidth: null, boardHeight: null }
         const parsed = JSON.parse(raw) as Partial<SavedSplits>
         return {
             treeWidth: typeof parsed.treeWidth === 'number' && parsed.treeWidth > 0 ? parsed.treeWidth : null,
             sheetWidth: typeof parsed.sheetWidth === 'number' && parsed.sheetWidth > 0 ? parsed.sheetWidth : null,
+            sideWidth: typeof parsed.sideWidth === 'number' && parsed.sideWidth > 0 ? parsed.sideWidth : null,
             boardHeight: typeof parsed.boardHeight === 'number' && parsed.boardHeight > 0 ? parsed.boardHeight : null,
         }
     } catch {
-        return { treeWidth: null, sheetWidth: null, boardHeight: null }
+        return { treeWidth: null, sheetWidth: null, sideWidth: null, boardHeight: null }
     }
 }
 
@@ -42,6 +44,8 @@ function applySplitsToRoot(splits: SavedSplits): void {
     else style.removeProperty('--tree-set')
     if (splits.sheetWidth) style.setProperty('--sheet-set', `${splits.sheetWidth}px`)
     else style.removeProperty('--sheet-set')
+    if (splits.sideWidth) style.setProperty('--side-set', `${splits.sideWidth}px`)
+    else style.removeProperty('--side-set')
     if (splits.boardHeight) style.setProperty('--board-set', `${splits.boardHeight}px`)
     else style.removeProperty('--board-set')
 }
@@ -51,6 +55,9 @@ export interface WorkbenchShellState extends SavedSplits {
     sheetKind: 'scene' | 'character'
     productionOpen: boolean
     historyOpen: boolean
+    /** Ref-counted mounted PageSide / PageLeft slots so AppShell aligns bottom chrome across all tabs. */
+    sidePaneCount: number
+    leftPaneCount: number
     openSheet: (kind?: 'scene' | 'character') => void
     closeSheet: () => void
     toggleSheet: () => void
@@ -60,7 +67,9 @@ export interface WorkbenchShellState extends SavedSplits {
     openHistory: () => void
     closeHistory: () => void
     toggleHistory: () => void
-    setSplitSize: (name: 'treeWidth' | 'sheetWidth' | 'boardHeight', value: number | null) => void
+    mountSidePane: () => () => void
+    mountLeftPane: () => () => void
+    setSplitSize: (name: 'treeWidth' | 'sheetWidth' | 'sideWidth' | 'boardHeight', value: number | null) => void
 }
 
 const initialSplits = readSavedSplits()
@@ -72,6 +81,8 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
     sheetKind: 'scene',
     productionOpen: false,
     historyOpen: false,
+    sidePaneCount: 0,
+    leftPaneCount: 0,
 
     openSheet: (kind = 'scene') => set({ sheetOpen: true, sheetKind: kind }),
     closeSheet: () => set({ sheetOpen: false }),
@@ -85,10 +96,21 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
     closeHistory: () => set({ historyOpen: false }),
     toggleHistory: () => set(state => ({ historyOpen: !state.historyOpen })),
 
+    mountSidePane: () => {
+        set(state => ({ sidePaneCount: state.sidePaneCount + 1 }))
+        return () => set(state => ({ sidePaneCount: Math.max(0, state.sidePaneCount - 1) }))
+    },
+
+    mountLeftPane: () => {
+        set(state => ({ leftPaneCount: state.leftPaneCount + 1 }))
+        return () => set(state => ({ leftPaneCount: Math.max(0, state.leftPaneCount - 1) }))
+    },
+
     setSplitSize: (name, value) => {
         const next: SavedSplits = {
             treeWidth: name === 'treeWidth' ? value : get().treeWidth,
             sheetWidth: name === 'sheetWidth' ? value : get().sheetWidth,
+            sideWidth: name === 'sideWidth' ? value : get().sideWidth,
             boardHeight: name === 'boardHeight' ? value : get().boardHeight,
         }
         set(next)

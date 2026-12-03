@@ -39,7 +39,7 @@ import {
 import { Slider } from '@/components/ui/slider'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/theme-store'
-import { DEFAULT_THEME_BRIGHTNESS, getThemeBaseLightness } from '@/domain/theme/brightness'
+import { DEFAULT_THEME_BRIGHTNESS, getThemeBaseColor } from '@/domain/theme/brightness'
 import { PAGE_LABELS } from '@/domain/shortcuts/keymap'
 import { useSettingsStore } from '@/stores/settings-store'
 import {
@@ -112,7 +112,7 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
         resetBrightness,
     } = useThemeStore()
     const activeBrightness = resolvedTheme === 'dark' ? darkBrightness : lightBrightness
-    const activeBaseLightness = getThemeBaseLightness(resolvedTheme, activeBrightness)
+    const activeBaseColor = getThemeBaseColor(resolvedTheme, activeBrightness)
     const {
         savePath,
         autoSave,
@@ -957,10 +957,10 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                                                 onClick={() => setTheme(option.value)}
                                                 aria-pressed={theme === option.value}
                                                 className={cn(
-                                                    'flex min-h-11 flex-col items-center gap-2 rounded-control p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                    'flex min-h-11 flex-col items-center gap-2 rounded-control border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                                     theme === option.value
-                                                        ? 'bg-accent text-accent-foreground'
-                                                        : 'bg-muted/30 hover:bg-muted/60'
+                                                        ? 'border-primary/45 bg-accent text-accent-foreground'
+                                                        : 'border-border/60 bg-muted/55 hover:bg-muted/85'
                                                 )}
                                             >
                                                 {/** Theme selection remains a real button so keyboard and assistive-tech state match the visual state. */}
@@ -988,7 +988,7 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                                         </label>
                                         <div className="flex items-center gap-2">
                                             <span className="font-mono text-sm text-muted-foreground">
-                                                {activeBrightness}% (L {activeBaseLightness.toFixed(3)})
+                                                {activeBrightness}% (L {activeBaseColor.l.toFixed(3)} · C {activeBaseColor.c.toFixed(3)} · H {Math.round(activeBaseColor.h)})
                                             </span>
                                             {activeBrightness !== DEFAULT_THEME_BRIGHTNESS && (
                                                 <Button
@@ -1014,7 +1014,7 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                                         className="w-full"
                                     />
                                     <p className="text-xs text-muted-foreground">
-                                        {t('settingsPage.theme.brightnessHelp', '각 테마의 기본 밝기는 75%이며, 슬라이더를 움직여도 본문과 상태 글자 대비(4.5:1 이상)가 자동으로 유지됩니다.')}
+                                        {t('settingsPage.theme.brightnessHelp', '각 테마의 기본 밝기는 75%이며, 밝기에 맞춰 명청색(라이트)·암청색(다크)의 채도(C)와 색상(H)이 코발트·울트라마린 포인트와 함께 연동되고 대비(4.5:1 이상)가 유지됩니다.')}
                                     </p>
                                 </div>
                                 <div className="space-y-3">
@@ -1050,10 +1050,10 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                                                 onClick={() => setHintMode(option.id)}
                                                 aria-pressed={hintMode === option.id}
                                                 className={cn(
-                                                    'min-h-11 rounded-control px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                    'min-h-11 rounded-control border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                                     hintMode === option.id
-                                                        ? 'bg-accent text-accent-foreground'
-                                                        : 'bg-muted/30 text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                                                        ? 'border-primary/45 bg-accent text-accent-foreground'
+                                                        : 'border-border/60 bg-muted/55 text-muted-foreground hover:bg-muted/85 hover:text-foreground',
                                                 )}
                                             >
                                                 {t(option.labelKey, option.fallback)}

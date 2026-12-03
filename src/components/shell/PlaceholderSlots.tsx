@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
@@ -46,6 +46,10 @@ export function ImagesShellSlot() {
 
     const [guideOpen, setGuideOpen] = useState(false)
     const [demoPage, setDemoPage] = useState(1)
+
+    useEffect(() => {
+        workbenchFocusRegistry.notify()
+    }, [guideOpen, sheetOpen, historyOpen, productionOpen])
 
     const handleCloseSheet = useCallback(() => {
         closeSheet()
@@ -96,6 +100,12 @@ export function ImagesShellSlot() {
         home: true,
         ref: galleryRef,
         onFocus: focusGallery,
+        canLeave: () => guideOpen,
+        onLeave: () => {
+            if (!guideOpen) return false
+            setGuideOpen(false)
+            return true
+        },
     })
 
     useFocusZone({
@@ -118,6 +128,11 @@ export function ImagesShellSlot() {
         page: 'images',
         ref: editorRef,
         onFocus: focusSheetEditor,
+        onLeave: () => {
+            if (!sheetOpen) return false
+            handleCloseSheet()
+            return true
+        },
     })
 
     useFocusZone({
@@ -152,10 +167,22 @@ export function ImagesShellSlot() {
 
     useWorkbenchAction({
         actionId: 'global.help',
-        blockId: 'gallery',
+        blockId: '*',
         page: 'images',
         run: () => {
             setGuideOpen(prev => !prev)
+            return true
+        },
+    })
+
+    useWorkbenchAction({
+        actionId: 'zone.board',
+        blockId: 'gallery',
+        page: 'images',
+        label: t('workbench.legend.openBoard', '조합 열기'),
+        when: () => !sheetOpen,
+        run: () => {
+            focusBoard()
             return true
         },
     })

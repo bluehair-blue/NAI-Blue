@@ -1,7 +1,9 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import type { ActionId, WorkbenchPageId, ZoneSlot } from '@/domain/shortcuts/types'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { cn } from '@/lib/utils'
+import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
+import { SplitHandle } from './SplitHandle'
 import { ZoneKeyBadge } from './ShortcutBadge'
 
 export interface UseFocusZoneOptions {
@@ -13,6 +15,7 @@ export interface UseFocusZoneOptions {
     readonly home?: boolean
     readonly onFocus?: () => void
     readonly onLeave?: () => boolean | void
+    readonly canLeave?: () => boolean
 }
 
 /** Registers a block container with the workbench focus-zone registry without tearing down on inline callbacks. */
@@ -25,11 +28,14 @@ export function useFocusZone({
     home,
     onFocus,
     onLeave,
+    canLeave,
 }: UseFocusZoneOptions): void {
     const onFocusRef = useRef(onFocus)
     const onLeaveRef = useRef(onLeave)
+    const canLeaveRef = useRef(canLeave)
     onFocusRef.current = onFocus
     onLeaveRef.current = onLeave
+    canLeaveRef.current = canLeave
 
     useEffect(() => {
         return workbenchFocusRegistry.registerZone({
@@ -45,8 +51,9 @@ export function useFocusZone({
             },
             rest: () => ref.current?.focus(),
             leave: () => (onLeaveRef.current ? onLeaveRef.current() : false),
+            canLeave: canLeave ? () => Boolean(canLeaveRef.current?.()) : undefined,
         })
-    }, [id, title, slot, page, ref, home])
+    }, [id, title, slot, page, ref, home, Boolean(canLeave)])
 }
 
 export interface UseWorkbenchActionOptions {
@@ -129,6 +136,9 @@ export function PageLeft({
     readonly blockId?: string
     readonly elementRef?: RefObject<HTMLElement | null>
 }) {
+    const mountLeftPane = useWorkbenchShellStore(state => state.mountLeftPane)
+    useLayoutEffect(() => mountLeftPane(), [mountLeftPane])
+
     return (
         <aside
             ref={elementRef as RefObject<HTMLElement>}
@@ -171,20 +181,38 @@ export function PageSide({
     className,
     blockId,
     elementRef,
+    resizable = true,
 }: {
     readonly children: ReactNode
     readonly className?: string
     readonly blockId?: string
     readonly elementRef?: RefObject<HTMLElement | null>
+    readonly resizable?: boolean
 }) {
+    const mountSidePane = useWorkbenchShellStore(state => state.mountSidePane)
+    const setSplitSize = useWorkbenchShellStore(state => state.setSplitSize)
+    useLayoutEffect(() => mountSidePane(), [mountSidePane])
+
     return (
         <aside
             ref={elementRef as RefObject<HTMLElement>}
             tabIndex={-1}
             data-block={blockId}
-            className={cn('nb-pg-side nb-scroll-hint', className)}
+            className={cn('nb-pg-side', className)}
         >
-            {children}
+            {resizable && (
+                <SplitHandle
+                    axis="vertical"
+                    edge="right"
+                    targetSelector=".nb-pg-side"
+                    cssVar="--side-set"
+                    onCommit={size => setSplitSize('sideWidth', size)}
+                    ariaLabel="편집 패널 너비 조절"
+                />
+            )}
+            <div className="nb-pg-side-scroll nb-scroll-hint">
+                {children}
+            </div>
         </aside>
     )
 }

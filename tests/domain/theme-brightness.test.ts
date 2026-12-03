@@ -5,6 +5,7 @@ import {
     clampBrightness,
     computeThemeTokens,
     DEFAULT_THEME_BRIGHTNESS,
+    isInSrgbGamut,
     MAX_THEME_BRIGHTNESS,
     MIN_THEME_BRIGHTNESS,
     oklchContrastRatio,
@@ -29,31 +30,67 @@ const TEXT_TOKENS = [
 ] as const
 
 describe('theme brightness token solver', () => {
-    it('matches draft pastel light and dark surface defaults identically at 75%', () => {
-        const light = computeThemeTokens('light', DEFAULT_THEME_BRIGHTNESS)
-        expect(light.card).toBe('0.945 0.013 265')
-        expect(light.background).toBe('0.918 0.022 265')
-        expect(light.canvas).toBe('0.891 0.011 265')
-        expect(light.muted).toBe('0.871 0.028 265')
-        expect(light.accent).toBe('0.851 0.052 265')
-        expect(light.border).toBe('0.801 0.027 265')
-        expect(light.input).toBe('0.721 0.034 265')
+    it('co-varies L, C, and H in blue pastel (light) and deep navy (dark) with unified cobalt/ultramarine point', () => {
+        const lightDim = computeThemeTokens('light', 0)
+        const lightDef = computeThemeTokens('light', DEFAULT_THEME_BRIGHTNESS)
+        const lightBright = computeThemeTokens('light', 100)
 
-        const dark = computeThemeTokens('dark', DEFAULT_THEME_BRIGHTNESS)
-        expect(dark.card).toBe('0.270 0.044 265')
-        expect(dark.background).toBe('0.225 0.037 265')
-        expect(dark.canvas).toBe('0.195 0.032 265')
-        expect(dark.muted).toBe('0.300 0.045 265')
-        expect(dark.accent).toBe('0.315 0.077 264')
-        expect(dark.border).toBe('0.380 0.041 265')
-        expect(dark.input).toBe('0.475 0.047 265')
+        const lightDimBg = parseOklchChannel(lightDim.background)
+        const lightDefBg = parseOklchChannel(lightDef.background)
+        const lightBrightBg = parseOklchChannel(lightBright.background)
+        expect(lightDimBg.l).toBeLessThan(lightDefBg.l)
+        expect(lightDefBg.l).toBeLessThan(lightBrightBg.l)
+        // Lower-L pastel raises chroma & deepens hue slightly to avoid muddy gray.
+        expect(lightDimBg.c).toBeGreaterThan(lightDefBg.c)
+        expect(lightDefBg.c).toBeGreaterThan(lightBrightBg.c)
+        expect(lightDimBg.h).toBeGreaterThan(lightBrightBg.h)
+        expect(lightDefBg.h).toBeGreaterThanOrEqual(244)
+        expect(lightDefBg.h).toBeLessThanOrEqual(255)
+
+        const darkDim = computeThemeTokens('dark', 0)
+        const darkDef = computeThemeTokens('dark', DEFAULT_THEME_BRIGHTNESS)
+        const darkBright = computeThemeTokens('dark', 100)
+
+        const darkDimBg = parseOklchChannel(darkDim.background)
+        const darkDefBg = parseOklchChannel(darkDef.background)
+        const darkBrightBg = parseOklchChannel(darkBright.background)
+        expect(darkDimBg.l).toBeLessThan(darkDefBg.l)
+        expect(darkDefBg.l).toBeLessThan(darkBrightBg.l)
+        // Deeper dark scales chroma smoothly with L and shifts toward midnight ultramarine.
+        expect(darkDimBg.c).toBeLessThan(darkDefBg.c)
+        expect(darkDefBg.c).toBeLessThan(darkBrightBg.c)
+        expect(darkDimBg.h).toBeGreaterThan(darkBrightBg.h)
+        expect(darkDefBg.h).toBeGreaterThanOrEqual(252)
+        expect(darkDefBg.h).toBeLessThanOrEqual(263)
+
+        // Unified Cobalt Blue / Ultramarine point color across both themes.
+        for (const mode of ['light', 'dark'] as const) {
+            for (const b of [0, 50, 75, 100]) {
+                const primary = parseOklchChannel(computeThemeTokens(mode, b).primary)
+                expect(primary.h, `${mode} b=${b} primary hue`).toBeGreaterThanOrEqual(256)
+                expect(primary.h, `${mode} b=${b} primary hue`).toBeLessThanOrEqual(261)
+            }
+        }
     })
 
     it.each<ResolvedThemeMode>(['light', 'dark'])(
-        'maintains WCAG >= 4.5:1 contrast for every text and status token across 0..100% in %s theme',
+        'keeps every token inside sRGB gamut and >= 4.5:1 contrast across 0..100% in %s theme',
         (mode) => {
             for (let b = MIN_THEME_BRIGHTNESS; b <= MAX_THEME_BRIGHTNESS; b++) {
                 const tokens = computeThemeTokens(mode, b)
+
+                for (const [name, value] of Object.entries(tokens)) {
+                    expect(isInSrgbGamut(parseOklchChannel(value)), `${mode} b=${b} --${name}(${value})`).toBe(true)
+                }
+
+                // Primary button text polarity contrast check.
+                const primary = parseOklchChannel(tokens.primary)
+                const primaryFg = parseOklchChannel(tokens['primary-foreground'])
+                expect(
+                    oklchContrastRatio(primaryFg, primary),
+                    `${mode} b=${b}: primary-foreground on primary`,
+                ).toBeGreaterThanOrEqual(4.5)
+
                 for (const surfaceKey of SURFACES) {
                     const surface = parseOklchChannel(tokens[surfaceKey])
                     for (const textKey of TEXT_TOKENS) {
@@ -68,16 +105,6 @@ describe('theme brightness token solver', () => {
             }
         },
     )
-
-    it('increases surface lightness monotonically as brightness rises from 0 to 100', () => {
-        for (const mode of ['light', 'dark'] as const) {
-            const dim = parseOklchChannel(computeThemeTokens(mode, 0).background).l
-            const mid = parseOklchChannel(computeThemeTokens(mode, 75).background).l
-            const bright = parseOklchChannel(computeThemeTokens(mode, 100).background).l
-            expect(dim).toBeLessThan(mid)
-            expect(mid).toBeLessThan(bright)
-        }
-    })
 
     it('clamps non-finite and out-of-range brightness inputs safely', () => {
         expect(clampBrightness(Number.NaN)).toBe(DEFAULT_THEME_BRIGHTNESS)
