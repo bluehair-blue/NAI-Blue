@@ -33,6 +33,7 @@ function firstImage(item: TrashItem): TrashedImage | undefined {
     if (item.kind === 'image') return item.image
     if (item.kind === 'scene') return item.scene.scene.images[0]
     if (item.kind === 'folder') return item.folder.presets.flatMap(preset => preset.scenes).flatMap(scene => scene.images)[0]
+    if (item.kind === 'preset' || item.kind === 'character') return undefined
     const visit = (items: typeof item.library.items): TrashedImage | undefined => {
         for (const libraryItem of items) {
             if (libraryItem.stackItems?.length) {
@@ -56,6 +57,7 @@ function firstImage(item: TrashItem): TrashedImage | undefined {
 function imageCount(item: TrashItem): number {
     if (item.kind === 'image') return 1
     if (item.kind === 'scene') return item.scene.scene.images.length
+    if (item.kind === 'preset' || item.kind === 'character') return 0
     if (item.kind === 'folder') return item.folder.presets.reduce(
         (total, preset) => total + preset.scenes.reduce((sceneTotal, scene) => sceneTotal + scene.images.length, 0),
         0,

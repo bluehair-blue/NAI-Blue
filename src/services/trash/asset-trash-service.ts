@@ -3,6 +3,13 @@ import { dirname, join } from '@tauri-apps/api/path'
 import { getMediaStorageRoot } from '@/platform/storage'
 import { useLibraryStore, type LibraryItem } from '@/stores/library-store'
 import { useSceneStore, type SceneCard, type SceneImage, type ScenePreset } from '@/stores/scene-store'
+import { useCharacterPromptStore, type CharacterPreset } from '@/stores/character-prompt-store'
+import type { WorkbenchCharacterRecord } from '@/domain/workbench/types'
+import { useWorkbenchDataStore } from '@/stores/workbench-data-store'
+import {
+    restoreCharactersFromTrashCommand,
+    restorePresetsFromTrashCommand,
+} from '@/application/workbench/workbench-commands'
 import { publishGeneratedArtifact } from '@/stores/artifact-lifecycle-store'
 import {
     makeTrashItemId,
@@ -284,7 +291,7 @@ interface FileRestoreOperation {
 
 interface DomainRestorePlan {
     conflictPaths: string[]
-    apply: () => void
+    apply: () => void | Promise<void>
 }
 
 const isVirtualImagePath = (path: string): boolean => path.startsWith('data:') || path.startsWith('memory:')
@@ -297,6 +304,7 @@ function toRestoredSceneImage(image: TrashedImage): SceneImage {
 function collectTrashedImages(item: Exclude<TrashItem, { kind: 'library' }>): TrashedImage[] {
     if (item.kind === 'image') return [item.image]
     if (item.kind === 'scene') return item.scene.scene.images
+    if (item.kind === 'preset' || item.kind === 'character') return []
     return item.folder.presets.flatMap(preset => preset.scenes.flatMap(scene => scene.images))
 }
 
@@ -453,7 +461,7 @@ function prepareSingleSceneImageRestore(item: Extract<TrashItem, { kind: 'image'
             // Legacy single-library journals did not carry stack dimensions or
             // placement. Restoring a conservative top-level card is preferable
             // to stranding an otherwise intact original file in the trash.
-            apply: () => useLibraryStore.setState(state => ({
+            apply: () => { useLibraryStore.setState(state => ({
                 items: [{
                     id: item.image.id,
                     name: item.title,
@@ -462,7 +470,7 @@ function prepareSingleSceneImageRestore(item: Extract<TrashItem, { kind: 'image'
                     height: 0,
                     createdAt: item.image.timestamp,
                 }, ...state.items],
-            })),
+            })) },
         }
     }
 
@@ -688,10 +696,123 @@ function prepareLibraryRestore(item: Extract<TrashItem, { kind: 'library' }>): D
     }
 }
 
+function characterPresetToWorkbench(preset: CharacterPreset): WorkbenchCharacterRecord {
+    const nowIso = new Date().toISOString()
+    return {
+        id: preset.id,
+        folder: preset.folder ?? '미분류',
+        name: preset.name,
+        flow: preset.flow ?? (preset.prompt ? [{ kind: 'tag', text: preset.prompt }] : []),
+        ucFlow: preset.ucFlow ?? (preset.negative ? [{ kind: 'tag', text: preset.negative }] : []),
+        ucUnpacked: preset.ucUnpacked ?? [],
+        prompt: preset.prompt,
+        uc: preset.negative,
+        precise: preset.precise ?? false,
+        preciseStrength: preset.preciseStrength ?? 0.6,
+        refImages: preset.refImages ?? [],
+        cover: preset.image ?? '',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+    }
+}
+
+function workbenchToCharacterPreset(record: WorkbenchCharacterRecord, existing?: CharacterPreset): CharacterPreset {
+    return {
+        ...(existing ?? {}),
+        id: record.id,
+        name: record.name,
+        prompt: record.prompt,
+        negative: record.uc,
+        ...(record.cover ? { image: record.cover } : {}),
+        folder: record.folder,
+        flow: record.flow,
+        ucFlow: record.ucFlow,
+        ucUnpacked: record.ucUnpacked,
+        precise: record.precise,
+        preciseStrength: record.preciseStrength,
+        refImages: record.refImages,
+    }
+}
+
+function preparePresetRestore(item: Extract<TrashItem, { kind: 'preset' }>): DomainRestorePlan {
+    const wb = useWorkbenchDataStore.getState()
+    const conflicts: string[] = []
+    if (wb.presets.some(candidate => candidate.id === item.preset.item.id)) {
+        conflicts.push(`preset-id:${item.preset.item.id}`)
+    }
+    return {
+        conflictPaths: conflicts,
+        apply: async () => {
+            const current = useWorkbenchDataStore.getState()
+            const existingChars = useCharacterPromptStore.getState().presets
+            const affectedCharIds = new Set(
+                item.preset.links.filter(l => l.ownerKind === 'character').map(l => l.ownerId),
+            )
+            const restored = restorePresetsFromTrashCommand({
+                dataset: {
+                    state: current.state,
+                    scenes: current.scenes,
+                    presets: current.presets,
+                    characters: existingChars.map(characterPresetToWorkbench),
+                    folders: { schemaVersion: 2, workspaceId: 'local', revision: 0, folders: [] },
+                    sceneDocuments: [],
+                },
+                payloads: [item.preset],
+            })
+            await current.replaceAll({ presets: restored.presets, scenes: restored.scenes })
+            if (affectedCharIds.size > 0) {
+                const updatedById = new Map(restored.characters.map(c => [c.id, c]))
+                useCharacterPromptStore.setState({
+                    presets: existingChars.map(orig => {
+                        if (!affectedCharIds.has(orig.id)) return orig
+                        const nextRec = updatedById.get(orig.id)
+                        return nextRec ? workbenchToCharacterPreset(nextRec, orig) : orig
+                    }),
+                })
+            }
+        },
+    }
+}
+
+function prepareCharacterRestore(item: Extract<TrashItem, { kind: 'character' }>): DomainRestorePlan {
+    const existing = useCharacterPromptStore.getState().presets
+    const conflicts: string[] = []
+    if (existing.some(candidate => candidate.id === item.character.item.id)) {
+        conflicts.push(`character-id:${item.character.item.id}`)
+    }
+    return {
+        conflictPaths: conflicts,
+        apply: async () => {
+            const current = useWorkbenchDataStore.getState()
+            const existingChars = useCharacterPromptStore.getState().presets
+            const restored = restoreCharactersFromTrashCommand({
+                dataset: {
+                    state: current.state,
+                    scenes: current.scenes,
+                    presets: current.presets,
+                    characters: existingChars.map(characterPresetToWorkbench),
+                    folders: { schemaVersion: 2, workspaceId: 'local', revision: 0, folders: [] },
+                    sceneDocuments: [],
+                },
+                payloads: [item.character],
+            })
+            await current.replaceAll({ scenes: restored.scenes })
+            const restoredChar = restored.characters.find(c => c.id === item.character.item.id)
+            if (restoredChar && !existingChars.some(c => c.id === restoredChar.id)) {
+                useCharacterPromptStore.setState({
+                    presets: [...existingChars, workbenchToCharacterPreset(restoredChar)],
+                })
+            }
+        },
+    }
+}
+
 function prepareDomainRestore(item: TrashItem): DomainRestorePlan {
     if (item.kind === 'image') return prepareSingleSceneImageRestore(item)
     if (item.kind === 'scene') return prepareSceneRestore(item)
     if (item.kind === 'folder') return prepareFolderRestore(item)
+    if (item.kind === 'preset') return preparePresetRestore(item)
+    if (item.kind === 'character') return prepareCharacterRestore(item)
     return prepareLibraryRestore(item)
 }
 
@@ -702,6 +823,17 @@ function prepareDomainRestore(item: TrashItem): DomainRestorePlan {
  * this reports success; every failed branch remains visibly retryable.
  */
 export async function restoreTrashItem(item: TrashItem): Promise<TrashRestoreResult> {
+    if ((item.kind === 'preset' || item.kind === 'character') && !useWorkbenchDataStore.getState().hydrated) {
+        try {
+            await useWorkbenchDataStore.getState().hydrate()
+        } catch (error) {
+            return {
+                success: false,
+                conflictPaths: [],
+                failedPaths: [error instanceof Error ? error.message : 'workbench-store-not-hydrated'],
+            }
+        }
+    }
     const domainPlan = prepareDomainRestore(item)
     if (domainPlan.conflictPaths.length > 0) {
         return { success: false, conflictPaths: domainPlan.conflictPaths, failedPaths: [] }
@@ -717,7 +849,7 @@ export async function restoreTrashItem(item: TrashItem): Promise<TrashRestoreRes
     }
 
     try {
-        domainPlan.apply()
+        await domainPlan.apply()
         return { success: true, conflictPaths: [], failedPaths: [] }
     } catch (error) {
         await fileResult.rollback()
@@ -756,6 +888,7 @@ export function collectTrashFilePaths(item: TrashItem): string[] {
     if (item.kind === 'image') return [item.image.url]
     if (item.kind === 'scene') return item.scene.scene.images.map(image => image.url)
     if (item.kind === 'folder') return item.folder.presets.flatMap(preset => preset.scenes.flatMap(scene => scene.images.map(image => image.url)))
+    if (item.kind === 'preset' || item.kind === 'character') return []
     return flattenLibraryItems(item.library.items).map(libraryItem => libraryItem.path)
 }
 

@@ -39,6 +39,7 @@ import {
     type ParamsLayerProvenance,
 } from './provenance'
 import { createDeterministicRandom, normalizeGenerationSeed } from './random'
+import { resolvePromptRandomizer } from '../workbench/prompt-randomizer'
 import { safeParseCompositionDocument } from './schema'
 import type {
     CharacterDefinition,
@@ -721,8 +722,26 @@ class FragmentResolutionSession {
         winnerSource: ProvenanceRef | undefined = sourceChain[0],
     ): FragmentSessionResult {
         const sourceRef = winnerSource ?? requestSource(this.input)
+        // ADR-021 #5: 3-pass evaluation (outer ||...|| -> <fragment> -> expanded ||...||).
+        // Zero overhead and identical trace when text has no `||` syntax.
+        let textForFragments = text
+        if (text.includes('||')) {
+            const pass1 = resolvePromptRandomizer({
+                text,
+                seed: this.generationSeed,
+                scope: `${scope}:randomizer:outer`,
+                passTag: 'outer',
+                skipAngleBrackets: true,
+                sourceRef,
+            })
+            textForFragments = pass1.resolvedText
+            for (const trace of pass1.randomTrace) {
+                this.randomTrace.push(trace)
+                this.randomProvenance.push({ trace, sourceChain: [...sourceChain] })
+            }
+        }
         const result = resolveFragments({
-            text,
+            text: textForFragments,
             seed: this.generationSeed,
             scope,
             lookup: this.input.fragment.lookup,
@@ -757,7 +776,24 @@ class FragmentResolutionSession {
             })
         }
 
-        return { text: result.resolvedText }
+        let finalText = result.resolvedText
+        if (finalText.includes('||')) {
+            const pass3 = resolvePromptRandomizer({
+                text: finalText,
+                seed: this.generationSeed,
+                scope: `${scope}:randomizer:expanded`,
+                passTag: 'expanded',
+                skipAngleBrackets: false,
+                sourceRef,
+            })
+            finalText = pass3.resolvedText
+            for (const trace of pass3.randomTrace) {
+                this.randomTrace.push(trace)
+                this.randomProvenance.push({ trace, sourceChain: [...sourceChain] })
+            }
+        }
+
+        return { text: finalText }
     }
 
     proposal(hasEngineErrors: boolean): FragmentSequenceCommitProposal | null {

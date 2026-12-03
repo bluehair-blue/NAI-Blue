@@ -57,6 +57,7 @@ import { relaunchApplication } from '@/lib/app-relaunch'
 import { getNativeAppVersion } from '@/platform/native-app'
 import { useUpdateStore, setCurrentUpdateObject, installPendingUpdate } from '@/stores/update-store'
 import { importAllData, getStoreSizes } from '@/lib/indexed-db'
+import { resetWorkbenchMigrationForLegacyBackupRestore } from '@/lib/workbench-migration-startup'
 import { readNativeTextFile, writeNativeTextFile } from '@/platform/native-file-system'
 import { RestoreDialog } from '@/components/backup/RestoreDialog'
 import { StoreSnapshotRestoreDialog } from '@/components/backup/StoreSnapshotRestoreDialog'
@@ -67,6 +68,7 @@ import {
     createCurrentBackupEnvelopeV3,
     createFullAutoBackup,
     DISK_AUTO_BACKUP_LAST_KEY,
+    isLegacyPreWorkbenchBackup,
     prepareBackupRestore,
     type PreparedBackupRestore,
 } from '@/lib/auto-backup'
@@ -583,6 +585,9 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
             })
             if (result.failed.length > 0) {
                 throw new Error(`Restore verification failed for: ${result.failed.join(', ')}`)
+            }
+            if (isLegacyPreWorkbenchBackup(prepared.report.restoreKeys)) {
+                await resetWorkbenchMigrationForLegacyBackupRestore()
             }
 
             toast({

@@ -3,6 +3,11 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 import { indexedDBStorage } from '@/lib/indexed-db'
 import type { LibraryItem } from '@/stores/library-store'
 import type { SceneCard, SceneImage, ScenePreset } from '@/stores/scene-store'
+import type {
+    PromptPresetRecord,
+    TrashFlowRestoreLink,
+    WorkbenchCharacterRecord,
+} from '@/domain/workbench/types'
 
 export const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
@@ -53,6 +58,18 @@ export interface TrashedLibrarySnapshot {
     originalPaths: Record<string, string>
 }
 
+export interface TrashedPresetSnapshot {
+    readonly item: PromptPresetRecord
+    readonly folder: string
+    readonly links: readonly TrashFlowRestoreLink[]
+}
+
+export interface TrashedCharacterSnapshot {
+    readonly item: WorkbenchCharacterRecord
+    readonly folder: string
+    readonly sceneLinks: ReadonlyArray<{ readonly sceneId: string; readonly index: number }>
+}
+
 export type TrashItem = {
     id: string
     deletedAt: number
@@ -64,6 +81,8 @@ export type TrashItem = {
         | { kind: 'scene'; scene: TrashedSceneSnapshot }
         | { kind: 'folder'; folder: TrashedFolderSnapshot }
         | { kind: 'library'; library: TrashedLibrarySnapshot }
+        | { kind: 'preset'; preset: TrashedPresetSnapshot }
+        | { kind: 'character'; character: TrashedCharacterSnapshot }
     )
 
 interface TrashState {

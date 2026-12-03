@@ -29,6 +29,19 @@ export const SCENE_PRESENTATION_STORE_KEY = 'nai-blue-scene-presentation' as con
 export const SCENE_OUTPUT_PORTABLE_TOKEN_STORE_KEY = 'nai-blue-scene-output-portable-tokens' as const
 export const FOLDER_V1_PREIMAGE_STORE_KEY = 'nai-blue-generation-folder-v1-preimage' as const
 export const FOLDER_AUTHORITY_MARKER_STORE_KEY = 'nai-blue-generation-folder-authority' as const
+export const WORKBENCH_STATE_STORE_KEY = 'nai-blue-workbench-state' as const
+export const WORKBENCH_SCENES_STORE_KEY = 'nai-blue-workbench-scenes' as const
+export const PROMPT_PRESETS_STORE_KEY = 'nai-blue-prompt-presets' as const
+export const FOLDER_MIGRATION_MAP_STORE_KEY = 'nai-blue-folder-migration-map' as const
+/** Local crash-recovery migration journal & pre-migration snapshot (excluded from backup/export). */
+export const WORKBENCH_MIGRATION_JOURNAL_STORE_KEY = 'nai-blue-workbench-migration-journal' as const
+export const WORKBENCH_MIGRATION_SNAPSHOT_STORE_KEY = 'nai-blue-workbench-migration-snapshot' as const
+
+/** Retired 1.5.1 keys safely ignored during backup restore without unknown-key warnings (ADR-021 #6). */
+export const RETIRED_IGNORED_BACKUP_KEYS = Object.freeze([
+    'nai-blue-layout',
+    STRUCTURED_PROMPT_MODULE_STORE_KEY,
+] as const)
 
 // Central backup registry used by full exports, size diagnostics, and the
 // store snapshot layer so new persisted stores are added in one place.
@@ -46,13 +59,15 @@ export const BACKUP_STORE_KEYS = [
     FOLDER_DOCUMENT_STORE_KEY,
     FOLDER_V1_PREIMAGE_STORE_KEY,
     FOLDER_AUTHORITY_MARKER_STORE_KEY,
+    WORKBENCH_STATE_STORE_KEY,
+    WORKBENCH_SCENES_STORE_KEY,
+    PROMPT_PRESETS_STORE_KEY,
+    FOLDER_MIGRATION_MAP_STORE_KEY,
     'nai-blue-character-rotation',
     'nai-blue-shortcuts',
     'nai-blue-theme',
     'nai-blue-wildcards',
     'nai-blue-prompt-library',
-    STRUCTURED_PROMPT_MODULE_STORE_KEY,
-    'nai-blue-layout',
     'nai-blue-library',
     'nai-blue-tools',
     'nai-blue-update',
@@ -100,6 +115,12 @@ export const CRITICAL_PERSISTENCE_KEYS = Object.freeze([
     FOLDER_DOCUMENT_STORE_KEY,
     FOLDER_V1_PREIMAGE_STORE_KEY,
     FOLDER_AUTHORITY_MARKER_STORE_KEY,
+    WORKBENCH_STATE_STORE_KEY,
+    WORKBENCH_SCENES_STORE_KEY,
+    PROMPT_PRESETS_STORE_KEY,
+    FOLDER_MIGRATION_MAP_STORE_KEY,
+    WORKBENCH_MIGRATION_JOURNAL_STORE_KEY,
+    WORKBENCH_MIGRATION_SNAPSHOT_STORE_KEY,
     'nai-blue-composition-repository',
     'nai-blue-composition-migration-backup',
     'nai-blue-backup-restore-journal',
@@ -771,6 +792,70 @@ export async function setIndexedDBItemStrict(name: string, value: string): Promi
         notifyIndexedDBWrite(name)
     } catch (error) {
         throw reportWriteFault(error, name, 'strict-write')
+    }
+}
+
+/**
+ * Atomically writes or deletes multiple keys in a single IndexedDB readwrite
+ * transaction (ADR-021 #3 & #6). All entries commit together or none do.
+ */
+export async function writeIndexedDBTransaction(
+    entries: ReadonlyArray<{ readonly key: string; readonly value: string | null }>,
+): Promise<void> {
+    if (entries.length === 0) return
+    for (const entry of entries) {
+        const pendingTimer = pendingWriteTimers.get(entry.key)
+        if (pendingTimer !== undefined) clearTimeout(pendingTimer)
+        pendingWriteTimers.delete(entry.key)
+        pendingWriteValues.delete(entry.key)
+    }
+    const db = await getDb()
+    await new Promise<void>((resolve, reject) => {
+        let settled = false
+        let transaction: IDBTransaction | undefined
+        const finishResolve = () => {
+            if (settled) return
+            settled = true
+            clearTimeout(timeoutId)
+            resolve()
+        }
+        const finishReject = (error: unknown, kind?: PersistenceFaultKind) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timeoutId)
+            reject(persistenceFault(error, 'persistence.transaction', entries[0]?.key, kind))
+        }
+        const timeoutId = setTimeout(() => {
+            try {
+                transaction?.abort()
+            } catch {
+                // Ignore abort errors on already-closed transactions.
+            }
+            finishReject(new Error('IndexedDB atomic transaction timeout'), 'operation-timeout')
+        }, DB_TIMEOUT_MS)
+
+        try {
+            transaction = db.transaction(STORE_NAME, 'readwrite')
+            const store = transaction.objectStore(STORE_NAME)
+            for (const entry of entries) {
+                if (entry.value === null) {
+                    store.delete(entry.key)
+                } else {
+                    store.put(entry.value, entry.key)
+                }
+            }
+            transaction.oncomplete = () => finishResolve()
+            transaction.onerror = () => finishReject(transaction?.error ?? new Error('IndexedDB transaction failed'))
+            transaction.onabort = () => finishReject(transaction?.error ?? new Error('IndexedDB transaction aborted'), 'transaction-aborted')
+        } catch (error) {
+            finishReject(error)
+        }
+    })
+
+    const now = Date.now()
+    for (const entry of entries) {
+        lastWriteTime.set(entry.key, now)
+        notifyIndexedDBWrite(entry.key)
     }
 }
 
@@ -1475,6 +1560,7 @@ export interface BackupImportOptions {
 export type BackupRestoreIgnoredReason =
     | 'metadata'
     | 'legacy-marketplace-or-supabase'
+    | 'declared-ignored'
     | 'unknown-store-key'
 
 export interface BackupRestoreIgnoredKey {
@@ -1498,8 +1584,11 @@ export const RESTORE_STORE_ALLOWLIST = [
     'nai-blue-wildcard-content',
 ] as const
 
+const RETIRED_IGNORED_KEY_SET = new Set<string>(RETIRED_IGNORED_BACKUP_KEYS)
+
 function ignoredRestoreReason(key: string): BackupRestoreIgnoredReason {
     if (key.startsWith('_')) return 'metadata'
+    if (RETIRED_IGNORED_KEY_SET.has(key)) return 'declared-ignored'
     if (/market(?:place)?|supabase|^sb-/i.test(key)) return 'legacy-marketplace-or-supabase'
     return 'unknown-store-key'
 }

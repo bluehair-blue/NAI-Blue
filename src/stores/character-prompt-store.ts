@@ -1,6 +1,11 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { indexedDBStorage } from '@/lib/indexed-db'
+import type {
+    PromptFlowEntry,
+    UcFlowEntry,
+    WorkbenchRefImageItem,
+} from '@/domain/workbench/types'
 import {
     migrateCharacterPromptPersistedState,
 } from '@/lib/composition/character-prompt-migration'
@@ -41,7 +46,17 @@ export interface CharacterPreset {
     prompt: string
     negative: string
     image?: string // Base64 or URL
-    groupId?: string // Group/folder ID
+    groupId?: string // Group/folder ID (legacy v2)
+    /** Real disk library folder name under NAI_Blue_Library/Characters (v3, ADR-021 #2). */
+    folder?: string
+    /** Prompt/UC flow entries for unified editor and preset linking (v3, Decision 21). */
+    flow?: readonly PromptFlowEntry[]
+    ucFlow?: readonly UcFlowEntry[]
+    ucUnpacked?: readonly string[]
+    /** Per-character Precise Reference settings (v3, ADR-021 #10). */
+    precise?: boolean
+    preciseStrength?: number
+    refImages?: readonly WorkbenchRefImageItem[]
 }
 
 export interface CharacterGroup {
@@ -337,10 +352,36 @@ export const useCharacterPromptStore = create<CharacterPromptState>()(
         {
             name: 'nai-blue-character-prompts',
             storage: createJSONStorage(() => indexedDBStorage),
-            version: 2,
-            migrate: (persistedState) => (
-                migrateCharacterPromptPersistedState(persistedState) as unknown as CharacterPromptState
-            ),
+            version: 3,
+            migrate: (persistedState) => {
+                const base = migrateCharacterPromptPersistedState(persistedState)
+                const rawPresets = Array.isArray((persistedState as { presets?: unknown })?.presets)
+                    ? ((persistedState as { presets: Array<Record<string, unknown>> }).presets)
+                    : []
+                const rawById = new Map(
+                    rawPresets
+                        .filter(item => typeof item?.id === 'string')
+                        .map(item => [item.id as string, item]),
+                )
+                const mergedPresets = (base.presets as CharacterPreset[]).map(preset => {
+                    const raw = rawById.get(preset.id)
+                    if (!raw) return preset
+                    return {
+                        ...preset,
+                        ...(typeof raw.folder === 'string' ? { folder: raw.folder } : {}),
+                        ...(Array.isArray(raw.flow) ? { flow: raw.flow as PromptFlowEntry[] } : {}),
+                        ...(Array.isArray(raw.ucFlow) ? { ucFlow: raw.ucFlow as UcFlowEntry[] } : {}),
+                        ...(Array.isArray(raw.ucUnpacked) ? { ucUnpacked: raw.ucUnpacked as string[] } : {}),
+                        ...(typeof raw.precise === 'boolean' ? { precise: raw.precise } : {}),
+                        ...(typeof raw.preciseStrength === 'number' ? { preciseStrength: raw.preciseStrength } : {}),
+                        ...(Array.isArray(raw.refImages) ? { refImages: raw.refImages as WorkbenchRefImageItem[] } : {}),
+                    }
+                })
+                return {
+                    ...base,
+                    presets: mergedPresets,
+                } as unknown as CharacterPromptState
+            },
             // 데이터 보호: hydration 후 검증
             onRehydrateStorage: () => (state, error) => {
                 if (error) {
@@ -349,9 +390,25 @@ export const useCharacterPromptStore = create<CharacterPromptState>()(
                 }
                 
                 if (state) {
+                    const preserved = new Map(
+                        (state.presets ?? []).map(preset => [preset.id, preset]),
+                    )
                     const migrated = migrateCharacterPromptPersistedState(state)
                     state.characters = migrated.characters as CharacterPrompt[]
-                    state.presets = migrated.presets as CharacterPreset[]
+                    state.presets = (migrated.presets as CharacterPreset[]).map(preset => {
+                        const prev = preserved.get(preset.id)
+                        if (!prev) return preset
+                        return {
+                            ...preset,
+                            ...(prev.folder !== undefined ? { folder: prev.folder } : {}),
+                            ...(prev.flow !== undefined ? { flow: prev.flow } : {}),
+                            ...(prev.ucFlow !== undefined ? { ucFlow: prev.ucFlow } : {}),
+                            ...(prev.ucUnpacked !== undefined ? { ucUnpacked: prev.ucUnpacked } : {}),
+                            ...(prev.precise !== undefined ? { precise: prev.precise } : {}),
+                            ...(prev.preciseStrength !== undefined ? { preciseStrength: prev.preciseStrength } : {}),
+                            ...(prev.refImages !== undefined ? { refImages: prev.refImages } : {}),
+                        }
+                    })
                     state.groups = migrated.groups as CharacterGroup[]
                     state.positionEnabled = migrated.positionEnabled
 

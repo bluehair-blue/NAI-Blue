@@ -598,6 +598,7 @@ async function runStartupMigrations(): Promise<void> {
         })
     }
 
+    let folderAuthorityActive = false
     try {
         setSplashStage('Migrating folder authority')
         const { runGenerationFolderMigrationStartup } = await import('./lib/generation-folder-migration-startup')
@@ -612,6 +613,7 @@ async function runStartupMigrations(): Promise<void> {
                 recoverable: true,
             })
         } else {
+            folderAuthorityActive = true
             console.log(`[Startup] Generation folder authority V2 active at revision ${folderMigration.document.revision}`)
         }
     } catch (err) {
@@ -624,6 +626,35 @@ async function runStartupMigrations(): Promise<void> {
         })
     }
 
+    if (sceneMigration?.status === 'V2_ACTIVE' && folderAuthorityActive) {
+        try {
+            setSplashStage('Migrating workbench data model')
+            const { runWorkbenchMigrationStartup } = await import('./lib/workbench-migration-startup')
+            const wbMigration = await runWorkbenchMigrationStartup()
+            if (wbMigration.status === 'rolled-back') {
+                reportDiagnostic(new Error(`Workbench migration rolled back at ${wbMigration.stage}: ${wbMigration.error}`), {
+                    operation: 'startup.workbench-migration',
+                    stage: 'migrate',
+                    category: 'persistence',
+                    severity: 'error',
+                    recoverable: true,
+                })
+            } else if (wbMigration.status === 'committed') {
+                console.log(`[Startup] Workbench migration committed (${wbMigration.summary.sceneCount} scenes, ${wbMigration.summary.legacyPresetCount} legacy presets)`)
+            }
+        } catch (err) {
+            reportDiagnostic(err, {
+                operation: 'startup.workbench-migration',
+                stage: 'migrate',
+                category: 'persistence',
+                severity: 'error',
+                recoverable: true,
+            })
+        }
+    } else {
+        console.warn('[Startup] Skipping workbench migration because scene or folder V2 authority is not active')
+    }
+
     let storesHydrated = false
     try {
         setSplashStage('Hydrating migrated stores')
@@ -631,6 +662,13 @@ async function runStartupMigrations(): Promise<void> {
         storesHydrated = true
     } catch (err) {
         reportDiagnostic(err, { operation: 'startup.store-hydration', stage: 'hydrate', category: 'persistence', severity: 'error', recoverable: true })
+    }
+
+    try {
+        const { useWorkbenchDataStore } = await import('./stores/workbench-data-store')
+        await useWorkbenchDataStore.getState().hydrate()
+    } catch (err) {
+        reportDiagnostic(err, { operation: 'startup.workbench-store-hydration', stage: 'hydrate', category: 'persistence', severity: 'error', recoverable: true })
     }
 
     if (storesHydrated && sceneRepository !== null) {

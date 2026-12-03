@@ -25,9 +25,13 @@ import {
     type CompositionDocument,
 } from '@/domain/composition/types'
 import {
+    FOLDER_MIGRATION_MAP_STORE_KEY,
     FULL_BACKUP_STORE_KEYS,
     LEGACY_BACKUP_STORE_KEYS,
-    STRUCTURED_PROMPT_MODULE_STORE_KEY,
+    PROMPT_PRESETS_STORE_KEY,
+    RETIRED_IGNORED_BACKUP_KEYS,
+    WORKBENCH_SCENES_STORE_KEY,
+    WORKBENCH_STATE_STORE_KEY,
     exportAllData,
     listRawIndexedDBKeys,
     flushAllPendingWrites,
@@ -52,6 +56,7 @@ import {
     restoreRawAssetProfileFilePreimage,
 } from '@/services/asset-profile-file'
 import { GENERATION_PRESET_STORE_VERSION } from '@/lib/composition/preset-store-migration'
+import { resetWorkbenchMigrationForLegacyBackupRestore } from '@/lib/workbench-migration-startup'
 
 const BACKUP_ROOT = 'NAI_Blue_Backup'
 const FULL_BACKUP_DIR = `${BACKUP_ROOT}/full`
@@ -106,7 +111,7 @@ interface SupportedBackupStoreVersion {
 export const SUPPORTED_BACKUP_STORE_VERSIONS: Readonly<Record<string, SupportedBackupStoreVersion>> = Object.freeze({
     'nai-blue-generation': { version: 8, schemaVersion: 2 },
     'nai-blue-character-store': { version: 2, schemaVersion: 2 },
-    'nai-blue-character-prompts': { version: 2, schemaVersion: 2 },
+    'nai-blue-character-prompts': { version: 3, schemaVersion: 2 },
     'nai-blue-presets': { version: GENERATION_PRESET_STORE_VERSION, schemaVersion: 2 },
     'nai-blue-settings': { version: 2, schemaVersion: 2 },
     'nai-blue-auth': { version: 3, schemaVersion: 2 },
@@ -116,8 +121,10 @@ export const SUPPORTED_BACKUP_STORE_VERSIONS: Readonly<Record<string, SupportedB
     'nai-blue-theme': { version: 2, schemaVersion: 2 },
     'nai-blue-wildcards': { version: 2, schemaVersion: 2 },
     'nai-blue-prompt-library': { version: 2, schemaVersion: 2 },
-    [STRUCTURED_PROMPT_MODULE_STORE_KEY]: { version: 1, schemaVersion: 1 },
-    'nai-blue-layout': { version: 2, schemaVersion: 2 },
+    [WORKBENCH_STATE_STORE_KEY]: { schemaVersion: 1 },
+    [WORKBENCH_SCENES_STORE_KEY]: { schemaVersion: 1 },
+    [PROMPT_PRESETS_STORE_KEY]: { schemaVersion: 1 },
+    [FOLDER_MIGRATION_MAP_STORE_KEY]: { schemaVersion: 1 },
     'nai-blue-library': { version: 2, schemaVersion: 2 },
     'nai-blue-tools': { version: 2, schemaVersion: 2 },
     'nai-blue-update': { version: 2, schemaVersion: 2 },
@@ -564,10 +571,23 @@ function isMarketplaceOrSupabaseKey(key: string): boolean {
         || /^sb-.+-auth-token$/.test(normalized)
 }
 
+const RETIRED_IGNORED_KEY_SET = new Set<string>(RETIRED_IGNORED_BACKUP_KEYS)
+
+/** True when a restored backup carries legacy 1.5.1 stores without workbench state (requires post-restore migration). */
+export function isLegacyPreWorkbenchBackup(restoredKeys: readonly string[]): boolean {
+    const keySet = new Set(restoredKeys)
+    if (keySet.has(WORKBENCH_STATE_STORE_KEY)) return false
+    return keySet.has('nai-blue-scenes')
+        || keySet.has('nai-blue-scene-documents')
+        || keySet.has('nai-blue-presets')
+        || keySet.has('nai-blue-prompt-library')
+        || keySet.has('nai-blue-character-prompts')
+}
+
 function ignoredKeyReport(key: string, declared = false): BackupIgnoredKeyReport {
     return {
         key,
-        reason: declared
+        reason: declared || RETIRED_IGNORED_KEY_SET.has(key)
             ? 'declared-ignored'
             : key === COMPOSITION_MIGRATION_BACKUP_STORE_KEY
                 ? 'migration-backup-archive'
@@ -1621,5 +1641,8 @@ export async function restoreFullAutoBackup(
     await flushAllPendingWrites()
     const restoreResult = { ...result, report: prepared.report }
     if (restoreResult.failed.length > 0) throw new BackupRestoreWriteError(restoreResult)
+    if (isLegacyPreWorkbenchBackup(prepared.report.restoreKeys)) {
+        await resetWorkbenchMigrationForLegacyBackupRestore()
+    }
     return restoreResult
 }
