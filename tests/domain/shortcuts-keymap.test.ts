@@ -26,8 +26,14 @@ describe('domain shortcuts keymap & conflicts', () => {
         expect(DEFAULT_KEYMAP['zone.main']).toBe('Alt+G')
         expect(DEFAULT_KEYMAP['pager.prev']).toBe('Ctrl+ArrowLeft')
         expect(DEFAULT_KEYMAP['pager.next']).toBe('Ctrl+ArrowRight')
-        expect(formatKeyChordDisplay(DEFAULT_KEYMAP['pager.prev'])).toBe('Ctrl+←')
-        expect(formatKeyChordDisplay(DEFAULT_KEYMAP['pager.next'])).toBe('Ctrl+→')
+        expect(formatKeyChordDisplay(DEFAULT_KEYMAP['pager.prev'])).toBe('Ctrl + ←')
+        expect(formatKeyChordDisplay(DEFAULT_KEYMAP['pager.next'])).toBe('Ctrl + →')
+        expect(formatKeyChordDisplay('Ctrl+Shift+ArrowRight')).toBe('Ctrl + Shift + →')
+        expect(formatKeyChordDisplay('Ctrl++')).toBe('Ctrl + +')
+        expect(formatKeyChordDisplay('+')).toBe('+')
+        expect(formatKeyChordDisplay('+ / -')).toBe('+ / -')
+        expect(formatKeyChordDisplay('Ctrl + S')).toBe('Ctrl + S')
+        expect(formatKeyChordDisplay('F1')).toBe('F1')
     })
 
     it('allows gallery:scenes S and gallery:images S via exclusiveGroup while rejecting same-group duplicates', () => {

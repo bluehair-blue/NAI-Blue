@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { HelpCircle } from 'lucide-react'
-import { normalizeKeyboardEvent } from '@/domain/shortcuts/normalize'
+import { formatKeyChordDisplay, normalizeKeyboardEvent } from '@/domain/shortcuts/normalize'
 import type { ActionId } from '@/domain/shortcuts/types'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { cn } from '@/lib/utils'
@@ -190,7 +190,7 @@ export function EditModal({
                     </button>
                     <button type="button" className="nb-primary h-9 px-4 text-sm" onClick={submit}>
                         <span>{saveLabel}</span>
-                        <kbd className="nb-kbd">Ctrl+Enter</kbd>
+                        <kbd className="nb-kbd">{formatKeyChordDisplay('Ctrl+Enter')}</kbd>
                     </button>
                 </div>
             </div>

@@ -1,6 +1,7 @@
 import * as React from "react"
 import * as TooltipPrimitive from "@radix-ui/react-tooltip"
 
+import { formatKeyChordDisplay } from "@/domain/shortcuts/normalize"
 import { cn } from "@/lib/utils"
 
 const TooltipProvider = TooltipPrimitive.Provider
@@ -72,7 +73,7 @@ function Tip({
           <span>{content}</span>
           {shortcut && (
             <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-              {shortcut}
+              {formatKeyChordDisplay(shortcut)}
             </kbd>
           )}
         </div>

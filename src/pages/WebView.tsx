@@ -511,7 +511,7 @@ export default function WebView() {
                                 size="icon"
                                 className="h-7 w-7 rounded-lg"
                                 onClick={() => handleZoom(-0.1)}
-                                title="Zoom Out (Ctrl+-)"
+                                title="Zoom Out (Ctrl + -)"
                             >
                                 <ZoomOut className="h-3.5 w-3.5" />
                             </Button>
@@ -520,7 +520,7 @@ export default function WebView() {
                                 size="sm"
                                 className="text-xs rounded-lg px-2 h-7 min-w-[50px]"
                                 onClick={handleZoomReset}
-                                title="Reset Zoom (Ctrl+0)"
+                                title="Reset Zoom (Ctrl + 0)"
                             >
                                 {Math.round(zoomLevel * 100)}%
                             </Button>
@@ -529,7 +529,7 @@ export default function WebView() {
                                 size="icon"
                                 className="h-7 w-7 rounded-lg"
                                 onClick={() => handleZoom(0.1)}
-                                title="Zoom In (Ctrl++)"
+                                title="Zoom In (Ctrl + +)"
                             >
                                 <ZoomIn className="h-3.5 w-3.5" />
                             </Button>

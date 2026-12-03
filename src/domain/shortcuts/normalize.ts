@@ -205,13 +205,40 @@ const DISPLAY_TOKEN_MAP: Readonly<Record<string, string>> = {
     Backspace: '⌫',
 }
 
-/** Formats a canonical KeyChord for `<ShortcutBadge>` and legend display. */
+function splitDisplayTokens(chord: string): string[] {
+    const trimmed = chord.trim()
+    if (!trimmed) return []
+    if (trimmed.startsWith('+')) return [trimmed]
+
+    const parts: string[] = []
+    let rest = trimmed
+    while (rest.length > 0) {
+        const idx = rest.indexOf('+')
+        if (idx === -1) {
+            const tail = rest.trim()
+            if (tail) parts.push(tail)
+            break
+        }
+        const head = rest.slice(0, idx).trim()
+        const after = rest.slice(idx + 1).trim()
+        if (head) {
+            parts.push(head)
+            if (after === '+') {
+                parts.push('+')
+                break
+            }
+        }
+        rest = after
+    }
+    return parts
+}
+
+/** Formats a canonical KeyChord for `<ShortcutBadge>` and legend display with spaced `+` separators. */
 export function formatKeyChordDisplay(chord: KeyChord | null | undefined): string {
     if (!chord) return ''
-    return chord
-        .split('+')
+    return splitDisplayTokens(chord)
         .map(part => DISPLAY_TOKEN_MAP[part] ?? part)
-        .join('+')
+        .join(' + ')
 }
 
 export function isBlockedChord(chord: KeyChord, event?: Pick<KeyboardEventLike, 'metaKey' | 'ctrlKey'>): boolean {

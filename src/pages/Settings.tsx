@@ -216,30 +216,33 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                 pageLabel,
                 blockLabel,
                 actionLabel,
-                displayKey,
+                displayKeys: [displayKey],
+                searchKeys: chord ? `${displayKey} ${chord}` : displayKey,
                 fixed: !action.customizable,
                 modified,
             }
         })
         const fixedRows = FIXED_SHORTCUTS.map(item => {
             const pageMeta = PAGE_LABELS[item.page]
+            const formattedKeys = item.displayKeys.map(formatKeyChordDisplay)
             return {
                 id: item.id,
                 pageLabel: t(pageMeta.key, pageMeta.fallback),
                 blockLabel: t(item.blockTitleKey, item.defaultBlockTitle),
                 actionLabel: t(item.labelKey, item.defaultLabel),
-                displayKey: item.displayKeys.join(' · '),
+                displayKeys: formattedKeys,
+                searchKeys: formattedKeys.join(' '),
                 fixed: true,
                 modified: false,
             }
         })
         const combined = [...editableRows, ...fixedRows]
         if (!needle) return combined
-        return combined.filter(row =>
-            `${row.pageLabel} ${row.blockLabel} ${row.actionLabel} ${row.displayKey}`
-                .toLowerCase()
-                .includes(needle),
-        )
+        const compactNeedle = needle.replace(/\s*\+\s*/g, '+')
+        return combined.filter(row => {
+            const haystack = `${row.pageLabel} ${row.blockLabel} ${row.actionLabel} ${row.searchKeys}`.toLowerCase()
+            return haystack.includes(needle) || haystack.replace(/\s*\+\s*/g, '+').includes(compactNeedle)
+        })
     }, [bindings, shortcutOverrides, shortcutQuery, t])
     
     // 백업 관련 상태
@@ -1061,7 +1064,7 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                                         ))}
                                     </div>
                                     <p className="text-xs text-muted-foreground">
-                                        {t('settingsPage.theme.shortcutHintsHelp', '화면 하단 오른쪽 스위치나 Ctrl+/로도 바로 전환할 수 있어요.')}
+                                        {t('settingsPage.theme.shortcutHintsHelp', '화면 하단 오른쪽 스위치나 Ctrl + /로도 바로 전환할 수 있어요.')}
                                     </p>
                                 </div>
                             </div>
@@ -1518,9 +1521,13 @@ export default function Settings({ guidedSection }: SettingsProps = {}) {
                                                     </div>
                                                     <p className="text-sm text-foreground">{row.actionLabel}</p>
                                                 </div>
-                                                <kbd className="nb-kbd shrink-0 self-start sm:self-center">
-                                                    {row.displayKey}
-                                                </kbd>
+                                                <div className="flex shrink-0 flex-wrap items-center gap-1.5 self-start sm:justify-end sm:self-center">
+                                                    {row.displayKeys.map((keyLabel, idx) => (
+                                                        <kbd key={`${row.id}-${idx}`} className="nb-kbd">
+                                                            {keyLabel}
+                                                        </kbd>
+                                                    ))}
+                                                </div>
                                             </div>
                                         ))
                                     )}

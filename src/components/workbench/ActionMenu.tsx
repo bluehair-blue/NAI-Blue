@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { formatKeyChordDisplay } from '@/domain/shortcuts/normalize'
 import type { ActionId } from '@/domain/shortcuts/types'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { cn } from '@/lib/utils'
@@ -214,7 +215,7 @@ export function ActionMenu({
                                 {item.actionId ? (
                                     <ShortcutBadge actionId={item.actionId} />
                                 ) : item.keys ? (
-                                    <kbd className="nb-kbd">{item.keys}</kbd>
+                                    <kbd className="nb-kbd">{formatKeyChordDisplay(item.keys)}</kbd>
                                 ) : null}
                             </button>
                         )

@@ -48,6 +48,6 @@ describe('shortcut store v2 migration & sanitization', () => {
     it('drops redundant overrides matching defaults and formats null chords safely', () => {
         expect(sanitizeShortcutOverrides({ 'zone.main': 'Alt+G', 'pager.next': 'Ctrl+ArrowRight' })).toEqual({})
         expect(formatKeyChordDisplay(null)).toBe('')
-        expect(formatKeyChordDisplay('Ctrl+ArrowLeft')).toBe('Ctrl+←')
+        expect(formatKeyChordDisplay('Ctrl+ArrowLeft')).toBe('Ctrl + ←')
     })
 })

@@ -137,7 +137,7 @@
   font-weight: 500;
 }
 
-@container nav-pages (max-width: 1000px) {
+@container nav-pages (max-width: 1110px) {
   .nb-nav-tab .nb-kbd {
     display: none;
   }
@@ -442,7 +442,7 @@
   flex: none;
   min-width: 1.45em;
   min-height: 1.5em;
-  max-width: 120px;
+  max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
   font: 500 var(--text-label) / 1.15 var(--font-mono);
@@ -452,6 +452,10 @@
   background: oklch(var(--foreground) / 0.11);
   white-space: nowrap;
   vertical-align: middle;
+}
+
+.nb-keys-table .nb-kbd {
+  max-width: none;
 }
 
 .nb-kbd[data-unbound="true"] {

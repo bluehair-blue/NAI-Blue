@@ -263,7 +263,7 @@ export function ImagesShellSlot() {
                         steps={[
                             {
                                 title: t('workbench.guide.step1Title', '블록 이동 단축키'),
-                                description: t('workbench.guide.step1Desc', '폴더(Alt+A), 이미지(Alt+G), 조합(Alt+X), 편집(Alt+C), 기록(Alt+S), 생산 팝업(Alt+V)으로 바로 이동할 수 있어요.'),
+                                description: t('workbench.guide.step1Desc', '폴더(Alt + A), 이미지(Alt + G), 조합(Alt + X), 편집(Alt + C), 기록(Alt + S), 생산 팝업(Alt + V)으로 바로 이동할 수 있어요.'),
                             },
                             {
                                 title: t('workbench.guide.step2Title', '편집 시트와 생산 팝업 자리'),
@@ -288,11 +288,11 @@ export function ImagesShellSlot() {
                     steps={[
                         {
                             title: t('workbench.guide.step1Title', '블록 이동 단축키'),
-                            description: t('workbench.guide.step1Desc', 'Alt+A/G/X/C/S/V로 블록 사이를 이동하고 Esc로 돌아와요.'),
+                            description: t('workbench.guide.step1Desc', 'Alt + A/G/X/C/S/V로 블록 사이를 이동하고 Esc로 돌아와요.'),
                         },
                         {
                             title: t('workbench.guide.step2Title', '페이지 넘김'),
-                            description: t('workbench.guide.pagerDesc', '가운데 목록에서 Ctrl+← · Ctrl+→로 페이지를 넘겨요.'),
+                            description: t('workbench.guide.pagerDesc', '가운데 목록에서 Ctrl + ← · Ctrl + →로 페이지를 넘겨요.'),
                         },
                     ]}
                 />

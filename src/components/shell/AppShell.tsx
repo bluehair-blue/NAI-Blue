@@ -227,13 +227,13 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
                 {
                     id: 'fixed.prevPage',
                     label: t('workbench.legend.prevPage', '이전 화면'),
-                    cap: 'Ctrl+PgUp',
+                    cap: formatKeyChordDisplay('Ctrl+PageUp'),
                     onRun: () => navigate(getAdjacentNavigationRoute(pathname, 'prev')),
                 },
                 {
                     id: 'fixed.nextPage',
                     label: t('workbench.legend.nextPage', '다음 화면'),
-                    cap: 'Ctrl+PgDn',
+                    cap: formatKeyChordDisplay('Ctrl+PageDown'),
                     onRun: () => navigate(getAdjacentNavigationRoute(pathname, 'next')),
                 },
             )
@@ -424,7 +424,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                                     <span>{label}</span>
                                 )}
                                 {supportsKeyboardShortcuts && (
-                                    <kbd className="nb-kbd" aria-hidden="true">Ctrl+{item.tabNumber}</kbd>
+                                    <kbd className="nb-kbd" aria-hidden="true">
+                                        {formatKeyChordDisplay(`Ctrl+${item.tabNumber}`)}
+                                    </kbd>
                                 )}
                             </Link>
                         )
