@@ -38,7 +38,7 @@ export interface SafeImageMetadata {
     ucPreset?: number
     width?: number
     height?: number
-    source?: 'text_chunk' | 'stealth_alpha'
+    source?: 'text_chunk' | 'stealth_alpha' | 'stealth_rgb' | 'exif' | 'sidecar'
     metadataVersion?: 1 | 2
     hasVibeTransfer: boolean
     hasCharacterReference: boolean

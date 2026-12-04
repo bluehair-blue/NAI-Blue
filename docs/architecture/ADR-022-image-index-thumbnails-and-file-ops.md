@@ -1,7 +1,7 @@
 # ADR-022: 단일 이미지 색인, 썸네일 캐시, 페이지 규칙, 파일 명령 복구, 메타데이터 호환
 
-- 날짜: 2026-12-04 (검토 비서 `Claude Fable 5.2 high` 교차 검토 22건 검증·반영)
-- 상태: 확인 대기 (사용자 확인 후 4단계 구현 착수)
+- 날짜: 2026-12-04 (검토 비서 `Claude Fable 5.2 high` 교차 검토 22건 + 사용자 확정 시 9개 안전장치 반영)
+- 상태: 확정 (2026-12-04, 결정 30)
 - 기반: [4단계 문서](../의도/새%20생성%20화면%20적용/04%20이미지%20색인과%20파일.md), [계획](../의도/새%20생성%20화면%20적용/계획.md) 2절 5번, [결정 기록](../의도/새%20생성%20화면%20적용/결정%20기록.md) (결정 5·6·13·14·23·25·29), [0단계 기록과 설계안](../의도/새%20생성%20화면%20적용/00%20기준선과%20검증%20장치%20-%20기록과%20설계안.md), [성능 문샷 인사이트](../의도/새%20생성%20화면%20적용/성능%20문샷%20인사이트.md), [ADR-021](ADR-021-workbench-data-model-and-real-folders.md)
 - 범위: 단일 이미지 색인 저장소 및 기존 4개 기록 마이그레이션, `ArtifactRepository`·`SceneDocument.artifactRefs`·MCP/R2 계약 경계, 디스크 폴더 스캔, 썸네일 생성 엔진·캐시 수명·전달 경로·우선순위 스케줄러, 페이지 장수 및 열 수 전환 앵커 규칙, 미파싱 메타데이터 처리, 파일·폴더·휴지통 명령의 Write-Ahead 복구, 외부 이미지 메타데이터 파서 확장 및 새 모델 변환기
 
@@ -79,7 +79,7 @@
       `id`, `folder_id`, `primary_scene_id`, `file_name`, `file_name_norm`(정렬 전용 키), `file_path`, `path_key`(플랫폼별 정규화 키: Windows `/` 통일+소문자, POSIX `/` 통일+대소문자 유지), `file_size`, `mtime_ms`, `created_at`, `width`, `height`, `format` (`'png' | 'webp' | 'jpeg'`), `content_sha256` (전체 64자리 hex, 지연 계산 가능), `seed`, `model`, `source` (`'app' | 'external'`), `production_run_id`, `production_job_key`, `excluded`, `seen`, `favorite`, `state` (`'active' | 'trashed' | 'missing'`), `trashed_at`, `missing_since`, `original_file_path`, `meta_status` (`'pending' | 'pending_stealth' | 'parsed' | 'none' | 'error'`), `meta_updated_at`, `thumb_key`, `thumb_ext`, `thumb_rev`, `sidecar_path`, `artifact_id`, `source_job_id`.
     - `image_scene_links` (`scene_id`, `image_id`, `created_at`, `PRIMARY KEY(scene_id, image_id)`): 한 이미지가 여러 씬에 연결된 레거시 데이터가 있어도 손실 없이 보존하며, 씬별 조회와 MCP 집계를 커버링 인덱스로 처리한다.
     - `image_details` (`image_id`, `prompt`, `negative_prompt`, `parsed_params_json`, `raw_format`).
-    - `image_fts` (FTS5 `unicode61`: `image_id`, `prompt`, `negative_prompt`, `file_name`, `model`). 영문·공백 토큰 검색은 FTS5(1.1ms)로 처리하고, 2글자 이하·특수문자·부분 문자열·CJK 질의는 `image_details` `LIKE` 폴백(3,000장 실측 2.17ms)으로 기존 부분 일치 검색 의미를 100% 유지한다.
+    - `image_fts` (FTS5 **`tokenize='trigram'`**): `image_id`, `prompt`, `negative_prompt`, `file_name`, `model`. NovelAI의 밑줄 결합 Danbooru 태그(`blue_hair`, `school_uniform`), 부분 태그 검색(`twint`, `blue_h`), CJK 3글자 이상 검색을 토큰 분리 왜곡 없이 처리한다. 1~2글자 단문 질의는 `image_details` `LIKE` 폴백(3,000장 실측 2.17ms)으로 100% 부분 일치를 보존한다.
     - `folder_scan_state`, `thumb_cache`, `file_op_journal`.
   - **`ArtifactRepository`·R2·MCP와의 명확한 역할 분리**:
     - **`ArtifactRepository` (`nai-blue-organizer-artifacts`)는 읽기 전용으로 동결하지 않는다.** 앱이 새 이미지를 생성할 때는 기존대로 불변 탄생 기록(`ArtifactRecord`: 전체 `contentChecksum`, `size`, `format`, R2 업로드 이력, 사이드카 해시)을 기록하므로 MCP `validateImageSource`, R2 업로드, 대기열 복구가 100% 그대로 동작한다.
@@ -108,14 +108,18 @@
 1,000장 이상이 들어 있는 폴더를 열거나 백그라운드로 썸네일을 채울 때, 생성 속도가 빠르면서 화면 조작을 방해하지 않고 Windows WebView2와 Android WebView 양쪽에서 안전하게 동작해야 한다.
 
 - **가. Rust 네이티브 파이프라인 (`image` + `fast_image_resize` SIMD) + 기존 Tauri `assetProtocol` (`convertFileSrc`) 전달 (권장)**
-  - **디코드 및 메모리 가드**: Rust가 디스크에서 원본을 읽어 디코딩 → SIMD `CatmullRom` 리사이즈(장변 **320px**) → 디스크 캐시 저장까지 완결한다. 외부 초대형 이미지로 인한 OOM을 막기 위해 `image::Limits`로 최대 해상도(`16,384 × 16,384`)와 디코드 메모리 상한(`256 MB`)을 강제하고, `25MP` 초과 이미지는 동시성 1로 직렬 디코딩한다.
-  - **인코딩 형식과 알파 스텔스 충돌 방지**:
-    - 실표본 50장 확인 결과 NovelAI/NAIS PNG는 알파 LSB 스텔스(`stealth_pngcomp`, 알파값 `254` 또는 `255`) 때문에 **50/50 전부가 RGBA(`color_type = 6`)**다.
-    - 따라서 `alpha < 255`가 아니라 **`alpha <= 250`인 픽셀이 1개 이상 존재할 때만** 실제 투명 이미지(V5 `Transparent BG` 등)로 판정해 **PNG**로 저장하고, 모든 픽셀이 `alpha >= 251`이면 불투명 이미지로 간주해 **JPEG q=82**(평균 22.5 KB)로 저장한다.
-  - **수집 시점 파생(Derivative-first Ingestion)**: 앱이 새 이미지를 생성·저장할 때 메모리에 이미 있는 바이트와 메타데이터로 즉시 색인 등록 + 썸네일을 생성한다(재읽기·재디코드 0회).
-  - **전달 경로 — 기존 `assetProtocol` (`src/platform/asset-url.ts` `convertFileSrc`) 재사용**:
-    - 별도 커스텀 프로토콜(`naiblue-thumb://`, Windows·Android별 `http://<scheme>.localhost` URL 규약 차이 및 404 캐시·확장자 조회 부담)을 새로 만들지 않고, 이미 앱이 Windows·Android 양쪽에서 사용 중인 Tauri 2 공식 `assetProtocol` (`toNativeAssetUrl(thumbFilePath)`)을 쓴다.
-    - 캐시 경로 `<AppData>/<identifier>/cache/thumbs/<앞2글자>/<thumb_key>_320.<jpg|png>`에 확장자가 명시되어 별도 DB 조회가 없고, LRU 재생성 시 `?v=<thumb_rev>` 쿼리로 캐시를 무효화한다.
+  - **디코드·EXIF 회전·알파 처리 순서 및 메모리 가드**:
+    1. `image::Limits`로 최대 해상도(`16,384 × 16,384`)와 디코드 메모리 상한(`256 MB`)을 강제하고 `25MP` 초과 이미지는 동시성 1로 직렬 디코딩한다.
+    2. **Pass 2 스텔스 LSB 추출은 반드시 회전·프리멀티플라이·리사이즈 이전의 원본 픽셀 버퍼에서 수행**한다.
+    3. **실투명 판정(알파 스텔스 충돌 방지)**: 실표본 50장 확인 결과 NovelAI/NAIS PNG는 알파 LSB 스텔스(`254`/`255`) 때문에 50/50 모두 RGBA(`color_type = 6`)다. 따라서 **`alpha <= 250`인 픽셀이 1개 이상 존재할 때만** 실제 투명 이미지(V5 `Transparent BG` 등)로 판정한다.
+    4. **EXIF 회전 보정(Orientation 1~8)**: 리사이즈 전에 EXIF 방향(회전·좌우/상하 반전)을 적용해 브라우저 표시 방향·종횡비와 일치시킨다.
+    5. **프리멀티플라이 알파 리사이즈 및 2단계 해상도 티어**: 실투명 이미지는 `fast_image_resize::MulDiv`로 알파를 프리멀티플라이한 뒤 SIMD `CatmullRom` 리사이즈 → 언프리멀티플라이 → **PNG** 인코딩해 투명 테두리 검은 번짐(halo)을 막는다. 불투명 이미지는 `Rgb8`로 변환해 SIMD 리사이즈 → **JPEG q=82** 인코딩한다.
+    6. **2단계 해상도 티어(고해상도·2열 선명도)**: 기본 티어는 **`sm = 480px` 장변**(4열·8열·리스트·모바일, 150% HiDPI에서도 선명), 2열 보기 전환 시에는 화면의 12장만 온디맨드로 **`lg = 960px` 장변**을 생성한다(`P2` 백그라운드에서는 `960px`를 미리 생성하지 않음).
+  - **중복 이미지 썸네일 동시 생성 경쟁 차단**: 동일 내용 해시(`thumb_key`, `tier`)에 대해 Rust 프로세스 내 **single-flight 중복 제거 맵**으로 동시 생성을 직렬화하고, 항상 임시 파일(`<key>_<tier>.tmp.<tid>.<seq>`)에 기록·flush한 뒤 최종 경로로 원자적 교체(`rename`)해 파일 손상을 원천 차단한다.
+  - **수집 시점 파생(Derivative-first Ingestion)**: 앱이 새 이미지를 생성·저장할 때 메모리에 이미 있는 바이트와 메타데이터로 즉시 색인 등록 + `sm(480px)` 썸네일을 생성한다(재읽기·재디코드 0회).
+  - **전달 경로 및 캐시 저장 위치 분리**:
+    - 썸네일 캐시는 로밍 AppData와 SQLite DB(`app_data_dir()/index/`)에서 분리해 OS 캐시 디렉터리(**`app_cache_dir()/thumbs/<앞2글자>/<thumb_key>_<tier>.<jpg|png>`**, Windows `%LOCALAPPDATA%\<id>\cache\thumbs`, Android `cacheDir/thumbs`)에 저장한다.
+    - 앱 시작 시 `app.asset_protocol_scope().allow_directory(&thumb_cache_dir, true)`를 등록하고, 기존 Tauri 2 공식 `assetProtocol` ([asset-url.ts](file:///E:/AI_Project_Library/projects/nais/NAI-Blue/src/platform/asset-url.ts) `convertFileSrc`)로 전달한다(LRU 재생성 시 `?v=<thumb_rev>` 쿼리로 캐시 무효화).
   - **Android 빌드 정합성**: `rusqlite(bundled)`는 Android NDK에서 널리 쓰이는 단일 `sqlite3.c` 파일인 반면, lossy WebP 인코더(`libwebp-sys`)는 별도 CMake/NDK 빌드 구성을 추가한다. 순수 Rust `image` + `fast_image_resize`로 JPEG/PNG 썸네일을 만들면 추가 C 라이브러리 없이 유지보수 부담이 줄어든다(크레이트 버전은 `Cargo.toml` 기존 정책대로 고정하고, 4단계 구현 시 Windows 빌드와 `aarch64-linux-android` 체크를 확인하며 실기 실행은 13단계에서 검증).
   - **장점**: 1,000장 실측 기준 WebView보다 **3.0배 빠르고(3.47초 vs 10.49초)**, JS 메인 스레드를 점유하지 않으며, Pass 2 스텔스 메타 추출과 디코드 버퍼를 공유할 수 있다.
   - **단점**: JPEG q=82가 WebP q=82보다 파일당 약 7 KB 더 크다(1,000장 22.5 MB vs 15.6 MB).
@@ -136,6 +140,7 @@
   - **용량 상한 (LRU) 및 스래싱 방지**:
     - 데스크톱 기본 **512 MB**(약 22,000장), 모바일(`s24-ultra`) 기본 **150 MB**(약 6,600장). 11단계 설정에서 상한 변경과 `캐시 비우기`를 제공한다.
     - 상한 초과 시 **현재 열린 페이지와 최근 1시간 접근분을 제외한** 오래된 항목부터 상한의 80%까지 삭제한다.
+    - **LRU 쓰기 중복 제거**: 썸네일 접근 시각(`last_accessed_at`)은 매 페이지 조회마다 SQLite에 쓰지 않고, 인메모리 맵에서 **동일 `thumb_key`의 60초 이내 재접근을 무시(디바운스)**한 뒤 30초마다(또는 종료·LRU 정리 직전) 단일 배치 트랜잭션으로 합산 기록한다.
     - **대용량 폴더 스래싱 방지**: 캐시 사용량이 상한의 **90%**를 넘으면 `P2` 백그라운드 일괄 썸네일 생성을 자동 중지하고, 사용자가 실제 보는 `P0`와 인접 `P1`만 LRU 순환으로 생성한다(1만 장 폴더에서 모바일 150MB 상한을 두고 생성↔삭제를 무한 반복하는 문제 차단).
 - **나. 파일 경로 기반 키 + 30일 경과 무조건 삭제**
   - **단점**: 이름 변경·이동 시 캐시가 무효화되고, 자주 안 여는 폴더가 30일마다 재생성된다.
@@ -155,7 +160,7 @@
   - **근거**: ① 초안(`바탕/상태.js`)과 결정 23의 6줄 밀도 기준과 일치해 2열에서 12줄씩 길게 스크롤하거나 8열에서 3줄만 차서 화면이 비는 문제를 막는다. ② 웜 캐시 전환은 25~46ms로 200ms 기준 대비 4~8배 여유가 있고, 콜드 캐시 p50 합산도 48장(184.5ms)까지 200ms 구간에 들어온다.
   - **고유 `anchorImageId` 기반 페이지 유지 규칙(열 수·보기 전환 공통)**:
     1. 전환 직전 앵커 이미지 ID 결정 우선순위: ① 현재 포커스된 단일 항목 ID → ② 다중 선택 중 마지막 활성(포커스) 항목 ID → ③ **현재 스크롤 뷰포트 상단에 보이는 첫 번째 항목 ID** (5단계 UI가 스크롤/교차 관측으로 전달 — 8열 아래쪽을 스크롤해 보고 있을 때도 그 이미지를 놓치지 않음) → ④ 현재 페이지 첫 항목 ID.
-    2. 전환 시 SQLite에 현재 필터·정렬 기준 **`getItemRank(query, anchorImageId)`**를 조회해 `nextPage = Math.floor(rank / newPageSize) + 1`로 이동한다(그사이 새 이미지가 맨 앞에 추가돼도 앵커가 밀리지 않는다).
+    2. 전환 시 SQLite에 현재 필터·정렬 기준 **`getItemRank(query, anchorImageId)`**를 조회해 `nextPage = Math.floor(rank / newPageSize) + 1`로 이동한다(그사이 새 이미지가 맨 앞에 추가돼도 앵커가 밀리지 않는다). 모든 정렬 기준과 `getItemRank`는 **동일한 결정적 타이브레이커(`id DESC` 또는 `id ASC`)**를 마지막 정렬 키로 공유해 동률(`created_at`·`seed`·`model`·`file_name_norm` 동일) 시 순위가 어긋나지 않는다.
     3. 그리드 ↔ 리스트 전환에도 동일한 `anchorImageId` 규칙을 적용한다.
   - **모바일(`s24-ultra`) 잠정 규칙**: 모바일 좁은 화면(13단계)은 `2열 12장 / 4열 24장` 상한을 잠정 적용하고(8열은 모바일에서 미제공 또는 13단계 실측 후 결정), 13단계에서 실기 측정 후 확정한다.
 - **나. 열 수와 무관하게 고정 `24장` (`2·4·8` 공배수)**
@@ -228,10 +233,11 @@
     - 실존, 승인 루트, 심링크 부재, Windows 대소문자 비구분 충돌, OS 금지 문자·예약어·경로 길이(220자), 쓰기 권한, 크로스 드라이브 여부를 전수 검사한다.
     - **연쇄(`A→B, B→C`)·맞바꿈(`A↔B`)·Windows 대소문자 전용 변경(`A.png→a.png`)**이 감지되면 자동으로 **2단계 임시 이름 경유(`.naiblue.swap.<opId>.<seq>`)** 계획을 생성한다.
     - 전체 계획(원본+사이드카 쌍, 폴더 이동 시 색인 외 일반 파일·하위 폴더 포함)을 `file_op_journal`에 `planned`로 기록하고 디스크에 동기화(`FULL`)한다.
-  - **2단계 — 디스크 실행 (`status = 'executing'`, No-Replace 이동)**:
-    - 동일 볼륨 파일: 기존 `lib.rs:587-625` 패턴을 계승한 **`std::fs::hard_link(&src, &dst)` → `remove_file(&src)`**로 대상이 이미 있으면 절대 덮어쓰지 않고 즉시 실패한다.
-    - 동일 볼륨 폴더: 덮어쓰기 없는 이동(Windows `MoveFileExW` 플래그 `0`, 대상 비존재 보장).
-    - 크로스 볼륨: `OpenOptions::create_new(true)`로 `.naiblue.tmp.<opId>` 생성 → 복사 + SHA-256 검증 → `hard_link`로 최종 확정 → `remove_file(tmp)` → `remove_file(src)`. 폴더 트리 크로스 볼륨 이동은 전체 복사·검증 완료 후 원본 트리를 제거한다.
+  - **2단계 — 디스크 실행 (`status = 'executing'`, exFAT 호환 No-Replace 이동)**:
+    - **Windows 동일 볼륨(NTFS · ReFS · exFAT · FAT32 모두 지원)**: `std::fs::hard_link`는 exFAT/FAT32에서 `ERROR_INVALID_FUNCTION`/`ERROR_NOT_SUPPORTED`로 실패하므로, Windows에서는 파일·폴더 모두 **`MoveFileExW(src, dst, 0)`** (`MOVEFILE_REPLACE_EXISTING` 미설정)를 사용한다. 대상이 이미 존재하면 OS 수준에서 `ERROR_ALREADY_EXISTS`로 덮어쓰기를 차단하고, 다른 볼륨이면 `ERROR_NOT_SAME_DEVICE`를 반환한다.
+    - **비Windows(POSIX/Android) 동일 볼륨**: 파일은 `hard_link(&src, &dst)` → `remove_file(&src)`(미지원 파일시스템 시 `OpenOptions::create_new(true)` 안전 복사+검증 폴백), 폴더는 대상 비존재 확인 후 이동한다.
+    - **크로스 볼륨**: `OpenOptions::create_new(true)`로 `.naiblue.tmp.<opId>` 생성 → 복사 + SHA-256 검증 → Windows `MoveFileExW(tmp, dst, 0)` / POSIX `hard_link`로 최종 확정 → 원본 삭제.
+    - **등록된 하위 폴더를 품은 부모 폴더 이동 시 연쇄 경로 갱신**: 부모 폴더 `P`를 이름 변경·이동할 때, `P` 아래에 등록된 모든 자손 폴더 `C1, C2, ...`의 `folder_id`를 함께 `ActiveFolderLocks`로 잠그고 점유 검사를 수행한다. `committing_sqlite`에서 `P`와 모든 자손 폴더 소속 이미지의 `file_path`·`path_key`·`sidecar_path` 접두어를 단일 트랜잭션으로 일괄 치환하고, `pending_folder_sync`에서 `GenerationFolderV2`의 `P` 및 모든 자손 폴더 경로를 연쇄 갱신한 뒤 새 루트에 `authorize_native_directory`를 재승인한다.
     - 항목 완료마다 저널에 `itemState = 'moved'`를 기록한다. 중간 오류 시 이미 `moved`된 항목을 **역순으로 원위치**하고 임시 파일을 제거한 뒤 `rolled_back`으로 마감한다.
   - **3단계 — 2-저장소 순차 커밋 (`committing_sqlite` → `pending_folder_sync` → `committed`)**:
     - **SQLite 단일 트랜잭션**: 모든 디스크 이동이 100% 끝난 뒤 `images`(경로·`folder_id`·`file_name`·`sidecar_path` 또는 휴지통 `state = 'trashed'`) 갱신과 저널 상태 전환을 **하나의 SQLite 트랜잭션**으로 커밋한다.
@@ -244,8 +250,10 @@
       - `planned` / `executing`: 디스크 이동 미완료 → 실제 파일 존재(`src`/`dst`) 대조 후 **역순 롤백** → `rolled_back`. (원 볼륨 분리나 제3 파일 충돌로 자동 롤백이 불가능하면 무한 재시도를 막기 위해 **`needs_user_resolution`** 상태로 마감하고 상세 진단을 보관한다.)
       - `committing_sqlite`: 디스크 이동 100% 완료 → SQLite `images` 갱신을 **roll-forward**해 `pending_folder_sync` 또는 `committed`로 전진.
       - `pending_folder_sync`: 해당 폴더 잠금을 유지한 채 JS 시작 복구기가 `authorize_native_directory` + `GenerationFolderV2` 멱등 CAS 패치를 **roll-forward**하고 `committed`로 마감한 뒤 잠금을 해제한다.
-  - **휴지통 이동·복원·30일 만료**:
-    - 삭제는 `file_op_journal`(종류 `'trash'`)으로 파일을 앱 휴지통 폴더로 이동 → SQLite `state = 'trashed', trashed_at = now, original_file_path = src` 커밋 → `nai-blue-trash` 기록 순으로 진행한다(복원은 역순). 30일 만료 시 휴지통 파일 삭제 + SQLite `DELETE` + 고아 썸네일 GC를 함께 수행한다.
+  - **휴지통 이동·복원 UX·30일 만료**:
+    - 삭제는 `file_op_journal`(종류 `'trash'`)으로 파일을 앱 휴지통 폴더로 이동 → SQLite `state = 'trashed', trashed_at = now, original_file_path = src` 커밋 → `nai-blue-trash` 기록 순으로 진행한다.
+    - **복원 UX 엣지 케이스 처리**: ① 원래 폴더가 삭제·이동된 경우 승인 루트 내부면 폴더를 재생성하고, 복구 불가 경로면 기본 출력 폴더로 복원(`fallbackRestoredToDefault: true` 및 최종 경로 반환). ② 원래 자리에 같은 이름 파일이 이미 있으면 덮어쓰지 않고 `-restored`, `-restored-2` 접미사로 충돌을 자동 해소(`renamedOnRestore: true` 및 새 파일명 반환). ③ 복원 성공 시 기존 `image.id`·`image_scene_links`·`thumb_cache`가 그대로 살아난다.
+    - 30일 만료 시 휴지통 파일 삭제 + SQLite `DELETE` + 고아 썸네일 GC를 함께 수행한다.
 - **나. 저널 없이 순차 `rename` 후 실패 시 오류만 표시**
   - **단점**: 중간 실패·강제 종료 시 파일·사이드카·색인·폴더 문서가 영구 불일치한다.
 
@@ -255,7 +263,7 @@
 
 - **단일 파서 경계와 패리티 검증**:
   - 색인·스캔 파이프라인용 고속 메타 추출(Pass 1/Pass 2)은 **Rust `src-tauri/src/image_meta.rs`**가 담당한다(디스크 I/O·디코드 버퍼 공유·IPC 비용 제거).
-  - 기존 TS `src/lib/metadata-parser.ts`는 웹 개발 모드·드래그앤드롭 브라우저 `File` 입력용으로 동일 확장 형식을 지원하며, **같은 실표본·합성 골든 케이스를 `cargo test`와 `vitest` 양쪽에서 돌려 패리티를 검증**한다.
+  - **Rust/TS 공용 골든 픽스쳐**: `tests/fixtures/metadata-golden/`에 실제 바이너리(PNG `tEXt`/`iTXt`/`zTXt`, 알파 스텔스 `254/255`, RGB 스텔스, 투명 PNG `alpha <= 250`, WebP EXIF, JPEG EXIF/`COM`/XMP, NAIS3, NAIA 2.0/ComfyUI, 손상·비NovelAI 파일)와 기대 출력 JSON을 함께 두고 **`cargo test`와 `vitest`가 완전히 동일한 픽스쳐 파일을 읽어 파싱 패리티를 검증**한다.
   - 0단계 실표본(3,120장) 100% 통과율 회귀 0건은 4단계 구현 완료 시 `scripts/qa/classify-sample-images.mjs` + Rust 배치 파서 대조로 실증한다.
 
 | 항목 | 추가 구현 내용 | 검증 방법 |

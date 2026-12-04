@@ -1,0 +1,2495 @@
+use crate::image_meta::{parse_container_metadata, ParsedImageMeta};
+use crate::image_thumbs::{
+    default_worker_counts, lower_current_thread_priority, ThumbnailPipeline, THUMB_TIER_LG,
+    THUMB_TIER_SM,
+};
+use rayon::prelude::*;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const DEFAULT_DESKTOP_CACHE_CAP_BYTES: u64 = 512 * 1024 * 1024;
+pub const DEFAULT_MOBILE_CACHE_CAP_BYTES: u64 = 150 * 1024 * 1024;
+const ONE_HOUR_MS: i64 = 3_600_000;
+const THIRTY_DAYS_MS: i64 = 30 * 24 * 3_600_000;
+
+pub fn now_epoch_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+pub fn normalize_path_key(path: &str) -> String {
+    let trimmed = path.trim().replace('\\', "/");
+    let no_verbatim = trimmed
+        .strip_prefix("//?/UNC/")
+        .map(|rest| format!("//{rest}"))
+        .or_else(|| trimmed.strip_prefix("//?/").map(ToString::to_string))
+        .unwrap_or(trimmed);
+    let stripped = no_verbatim.trim_end_matches('/');
+    let base = if stripped.is_empty() && !no_verbatim.is_empty() {
+        "/"
+    } else {
+        stripped
+    };
+    if cfg!(target_os = "windows") || base.len() >= 2 && base.as_bytes()[1] == b':' {
+        base.to_lowercase()
+    } else {
+        base.to_string()
+    }
+}
+
+/// Lowercase + zero-pad embedded digit sequences so natural sort order is stored in SQLite index.
+pub fn normalize_file_name_for_sort(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 16);
+    let mut digits = String::new();
+    for ch in name.chars() {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+        } else {
+            if !digits.is_empty() {
+                let trimmed = digits.trim_start_matches('0');
+                let core = if trimmed.is_empty() { "0" } else { trimmed };
+                let pad = 12usize.saturating_sub(core.len());
+                for _ in 0..pad {
+                    out.push('0');
+                }
+                out.push_str(core);
+                digits.clear();
+            }
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+        }
+    }
+    if !digits.is_empty() {
+        let trimmed = digits.trim_start_matches('0');
+        let core = if trimmed.is_empty() { "0" } else { trimmed };
+        let pad = 12usize.saturating_sub(core.len());
+        for _ in 0..pad {
+            out.push('0');
+        }
+        out.push_str(core);
+    }
+    out
+}
+
+pub fn is_supported_image_file_name(name: &str) -> bool {
+    if name.starts_with(".naiblue.") || name.contains(".naiblue.tmp.") || name.contains(".naiblue.swap.") {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".png")
+        || lower.ends_with(".webp")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+}
+
+pub fn sidecar_path_for(image_path: &Path) -> Option<PathBuf> {
+    let file_name = image_path.file_name()?.to_str()?;
+    let stem = match file_name.rfind('.') {
+        Some(idx) if idx > 0 => &file_name[..idx],
+        _ => file_name,
+    };
+    let candidate = image_path.with_file_name(format!("{stem}.naiblue.json"));
+    if candidate.is_file() {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageIndexItem {
+    pub id: String,
+    pub folder_id: String,
+    pub primary_scene_id: Option<String>,
+    pub file_name: String,
+    pub file_path: String,
+    pub file_size: i64,
+    pub mtime_ms: i64,
+    pub created_at: i64,
+    pub width: u32,
+    pub height: u32,
+    pub format: String,
+    pub content_sha256: Option<String>,
+    pub seed: Option<i64>,
+    pub model: String,
+    pub source: String,
+    pub production_run_id: Option<String>,
+    pub production_job_key: Option<String>,
+    pub excluded: bool,
+    pub seen: bool,
+    pub favorite: bool,
+    pub state: String,
+    pub meta_status: String,
+    pub thumb_key: Option<String>,
+    pub thumb_path: Option<String>,
+    pub thumb_rev: i64,
+    pub sidecar_path: Option<String>,
+    pub artifact_id: Option<String>,
+    pub source_job_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageDetailRecord {
+    pub image_id: String,
+    pub prompt: String,
+    pub negative_prompt: String,
+    pub parsed_params_json: Option<String>,
+    pub raw_format: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImagePageQuery {
+    pub folder_id: Option<String>,
+    pub scene_id: Option<String>,
+    pub only_unassigned: Option<bool>,
+    pub production_run_id: Option<String>,
+    pub production_job_key: Option<String>,
+    pub exclude_hidden: Option<bool>,
+    pub only_unseen: Option<bool>,
+    pub search_query: Option<String>,
+    pub sort_by: String, // created_desc | created_asc | name_asc | name_desc | seed_asc | seed_desc | model_asc
+    pub page: usize,     // 1-based
+    pub page_size: usize,
+    pub thumb_tier: Option<u32>,
+    pub snapshot_watermark: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImagePageResult {
+    pub items: Vec<ImageIndexItem>,
+    pub total_count: i64,
+    pub page: usize,
+    pub page_size: usize,
+    pub total_pages: usize,
+    pub pending_meta_count: i64,
+    pub snapshot_watermark: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderScanResult {
+    pub folder_id: String,
+    pub scanned_files: usize,
+    pub added: usize,
+    pub updated: usize,
+    pub relinked: usize,
+    pub marked_missing: usize,
+    pub pending_meta_count: i64,
+    pub skipped_locked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneArtifactSummary {
+    pub scene_id: String,
+    pub total_artifact_count: i64,
+    pub artifact_ids: Vec<String>,
+    #[serde(default)]
+    pub artifact_timestamps: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageIndexStatus {
+    pub recovered_from_corruption: bool,
+    pub recovery_completed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageAnnotationBackupRow {
+    pub folder_id: String,
+    pub file_name: String,
+    pub content_sha256: Option<String>,
+    pub artifact_id: Option<String>,
+    pub created_at: i64,
+    pub scene_ids: Vec<String>,
+    pub excluded: bool,
+    pub seen: bool,
+    pub favorite: bool,
+    pub production_run_id: Option<String>,
+    pub production_job_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpsertIndexRecordInput {
+    pub id: String,
+    pub folder_id: String,
+    pub scene_ids: Vec<String>,
+    pub file_name: String,
+    pub file_path: String,
+    pub file_size: i64,
+    pub mtime_ms: i64,
+    pub created_at: i64,
+    pub width: u32,
+    pub height: u32,
+    pub format: String,
+    pub content_sha256: Option<String>,
+    pub seed: Option<i64>,
+    pub model: String,
+    pub prompt: String,
+    pub negative_prompt: String,
+    pub parsed_params_json: Option<String>,
+    pub raw_format: Option<String>,
+    pub source: String,
+    pub production_run_id: Option<String>,
+    pub production_job_key: Option<String>,
+    pub excluded: bool,
+    pub seen: bool,
+    pub favorite: bool,
+    pub sidecar_path: Option<String>,
+    pub artifact_id: Option<String>,
+    pub source_job_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThumbBatchResult {
+    pub generated: usize,
+    pub cached: usize,
+    pub failed: usize,
+    pub paused_by_cap: bool,
+    pub items: Vec<ThumbReadyItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThumbReadyItem {
+    pub image_id: String,
+    pub thumb_key: String,
+    pub thumb_path: String,
+    pub thumb_rev: i64,
+    pub meta_updated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheStats {
+    pub total_bytes: u64,
+    pub cap_bytes: u64,
+    pub item_count: i64,
+    pub evicted_count: usize,
+    pub orphan_deleted_count: usize,
+}
+
+pub struct ActiveFolderLocks {
+    locked: Mutex<HashSet<String>>,
+}
+
+pub struct FolderLockGuard<'a> {
+    locks: &'a ActiveFolderLocks,
+    acquired: Vec<String>,
+    armed: bool,
+}
+
+impl<'a> FolderLockGuard<'a> {
+    pub fn disarm(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for FolderLockGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed && !self.acquired.is_empty() {
+            self.locks.unlock_many(&self.acquired);
+        }
+    }
+}
+
+impl ActiveFolderLocks {
+    pub fn new() -> Self {
+        Self {
+            locked: Mutex::new(HashSet::new()),
+        }
+    }
+
+    pub fn try_lock_many(&self, folder_ids: &[String]) -> Result<Vec<String>, String> {
+        let mut set = self.locked.lock().unwrap();
+        for id in folder_ids {
+            if set.contains(id) {
+                return Err(format!("Folder is currently locked by another file operation: {id}"));
+            }
+        }
+        let mut acquired = Vec::with_capacity(folder_ids.len());
+        for id in folder_ids {
+            if set.insert(id.clone()) {
+                acquired.push(id.clone());
+            }
+        }
+        Ok(acquired)
+    }
+
+    pub fn lock_guard(&self, folder_ids: &[String]) -> Result<FolderLockGuard<'_>, String> {
+        let acquired = self.try_lock_many(folder_ids)?;
+        Ok(FolderLockGuard {
+            locks: self,
+            acquired,
+            armed: true,
+        })
+    }
+
+    pub fn unlock_many(&self, folder_ids: &[String]) {
+        let mut set = self.locked.lock().unwrap();
+        for id in folder_ids {
+            set.remove(id);
+        }
+    }
+
+    pub fn is_locked(&self, folder_id: &str) -> bool {
+        self.locked.lock().unwrap().contains(folder_id)
+    }
+}
+
+pub struct ActiveOpGuard<'a> {
+    ops: &'a Mutex<HashSet<String>>,
+    op_id: String,
+}
+
+impl Drop for ActiveOpGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut set) = self.ops.lock() {
+            set.remove(&self.op_id);
+        }
+    }
+}
+
+pub struct ImageIndexState {
+    #[allow(dead_code)]
+    pub db_path: PathBuf,
+    pub conn: Mutex<Connection>,
+    pub thumbs: Arc<ThumbnailPipeline>,
+    pub folder_locks: Arc<ActiveFolderLocks>,
+    pub active_ops: Mutex<HashSet<String>>,
+    pub recovery_completed: AtomicBool,
+    pub authorized_roots: Mutex<Vec<PathBuf>>,
+    pub cache_cap_bytes: AtomicU64,
+    pub p0_epoch: AtomicU64,
+    pub recovered_from_corruption: AtomicBool,
+    pub p0_pool: rayon::ThreadPool,
+    pub p2_pool: rayon::ThreadPool,
+    #[allow(dead_code)]
+    pub is_mobile: bool,
+}
+
+fn is_sqlite_corruption_error(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("not a database")
+        || lower.contains("malformed")
+        || lower.contains("corrupt")
+        || lower.contains("file is encrypted")
+        || lower.contains("database disk image")
+}
+
+fn strip_verbatim_path(p: PathBuf) -> PathBuf {
+    let raw = p.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p
+    }
+}
+
+fn parent_path_key(path_key: &str) -> &str {
+    match path_key.rfind('/') {
+        Some(idx) if idx > 0 => &path_key[..idx],
+        Some(0) => "/",
+        _ => "",
+    }
+}
+
+fn is_non_empty_file(p: &Path) -> bool {
+    fs::metadata(p).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)
+}
+
+impl ImageIndexState {
+    pub fn open(
+        db_path: PathBuf,
+        thumb_cache_dir: PathBuf,
+        initial_roots: Vec<PathBuf>,
+        is_mobile: bool,
+    ) -> Result<Self, String> {
+        if let Some(parent) = db_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create index directory: {e}"))?;
+        }
+        let mut recovered_from_corruption = false;
+        let conn = match open_and_init_db(&db_path) {
+            Ok(c) => c,
+            Err(err) if db_path.exists() && is_sqlite_corruption_error(&err) => {
+                let ts = now_epoch_ms();
+                let corrupt_path = db_path.with_extension(format!("sqlite3.corrupt.{ts}"));
+                let _ = fs::rename(&db_path, &corrupt_path);
+                let _ = fs::remove_file(db_path.with_extension("sqlite3-wal"));
+                let _ = fs::remove_file(db_path.with_extension("sqlite3-shm"));
+                recovered_from_corruption = true;
+                open_and_init_db(&db_path)?
+            }
+            Err(err) => return Err(err),
+        };
+
+        let thumbs = Arc::new(ThumbnailPipeline::new(thumb_cache_dir)?);
+        let cap = if is_mobile {
+            DEFAULT_MOBILE_CACHE_CAP_BYTES
+        } else {
+            DEFAULT_DESKTOP_CACHE_CAP_BYTES
+        };
+
+        let (p0_threads, p2_threads) = default_worker_counts(is_mobile);
+        let p0_pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(p0_threads)
+            .build()
+            .map_err(|e| format!("Failed to build P0 thumbnail pool: {e}"))?;
+        let p2_pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(p2_threads)
+            .build()
+            .map_err(|e| format!("Failed to build P2 thumbnail pool: {e}"))?;
+
+        let mut roots = Vec::new();
+        for root in initial_roots {
+            let resolved = root.canonicalize().map(strip_verbatim_path).unwrap_or(root);
+            roots.push(resolved);
+        }
+
+        Ok(Self {
+            db_path,
+            conn: Mutex::new(conn),
+            thumbs,
+            folder_locks: Arc::new(ActiveFolderLocks::new()),
+            active_ops: Mutex::new(HashSet::new()),
+            recovery_completed: AtomicBool::new(false),
+            authorized_roots: Mutex::new(roots),
+            cache_cap_bytes: AtomicU64::new(cap),
+            p0_epoch: AtomicU64::new(1),
+            recovered_from_corruption: AtomicBool::new(recovered_from_corruption),
+            p0_pool,
+            p2_pool,
+            is_mobile,
+        })
+    }
+
+    pub fn track_active_op(&self, op_id: &str) -> ActiveOpGuard<'_> {
+        self.active_ops.lock().unwrap().insert(op_id.to_string());
+        ActiveOpGuard {
+            ops: &self.active_ops,
+            op_id: op_id.to_string(),
+        }
+    }
+
+    pub fn is_op_active(&self, op_id: &str) -> bool {
+        self.active_ops.lock().unwrap().contains(op_id)
+    }
+
+    pub fn status(&self) -> ImageIndexStatus {
+        ImageIndexStatus {
+            recovered_from_corruption: self.recovered_from_corruption.load(Ordering::Relaxed),
+            recovery_completed: self.recovery_completed.load(Ordering::Acquire),
+        }
+    }
+
+    pub fn add_authorized_root(&self, path: PathBuf) {
+        let resolved = path.canonicalize().map(strip_verbatim_path).unwrap_or(path);
+        let mut roots = self.authorized_roots.lock().unwrap();
+        let key = normalize_path_key(&resolved.to_string_lossy());
+        if !roots
+            .iter()
+            .any(|existing| normalize_path_key(&existing.to_string_lossy()) == key)
+        {
+            roots.push(resolved);
+        }
+    }
+
+    pub fn authorized_roots_snapshot(&self) -> Vec<PathBuf> {
+        self.authorized_roots.lock().unwrap().clone()
+    }
+
+    pub fn bump_p0_epoch(&self) -> u64 {
+        self.p0_epoch.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn upsert_records(&self, records: &[UpsertIndexRecordInput]) -> Result<usize, String> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Failed to start upsert transaction: {e}"))?;
+        let now = now_epoch_ms();
+        let mut count = 0usize;
+        for rec in records {
+            let path_key = normalize_path_key(&rec.file_path);
+            let name_norm = normalize_file_name_for_sort(&rec.file_name);
+            let primary_scene = rec.scene_ids.first().cloned();
+            let meta_status = if !rec.prompt.is_empty() || rec.seed.is_some() {
+                "parsed"
+            } else {
+                "pending"
+            };
+            let thumb_key = rec
+                .content_sha256
+                .as_deref()
+                .filter(|s| s.len() >= 32)
+                .map(|s| s[..32].to_string());
+
+            // Preserve existing user annotations, file paths, trash/missing states, and parsed metadata on re-runs.
+            tx.execute(
+                "INSERT INTO images (
+                    id, folder_id, primary_scene_id, file_name, file_name_norm, file_path, path_key,
+                    file_size, mtime_ms, created_at, width, height, format, content_sha256,
+                    seed, model, source, production_run_id, production_job_key,
+                    excluded, seen, favorite, state, trashed_at, missing_since, original_file_path,
+                    meta_status, meta_updated_at, thumb_key, thumb_ext, thumb_rev,
+                    sidecar_path, artifact_id, source_job_id
+                ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                    ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                    ?15, ?16, ?17, ?18, ?19,
+                    ?20, ?21, ?22, 'active', NULL, NULL, NULL,
+                    ?23, ?24, ?25, NULL, 1,
+                    ?26, ?27, ?28
+                )
+                ON CONFLICT(id) DO UPDATE SET
+                    primary_scene_id = COALESCE(images.primary_scene_id, excluded.primary_scene_id),
+                    file_size = CASE WHEN images.file_size > 0 THEN images.file_size ELSE excluded.file_size END,
+                    width = CASE WHEN images.width > 0 THEN images.width ELSE excluded.width END,
+                    height = CASE WHEN images.height > 0 THEN images.height ELSE excluded.height END,
+                    content_sha256 = COALESCE(images.content_sha256, excluded.content_sha256),
+                    seed = COALESCE(images.seed, excluded.seed),
+                    model = CASE WHEN images.model != '' THEN images.model ELSE excluded.model END,
+                    production_run_id = COALESCE(images.production_run_id, excluded.production_run_id),
+                    production_job_key = COALESCE(images.production_job_key, excluded.production_job_key),
+                    excluded = MAX(images.excluded, excluded.excluded),
+                    seen = images.seen,
+                    favorite = MAX(images.favorite, excluded.favorite),
+                    meta_status = CASE WHEN images.meta_status = 'parsed' THEN 'parsed' ELSE excluded.meta_status END,
+                    meta_updated_at = CASE WHEN images.meta_status = 'parsed' THEN images.meta_updated_at ELSE excluded.meta_updated_at END,
+                    thumb_key = COALESCE(images.thumb_key, excluded.thumb_key),
+                    sidecar_path = COALESCE(images.sidecar_path, excluded.sidecar_path),
+                    artifact_id = COALESCE(images.artifact_id, excluded.artifact_id),
+                    source_job_id = COALESCE(images.source_job_id, excluded.source_job_id)",
+                params![
+                    rec.id,
+                    rec.folder_id,
+                    primary_scene,
+                    rec.file_name,
+                    name_norm,
+                    rec.file_path,
+                    path_key,
+                    rec.file_size,
+                    rec.mtime_ms,
+                    rec.created_at,
+                    rec.width as i64,
+                    rec.height as i64,
+                    rec.format,
+                    rec.content_sha256,
+                    rec.seed,
+                    rec.model,
+                    rec.source,
+                    rec.production_run_id,
+                    rec.production_job_key,
+                    if rec.excluded { 1 } else { 0 },
+                    if rec.seen { 1 } else { 0 },
+                    if rec.favorite { 1 } else { 0 },
+                    meta_status,
+                    now,
+                    thumb_key,
+                    rec.sidecar_path,
+                    rec.artifact_id,
+                    rec.source_job_id,
+                ],
+            )
+            .map_err(|e| format!("Failed to upsert image {}: {e}", rec.id))?;
+
+            tx.execute(
+                "INSERT INTO image_details (image_id, prompt, negative_prompt, parsed_params_json, raw_format)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(image_id) DO UPDATE SET
+                    prompt = CASE WHEN image_details.prompt != '' THEN image_details.prompt ELSE excluded.prompt END,
+                    negative_prompt = CASE WHEN image_details.negative_prompt != '' THEN image_details.negative_prompt ELSE excluded.negative_prompt END,
+                    parsed_params_json = COALESCE(image_details.parsed_params_json, excluded.parsed_params_json),
+                    raw_format = COALESCE(image_details.raw_format, excluded.raw_format)",
+                params![
+                    rec.id,
+                    rec.prompt,
+                    rec.negative_prompt,
+                    rec.parsed_params_json,
+                    rec.raw_format,
+                ],
+            )
+            .map_err(|e| format!("Failed to upsert details {}: {e}", rec.id))?;
+
+            sync_fts_row(&tx, &rec.id, &rec.prompt, &rec.negative_prompt, &rec.file_name, &rec.model)?;
+
+            for scene_id in &rec.scene_ids {
+                tx.execute(
+                    "INSERT OR IGNORE INTO image_scene_links (scene_id, image_id, created_at) VALUES (?1, ?2, ?3)",
+                    params![scene_id, rec.id, rec.created_at],
+                )
+                .map_err(|e| format!("Failed to link scene {scene_id}: {e}"))?;
+            }
+            count += 1;
+        }
+        tx.commit().map_err(|e| format!("Failed to commit upserts: {e}"))?;
+        Ok(count)
+    }
+
+    /// Derivative-first ingestion: newly generated image bytes are indexed AND thumbnailed immediately.
+    pub fn ingest_generated_image(
+        &self,
+        record: &UpsertIndexRecordInput,
+        raw_bytes: &[u8],
+    ) -> Result<ImageIndexItem, String> {
+        let thumb = self
+            .thumbs
+            .ensure_thumbnail_from_bytes(raw_bytes, THUMB_TIER_SM, false)?;
+        let mut enriched = record.clone();
+        enriched.content_sha256 = Some(thumb.content_sha256.clone());
+        if enriched.width == 0 || enriched.height == 0 {
+            if let Ok((w, h)) = image::load_from_memory(raw_bytes).map(|i| (i.width(), i.height())) {
+                enriched.width = w;
+                enriched.height = h;
+            }
+        }
+        self.upsert_records(&[enriched.clone()])?;
+
+        let now = now_epoch_ms();
+        {
+            let conn = self.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE images SET thumb_key = ?1, thumb_ext = ?2, thumb_rev = thumb_rev + 1, content_sha256 = ?3 WHERE id = ?4",
+                params![thumb.thumb_key, thumb.ext, thumb.content_sha256, enriched.id],
+            )
+            .map_err(|e| format!("Failed to update ingested thumb metadata: {e}"))?;
+            record_thumb_cache_row(
+                &conn,
+                &thumb.thumb_key,
+                thumb.tier,
+                &thumb.ext,
+                thumb.byte_size as i64,
+                thumb.width as i64,
+                thumb.height as i64,
+                now,
+            )?;
+        }
+        self.get_image_by_id(&enriched.id, THUMB_TIER_SM)?
+            .ok_or_else(|| "Ingested image disappeared".to_string())
+    }
+
+    pub fn get_image_by_id(&self, image_id: &str, tier: u32) -> Result<Option<ImageIndexItem>, String> {
+        let conn = self.conn.lock().unwrap();
+        let row = conn
+            .query_row(
+                "SELECT id, folder_id, primary_scene_id, file_name, file_path, file_size, mtime_ms,
+                        created_at, width, height, format, content_sha256, seed, model, source,
+                        production_run_id, production_job_key, excluded, seen, favorite, state,
+                        meta_status, thumb_key, thumb_ext, thumb_rev, sidecar_path, artifact_id, source_job_id
+                 FROM images WHERE id = ?1",
+                params![image_id],
+                |r| map_image_row(r, &self.thumbs, tier),
+            )
+            .optional()
+            .map_err(|e| format!("Failed to query image by id: {e}"))?;
+        Ok(row)
+    }
+
+    pub fn resolve_current_path_by_artifact_id(&self, artifact_id: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT file_path FROM images WHERE artifact_id = ?1 AND state = 'active' LIMIT 1",
+            params![artifact_id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|e| format!("Failed to resolve artifact path: {e}"))
+    }
+
+    pub fn get_image_detail(&self, image_id: &str) -> Result<Option<ImageDetailRecord>, String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT image_id, prompt, negative_prompt, parsed_params_json, raw_format
+             FROM image_details WHERE image_id = ?1",
+            params![image_id],
+            |r| {
+                Ok(ImageDetailRecord {
+                    image_id: r.get(0)?,
+                    prompt: r.get(1)?,
+                    negative_prompt: r.get(2)?,
+                    parsed_params_json: r.get(3)?,
+                    raw_format: r.get(4)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| format!("Failed to query image details: {e}"))
+    }
+
+    /// Single-folder, non-recursive disk scan.
+    /// Rejects inaccessible folders without deleting existing rows, skips locked folders,
+    /// soft-deletes disappeared files as `missing`, and relinks moved files by hash or sidecar.
+    pub fn scan_folder(&self, folder_id: &str, folder_path: &Path) -> Result<FolderScanResult, String> {
+        let roots = self.authorized_roots_snapshot();
+        let clean_folder = crate::image_file_ops::assert_within_authorized_roots_allow_long(
+            folder_path,
+            &roots,
+        )?;
+        let _lock_guard = match self.folder_locks.lock_guard(&[folder_id.to_string()]) {
+            Ok(g) => g,
+            Err(_) => {
+                return Ok(FolderScanResult {
+                    folder_id: folder_id.to_string(),
+                    scanned_files: 0,
+                    added: 0,
+                    updated: 0,
+                    relinked: 0,
+                    marked_missing: 0,
+                    pending_meta_count: 0,
+                    skipped_locked: true,
+                });
+            }
+        };
+
+        // Reject symlinks/junctions and inaccessible directories cleanly without wiping index rows.
+        let dir_meta = fs::symlink_metadata(&clean_folder)
+            .map_err(|e| format!("Folder is inaccessible ({}): {e}", clean_folder.display()))?;
+        if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
+            return Err("Target path is not a regular accessible directory.".to_string());
+        }
+
+        let folder_path_key = normalize_path_key(&clean_folder.to_string_lossy());
+        let read_dir = fs::read_dir(&clean_folder)
+            .map_err(|e| format!("Failed to read directory ({}): {e}", clean_folder.display()))?;
+
+        struct DiskEntry {
+            file_name: String,
+            file_path: String,
+            path_key: String,
+            file_size: i64,
+            mtime_ms: i64,
+            birthtime_ms: i64,
+            sidecar_path: Option<String>,
+        }
+
+        let mut disk_entries: HashMap<String, DiskEntry> = HashMap::new();
+        for entry_res in read_dir {
+            let Ok(entry) = entry_res else { continue };
+            let file_name_os = entry.file_name();
+            let Some(file_name) = file_name_os.to_str() else {
+                continue;
+            };
+            if !is_supported_image_file_name(file_name) {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(sym_meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if sym_meta.file_type().is_symlink() || !sym_meta.is_file() {
+                continue;
+            }
+            let file_size = sym_meta.len() as i64;
+            let mtime_ms = sym_meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            let birthtime_ms = sym_meta
+                .created()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(mtime_ms);
+            let file_path = strip_verbatim_path(path.clone()).to_string_lossy().to_string();
+            let path_key = normalize_path_key(&file_path);
+            let sidecar_path = sidecar_path_for(&path)
+                .map(|p| strip_verbatim_path(p).to_string_lossy().to_string());
+            disk_entries.insert(
+                path_key.clone(),
+                DiskEntry {
+                    file_name: file_name.to_string(),
+                    file_path,
+                    path_key,
+                    file_size,
+                    mtime_ms,
+                    birthtime_ms,
+                    sidecar_path,
+                },
+            );
+        }
+
+        let mut conn = self.conn.lock().unwrap();
+        // Exact JSON folder_ids membership check (avoids `f1` matching `f10` via substring!).
+        let has_incomplete_journal = {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT payload_json FROM file_op_journal
+                     WHERE status IN ('planned', 'executing', 'committing_sqlite', 'pending_folder_sync')",
+                )
+                .map_err(|e| format!("Failed to check incomplete journals: {e}"))?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| format!("Iterate incomplete journals failed: {e}"))?;
+            let mut blocked = false;
+            for json in rows.flatten() {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&json) {
+                    if let Some(arr) = val.get("folderIds").and_then(|v| v.as_array()) {
+                        if arr.iter().any(|item| item.as_str() == Some(folder_id)) {
+                            blocked = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            blocked
+        };
+        if has_incomplete_journal {
+            return Ok(FolderScanResult {
+                folder_id: folder_id.to_string(),
+                scanned_files: disk_entries.len(),
+                added: 0,
+                updated: 0,
+                relinked: 0,
+                marked_missing: 0,
+                pending_meta_count: 0,
+                skipped_locked: true,
+            });
+        }
+
+        // Load existing active rows whose actual parent directory matches this scanned directory.
+        // Rows with mismatched directories (e.g. legacy migrated artifacts in another dir) are not wiped.
+        let mut existing: HashMap<String, (String, i64, i64)> = HashMap::new();
+        {
+            let mut stmt = conn
+                .prepare("SELECT id, path_key, file_size, mtime_ms FROM images WHERE folder_id = ?1 AND state = 'active'")
+                .map_err(|e| format!("Failed to prepare existing scan query: {e}"))?;
+            let rows = stmt
+                .query_map(params![folder_id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
+                })
+                .map_err(|e| format!("Failed to query existing rows: {e}"))?;
+            for row in rows.flatten() {
+                if parent_path_key(&row.1) == folder_path_key {
+                    existing.insert(row.1, (row.0, row.2, row.3));
+                }
+            }
+        }
+
+        let now = now_epoch_ms();
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Failed to start scan transaction: {e}"))?;
+
+        let mut added = 0usize;
+        let mut updated = 0usize;
+        let mut relinked = 0usize;
+        let mut marked_missing = 0usize;
+
+        // 1. Mark disappeared active rows as `missing` (soft delete to preserve annotations for relink).
+        for (path_key, (id, _, _)) in &existing {
+            if !disk_entries.contains_key(path_key) {
+                tx.execute(
+                    "UPDATE images SET state = 'missing', missing_since = ?1 WHERE id = ?2",
+                    params![now, id],
+                )
+                .map_err(|e| format!("Failed to mark missing: {e}"))?;
+                marked_missing += 1;
+            }
+        }
+
+        // 2. Insert new or update modified files.
+        for (path_key, entry) in &disk_entries {
+            if let Some((id, old_size, old_mtime)) = existing.get(path_key) {
+                if *old_size != entry.file_size || *old_mtime != entry.mtime_ms {
+                    // Invalidate cached thumb_key/content_sha256 so modified images re-generate fresh thumbnails.
+                    tx.execute(
+                        "UPDATE images
+                         SET file_size = ?1, mtime_ms = ?2, meta_status = 'pending',
+                             content_sha256 = NULL, thumb_key = NULL, thumb_ext = NULL,
+                             sidecar_path = ?3, thumb_rev = thumb_rev + 1
+                         WHERE id = ?4",
+                        params![entry.file_size, entry.mtime_ms, entry.sidecar_path, id],
+                    )
+                    .map_err(|e| format!("Failed to update modified row: {e}"))?;
+                    updated += 1;
+                }
+                continue;
+            }
+
+            // Also check if another active row already exists for this exact path_key (prevents duplicate path rows).
+            let existing_other: Option<String> = tx
+                .query_row(
+                    "SELECT id FROM images WHERE path_key = ?1 AND state = 'active' LIMIT 1",
+                    params![path_key],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap_or(None);
+            if let Some(other_id) = existing_other {
+                tx.execute(
+                    "UPDATE images SET folder_id = ?1, file_size = ?2, mtime_ms = ?3, sidecar_path = COALESCE(?4, sidecar_path) WHERE id = ?5",
+                    params![folder_id, entry.file_size, entry.mtime_ms, entry.sidecar_path, other_id],
+                )
+                .map_err(|e| format!("Failed to adopt existing path_key row: {e}"))?;
+                continue;
+            }
+
+            // Check if a `missing` row with the same size + SHA-256 can be relinked (explorer move/rename!).
+            let mut matched_missing_id: Option<String> = None;
+            let missing_candidates: Vec<(String, Option<String>)> = {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT id, content_sha256 FROM images
+                         WHERE state = 'missing' AND file_size = ?1
+                         ORDER BY missing_since DESC LIMIT 8",
+                    )
+                    .map_err(|e| format!("Failed to query missing relink candidates: {e}"))?;
+                let rows = stmt
+                    .query_map(params![entry.file_size], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                    })
+                    .map_err(|e| format!("Failed to iterate missing candidates: {e}"))?
+                    .flatten()
+                    .collect();
+                rows
+            };
+
+            let mut computed_sha: Option<String> = None;
+            if !missing_candidates.is_empty() {
+                if let Ok(bytes) = fs::read(&entry.file_path) {
+                    let sha = crate::image_thumbs::sha256_hex(&bytes);
+                    for (cand_id, cand_sha) in &missing_candidates {
+                        if cand_sha.as_deref() == Some(sha.as_str()) {
+                            matched_missing_id = Some(cand_id.clone());
+                            break;
+                        }
+                    }
+                    computed_sha = Some(sha);
+                }
+            }
+
+            let name_norm = normalize_file_name_for_sort(&entry.file_name);
+            if let Some(old_id) = matched_missing_id {
+                tx.execute(
+                    "UPDATE images
+                     SET folder_id = ?1, file_name = ?2, file_name_norm = ?3,
+                         file_path = ?4, path_key = ?5, mtime_ms = ?6,
+                         state = 'active', missing_since = NULL, sidecar_path = ?7
+                     WHERE id = ?8",
+                    params![
+                        folder_id,
+                        entry.file_name,
+                        name_norm,
+                        entry.file_path,
+                        entry.path_key,
+                        entry.mtime_ms,
+                        entry.sidecar_path,
+                        old_id,
+                    ],
+                )
+                .map_err(|e| format!("Failed to relink missing image: {e}"))?;
+                if let Ok((prompt, neg, model)) = tx.query_row(
+                    "SELECT d.prompt, d.negative_prompt, i.model FROM image_details d JOIN images i ON i.id = d.image_id WHERE i.id = ?1",
+                    params![old_id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+                ) {
+                    sync_fts_row(&tx, &old_id, &prompt, &neg, &entry.file_name, &model)?;
+                }
+                relinked += 1;
+                continue;
+            }
+
+            // New file: assign stable deterministic ID, mark meta_status = 'pending' for Pass 1/Pass 2.
+            let new_id = format!("img-{}-{}", now, &crate::image_thumbs::sha256_hex(path_key.as_bytes())[..16]);
+            let ext_fmt = if entry.file_name.to_ascii_lowercase().ends_with(".webp") {
+                "webp"
+            } else if entry.file_name.to_ascii_lowercase().ends_with(".jpg")
+                || entry.file_name.to_ascii_lowercase().ends_with(".jpeg")
+            {
+                "jpeg"
+            } else {
+                "png"
+            };
+            let thumb_key = computed_sha.as_deref().map(|s| s[..32].to_string());
+            tx.execute(
+                "INSERT INTO images (
+                    id, folder_id, primary_scene_id, file_name, file_name_norm, file_path, path_key,
+                    file_size, mtime_ms, created_at, width, height, format, content_sha256,
+                    seed, model, source, production_run_id, production_job_key,
+                    excluded, seen, favorite, state, trashed_at, missing_since, original_file_path,
+                    meta_status, meta_updated_at, thumb_key, thumb_ext, thumb_rev,
+                    sidecar_path, artifact_id, source_job_id
+                ) VALUES (
+                    ?1, ?2, NULL, ?3, ?4, ?5, ?6,
+                    ?7, ?8, ?9, 0, 0, ?10, ?11,
+                    NULL, '', 'external', NULL, NULL,
+                    0, 1, 0, 'active', NULL, NULL, NULL,
+                    'pending', 0, ?12, NULL, 1,
+                    ?13, NULL, NULL
+                )",
+                params![
+                    new_id,
+                    folder_id,
+                    entry.file_name,
+                    name_norm,
+                    entry.file_path,
+                    entry.path_key,
+                    entry.file_size,
+                    entry.mtime_ms,
+                    entry.birthtime_ms,
+                    ext_fmt,
+                    computed_sha,
+                    thumb_key,
+                    entry.sidecar_path,
+                ],
+            )
+            .map_err(|e| format!("Failed to insert scanned image: {e}"))?;
+            tx.execute(
+                "INSERT OR IGNORE INTO image_details (image_id, prompt, negative_prompt, parsed_params_json, raw_format)
+                 VALUES (?1, '', '', NULL, NULL)",
+                params![new_id],
+            )
+            .map_err(|e| format!("Failed to insert empty details: {e}"))?;
+            sync_fts_row(&tx, &new_id, "", "", &entry.file_name, "")?;
+            added += 1;
+        }
+
+        let pending_meta_count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM images WHERE folder_id = ?1 AND state = 'active' AND meta_status = 'pending'",
+                params![folder_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let total_count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM images WHERE folder_id = ?1 AND state = 'active'",
+                params![folder_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let unseen_count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM images WHERE folder_id = ?1 AND state = 'active' AND seen = 0",
+                params![folder_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+
+        tx.execute(
+            "INSERT INTO folder_scan_state (folder_id, folder_path, last_scanned_at, total_count, pending_meta_count, unseen_count)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(folder_id) DO UPDATE SET
+                folder_path = excluded.folder_path,
+                last_scanned_at = excluded.last_scanned_at,
+                total_count = excluded.total_count,
+                pending_meta_count = excluded.pending_meta_count,
+                unseen_count = excluded.unseen_count",
+            params![
+                folder_id,
+                folder_path.to_string_lossy().to_string(),
+                now,
+                total_count,
+                pending_meta_count,
+                unseen_count,
+            ],
+        )
+        .map_err(|e| format!("Failed to update folder_scan_state: {e}"))?;
+
+        tx.commit().map_err(|e| format!("Failed to commit scan: {e}"))?;
+
+        Ok(FolderScanResult {
+            folder_id: folder_id.to_string(),
+            scanned_files: disk_entries.len(),
+            added,
+            updated,
+            relinked,
+            marked_missing,
+            pending_meta_count,
+            skipped_locked: false,
+        })
+    }
+
+    /// Pass 1 fast container metadata extraction batch for `pending` rows in a folder.
+    /// Does NOT decode pixels; PNGs without container text chunks are marked `pending_stealth`
+    /// so Pass 2 shares the thumbnail decode buffer.
+    pub fn process_pending_metadata_pass1(
+        &self,
+        folder_id: Option<&str>,
+        batch_limit: usize,
+    ) -> Result<(usize, i64), String> {
+        let candidates: Vec<(String, String, Option<String>, String)> = {
+            let conn = self.conn.lock().unwrap();
+            let mut list = Vec::new();
+            if let Some(fid) = folder_id {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id, file_path, sidecar_path, file_name FROM images
+                         WHERE folder_id = ?1 AND state = 'active' AND meta_status = 'pending'
+                         ORDER BY created_at DESC LIMIT ?2",
+                    )
+                    .map_err(|e| format!("Prepare pass1 query failed: {e}"))?;
+                let rows = stmt
+                    .query_map(params![fid, batch_limit as i64], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, Option<String>>(2)?,
+                            r.get::<_, String>(3)?,
+                        ))
+                    })
+                    .map_err(|e| format!("Run pass1 query failed: {e}"))?;
+                for r in rows.flatten() {
+                    list.push(r);
+                }
+            } else {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id, file_path, sidecar_path, file_name FROM images
+                         WHERE state = 'active' AND meta_status = 'pending'
+                         ORDER BY created_at DESC LIMIT ?1",
+                    )
+                    .map_err(|e| format!("Prepare global pass1 query failed: {e}"))?;
+                let rows = stmt
+                    .query_map(params![batch_limit as i64], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, Option<String>>(2)?,
+                            r.get::<_, String>(3)?,
+                        ))
+                    })
+                    .map_err(|e| format!("Run global pass1 query failed: {e}"))?;
+                for r in rows.flatten() {
+                    list.push(r);
+                }
+            }
+            list
+        };
+
+        if candidates.is_empty() {
+            return Ok((0, 0));
+        }
+
+        // Parse container headers off-lock in parallel (skipping pixel decode).
+        let parsed: Vec<(String, String, Result<ParsedImageMeta, ()>)> = candidates
+            .par_iter()
+            .map(|(id, file_path, sidecar, file_name)| {
+                let res = fs::read(file_path)
+                    .map_err(|_| ())
+                    .map(|bytes| {
+                        let sc = sidecar.as_deref().map(Path::new);
+                        parse_container_metadata(&bytes, sc)
+                    });
+                (id.clone(), file_name.clone(), res)
+            })
+            .collect();
+
+        let now = now_epoch_ms();
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Start pass1 commit tx failed: {e}"))?;
+
+        let mut processed = 0usize;
+        for (id, file_name, res) in parsed {
+            match res {
+                Ok(meta) => {
+                    let status = if meta.parsed {
+                        "parsed"
+                    } else if meta.format == "png" {
+                        "pending_stealth"
+                    } else if meta.format == "unknown" {
+                        "error"
+                    } else {
+                        "none"
+                    };
+                    tx.execute(
+                        "UPDATE images
+                         SET width = COALESCE(?1, width),
+                             height = COALESCE(?2, height),
+                             format = CASE WHEN ?3 != 'unknown' THEN ?3 ELSE format END,
+                             seed = COALESCE(?4, seed),
+                             model = CASE WHEN ?5 != '' THEN ?5 ELSE model END,
+                             meta_status = ?6,
+                             meta_updated_at = ?7
+                         WHERE id = ?8",
+                        params![
+                            meta.width.map(|v| v as i64),
+                            meta.height.map(|v| v as i64),
+                            meta.format,
+                            meta.seed,
+                            meta.model,
+                            status,
+                            now,
+                            id,
+                        ],
+                    )
+                    .map_err(|e| format!("Update pass1 image failed: {e}"))?;
+
+                    tx.execute(
+                        "INSERT INTO image_details (image_id, prompt, negative_prompt, parsed_params_json, raw_format)
+                         VALUES (?1, ?2, ?3, ?4, ?5)
+                         ON CONFLICT(image_id) DO UPDATE SET
+                            prompt = CASE WHEN excluded.prompt != '' THEN excluded.prompt ELSE image_details.prompt END,
+                            negative_prompt = CASE WHEN excluded.negative_prompt != '' THEN excluded.negative_prompt ELSE image_details.negative_prompt END,
+                            parsed_params_json = COALESCE(excluded.parsed_params_json, image_details.parsed_params_json),
+                            raw_format = COALESCE(excluded.raw_format, image_details.raw_format)",
+                        params![
+                            id,
+                            meta.prompt,
+                            meta.negative_prompt,
+                            meta.parsed_params_json,
+                            meta.raw_format,
+                        ],
+                    )
+                    .map_err(|e| format!("Update pass1 details failed: {e}"))?;
+
+                    let (final_prompt, final_neg, final_model): (String, String, String) = tx
+                        .query_row(
+                            "SELECT d.prompt, d.negative_prompt, i.model
+                             FROM image_details d JOIN images i ON i.id = d.image_id
+                             WHERE i.id = ?1",
+                            params![id],
+                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                        )
+                        .unwrap_or_else(|_| (meta.prompt.clone(), meta.negative_prompt.clone(), meta.model.clone()));
+                    sync_fts_row(&tx, &id, &final_prompt, &final_neg, &file_name, &final_model)?;
+                }
+                Err(()) => {
+                    tx.execute(
+                        "UPDATE images SET meta_status = 'error', meta_updated_at = ?1 WHERE id = ?2",
+                        params![now, id],
+                    )
+                    .map_err(|e| format!("Mark pass1 error failed: {e}"))?;
+                }
+            }
+            processed += 1;
+        }
+
+        let remaining: i64 = if let Some(fid) = folder_id {
+            tx.query_row(
+                "SELECT COUNT(*) FROM images WHERE folder_id = ?1 AND state = 'active' AND meta_status = 'pending'",
+                params![fid],
+                |r| r.get(0),
+            )
+            .unwrap_or(0)
+        } else {
+            tx.query_row(
+                "SELECT COUNT(*) FROM images WHERE state = 'active' AND meta_status = 'pending'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0)
+        };
+
+        tx.commit().map_err(|e| format!("Commit pass1 failed: {e}"))?;
+        Ok((processed, remaining))
+    }
+
+    /// Generates thumbnails for a batch of image IDs at requested tier (`480` or `960`),
+    /// respecting priority (`0` = P0 preemptible, `1` = P1 prefetch, `2` = P2 background with 90% cache cap).
+    pub fn ensure_thumbnails_batch(
+        &self,
+        image_ids: &[String],
+        tier: u32,
+        priority: u8,
+    ) -> Result<ThumbBatchResult, String> {
+        let safe_tier = if tier >= THUMB_TIER_LG {
+            THUMB_TIER_LG
+        } else {
+            THUMB_TIER_SM
+        };
+        let cap = self.cache_cap_bytes.load(Ordering::Relaxed);
+        if priority >= 2 {
+            let current_bytes: u64 = {
+                let conn = self.conn.lock().unwrap();
+                conn.query_row("SELECT COALESCE(SUM(byte_size), 0) FROM thumb_cache", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap_or(0)
+                .max(0) as u64
+            };
+            if current_bytes >= (cap * 9 / 10) {
+                return Ok(ThumbBatchResult {
+                    generated: 0,
+                    cached: 0,
+                    failed: 0,
+                    paused_by_cap: true,
+                    items: Vec::new(),
+                });
+            }
+        }
+
+        let epoch_at_start = if priority == 0 {
+            self.bump_p0_epoch()
+        } else {
+            self.p0_epoch.load(Ordering::SeqCst)
+        };
+
+        // Load file paths, thumb_rev & stealth requirement.
+        let targets: Vec<(String, String, String, String, Option<String>, Option<String>, i64)> = {
+            let conn = self.conn.lock().unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, file_path, file_name, meta_status, thumb_key, thumb_ext, thumb_rev
+                     FROM images WHERE id = ?1 AND state = 'active'",
+                )
+                .map_err(|e| format!("Prepare thumb target query failed: {e}"))?;
+            let mut list = Vec::with_capacity(image_ids.len());
+            for id in image_ids {
+                if let Ok(Some(row)) = stmt
+                    .query_row(params![id], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?,
+                            r.get::<_, Option<String>>(4)?,
+                            r.get::<_, Option<String>>(5)?,
+                            r.get::<_, i64>(6)?,
+                        ))
+                    })
+                    .optional()
+                {
+                    list.push(row);
+                }
+            }
+            list
+        };
+
+        let pool = if priority >= 2 { &self.p2_pool } else { &self.p0_pool };
+        let thumbs = Arc::clone(&self.thumbs);
+        let p0_epoch_ref = &self.p0_epoch;
+
+        enum WorkOutcome {
+            Cached(ThumbReadyItem),
+            Generated {
+                image_id: String,
+                file_name: String,
+                thumb: crate::image_thumbs::GeneratedThumb,
+                need_stealth: bool,
+            },
+            SkippedPreempted,
+            Failed,
+        }
+
+        let outcomes: Vec<WorkOutcome> = pool.install(|| {
+            targets
+                .par_iter()
+                .map(|(id, file_path, file_name, meta_status, existing_key, existing_ext, thumb_rev)| {
+                    if priority >= 2 {
+                        lower_current_thread_priority();
+                    }
+                    // Preempt if a newer P0 page navigation occurred.
+                    if p0_epoch_ref.load(Ordering::SeqCst) != epoch_at_start {
+                        return WorkOutcome::SkippedPreempted;
+                    }
+                    let need_stealth = meta_status == "pending_stealth";
+                    if !need_stealth {
+                        if let (Some(k), Some(ext)) = (existing_key, existing_ext) {
+                            let p = thumbs.thumb_path(k, safe_tier, ext);
+                            if is_non_empty_file(&p) {
+                                return WorkOutcome::Cached(ThumbReadyItem {
+                                    image_id: id.clone(),
+                                    thumb_key: k.clone(),
+                                    thumb_path: p.to_string_lossy().to_string(),
+                                    thumb_rev: *thumb_rev,
+                                    meta_updated: false,
+                                });
+                            }
+                        }
+                    }
+
+                    match thumbs.ensure_thumbnail_from_file(Path::new(file_path), safe_tier, need_stealth) {
+                        Ok(gen) => WorkOutcome::Generated {
+                            image_id: id.clone(),
+                            file_name: file_name.clone(),
+                            thumb: gen,
+                            need_stealth,
+                        },
+                        Err(_) => WorkOutcome::Failed,
+                    }
+                })
+                .collect()
+        });
+
+        let now = now_epoch_ms();
+        let mut generated = 0usize;
+        let mut cached = 0usize;
+        let mut failed = 0usize;
+        let mut ready_items = Vec::new();
+
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Start thumb batch commit failed: {e}"))?;
+
+        for outcome in outcomes {
+            match outcome {
+                WorkOutcome::Cached(item) => {
+                    self.thumbs.record_access(&item.thumb_key, now);
+                    cached += 1;
+                    ready_items.push(item);
+                }
+                WorkOutcome::Generated {
+                    image_id,
+                    file_name,
+                    thumb,
+                    need_stealth,
+                } => {
+                    let mut meta_updated = false;
+                    if need_stealth {
+                        if let Some(meta) = thumb.stealth_meta {
+                            tx.execute(
+                                "UPDATE images
+                                 SET seed = COALESCE(?1, seed),
+                                     model = CASE WHEN ?2 != '' THEN ?2 ELSE model END,
+                                     meta_status = 'parsed',
+                                     meta_updated_at = ?3
+                                 WHERE id = ?4",
+                                params![meta.seed, meta.model, now, image_id],
+                            )
+                            .map_err(|e| format!("Update stealth meta failed: {e}"))?;
+                            tx.execute(
+                                "INSERT INTO image_details (image_id, prompt, negative_prompt, parsed_params_json, raw_format)
+                                 VALUES (?1, ?2, ?3, ?4, ?5)
+                                 ON CONFLICT(image_id) DO UPDATE SET
+                                    prompt = excluded.prompt,
+                                    negative_prompt = excluded.negative_prompt,
+                                    parsed_params_json = excluded.parsed_params_json,
+                                    raw_format = excluded.raw_format",
+                                params![
+                                    image_id,
+                                    meta.prompt,
+                                    meta.negative_prompt,
+                                    meta.parsed_params_json,
+                                    meta.raw_format,
+                                ],
+                            )
+                            .map_err(|e| format!("Update stealth detail failed: {e}"))?;
+                            sync_fts_row(
+                                &tx,
+                                &image_id,
+                                &meta.prompt,
+                                &meta.negative_prompt,
+                                &file_name,
+                                &meta.model,
+                            )?;
+                            meta_updated = true;
+                        } else {
+                            tx.execute(
+                                "UPDATE images SET meta_status = 'none', meta_updated_at = ?1 WHERE id = ?2",
+                                params![now, image_id],
+                            )
+                            .map_err(|e| format!("Mark stealth none failed: {e}"))?;
+                        }
+                    }
+
+                    tx.execute(
+                        "UPDATE images
+                         SET content_sha256 = ?1, thumb_key = ?2, thumb_ext = ?3, thumb_rev = thumb_rev + 1
+                         WHERE id = ?4",
+                        params![thumb.content_sha256, thumb.thumb_key, thumb.ext, image_id],
+                    )
+                    .map_err(|e| format!("Update image thumb columns failed: {e}"))?;
+
+                    record_thumb_cache_row(
+                        &tx,
+                        &thumb.thumb_key,
+                        thumb.tier,
+                        &thumb.ext,
+                        thumb.byte_size as i64,
+                        thumb.width as i64,
+                        thumb.height as i64,
+                        now,
+                    )?;
+
+                    let rev: i64 = tx
+                        .query_row("SELECT thumb_rev FROM images WHERE id = ?1", params![image_id], |r| r.get(0))
+                        .unwrap_or(1);
+
+                    generated += 1;
+                    ready_items.push(ThumbReadyItem {
+                        image_id,
+                        thumb_key: thumb.thumb_key,
+                        thumb_path: thumb.path.to_string_lossy().to_string(),
+                        thumb_rev: rev,
+                        meta_updated,
+                    });
+                }
+                WorkOutcome::SkippedPreempted => {}
+                WorkOutcome::Failed => {
+                    failed += 1;
+                }
+            }
+        }
+
+        tx.commit()
+            .map_err(|e| format!("Commit thumb batch failed: {e}"))?;
+
+        Ok(ThumbBatchResult {
+            generated,
+            cached,
+            failed,
+            paused_by_cap: false,
+            items: ready_items,
+        })
+    }
+
+    pub fn query_page(&self, q: &ImagePageQuery) -> Result<ImagePageResult, String> {
+        let conn = self.conn.lock().unwrap();
+        let page_size = q.page_size.clamp(1, 200);
+        let page = q.page.max(1);
+        let tier = q.thumb_tier.unwrap_or(THUMB_TIER_SM);
+
+        let current_watermark: i64 = q.snapshot_watermark.unwrap_or_else(|| {
+            conn.query_row("SELECT COALESCE(MAX(meta_updated_at), 0) FROM images", [], |r| r.get(0))
+                .unwrap_or(0)
+        });
+
+        let (where_sql, bind_values) = build_filter_where(q, current_watermark);
+        let order_sql = build_order_by(&q.sort_by, current_watermark);
+
+        let count_sql = format!("SELECT COUNT(*) FROM images i {where_sql}");
+        let total_count: i64 = conn
+            .query_row(&count_sql, rusqlite::params_from_iter(bind_values.iter()), |r| {
+                r.get(0)
+            })
+            .map_err(|e| format!("Count query failed: {e}"))?;
+
+        let pending_sql = if let Some(ref fid) = q.folder_id {
+            conn.query_row(
+                "SELECT COUNT(*) FROM images WHERE folder_id = ?1 AND state = 'active' AND meta_status = 'pending'",
+                params![fid],
+                |r| r.get(0),
+            )
+            .unwrap_or(0)
+        } else {
+            conn.query_row(
+                "SELECT COUNT(*) FROM images WHERE state = 'active' AND meta_status = 'pending'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0)
+        };
+
+        let total_pages = ((total_count as usize).max(1) + page_size - 1) / page_size;
+        let clamped_page = page.min(total_pages);
+        let offset = ((clamped_page - 1) * page_size) as i64;
+
+        let select_sql = format!(
+            "SELECT i.id, i.folder_id, i.primary_scene_id, i.file_name, i.file_path, i.file_size,
+                    i.mtime_ms, i.created_at, i.width, i.height, i.format, i.content_sha256,
+                    i.seed, i.model, i.source, i.production_run_id, i.production_job_key,
+                    i.excluded, i.seen, i.favorite, i.state, i.meta_status,
+                    i.thumb_key, i.thumb_ext, i.thumb_rev, i.sidecar_path, i.artifact_id, i.source_job_id
+             FROM images i
+             {where_sql}
+             ORDER BY {order_sql}
+             LIMIT {page_size} OFFSET {offset}"
+        );
+
+        let mut stmt = conn
+            .prepare(&select_sql)
+            .map_err(|e| format!("Prepare page query failed: {e}"))?;
+        let items: Vec<ImageIndexItem> = stmt
+            .query_map(rusqlite::params_from_iter(bind_values.iter()), |r| {
+                map_image_row(r, &self.thumbs, tier)
+            })
+            .map_err(|e| format!("Execute page query failed: {e}"))?
+            .flatten()
+            .collect();
+
+        // Debounced in-memory LRU touch (no synchronous SQLite write!).
+        let now = now_epoch_ms();
+        for item in &items {
+            if let Some(ref key) = item.thumb_key {
+                self.thumbs.record_access(key, now);
+            }
+        }
+
+        Ok(ImagePageResult {
+            items,
+            total_count,
+            page: clamped_page,
+            page_size,
+            total_pages,
+            pending_meta_count: pending_sql,
+            snapshot_watermark: current_watermark,
+        })
+    }
+
+    /// Computes exact 0-based rank of `anchor_image_id` under the exact same filter,
+    /// watermark, and deterministic tie-breaker order as `query_page`.
+    pub fn get_item_rank(
+        &self,
+        q: &ImagePageQuery,
+        anchor_image_id: &str,
+    ) -> Result<Option<usize>, String> {
+        let conn = self.conn.lock().unwrap();
+        let current_watermark: i64 = q.snapshot_watermark.unwrap_or_else(|| {
+            conn.query_row("SELECT COALESCE(MAX(meta_updated_at), 0) FROM images", [], |r| r.get(0))
+                .unwrap_or(0)
+        });
+        let (where_sql, bind_values) = build_filter_where(q, current_watermark);
+        let order_sql = build_order_by(&q.sort_by, current_watermark);
+
+        // Window function guarantees 100% identical tie-breaker ordering with query_page!
+        let rank_sql = format!(
+            "WITH ordered AS (
+                SELECT i.id AS img_id, ROW_NUMBER() OVER (ORDER BY {order_sql}) - 1 AS rk
+                FROM images i
+                {where_sql}
+             )
+             SELECT rk FROM ordered WHERE img_id = ?{}",
+            bind_values.len() + 1
+        );
+        let mut all_binds = bind_values;
+        all_binds.push(rusqlite::types::Value::Text(anchor_image_id.to_string()));
+
+        let rank: Option<i64> = conn
+            .query_row(&rank_sql, rusqlite::params_from_iter(all_binds.iter()), |r| r.get(0))
+            .optional()
+            .map_err(|e| format!("Rank query failed: {e}"))?;
+        Ok(rank.and_then(|v| usize::try_from(v).ok()))
+    }
+
+    /// Single batched query for MCP `scene.resolve_many` and `workspace.get_snapshot` (zero N+1 IPC).
+    /// Only exposes durable `artifact_id` rows (never leaks non-artifact synthetic `img-*` IDs).
+    pub fn get_scene_artifact_summaries(
+        &self,
+        scene_ids: &[String],
+    ) -> Result<Vec<SceneArtifactSummary>, String> {
+        if scene_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.conn.lock().unwrap();
+        let placeholders: String = (1..=scene_ids.len())
+            .map(|i| format!("?{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT l.scene_id, i.artifact_id, i.created_at
+             FROM image_scene_links l
+             JOIN images i ON i.id = l.image_id
+             WHERE l.scene_id IN ({placeholders})
+               AND i.state = 'active'
+               AND i.artifact_id IS NOT NULL
+             ORDER BY l.scene_id ASC, i.created_at DESC, i.artifact_id DESC"
+        );
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("Prepare MCP summary query failed: {e}"))?;
+        let mut grouped: HashMap<String, (HashSet<String>, Vec<(String, i64)>)> = HashMap::new();
+        for sid in scene_ids {
+            grouped.insert(sid.clone(), (HashSet::new(), Vec::new()));
+        }
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(scene_ids.iter()), |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(|e| format!("Run MCP summary query failed: {e}"))?;
+        for row in rows.flatten() {
+            if let Some((seen, list)) = grouped.get_mut(&row.0) {
+                if seen.insert(row.1.clone()) {
+                    list.push((row.1, row.2));
+                }
+            }
+        }
+
+        let mut out = Vec::with_capacity(scene_ids.len());
+        for sid in scene_ids {
+            if let Some((_, list)) = grouped.remove(sid) {
+                let total = list.len() as i64;
+                let mut artifact_ids = Vec::with_capacity(list.len().min(100));
+                let mut artifact_timestamps = Vec::with_capacity(list.len().min(100));
+                for (aid, ts) in list.into_iter().take(100) {
+                    artifact_ids.push(aid);
+                    artifact_timestamps.push(ts);
+                }
+                out.push(SceneArtifactSummary {
+                    scene_id: sid.clone(),
+                    total_artifact_count: total,
+                    artifact_ids,
+                    artifact_timestamps,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn update_annotations(
+        &self,
+        image_ids: &[String],
+        seen: Option<bool>,
+        excluded: Option<bool>,
+        favorite: Option<bool>,
+    ) -> Result<usize, String> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Start annotations update tx failed: {e}"))?;
+        let mut updated = 0usize;
+        for id in image_ids {
+            if let Some(v) = seen {
+                tx.execute("UPDATE images SET seen = ?1 WHERE id = ?2", params![if v { 1 } else { 0 }, id])
+                    .map_err(|e| format!("Update seen failed: {e}"))?;
+            }
+            if let Some(v) = excluded {
+                tx.execute("UPDATE images SET excluded = ?1 WHERE id = ?2", params![if v { 1 } else { 0 }, id])
+                    .map_err(|e| format!("Update excluded failed: {e}"))?;
+            }
+            if let Some(v) = favorite {
+                tx.execute("UPDATE images SET favorite = ?1 WHERE id = ?2", params![if v { 1 } else { 0 }, id])
+                    .map_err(|e| format!("Update favorite failed: {e}"))?;
+            }
+            updated += 1;
+        }
+        tx.commit().map_err(|e| format!("Commit annotations failed: {e}"))?;
+        Ok(updated)
+    }
+
+    /// Flushes debounced LRU touches, removes orphan thumbnail files (`state NOT IN ('active','trashed')`),
+    /// and enforces LRU disk cap (evicting down to 80%, protecting active page & last 1 hour).
+    pub fn maintain_thumb_cache(&self, protect_keys: &[String]) -> Result<CacheStats, String> {
+        let touches = self.thumbs.drain_lru_touches();
+        let now = now_epoch_ms();
+        let cap = self.cache_cap_bytes.load(Ordering::Relaxed);
+        let protect_set: HashSet<&str> = protect_keys.iter().map(String::as_str).collect();
+
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Start cache maintenance tx failed: {e}"))?;
+
+        for (key, ts) in touches {
+            tx.execute(
+                "UPDATE thumb_cache SET last_accessed_at = MAX(last_accessed_at, ?1) WHERE thumb_key = ?2",
+                params![ts, key],
+            )
+            .map_err(|e| format!("Flush LRU touch failed: {e}"))?;
+        }
+
+        // 1. Orphan GC: entries whose thumb_key is no longer referenced by any active or trashed image.
+        let orphans: Vec<(String, String, u32, String)> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT cache_id, thumb_key, tier, ext FROM thumb_cache tc
+                     WHERE NOT EXISTS (
+                        SELECT 1 FROM images i
+                        WHERE i.thumb_key = tc.thumb_key AND i.state IN ('active', 'trashed')
+                     )",
+                )
+                .map_err(|e| format!("Prepare orphan GC query failed: {e}"))?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)? as u32,
+                        r.get::<_, String>(3)?,
+                    ))
+                })
+                .map_err(|e| format!("Run orphan GC query failed: {e}"))?
+                .flatten()
+                .collect();
+            rows
+        };
+
+        let mut orphan_deleted = 0usize;
+        for (cache_id, key, tier, ext) in orphans {
+            if protect_set.contains(key.as_str()) {
+                continue;
+            }
+            let p = self.thumbs.thumb_path(&key, tier, &ext);
+            let _ = fs::remove_file(&p);
+            tx.execute("DELETE FROM thumb_cache WHERE cache_id = ?1", params![cache_id])
+                .map_err(|e| format!("Delete orphan thumb row failed: {e}"))?;
+            orphan_deleted += 1;
+        }
+
+        // 2. LRU eviction when total exceeds cap (down to 80% of cap).
+        let mut total_bytes: u64 = tx
+            .query_row("SELECT COALESCE(SUM(byte_size), 0) FROM thumb_cache", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap_or(0)
+            .max(0) as u64;
+
+        let mut evicted_count = 0usize;
+        if total_bytes > cap {
+            let target_bytes = cap * 8 / 10;
+            let recent_cutoff = now.saturating_sub(ONE_HOUR_MS);
+            let candidates: Vec<(String, String, u32, String, u64)> = {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT cache_id, thumb_key, tier, ext, byte_size FROM thumb_cache
+                         WHERE last_accessed_at < ?1
+                         ORDER BY last_accessed_at ASC",
+                    )
+                    .map_err(|e| format!("Prepare LRU eviction query failed: {e}"))?;
+                let rows = stmt
+                    .query_map(params![recent_cutoff], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, i64>(2)? as u32,
+                            r.get::<_, String>(3)?,
+                            r.get::<_, i64>(4)?.max(0) as u64,
+                        ))
+                    })
+                    .map_err(|e| format!("Run LRU eviction query failed: {e}"))?
+                    .flatten()
+                    .collect();
+                rows
+            };
+
+            for (cache_id, key, tier, ext, bytes) in candidates {
+                if total_bytes <= target_bytes {
+                    break;
+                }
+                if protect_set.contains(key.as_str()) {
+                    continue;
+                }
+                let p = self.thumbs.thumb_path(&key, tier, &ext);
+                let _ = fs::remove_file(&p);
+                tx.execute("DELETE FROM thumb_cache WHERE cache_id = ?1", params![cache_id])
+                    .map_err(|e| format!("Delete evicted thumb row failed: {e}"))?;
+                total_bytes = total_bytes.saturating_sub(bytes);
+                evicted_count += 1;
+            }
+        }
+
+        // 3. Purge expired `missing` rows and expired `trashed` rows older than 30 days.
+        let expiry_cutoff = now.saturating_sub(THIRTY_DAYS_MS);
+        let expired_trash: Vec<(String, String, Option<String>)> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id, file_path, sidecar_path FROM images
+                     WHERE state = 'trashed' AND trashed_at IS NOT NULL AND trashed_at < ?1",
+                )
+                .map_err(|e| format!("Query expired trashed images failed: {e}"))?;
+            let list = stmt
+                .query_map(params![expiry_cutoff], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+                })
+                .map_err(|e| format!("Iterate expired trashed images failed: {e}"))?
+                .flatten()
+                .collect();
+            list
+        };
+        for (tid, tpath, tsc) in &expired_trash {
+            let _ = fs::remove_file(tpath);
+            if let Some(sc) = tsc {
+                let _ = fs::remove_file(sc);
+            }
+            if let Some(parent) = Path::new(tpath).parent() {
+                let _ = fs::remove_dir(parent);
+            }
+            let _ = tx.execute(
+                "DELETE FROM image_fts WHERE rowid IN (SELECT rowid FROM images WHERE id = ?1)",
+                params![tid],
+            );
+            let _ = tx.execute("DELETE FROM images WHERE id = ?1", params![tid]);
+        }
+
+        let _ = tx.execute(
+            "DELETE FROM image_fts WHERE rowid IN (
+                SELECT rowid FROM images WHERE state = 'missing' AND missing_since IS NOT NULL AND missing_since < ?1
+             )",
+            params![expiry_cutoff],
+        );
+        let _ = tx.execute(
+            "DELETE FROM images WHERE state = 'missing' AND missing_since IS NOT NULL AND missing_since < ?1",
+            params![expiry_cutoff],
+        );
+
+        let item_count: i64 = tx
+            .query_row("SELECT COUNT(*) FROM thumb_cache", [], |r| r.get(0))
+            .unwrap_or(0);
+
+        // Collect tracked cache filenames before committing so we can sweep orphan disk files / stale .tmp.* files.
+        let tracked_paths: HashSet<String> = {
+            let mut stmt = tx
+                .prepare("SELECT thumb_key, tier, ext FROM thumb_cache")
+                .map_err(|e| format!("Query tracked thumbs failed: {e}"))?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u32, r.get::<_, String>(2)?))
+                })
+                .map_err(|e| format!("Iterate tracked thumbs failed: {e}"))?;
+            rows.flatten()
+                .map(|(k, tier, ext)| normalize_path_key(&self.thumbs.thumb_path(&k, tier, &ext).to_string_lossy()))
+                .collect()
+        };
+
+        tx.commit().map_err(|e| format!("Commit cache maintenance failed: {e}"))?;
+
+        // Sweep unreferenced files and stale `.tmp.*` files (> 5 min old) inside `thumbs/` shard dirs.
+        let stale_tmp_cutoff = std::time::Duration::from_secs(300);
+        if let Ok(shards) = fs::read_dir(self.thumbs.cache_dir()) {
+            for shard in shards.flatten() {
+                let sp = shard.path();
+                if !sp.is_dir() {
+                    continue;
+                }
+                if let Ok(entries) = fs::read_dir(&sp) {
+                    for entry in entries.flatten() {
+                        let ep = entry.path();
+                        let Ok(meta) = fs::symlink_metadata(&ep) else { continue };
+                        if !meta.is_file() {
+                            continue;
+                        }
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        if name.contains(".tmp.") {
+                            let is_old = meta
+                                .modified()
+                                .ok()
+                                .and_then(|m| m.elapsed().ok())
+                                .map(|age| age > stale_tmp_cutoff)
+                                .unwrap_or(false);
+                            if is_old {
+                                let _ = fs::remove_file(&ep);
+                                orphan_deleted += 1;
+                            }
+                            continue;
+                        }
+                        let key = normalize_path_key(&ep.to_string_lossy());
+                        if !tracked_paths.contains(&key) {
+                            let _ = fs::remove_file(&ep);
+                            orphan_deleted += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(CacheStats {
+            total_bytes,
+            cap_bytes: cap,
+            item_count,
+            evicted_count,
+            orphan_deleted_count: orphan_deleted,
+        })
+    }
+
+    /// Re-applies exported annotations & scene links after DB corruption rebuild or new-format backup restore.
+    /// Matches rows by `artifact_id` -> `content_sha256` -> `(folder_id, file_name)`.
+    pub fn import_annotations(&self, rows: &[ImageAnnotationBackupRow]) -> Result<usize, String> {
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let now = now_epoch_ms();
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Start import annotations tx failed: {e}"))?;
+        let mut restored = 0usize;
+
+        for row in rows {
+            let mut matched_id: Option<String> = None;
+            if let Some(ref aid) = row.artifact_id {
+                matched_id = tx
+                    .query_row(
+                        "SELECT id FROM images WHERE artifact_id = ?1 LIMIT 1",
+                        params![aid],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .unwrap_or(None);
+            }
+            if matched_id.is_none() {
+                if let Some(ref sha) = row.content_sha256 {
+                    matched_id = tx
+                        .query_row(
+                            "SELECT id FROM images
+                             WHERE content_sha256 = ?1 AND folder_id = ?2
+                               AND (?3 IS NULL OR artifact_id IS NULL OR artifact_id = ?3)
+                             LIMIT 1",
+                            params![sha, row.folder_id, row.artifact_id],
+                            |r| r.get(0),
+                        )
+                        .optional()
+                        .unwrap_or(None)
+                        .or_else(|| {
+                            tx.query_row(
+                                "SELECT id FROM images
+                                 WHERE content_sha256 = ?1
+                                   AND (?2 IS NULL OR artifact_id IS NULL OR artifact_id = ?2)
+                                 LIMIT 1",
+                                params![sha, row.artifact_id],
+                                |r| r.get(0),
+                            )
+                            .optional()
+                            .unwrap_or(None)
+                        });
+                }
+            }
+            if matched_id.is_none() {
+                matched_id = tx
+                    .query_row(
+                        "SELECT id FROM images
+                         WHERE folder_id = ?1 AND file_name = ?2
+                           AND (?3 IS NULL OR artifact_id IS NULL OR artifact_id = ?3)
+                         LIMIT 1",
+                        params![row.folder_id, row.file_name, row.artifact_id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .unwrap_or(None);
+            }
+
+            let Some(img_id) = matched_id else {
+                continue;
+            };
+            let primary_scene = row.scene_ids.first().cloned();
+            tx.execute(
+                "UPDATE images
+                 SET excluded = MAX(excluded, ?1),
+                     seen = CASE WHEN ?2 = 0 THEN 0 ELSE seen END,
+                     favorite = MAX(favorite, ?3),
+                     primary_scene_id = COALESCE(primary_scene_id, ?4),
+                     production_run_id = COALESCE(production_run_id, ?5),
+                     production_job_key = COALESCE(production_job_key, ?6)
+                 WHERE id = ?7",
+                params![
+                    if row.excluded { 1 } else { 0 },
+                    if row.seen { 1 } else { 0 },
+                    if row.favorite { 1 } else { 0 },
+                    primary_scene,
+                    row.production_run_id,
+                    row.production_job_key,
+                    img_id,
+                ],
+            )
+            .map_err(|e| format!("Restore image annotations failed: {e}"))?;
+
+            for sid in &row.scene_ids {
+                tx.execute(
+                    "INSERT OR IGNORE INTO image_scene_links (scene_id, image_id, created_at) VALUES (?1, ?2, ?3)",
+                    params![sid, img_id, now],
+                )
+                .map_err(|e| format!("Restore scene link failed: {e}"))?;
+            }
+            restored += 1;
+        }
+
+        tx.commit().map_err(|e| format!("Commit import annotations failed: {e}"))?;
+        Ok(restored)
+    }
+
+    pub fn export_annotations(&self) -> Result<Vec<ImageAnnotationBackupRow>, String> {
+        let conn = self.conn.lock().unwrap();
+        let mut links_map: HashMap<String, Vec<String>> = HashMap::new();
+        {
+            let mut stmt = conn
+                .prepare("SELECT image_id, scene_id FROM image_scene_links ORDER BY created_at ASC")
+                .map_err(|e| format!("Prepare links export failed: {e}"))?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| format!("Run links export failed: {e}"))?;
+            for (img_id, scene_id) in rows.flatten() {
+                links_map.entry(img_id).or_default().push(scene_id);
+            }
+        }
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, folder_id, file_name, content_sha256, artifact_id, created_at,
+                        excluded, seen, favorite, production_run_id, production_job_key
+                 FROM images
+                 WHERE state = 'active'
+                   AND (primary_scene_id IS NOT NULL OR artifact_id IS NOT NULL
+                        OR excluded = 1 OR seen = 0 OR favorite = 1 OR production_run_id IS NOT NULL)",
+            )
+            .map_err(|e| format!("Prepare annotations export failed: {e}"))?;
+        let rows = stmt
+            .query_map([], |r| {
+                let id: String = r.get(0)?;
+                Ok(ImageAnnotationBackupRow {
+                    folder_id: r.get(1)?,
+                    file_name: r.get(2)?,
+                    content_sha256: r.get(3)?,
+                    artifact_id: r.get(4)?,
+                    created_at: r.get(5)?,
+                    scene_ids: links_map.remove(&id).unwrap_or_default(),
+                    excluded: r.get::<_, i64>(6)? != 0,
+                    seen: r.get::<_, i64>(7)? != 0,
+                    favorite: r.get::<_, i64>(8)? != 0,
+                    production_run_id: r.get(9)?,
+                    production_job_key: r.get(10)?,
+                })
+            })
+            .map_err(|e| format!("Run annotations export failed: {e}"))?;
+        Ok(rows.flatten().collect())
+    }
+
+    #[allow(dead_code)]
+    pub fn vacuum_backup(&self, destination: &Path) -> Result<(), String> {
+        let conn = self.conn.lock().unwrap();
+        let _ = fs::remove_file(destination);
+        conn.execute(
+            "VACUUM INTO ?1",
+            params![destination.to_string_lossy().to_string()],
+        )
+        .map_err(|e| format!("VACUUM INTO backup failed: {e}"))?;
+        Ok(())
+    }
+}
+
+fn open_and_init_db(db_path: &Path) -> Result<Connection, String> {
+    let conn = Connection::open(db_path)
+        .map_err(|e| format!("Failed to open SQLite index DB: {e}"))?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA foreign_keys = ON;
+         PRAGMA temp_store = MEMORY;
+         PRAGMA busy_timeout = 5000;
+         PRAGMA cache_size = -16000;",
+    )
+    .map_err(|e| format!("Failed to configure SQLite PRAGMAs: {e}"))?;
+
+    // O(1) header/root-page sanity check so startup time stays independent of row count.
+    // Full `PRAGMA quick_check` is reserved for explicit recovery/maintenance paths.
+    let _: i64 = conn
+        .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))
+        .map_err(|e| format!("SQLite header sanity check failed: {e}"))?;
+    init_schema(&conn)?;
+    Ok(conn)
+}
+
+fn init_schema(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS images (
+            id TEXT PRIMARY KEY,
+            folder_id TEXT NOT NULL,
+            primary_scene_id TEXT,
+            file_name TEXT NOT NULL,
+            file_name_norm TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            path_key TEXT NOT NULL,
+            file_size INTEGER NOT NULL,
+            mtime_ms INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            width INTEGER NOT NULL DEFAULT 0,
+            height INTEGER NOT NULL DEFAULT 0,
+            format TEXT NOT NULL DEFAULT 'png',
+            content_sha256 TEXT,
+            seed INTEGER,
+            model TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT 'external',
+            production_run_id TEXT,
+            production_job_key TEXT,
+            excluded INTEGER NOT NULL DEFAULT 0,
+            seen INTEGER NOT NULL DEFAULT 1,
+            favorite INTEGER NOT NULL DEFAULT 0,
+            state TEXT NOT NULL DEFAULT 'active',
+            trashed_at INTEGER,
+            missing_since INTEGER,
+            original_file_path TEXT,
+            meta_status TEXT NOT NULL DEFAULT 'pending',
+            meta_updated_at INTEGER NOT NULL DEFAULT 0,
+            thumb_key TEXT,
+            thumb_ext TEXT,
+            thumb_rev INTEGER NOT NULL DEFAULT 1,
+            sidecar_path TEXT,
+            artifact_id TEXT,
+            source_job_id TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS image_scene_links (
+            scene_id TEXT NOT NULL,
+            image_id TEXT NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (scene_id, image_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS image_details (
+            image_id TEXT PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE,
+            prompt TEXT NOT NULL DEFAULT '',
+            negative_prompt TEXT NOT NULL DEFAULT '',
+            parsed_params_json TEXT,
+            raw_format TEXT
+        );
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS image_fts USING fts5(
+            image_id UNINDEXED,
+            prompt,
+            negative_prompt,
+            file_name,
+            model,
+            tokenize='trigram'
+        );
+
+        CREATE TABLE IF NOT EXISTS folder_scan_state (
+            folder_id TEXT PRIMARY KEY,
+            folder_path TEXT NOT NULL,
+            last_scanned_at INTEGER NOT NULL,
+            total_count INTEGER NOT NULL DEFAULT 0,
+            pending_meta_count INTEGER NOT NULL DEFAULT 0,
+            unseen_count INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS thumb_cache (
+            cache_id TEXT PRIMARY KEY,
+            thumb_key TEXT NOT NULL,
+            tier INTEGER NOT NULL,
+            ext TEXT NOT NULL,
+            byte_size INTEGER NOT NULL,
+            width INTEGER NOT NULL,
+            height INTEGER NOT NULL,
+            last_accessed_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS file_op_journal (
+            op_id TEXT PRIMARY KEY,
+            op_kind TEXT NOT NULL,
+            status TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            diagnostic TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_images_folder_created ON images(folder_id, state, created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_images_folder_name ON images(folder_id, state, file_name_norm ASC, id ASC);
+        CREATE INDEX IF NOT EXISTS idx_images_folder_seed ON images(folder_id, state, seed ASC, created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_images_folder_model ON images(folder_id, state, model ASC, created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_images_path_key ON images(path_key);
+        CREATE INDEX IF NOT EXISTS idx_images_artifact_id ON images(artifact_id);
+        CREATE INDEX IF NOT EXISTS idx_images_sha256 ON images(content_sha256);
+        CREATE INDEX IF NOT EXISTS idx_images_state_missing ON images(state, file_size);
+        CREATE INDEX IF NOT EXISTS idx_images_thumb_key ON images(thumb_key, state);
+        CREATE INDEX IF NOT EXISTS idx_scene_links_scene ON image_scene_links(scene_id, created_at DESC, image_id DESC);
+        CREATE INDEX IF NOT EXISTS idx_scene_links_image ON image_scene_links(image_id);
+        CREATE INDEX IF NOT EXISTS idx_thumb_cache_lru ON thumb_cache(last_accessed_at ASC);
+        CREATE INDEX IF NOT EXISTS idx_journal_status ON file_op_journal(status, updated_at ASC);
+        PRAGMA user_version = 1;
+        ",
+    )
+    .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
+    Ok(())
+}
+
+pub fn sync_fts_row(
+    conn: &Connection,
+    image_id: &str,
+    prompt: &str,
+    negative_prompt: &str,
+    file_name: &str,
+    model: &str,
+) -> Result<(), String> {
+    let row_id: i64 = conn
+        .query_row("SELECT rowid FROM images WHERE id = ?1", params![image_id], |r| r.get(0))
+        .map_err(|e| format!("Resolve image rowid for FTS failed: {e}"))?;
+    // Using SQLite FTS5's built-in integer rowid makes delete/upsert O(1) instead of O(N) table scan.
+    conn.execute("DELETE FROM image_fts WHERE rowid = ?1", params![row_id])
+        .map_err(|e| format!("Delete FTS row failed: {e}"))?;
+    conn.execute(
+        "INSERT INTO image_fts (rowid, image_id, prompt, negative_prompt, file_name, model) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![row_id, image_id, prompt, negative_prompt, file_name, model],
+    )
+    .map_err(|e| format!("Insert FTS row failed: {e}"))?;
+    Ok(())
+}
+
+fn record_thumb_cache_row(
+    conn: &Connection,
+    thumb_key: &str,
+    tier: u32,
+    ext: &str,
+    byte_size: i64,
+    width: i64,
+    height: i64,
+    now: i64,
+) -> Result<(), String> {
+    let cache_id = format!("{thumb_key}:{tier}");
+    conn.execute(
+        "INSERT INTO thumb_cache (cache_id, thumb_key, tier, ext, byte_size, width, height, last_accessed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(cache_id) DO UPDATE SET
+            ext = excluded.ext,
+            byte_size = excluded.byte_size,
+            width = excluded.width,
+            height = excluded.height,
+            last_accessed_at = MAX(thumb_cache.last_accessed_at, excluded.last_accessed_at)",
+        params![cache_id, thumb_key, tier as i64, ext, byte_size, width, height, now],
+    )
+    .map_err(|e| format!("Record thumb_cache row failed: {e}"))?;
+    Ok(())
+}
+
+fn map_image_row(
+    r: &rusqlite::Row<'_>,
+    thumbs: &ThumbnailPipeline,
+    tier: u32,
+) -> rusqlite::Result<ImageIndexItem> {
+    let thumb_key: Option<String> = r.get(22)?;
+    let thumb_ext: Option<String> = r.get(23)?;
+    let thumb_path = match (&thumb_key, &thumb_ext) {
+        (Some(k), Some(ext)) => {
+            let p = thumbs.thumb_path(k, tier, ext);
+            if is_non_empty_file(&p) {
+                Some(p.to_string_lossy().to_string())
+            } else if tier != THUMB_TIER_SM {
+                // Fallback to sm tier immediately while lg (960px) generates on demand.
+                let sm = thumbs.thumb_path(k, THUMB_TIER_SM, ext);
+                if is_non_empty_file(&sm) {
+                    Some(sm.to_string_lossy().to_string())
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
+    Ok(ImageIndexItem {
+        id: r.get(0)?,
+        folder_id: r.get(1)?,
+        primary_scene_id: r.get(2)?,
+        file_name: r.get(3)?,
+        file_path: r.get(4)?,
+        file_size: r.get(5)?,
+        mtime_ms: r.get(6)?,
+        created_at: r.get(7)?,
+        width: r.get::<_, i64>(8)?.max(0) as u32,
+        height: r.get::<_, i64>(9)?.max(0) as u32,
+        format: r.get(10)?,
+        content_sha256: r.get(11)?,
+        seed: r.get(12)?,
+        model: r.get(13)?,
+        source: r.get(14)?,
+        production_run_id: r.get(15)?,
+        production_job_key: r.get(16)?,
+        excluded: r.get::<_, i64>(17)? != 0,
+        seen: r.get::<_, i64>(18)? != 0,
+        favorite: r.get::<_, i64>(19)? != 0,
+        state: r.get(20)?,
+        meta_status: r.get(21)?,
+        thumb_key,
+        thumb_path,
+        thumb_rev: r.get(24)?,
+        sidecar_path: r.get(25)?,
+        artifact_id: r.get(26)?,
+        source_job_id: r.get(27)?,
+    })
+}
+
+fn build_filter_where(
+    q: &ImagePageQuery,
+    watermark: i64,
+) -> (String, Vec<rusqlite::types::Value>) {
+    let mut clauses = vec!["i.state = 'active'".to_string()];
+    let mut binds: Vec<rusqlite::types::Value> = Vec::new();
+
+    if let Some(ref fid) = q.folder_id {
+        binds.push(rusqlite::types::Value::Text(fid.clone()));
+        clauses.push(format!("i.folder_id = ?{}", binds.len()));
+    }
+    if let Some(ref sid) = q.scene_id {
+        binds.push(rusqlite::types::Value::Text(sid.clone()));
+        clauses.push(format!(
+            "EXISTS (SELECT 1 FROM image_scene_links l WHERE l.image_id = i.id AND l.scene_id = ?{})",
+            binds.len()
+        ));
+    }
+    if q.only_unassigned == Some(true) {
+        clauses.push(
+            "NOT EXISTS (SELECT 1 FROM image_scene_links l WHERE l.image_id = i.id)".to_string(),
+        );
+    }
+    if let Some(ref run_id) = q.production_run_id {
+        binds.push(rusqlite::types::Value::Text(run_id.clone()));
+        clauses.push(format!("i.production_run_id = ?{}", binds.len()));
+    }
+    if let Some(ref job_key) = q.production_job_key {
+        binds.push(rusqlite::types::Value::Text(job_key.clone()));
+        clauses.push(format!("i.production_job_key = ?{}", binds.len()));
+    }
+    if q.exclude_hidden == Some(true) {
+        clauses.push("i.excluded = 0".to_string());
+    }
+    if q.only_unseen == Some(true) {
+        clauses.push("i.seen = 0".to_string());
+    }
+    if let Some(ref raw_search) = q.search_query {
+        let term = raw_search.trim();
+        if !term.is_empty() {
+            // Pin search results to snapshot watermark so background parsing does not shift pages.
+            binds.push(rusqlite::types::Value::Integer(watermark));
+            let wm_idx = binds.len();
+            clauses.push(format!("i.meta_updated_at <= ?{wm_idx}"));
+
+            if term.chars().count() >= 3 {
+                // FTS5 trigram substring match (safe double-quoted literal).
+                let escaped = format!("\"{}\"", term.replace('"', "\"\""));
+                binds.push(rusqlite::types::Value::Text(escaped));
+                clauses.push(format!(
+                    "i.id IN (SELECT image_id FROM image_fts WHERE image_fts MATCH ?{})",
+                    binds.len()
+                ));
+            } else {
+                // 1-2 char short query fallback via LIKE (escape backslash before wildcards).
+                let escaped_like = term
+                    .replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_");
+                let like = format!("%{escaped_like}%");
+                binds.push(rusqlite::types::Value::Text(like));
+                let li = binds.len();
+                clauses.push(format!(
+                    "(EXISTS (SELECT 1 FROM image_details d WHERE d.image_id = i.id AND (d.prompt LIKE ?{li} ESCAPE '\\' OR d.negative_prompt LIKE ?{li} ESCAPE '\\')) OR i.file_name LIKE ?{li} ESCAPE '\\' OR i.model LIKE ?{li} ESCAPE '\\')"
+                ));
+            }
+        }
+    }
+
+    (format!("WHERE {}", clauses.join(" AND ")), binds)
+}
+
+/// Strict deterministic total ordering (shared identically between `query_page` and `get_item_rank`).
+/// Meta-dependent sorts pin rows parsed after `watermark` to the end (`NULLS LAST`) to avoid page shifts.
+fn build_order_by(sort_by: &str, watermark: i64) -> String {
+    match sort_by {
+        "created_asc" => "i.created_at ASC, i.id ASC".to_string(),
+        "name_asc" => "i.file_name_norm ASC, i.id ASC".to_string(),
+        "name_desc" => "i.file_name_norm DESC, i.id DESC".to_string(),
+        "seed_asc" => format!(
+            "CASE WHEN i.meta_updated_at > {watermark} OR i.seed IS NULL THEN 1 ELSE 0 END ASC, i.seed ASC, i.created_at DESC, i.id DESC"
+        ),
+        "seed_desc" => format!(
+            "CASE WHEN i.meta_updated_at > {watermark} OR i.seed IS NULL THEN 1 ELSE 0 END ASC, i.seed DESC, i.created_at DESC, i.id DESC"
+        ),
+        "model_asc" => format!(
+            "CASE WHEN i.meta_updated_at > {watermark} OR i.model = '' THEN 1 ELSE 0 END ASC, i.model ASC, i.created_at DESC, i.id DESC"
+        ),
+        _ => "i.created_at DESC, i.id DESC".to_string(),
+    }
+}

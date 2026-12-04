@@ -4,6 +4,11 @@ mod nai_transport;
 mod agent_commands;
 mod agent_runtime_identity;
 mod app_identity;
+mod image_file_ops;
+mod image_index;
+mod image_index_commands;
+mod image_meta;
+mod image_thumbs;
 mod novelai_credentials;
 mod r2_native;
 mod sync_transport;
@@ -575,6 +580,9 @@ fn authorize_native_directory(app: AppHandle, path: String) -> Result<(), String
     app.asset_protocol_scope()
         .allow_directory(&directory, true)
         .map_err(|error| format!("Unable to authorize output preview access: {error}"))?;
+    if let Some(index) = app.try_state::<image_index_commands::ManagedImageIndex>() {
+        index.0.add_authorized_root(directory);
+    }
     Ok(())
 }
 
@@ -928,11 +936,37 @@ pub fn run() {
             sync_transport::sync_transport_ack_outbound_receipt,
             sync_transport::sync_transport_exchange,
             sync_transport::sync_transport_cancel_request,
+            image_index_commands::image_index_query_page,
+            image_index_commands::image_index_get_item_rank,
+            image_index_commands::image_index_get_detail,
+            image_index_commands::image_index_resolve_artifact_path,
+            image_index_commands::image_index_scan_folder,
+            image_index_commands::image_index_process_pending_metadata,
+            image_index_commands::image_index_ensure_thumbnails,
+            image_index_commands::image_index_upsert_records,
+            image_index_commands::image_index_ingest_generated,
+            image_index_commands::image_index_get_scene_artifact_summaries,
+            image_index_commands::image_index_update_annotations,
+            image_index_commands::image_index_maintain_cache,
+            image_index_commands::image_index_export_annotations,
+            image_index_commands::image_index_import_annotations,
+            image_index_commands::image_index_get_status,
+            image_index_commands::image_index_rename_files,
+            image_index_commands::image_index_move_files,
+            image_index_commands::image_index_relocate_folder,
+            image_index_commands::image_index_complete_folder_sync,
+            image_index_commands::image_index_trash_files,
+            image_index_commands::image_index_restore_trashed,
+            image_index_commands::image_index_recover_journals,
+            image_index_commands::image_index_parse_file_metadata,
         ])
         .setup(move |_app| {
             // Public capabilities bind this process to the installed executable,
             // including different builds that intentionally share a version.
             let _ = agent_runtime_identity::capture();
+            let image_index = image_index_commands::initialize_image_index(_app.handle())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            _app.manage(image_index);
             // Native caption controls stay responsive while the WebView performs
             // startup migrations or other renderer work. Close still uses the
             // existing frontend close-request flush before exit.

@@ -19,6 +19,38 @@ import {
     UC_PRESETS_V45_FULL,
     UC_PRESETS_V5,
 } from '@/lib/nai-preset-text'
+import type { MetadataConvertInput } from '@/domain/workbench/metadata-converter'
+
+async function decompressZlib(data: Uint8Array): Promise<Uint8Array> {
+    try {
+        if (typeof DecompressionStream !== 'undefined') {
+            const stream = new DecompressionStream('deflate')
+            const writer = stream.writable.getWriter()
+            writer.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength))
+            writer.close()
+
+            const reader = stream.readable.getReader()
+            const chunks: Uint8Array[] = []
+            while (true) {
+                const { done, value } = await reader.read()
+                if (done) break
+                chunks.push(value)
+            }
+            const total = chunks.reduce((acc, c) => acc + c.length, 0)
+            const out = new Uint8Array(total)
+            let off = 0
+            for (const c of chunks) {
+                out.set(c, off)
+                off += c.length
+            }
+            return out
+        }
+    } catch {
+        // fallback below
+    }
+    const pako = await import('pako')
+    return pako.inflate(data)
+}
 
 /**
  * Decompress gzip data using native Web API or fallback
@@ -120,6 +152,13 @@ export interface NAIMetadata {
     hasVibeTransfer?: boolean
     hasCharacterReference?: boolean
 
+    // i2i settings
+    strength?: number
+    noise?: number
+
+    // EXIF orientation (1..=8)
+    exifOrientation?: number
+
     // Vibe Transfer details (strength, info_extracted per image)
     vibeTransferInfo?: Array<{
         strength: number
@@ -136,7 +175,7 @@ export interface NAIMetadata {
     }>
 
     // Source info
-    source?: 'text_chunk' | 'stealth_alpha'
+    source?: 'text_chunk' | 'stealth_alpha' | 'stealth_rgb' | 'exif' | 'sidecar'
 
     // Raw data for debugging
     raw?: Record<string, unknown>
@@ -168,7 +207,7 @@ function parsedJsonString(value: unknown): unknown {
 }
 
 const EXTERNAL_AUTOMATION_LOCAL_FIELDS = ['nais3', 'nais2'] as const
-const EXTERNAL_AUTOMATION_PNG_KEYWORDS = new Set(['nais3-params'])
+const EXTERNAL_AUTOMATION_PNG_KEYWORDS = new Set(['nais3-params', 'nais2-params'])
 
 function promptPartsFrom(value: unknown): NAIMetadata['promptParts'] | null {
     const source = jsonRecord(value)
@@ -278,157 +317,184 @@ function findExternalNaiMetadata(value: unknown): Record<string, unknown> | null
 
 
 
-/**
- * Extract metadata from alpha channel (stealth_pnginfo)
- * This method works even after images are uploaded to SNS
- * Ported from legacy Python stealth_png_reader.py
- */
-async function extractStealthMetadata(imageData: ImageData): Promise<NAIMetadata | null> {
+async function extractStealthChannel(
+    pixels: Uint8ClampedArray | Uint8Array,
+    width: number,
+    height: number,
+    mode: 'alpha' | 'rgb',
+    stride = 4,
+): Promise<NAIMetadata | null> {
     try {
-        const { data, width, height } = imageData
-        const SIGNATURES = {
-            alpha: {
-                uncompressed: 'stealth_pnginfo',
-                compressed: 'stealth_pngcomp'
-            }
-        }
-
-        // Get pixel data - data is in RGBA order, row by row
-        const getPixel = (x: number, y: number) => {
-            const i = (y * width + x) * 4
-            return {
-                r: data[i],
-                g: data[i + 1],
-                b: data[i + 2],
-                a: data[i + 3]
-            }
-        }
-
-        const sigLen = SIGNATURES.alpha.uncompressed.length * 8 // bits
-        let bufferA = ""
-        let indexA = 0
-        let sigConfirmed = false
-        let confirmingSignature = true
-        let readingParamLen = false
-        let readingParam = false
-        let readEnd = false
-        let paramLen = 0
-        let binaryData = ""
+        const expectedUncomp = mode === 'alpha' ? 'stealth_pnginfo' : 'stealth_rgbinfo'
+        const expectedComp = mode === 'alpha' ? 'stealth_pngcomp' : 'stealth_rgbcomp'
+        const outBytes: number[] = []
+        let curByte = 0
+        let bitCount = 0
+        let magicChecked = false
         let compressed = false
+        let payloadLenBytes = -1
 
-        // Column-major traversal - x first, then y (like legacy code)
-        for (let x = 0; x < width && !readEnd; x++) {
-            for (let y = 0; y < height && !readEnd; y++) {
-                const pixel = getPixel(x, y)
+        const pushBit = (bit: number): 'continue' | 'abort' | 'done' => {
+            curByte = (curByte << 1) | (bit & 1)
+            bitCount += 1
+            if (bitCount < 8) return 'continue'
+            outBytes.push(curByte)
+            curByte = 0
+            bitCount = 0
 
-                // Read LSB from alpha channel
-                bufferA += (pixel.a & 1).toString()
-                indexA++
+            if (!magicChecked && outBytes.length === 15) {
+                const sig = String.fromCharCode(...outBytes)
+                if (sig === expectedComp) {
+                    magicChecked = true
+                    compressed = true
+                } else if (sig === expectedUncomp) {
+                    magicChecked = true
+                    compressed = false
+                } else {
+                    return 'abort'
+                }
+            } else if (magicChecked && payloadLenBytes < 0 && outBytes.length === 19) {
+                const bitLen = ((outBytes[15] << 24) | (outBytes[16] << 16) | (outBytes[17] << 8) | outBytes[18]) >>> 0
+                const byteLen = Math.floor(bitLen / 8)
+                if (byteLen <= 0 || byteLen > 2 * 1024 * 1024) return 'abort'
+                payloadLenBytes = byteLen
+            } else if (payloadLenBytes > 0 && outBytes.length >= 19 + payloadLenBytes) {
+                return 'done'
+            }
+            return 'continue'
+        }
 
-                if (confirmingSignature) {
-                    if (indexA === sigLen) {
-                        // Convert binary string to text
-                        const sig = binaryToString(bufferA)
-                        if (sig === SIGNATURES.alpha.uncompressed) {
-                            confirmingSignature = false
-                            sigConfirmed = true
-                            readingParamLen = true
-                            compressed = false
-                            bufferA = ""
-                            indexA = 0
-                        } else if (sig === SIGNATURES.alpha.compressed) {
-                            confirmingSignature = false
-                            sigConfirmed = true
-                            readingParamLen = true
-                            compressed = true
-                            bufferA = ""
-                            indexA = 0
-                        } else {
-                            readEnd = true
-                            break
-                        }
-                    }
-                } else if (readingParamLen) {
-                    if (indexA === 32) {
-                        paramLen = parseInt(bufferA, 2)
-                        readingParamLen = false
-                        readingParam = true
-                        bufferA = ""
-                        indexA = 0
-                    }
-                } else if (readingParam) {
-                    if (indexA === paramLen) {
-                        binaryData = bufferA
-                        readEnd = true
-                        break
+        let finished = false
+        outer: for (let x = 0; x < width; x++) {
+            for (let y = 0; y < height; y++) {
+                const base = (y * width + x) * stride
+                if (mode === 'alpha') {
+                    const state = pushBit(pixels[base + 3] & 1)
+                    if (state === 'abort') return null
+                    if (state === 'done') { finished = true; break outer }
+                } else {
+                    for (let c = 0; c < 3; c++) {
+                        const state = pushBit(pixels[base + c] & 1)
+                        if (state === 'abort') return null
+                        if (state === 'done') { finished = true; break outer }
                     }
                 }
             }
         }
 
-        if (!sigConfirmed || binaryData.length === 0) {
-            return null
-        }
+        if (!finished || payloadLenBytes <= 0) return null
+        const payload = new Uint8Array(outBytes.slice(19, 19 + payloadLenBytes))
+        const jsonString = compressed
+            ? await decompressGzip(payload)
+            : new TextDecoder('utf-8').decode(payload)
 
-        // Convert binary string to bytes
-        const byteData = binaryToBytes(binaryData)
-
-        // Decompress if needed
-        let jsonString: string
-        if (compressed) {
-            jsonString = await decompressGzip(byteData)
-        } else {
-            jsonString = new TextDecoder('utf-8').decode(byteData)
-        }
-
-        // Parse JSON
-        let jsonData = JSON.parse(jsonString)
-
-        // Handle nested Comment field
-        if (jsonData.Comment && typeof jsonData.Comment === 'string') {
+        const jsonData = JSON.parse(jsonString) as Record<string, unknown>
+        const sourceHint = typeof jsonData.Source === 'string' ? jsonData.Source : undefined
+        let sourceData: Record<string, unknown> = jsonData
+        if (typeof jsonData.Comment === 'string') {
             try {
-                jsonData.Comment = JSON.parse(jsonData.Comment)
+                sourceData = JSON.parse(jsonData.Comment) as Record<string, unknown>
             } catch { /* ignore */ }
+        } else if (jsonRecord(jsonData.Comment) !== null) {
+            sourceData = jsonData.Comment as Record<string, unknown>
         }
 
-        // Convert to our format - the main data is often in jsonData.Comment
-        const sourceData = jsonData.Comment || jsonData
         const metadata = convertNAIFormat(sourceData)
-        metadata.source = 'stealth_alpha'
-
+        if (sourceHint && !metadata.model) metadata.model = sourceHint
+        metadata.source = mode === 'alpha' ? 'stealth_alpha' : 'stealth_rgb'
+        applyInferredNAIPresets(metadata)
         return metadata
-    } catch (error) {
-        console.log('Stealth metadata extraction failed:', error)
+    } catch {
         return null
     }
 }
 
 /**
- * Convert binary string to text
+ * Pure-JS PNG scanline decoder (8-bit RGB/RGBA, filters 0-4) used in headless/Node
+ * environments where browser Canvas `Image` decoding is unavailable.
  */
-function binaryToString(binStr: string): string {
-    const bytes: number[] = []
-    for (let i = 0; i < binStr.length; i += 8) {
-        const byte = binStr.slice(i, i + 8)
-        if (byte.length === 8) {
-            bytes.push(parseInt(byte, 2))
+async function decodePngPixelsForStealth(
+    bytes: Uint8Array,
+): Promise<{ pixels: Uint8Array; width: number; height: number; stride: 3 | 4 } | null> {
+    if (bytes.length < 33 || bytes[0] !== 0x89 || bytes[1] !== 0x50) return null
+    let width = 0
+    let height = 0
+    let bitDepth = 0
+    let colorType = 0
+    const idatChunks: Uint8Array[] = []
+    let pos = 8
+    while (pos + 12 <= bytes.length) {
+        const len = ((bytes[pos] << 24) | (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3]) >>> 0
+        const type = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7])
+        const dataStart = pos + 8
+        const dataEnd = dataStart + len
+        if (dataEnd + 4 > bytes.length) break
+        if (type === 'IHDR' && len >= 13) {
+            width = ((bytes[dataStart] << 24) | (bytes[dataStart + 1] << 16) | (bytes[dataStart + 2] << 8) | bytes[dataStart + 3]) >>> 0
+            height = ((bytes[dataStart + 4] << 24) | (bytes[dataStart + 5] << 16) | (bytes[dataStart + 6] << 8) | bytes[dataStart + 7]) >>> 0
+            bitDepth = bytes[dataStart + 8]
+            colorType = bytes[dataStart + 9]
+        } else if (type === 'IDAT') {
+            idatChunks.push(bytes.subarray(dataStart, dataEnd))
+        } else if (type === 'IEND') {
+            break
+        }
+        pos = dataEnd + 4
+    }
+    if (bitDepth !== 8 || (colorType !== 2 && colorType !== 6) || width === 0 || height === 0 || idatChunks.length === 0) {
+        return null
+    }
+    const stride: 3 | 4 = colorType === 6 ? 4 : 3
+    const totalIdat = idatChunks.reduce((acc, c) => acc + c.length, 0)
+    const joined = new Uint8Array(totalIdat)
+    let off = 0
+    for (const c of idatChunks) {
+        joined.set(c, off)
+        off += c.length
+    }
+    let raw: Uint8Array
+    try {
+        raw = await decompressZlib(joined)
+    } catch {
+        return null
+    }
+    const rowBytes = width * stride
+    if (raw.length < height * (rowBytes + 1)) return null
+    const pixels = new Uint8Array(height * rowBytes)
+    const paeth = (a: number, b: number, c: number) => {
+        const p = a + b - c
+        const pa = Math.abs(p - a)
+        const pb = Math.abs(p - b)
+        const pc = Math.abs(p - c)
+        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+    }
+    for (let y = 0; y < height; y++) {
+        const filter = raw[y * (rowBytes + 1)]
+        const srcRow = y * (rowBytes + 1) + 1
+        const dstRow = y * rowBytes
+        for (let x = 0; x < rowBytes; x++) {
+            const val = raw[srcRow + x]
+            const a = x >= stride ? pixels[dstRow + x - stride] : 0
+            const b = y > 0 ? pixels[dstRow - rowBytes + x] : 0
+            const c = x >= stride && y > 0 ? pixels[dstRow - rowBytes + x - stride] : 0
+            let recon = val
+            if (filter === 1) recon = (val + a) & 0xff
+            else if (filter === 2) recon = (val + b) & 0xff
+            else if (filter === 3) recon = (val + ((a + b) >> 1)) & 0xff
+            else if (filter === 4) recon = (val + paeth(a, b, c)) & 0xff
+            pixels[dstRow + x] = recon
         }
     }
-    return new TextDecoder('utf-8').decode(new Uint8Array(bytes))
+    return { pixels, width, height, stride }
 }
 
 /**
- * Convert binary string to Uint8Array
+ * Extract metadata from alpha channel (stealth_pnginfo/stealth_pngcomp) or RGB channel (stealth_rgbinfo/stealth_rgbcomp).
  */
-function binaryToBytes(binStr: string): Uint8Array {
-    const bytes: number[] = []
-    for (let i = 0; i < binStr.length; i += 8) {
-        const byte = binStr.slice(i, i + 8)
-        if (byte.length === 8) {
-            bytes.push(parseInt(byte, 2))
-        }
-    }
-    return new Uint8Array(bytes)
+async function extractStealthMetadata(imageData: ImageData): Promise<NAIMetadata | null> {
+    const alphaMeta = await extractStealthChannel(imageData.data, imageData.width, imageData.height, 'alpha', 4)
+    if (alphaMeta) return alphaMeta
+    return extractStealthChannel(imageData.data, imageData.width, imageData.height, 'rgb', 4)
 }
 
 /**
@@ -502,8 +568,7 @@ async function getImageData(imageBytes: Uint8Array): Promise<ImageData | null> {
 }
 
 /**
- * Parse image metadata (PNG tEXt chunks or stealth alpha channel)
- * Supports PNG and WebP formats
+ * Parse image metadata (PNG tEXt/iTXt/zTXt, WebP EXIF/XMP, JPEG EXIF/COM/XMP, NAIS3, NAIA/ComfyUI, alpha/RGB stealth).
  */
 export async function parseNAIMetadata(imageData: ArrayBuffer | Uint8Array): Promise<NAIMetadata | null> {
     try {
@@ -516,13 +581,28 @@ export async function parseNAIMetadata(imageData: ArrayBuffer | Uint8Array): Pro
             metadata = await extractTextChunkMetadata(bytes)
         } else if (imageType === 'image/webp') {
             metadata = extractWebpExifMetadata(bytes)
+        } else if (imageType === 'image/jpeg') {
+            metadata = extractJpegMetadata(bytes)
         }
 
-        // If no metadata found yet, try stealth alpha channel (works for PNG/WebP)
-        if (!metadata) {
-            const imgData = await getImageData(bytes)
-            if (imgData) {
-                metadata = await extractStealthMetadata(imgData)
+        // If no container metadata found yet, try alpha/RGB stealth (PNG/WebP).
+        if (!metadata && imageType !== 'image/jpeg') {
+            if (imageType === 'image/png') {
+                const decoded = await decodePngPixelsForStealth(bytes)
+                if (decoded) {
+                    if (decoded.stride === 4) {
+                        metadata = await extractStealthChannel(decoded.pixels, decoded.width, decoded.height, 'alpha', 4)
+                    }
+                    if (!metadata) {
+                        metadata = await extractStealthChannel(decoded.pixels, decoded.width, decoded.height, 'rgb', decoded.stride)
+                    }
+                }
+            }
+            if (!metadata && typeof document !== 'undefined') {
+                const imgData = await getImageData(bytes)
+                if (imgData) {
+                    metadata = await extractStealthMetadata(imgData)
+                }
             }
         }
 
@@ -531,6 +611,222 @@ export async function parseNAIMetadata(imageData: ArrayBuffer | Uint8Array): Pro
         console.error('Failed to parse metadata:', error)
         return null
     }
+}
+
+interface TiffExifExtracted {
+    orientation: number
+    texts: string[]
+}
+
+function parseTiffExifBytes(rawBytes: Uint8Array): TiffExifExtracted {
+    const out: TiffExifExtracted = { orientation: 1, texts: [] }
+    let base = rawBytes
+    if (base.length >= 6 && String.fromCharCode(...base.subarray(0, 6)) === 'Exif\0\0') {
+        base = base.subarray(6)
+    }
+    if (base.length < 8) return out
+    const view = new DataView(base.buffer, base.byteOffset, base.byteLength)
+    const le = base[0] === 0x49 && base[1] === 0x49
+    const be = base[0] === 0x4d && base[1] === 0x4d
+    if (!le && !be) return out
+    if (view.getUint16(2, le) !== 42) return out
+
+    const visited = [view.getUint32(4, le)]
+    for (let idx = 0; idx < visited.length && visited.length < 8; idx++) {
+        const ifd = visited[idx]
+        if (ifd + 2 > base.length) continue
+        const count = Math.min(256, view.getUint16(ifd, le))
+        for (let i = 0; i < count; i++) {
+            const off = ifd + 2 + i * 12
+            if (off + 12 > base.length) break
+            const tag = view.getUint16(off, le)
+            const fieldType = view.getUint16(off + 2, le)
+            const valCount = view.getUint32(off + 4, le)
+            if (tag === 0x0112) {
+                const orient = view.getUint16(off + 8, le)
+                if (orient >= 1 && orient <= 8) out.orientation = orient
+                continue
+            }
+            if (tag === 0x8769) {
+                const sub = view.getUint32(off + 8, le)
+                if (!visited.includes(sub)) visited.push(sub)
+                continue
+            }
+            if (tag === 0x010e || tag === 0x010f || tag === 0x0110 || tag === 0x0131 || tag === 0x9286 || tag === 0x9c9c) {
+                const unitSize = fieldType === 3 ? 2 : fieldType === 4 ? 4 : 1
+                const byteLen = valCount * unitSize
+                if (byteLen <= 0 || byteLen > 2 * 1024 * 1024) continue
+                const slice = byteLen <= 4
+                    ? base.subarray(off + 8, off + 8 + byteLen)
+                    : (() => {
+                        const ptr = view.getUint32(off + 8, le)
+                        return ptr + byteLen <= base.length ? base.subarray(ptr, ptr + byteLen) : null
+                    })()
+                if (!slice) continue
+                let text = ''
+                if (tag === 0x9286 && slice.length >= 8) {
+                    const prefix = String.fromCharCode(...slice.subarray(0, 6))
+                    if (prefix === 'ASCII\0') {
+                        text = new TextDecoder('utf-8').decode(slice.subarray(8)).replace(/\0+$/, '')
+                    } else if (prefix.startsWith('UNICOD')) {
+                        const beStr = new TextDecoder('utf-16be').decode(slice.subarray(8)).replace(/\0+$/, '')
+                        text = (beStr.includes('{') || beStr.includes(':'))
+                            ? beStr
+                            : new TextDecoder('utf-16le').decode(slice.subarray(8)).replace(/\0+$/, '')
+                    } else {
+                        text = new TextDecoder('utf-8').decode(slice).replace(/\0+$/, '')
+                    }
+                } else if (tag === 0x9c9c) {
+                    text = new TextDecoder('utf-16le').decode(slice).replace(/\0+$/, '')
+                } else {
+                    text = new TextDecoder('utf-8').decode(slice).replace(/\0+$/, '')
+                }
+                if (text.trim()) out.texts.push(text)
+            }
+        }
+    }
+    return out
+}
+
+function parseNaiaOrComfyJson(raw: string): NAIMetadata | null {
+    try {
+        const parsed = JSON.parse(raw) as unknown
+        const rec = jsonRecord(parsed)
+        if (!rec) return null
+        // NAIA 2.0 `naia_generation_params`
+        if (typeof rec.input === 'string' || typeof rec.negative_prompt === 'string' || typeof rec.positive === 'string') {
+            const meta = convertNAIFormat({
+                ...rec,
+                prompt: rec.input ?? rec.prompt ?? rec.positive,
+                uc: rec.negative_prompt ?? rec.uc ?? rec.negative,
+                scale: rec.cfg_scale ?? rec.scale,
+                noise_schedule: rec.scheduler ?? rec.noise_schedule,
+            })
+            if (typeof rec.model === 'string') meta.model = rec.model
+            return meta
+        }
+        // ComfyUI node graph
+        let prompt = ''
+        let negativePrompt = ''
+        let steps: number | undefined
+        let cfgScale: number | undefined
+        let seed: number | undefined
+        let sampler: string | undefined
+        let scheduler: string | undefined
+        for (const node of Object.values(rec)) {
+            const n = jsonRecord(node)
+            if (!n) continue
+            const ct = typeof n.class_type === 'string' ? n.class_type : ''
+            const inputs = jsonRecord(n.inputs)
+            if (!inputs) continue
+            if (ct.includes('CLIPTextEncode') && typeof inputs.text === 'string') {
+                if (!prompt) prompt = inputs.text
+                else if (!negativePrompt) negativePrompt = inputs.text
+            } else if (ct.includes('KSampler')) {
+                if (seed === undefined && typeof (inputs.seed ?? inputs.noise_seed) === 'number') {
+                    seed = Number(inputs.seed ?? inputs.noise_seed)
+                }
+                if (steps === undefined && typeof inputs.steps === 'number') steps = inputs.steps
+                if (cfgScale === undefined && typeof inputs.cfg === 'number') cfgScale = inputs.cfg
+                if (!sampler && typeof inputs.sampler_name === 'string') sampler = inputs.sampler_name
+                if (!scheduler && typeof inputs.scheduler === 'string') scheduler = inputs.scheduler
+            }
+        }
+        if (prompt || seed !== undefined) {
+            return { prompt, negativePrompt, steps, cfgScale, seed, sampler, scheduler, source: 'text_chunk', raw: rec }
+        }
+    } catch { /* ignore */ }
+    return null
+}
+
+function parseUnstructuredExifText(text: string): NAIMetadata | null {
+    const trimmed = text.trim()
+    if (!trimmed) return null
+    for (const prefix of ['prompt:', 'workflow_api:', 'workflow:']) {
+        if (trimmed.startsWith(prefix)) {
+            const comfy = parseNaiaOrComfyJson(trimmed.slice(prefix.length).trim())
+            if (comfy) return comfy
+        }
+    }
+    if (trimmed.startsWith('{')) {
+        try {
+            const outer = JSON.parse(trimmed) as Record<string, unknown>
+            if (typeof outer.Comment === 'string') {
+                const inner = JSON.parse(outer.Comment) as Record<string, unknown>
+                const meta = convertNAIFormat(inner)
+                if (typeof outer.Source === 'string') meta.model = outer.Source
+                meta.source = 'exif'
+                applyInferredNAIPresets(meta)
+                return meta
+            }
+            if (jsonRecord(outer.Comment) !== null) {
+                const meta = convertNAIFormat(outer.Comment as Record<string, unknown>)
+                if (typeof outer.Source === 'string') meta.model = outer.Source
+                meta.source = 'exif'
+                applyInferredNAIPresets(meta)
+                return meta
+            }
+            if (looksLikeNaiMetadata(outer)) {
+                const meta = convertNAIFormat(outer)
+                meta.source = 'exif'
+                applyInferredNAIPresets(meta)
+                return meta
+            }
+            const naia = parseNaiaOrComfyJson(trimmed)
+            if (naia) {
+                naia.source = 'exif'
+                return naia
+            }
+        } catch { /* ignore */ }
+    }
+    if (trimmed.includes('Steps:')) {
+        const a1111 = parseA1111Format(trimmed)
+        if (a1111) {
+            a1111.source = 'exif'
+            return a1111
+        }
+    }
+    return null
+}
+
+function extractJpegMetadata(bytes: Uint8Array): NAIMetadata | null {
+    if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null
+    let pos = 2
+    let orientation = 1
+    let metadata: NAIMetadata | null = null
+    while (pos + 4 <= bytes.length) {
+        if (bytes[pos] !== 0xff) break
+        while (pos < bytes.length && bytes[pos] === 0xff) pos += 1
+        if (pos >= bytes.length) break
+        const marker = bytes[pos++]
+        if (marker === 0xd9 || marker === 0xda) break
+        if ((marker >= 0xd0 && marker <= 0xd8) || marker === 0x01) continue
+        if (pos + 2 > bytes.length) break
+        const segLen = (bytes[pos] << 8) | bytes[pos + 1]
+        if (segLen < 2 || pos + segLen > bytes.length) break
+        const payload = bytes.subarray(pos + 2, pos + segLen)
+        if (marker === 0xe1) {
+            const head6 = String.fromCharCode(...payload.subarray(0, Math.min(6, payload.length)))
+            if (head6 === 'Exif\0\0') {
+                const ex = parseTiffExifBytes(payload)
+                orientation = ex.orientation
+                for (const t of ex.texts) {
+                    if (!metadata) metadata = parseUnstructuredExifText(t)
+                }
+            } else {
+                const text = new TextDecoder('utf-8').decode(payload)
+                if (!metadata) metadata = parseUnstructuredExifText(text)
+            }
+        } else if (marker === 0xfe && !metadata) {
+            const text = new TextDecoder('utf-8').decode(payload)
+            metadata = parseUnstructuredExifText(text)
+        }
+        pos += segLen
+    }
+    if (metadata) {
+        metadata.exifOrientation = orientation
+    }
+    return metadata
 }
 
 /**
@@ -559,7 +855,17 @@ function extractWebpExifMetadata(bytes: Uint8Array): NAIMetadata | null {
         if (dataEnd > bytes.length) break
 
         if (fourcc === 'EXIF') {
-            const exifText = decoder.decode(bytes.subarray(dataStart, dataEnd))
+            const exifSlice = bytes.subarray(dataStart, dataEnd)
+            const tiffEx = parseTiffExifBytes(exifSlice)
+            for (const t of tiffEx.texts) {
+                const parsed = parseUnstructuredExifText(t)
+                if (parsed) {
+                    parsed.exifOrientation = tiffEx.orientation
+                    parsed.source = 'text_chunk'
+                    return parsed
+                }
+            }
+            const exifText = decoder.decode(exifSlice)
             // Locate the outer JSON object by finding the first '{' and balancing braces.
             const jsonStart = exifText.indexOf('{"Comment"')
             if (jsonStart >= 0) {
@@ -586,6 +892,7 @@ function extractWebpExifMetadata(bytes: Uint8Array): NAIMetadata | null {
                             const inner = JSON.parse(outer.Comment)
                             const metadata = convertNAIFormat(inner)
                             metadata.source = 'text_chunk'
+                            metadata.exifOrientation = tiffEx.orientation
                             if (typeof outer.Source === 'string') metadata.model = outer.Source
                             applyInferredNAIPresets(metadata)
                             return metadata
@@ -707,37 +1014,69 @@ async function extractTextChunkMetadata(bytes: Uint8Array): Promise<NAIMetadata 
             bytes[offset + 2], bytes[offset + 3])
         offset += 4
 
-        if (type === 'tEXt' || type === 'iTXt') {
-            // Read chunk data
-            const chunkData = bytes.slice(offset, offset + length)
-            const textData = new TextDecoder('utf-8').decode(chunkData)
-
-            // tEXt format: keyword\0value
-            const nullIndex = textData.indexOf('\0')
+        if (type === 'tEXt' || type === 'iTXt' || type === 'zTXt') {
+            const chunkData = bytes.subarray(offset, offset + length)
+            const nullIndex = chunkData.indexOf(0)
             if (nullIndex !== -1) {
-                const keyword = textData.slice(0, nullIndex)
-                let value = textData.slice(nullIndex + 1)
+                const keyword = new TextDecoder('latin1').decode(chunkData.subarray(0, nullIndex))
+                let value: string | null = null
 
-                // iTXt has additional fields before the actual text
-                if (type === 'iTXt') {
-                    const parts = value.split('\0')
-                    value = parts[parts.length - 1] || value
+                if (type === 'tEXt') {
+                    value = new TextDecoder('utf-8').decode(chunkData.subarray(nullIndex + 1))
+                } else if (type === 'zTXt') {
+                    if (nullIndex + 2 <= chunkData.length && chunkData[nullIndex + 1] === 0) {
+                        try {
+                            const inflated = await decompressZlib(chunkData.subarray(nullIndex + 2))
+                            value = new TextDecoder('utf-8').decode(inflated)
+                        } catch {
+                            value = null
+                        }
+                    }
+                } else if (type === 'iTXt') {
+                    if (nullIndex + 3 <= chunkData.length) {
+                        const compFlag = chunkData[nullIndex + 1]
+                        let cursor = nullIndex + 3
+                        const n2 = chunkData.indexOf(0, cursor)
+                        if (n2 !== -1) {
+                            const n3 = chunkData.indexOf(0, n2 + 1)
+                            if (n3 !== -1) {
+                                const payload = chunkData.subarray(n3 + 1)
+                                if (compFlag === 1) {
+                                    try {
+                                        const inflated = await decompressZlib(payload)
+                                        value = new TextDecoder('utf-8').decode(inflated)
+                                    } catch {
+                                        value = null
+                                    }
+                                } else {
+                                    value = new TextDecoder('utf-8').decode(payload)
+                                }
+                            }
+                        }
+                    }
                 }
 
-                if (keyword === 'Comment' || keyword === 'parameters') {
-                    try {
-                        const parsed = JSON.parse(value)
-                        metadata = convertNAIFormat(parsed)
-                        metadata.source = 'text_chunk'
-                    } catch {
-                        metadata = parseA1111Format(value)
-                        if (metadata) metadata.source = 'text_chunk'
+                if (value !== null) {
+                    if (keyword === 'Comment' || keyword === 'parameters') {
+                        try {
+                            const parsed = JSON.parse(value)
+                            metadata = convertNAIFormat(parsed)
+                            metadata.source = 'text_chunk'
+                        } catch {
+                            metadata = parseA1111Format(value)
+                            if (metadata) metadata.source = 'text_chunk'
+                        }
+                    } else if (keyword === 'Source') {
+                        modelSource = value
+                    } else if (EXTERNAL_AUTOMATION_PNG_KEYWORDS.has(keyword)) {
+                        externalPromptParts = parseExternalAutomationChunk(value)
+                    } else if ((keyword === 'naia_generation_params' || keyword === 'prompt' || keyword === 'workflow_api') && !metadata) {
+                        const naia = parseNaiaOrComfyJson(value)
+                        if (naia) {
+                            naia.source = 'text_chunk'
+                            metadata = naia
+                        }
                     }
-                } else if (keyword === 'Source') {
-                    // Store model source temporarily, will be added after metadata is created
-                    modelSource = value
-                } else if (EXTERNAL_AUTOMATION_PNG_KEYWORDS.has(keyword)) {
-                    externalPromptParts = parseExternalAutomationChunk(value)
                 }
             }
         }
@@ -1069,6 +1408,14 @@ function convertNAIFormat(data: Record<string, unknown>): NAIMetadata {
     if (data.width) metadata.width = Number(data.width)
     if (data.height) metadata.height = Number(data.height)
 
+    // i2i strength & noise
+    if (typeof data.strength === 'number' && Number.isFinite(data.strength)) {
+        metadata.strength = data.strength
+    }
+    if (typeof data.noise === 'number' && Number.isFinite(data.noise)) {
+        metadata.noise = data.noise
+    }
+
     // V4 prompts (if available)
     if (data.v4_prompt) {
         metadata.v4_prompt = data.v4_prompt as NAIMetadata['v4_prompt']
@@ -1216,4 +1563,46 @@ export async function parseMetadataFromBase64(base64: string): Promise<NAIMetada
     }
 
     return parseNAIMetadata(bytes)
+}
+
+/** Maps parsed `NAIMetadata` to the pure domain converter input (including coords, i2i, Vibe, Precise Ref). */
+export function toMetadataConvertInput(
+    meta: NAIMetadata,
+    source?: { readonly filePath?: string; readonly fileName?: string },
+): MetadataConvertInput {
+    const posChars = meta.v4_prompt?.caption?.char_captions ?? []
+    const negChars = meta.v4_negative_prompt?.caption?.char_captions ?? []
+    const characters = posChars.map((ch, idx) => ({
+        prompt: ch.char_caption,
+        negativePrompt: negChars[idx]?.char_caption ?? '',
+        centers: ch.centers,
+    }))
+
+    return {
+        prompt: meta.prompt ?? meta.v4_prompt?.caption?.base_caption,
+        negativePrompt: meta.negativePrompt ?? meta.v4_negative_prompt?.caption?.base_caption,
+        model: meta.model,
+        steps: meta.steps,
+        cfgScale: meta.cfgScale,
+        cfgRescale: meta.cfgRescale,
+        seed: meta.seed,
+        sampler: meta.sampler,
+        scheduler: meta.scheduler,
+        variety: meta.variety,
+        qualityToggle: meta.qualityToggle,
+        ucPreset: meta.ucPreset,
+        transparentBackground: meta.transparentBackground,
+        width: meta.width,
+        height: meta.height,
+        useCoords: meta.v4_prompt?.use_coords === true,
+        characters: characters.length > 0 ? characters : undefined,
+        strength: meta.strength,
+        noise: meta.noise,
+        sourceImagePath: source?.filePath,
+        sourceImageName: source?.fileName,
+        vibeTransferInfo: meta.vibeTransferInfo,
+        encodedVibes: meta.encodedVibes,
+        characterReferenceInfo: meta.characterReferenceInfo,
+        promptParts: meta.promptParts,
+    }
 }

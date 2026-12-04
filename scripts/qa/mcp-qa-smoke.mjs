@@ -94,7 +94,7 @@ try {
         cdpBrowser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`)
         const page = cdpBrowser.contexts()[0]?.pages()[0]
         if (!page) throw new Error('No active WebView2 page in QA app')
-        await page.waitForSelector('header nav a', { timeout: 15_000 })
+        await page.waitForSelector('header nav a', { timeout: 30_000 })
 
         const clientsPath = path.join(process.env.APPDATA || '', 'blue.bluehair.naiblue.qa', 'agent-commands', 'control', 'clients.json')
         let reg = JSON.parse(await readFile(clientsPath, 'utf8'))
@@ -138,7 +138,7 @@ try {
             '--connection', path.resolve(connectionPath),
             '--inbox-dir', path.resolve(inboxDir),
             '--python', realPython,
-            '--wait-ms', '8000',
+            '--wait-ms', '30000',
             '--no-usage-log',
         ],
         cwd: repo,

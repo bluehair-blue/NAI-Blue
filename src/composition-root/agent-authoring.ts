@@ -13,6 +13,8 @@ import { flushIndexedDBKey, SCENE_PRESENTATION_STORE_KEY } from '@/lib/indexed-d
 import { getRuntimeR2UploadRepository } from '@/services/r2/runtime'
 import { getR2ProfileReadiness } from '@/services/r2/readiness'
 import { getRuntimeArtifactRepository } from '@/services/organizer/runtime'
+import { getRuntimeImageIndex } from '@/services/image-index/runtime'
+import type { SceneArtifactSummary } from '@/domain/image-index/types'
 
 /** Runtime wiring retains the existing Scene/Folder CAS, directory grants and UI projection authorities. */
 export function createRuntimeAgentAuthoring() {
@@ -42,15 +44,41 @@ export function createRuntimeAgentAuthoring() {
     })
 }
 
-function publicScene(scene: SceneAuthoringRecord): JsonObject {
+function publicScene(scene: SceneAuthoringRecord, indexSummary?: SceneArtifactSummary): JsonObject {
+    const byId = new Map<string, number>()
+    const idxIds = indexSummary?.artifactIds ?? []
+    const idxTimestamps = indexSummary?.artifactTimestamps ?? []
+    for (let i = 0; i < idxIds.length; i += 1) {
+        const id = idxIds[i]
+        const ts = idxTimestamps[i] ?? 0
+        const prev = byId.get(id)
+        if (prev === undefined || ts > prev) byId.set(id, ts)
+    }
+    let extraLegacyCount = 0
+    for (const ref of scene.artifactRefs) {
+        const ts = Number.isFinite(Date.parse(ref.createdAt)) ? Date.parse(ref.createdAt) : 0
+        const prev = byId.get(ref.artifactId)
+        if (prev === undefined) {
+            byId.set(ref.artifactId, ts)
+            extraLegacyCount += 1
+        } else if (ts > prev) {
+            byId.set(ref.artifactId, ts)
+        }
+    }
+    const mergedIds = [...byId.entries()]
+        .sort((a, b) => (b[1] - a[1]) || b[0].localeCompare(a[0]))
+        .map(([id]) => id)
+    const totalArtifactCount = Math.max(
+        (indexSummary?.totalArtifactCount ?? 0) + extraLegacyCount,
+        mergedIds.length,
+    )
     // Expose editable generation data and durable result IDs; native paths and resource payloads stay inside the app.
     return JSON.parse(JSON.stringify({ sceneId: scene.id, name: scene.name, prompts: scene.prompts ?? { additional: scene.scenePrompt },
         generation: scene.generation ?? {}, width: scene.width, height: scene.height, generationFolderId: scene.generationFolderId,
         productionCount: scene.productionCount ?? 1, filenameTemplate: scene.filenameTemplate,
         imageSource: scene.imageSource, preciseReferences: scene.preciseReferences,
         promptTextMode: scene.promptTextMode,
-        artifactIds: [...scene.artifactRefs].reverse().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-            .slice(0, 100).map(ref => ref.artifactId), totalArtifactCount: scene.artifactRefs.length })) as JsonObject
+        artifactIds: mergedIds.slice(0, 100), totalArtifactCount })) as JsonObject
 }
 
 export function createAgentAuthoringReadHandlers(): AgentCommandHandler[] {
@@ -62,11 +90,15 @@ export function createAgentAuthoringReadHandlers(): AgentCommandHandler[] {
             const targets = input.targets as { presetId: string; sceneId: string }[]
             const results: JsonObject[] = []
             const archived = archivedPresetIds()
+            const summaryList = await getRuntimeImageIndex()
+                .getSceneArtifactSummaries([...new Set(targets.map(t => t.sceneId))])
+                .catch(() => [] as readonly SceneArtifactSummary[])
+            const summaryByScene = new Map(summaryList.map(s => [s.sceneId, s]))
             for (const target of targets) {
                 // An archived preset's Scenes are hidden until it is restored; the marker says why and how to get them back.
                 const document = archived.has(target.presetId) ? null : await getRuntimeSceneRepository().getDocument(target.presetId)
                 const scene = document?.scenes.find(candidate => candidate.id === target.sceneId)
-                let item: JsonObject = scene ? { found: true, presetId: target.presetId, revision: document!.revision, ...publicScene(scene) }
+                let item: JsonObject = scene ? { found: true, presetId: target.presetId, revision: document!.revision, ...publicScene(scene, summaryByScene.get(scene.id)) }
                     : { found: false, ...target, ...(archived.has(target.presetId) ? { archived: true } : {}) }
                 // An oversized target is an explicit result; retrying a zero-progress page can never recover it.
                 if (new TextEncoder().encode(JSON.stringify(item)).length > 52_000) {
@@ -116,25 +148,42 @@ export async function getAgentAuthoringSnapshot(offset = 0, limit = 20, includeA
     summaries.sort((a, b) => a.presetId.localeCompare(b.presetId))
     const presets = new Map(useSceneStore.getState().presets.map(preset => [preset.id, preset]))
     const visible = summaries.filter(summary => presets.get(summary.presetId)?.archivedAt === undefined)
-    const rows = []
+    const visibleScenes: Array<{ presetId: string; revision: number; scene: SceneAuthoringRecord }> = []
     for (const summary of visible) {
         if (!presets.has(summary.presetId)) continue
         const document = documents?.find(candidate => candidate.presetId === summary.presetId)
             ?? await repository.getDocument(summary.presetId)
-        for (const scene of document?.scenes ?? []) rows.push({ presetId: summary.presetId, sceneId: scene.id,
-            revision: document!.revision, name: scene.name.slice(0, 200), generationFolderId: scene.generationFolderId ?? null,
-            productionCount: scene.productionCount ?? 1, resultCount: scene.artifactRefs.length })
+        for (const scene of document?.scenes ?? []) {
+            visibleScenes.push({ presetId: summary.presetId, revision: document!.revision, scene })
+        }
     }
+    const pageSize = Math.min(limit, 50)
+    const pagedScenes = visibleScenes.slice(offset, offset + pageSize)
+    const indexSummaries = await getRuntimeImageIndex()
+        .getSceneArtifactSummaries([...new Set(pagedScenes.map(v => v.scene.id))])
+        .catch(err => {
+            console.warn('[AgentAuthoring] Image index scene summary lookup failed; falling back to legacy artifactRefs:', err)
+            return [] as readonly SceneArtifactSummary[]
+        })
+    const indexCountByScene = new Map(indexSummaries.map(s => [s.sceneId, s.totalArtifactCount]))
+    const rows = pagedScenes.map(({ presetId, revision, scene }) => ({
+        presetId,
+        sceneId: scene.id,
+        revision,
+        name: scene.name.slice(0, 200),
+        generationFolderId: scene.generationFolderId ?? null,
+        productionCount: scene.productionCount ?? 1,
+        resultCount: Math.max(indexCountByScene.get(scene.id) ?? 0, scene.artifactRefs.length),
+    }))
     const summaryById = new Map(summaries.map(summary => [summary.presetId, summary]))
     // A shell that never had Scenes has no document: revision 0 and no Scenes, as scene.patch_many expects.
     const archived = [...presets.values()].filter(preset => preset.archivedAt !== undefined)
         .sort((a, b) => a.id.localeCompare(b.id))
     const folders = await getRuntimeGenerationFolderDocument(DEFAULT_GENERATION_FOLDER_WORKSPACE_ID)
     const sortedFolders = [...(folders?.folders ?? [])].sort((a, b) => a.id.localeCompare(b.id))
-    const pageSize = Math.min(limit, 50)
     return { scenePresets: visible.slice(offset, offset + pageSize).map(summary => ({ ...summary,
         name: presets.get(summary.presetId)?.name.slice(0, 200) ?? summary.presetId })),
-        scenes: rows.slice(offset, offset + pageSize), totalScenes: rows.length, totalPresets: visible.length,
+        scenes: rows, totalScenes: visibleScenes.length, totalPresets: visible.length,
         totalArchivedPresets: archived.length,
         ...(includeArchived ? { archivedPresets: archived.slice(offset, offset + pageSize).map(preset => ({
             presetId: preset.id, name: preset.name.slice(0, 200), revision: summaryById.get(preset.id)?.revision ?? 0,

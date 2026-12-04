@@ -44,6 +44,12 @@ export interface ApplyGenerationFolderChangesInput {
     readonly authorizeDirectories: (
         authorizations: readonly { readonly folderId: string; readonly directory: string }[],
     ) => Promise<void>
+    /**
+     * Default `'block-occupied'` blocks path moves on occupied folders.
+     * Phase 4 journaled folder relocation passes `'journaled-relocate'` to allow moving
+     * completed-output folders while keeping `unknown` occupancy and non-empty deletes blocked.
+     */
+    readonly relocationPolicy?: 'block-occupied' | 'journaled-relocate'
 }
 
 /** Replans and commits one Folder CAS; it never moves files or mutates Artifact authority. */
@@ -75,11 +81,20 @@ export async function applyGenerationFolderChanges(
             const deletedIds = input.changes.flatMap(change => (
                 'op' in change && change.op === 'delete' ? [change.folderId] : []
             ))
+            const deletedIdSet = new Set(deletedIds)
             const guardedIds = [...new Set([...first.plan.pathMoves.map(move => move.folderId), ...deletedIds])].sort()
             const inspectOccupancy = async (): Promise<ApplyGenerationFolderChangesResult | null> => {
                 if (guardedIds.length === 0) return null
                 const occupancy = await input.occupancyGuard(guardedIds)
-                return occupancy.status === 'empty' ? null : {
+                if (occupancy.status === 'empty') return null
+                if (
+                    input.relocationPolicy === 'journaled-relocate'
+                    && occupancy.status === 'occupied'
+                    && occupancy.folderIds.every(id => !deletedIdSet.has(id))
+                ) {
+                    return null
+                }
+                return {
                     status: 'UNSUPPORTED',
                     reason: 'unsupported-needs-relocation-policy',
                     occupancy,

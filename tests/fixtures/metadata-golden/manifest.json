@@ -1,0 +1,157 @@
+[
+  {
+    "file": "01-novelai-text-v45.png",
+    "expected": {
+      "parsed": true,
+      "prompt": "1girl, solo, blue hair, cobalt studio lighting, masterpiece",
+      "negativePrompt": "lowres, bad anatomy, bad hands",
+      "seed": 42424242,
+      "steps": 28,
+      "cfgScale": 5.5,
+      "sampler": "k_euler_ancestral",
+      "scheduler": "karras",
+      "width": 832,
+      "height": 1216,
+      "useCoords": true,
+      "characterCount": 1,
+      "strength": 0.65,
+      "noise": 0.15,
+      "hasVibeTransfer": true,
+      "hasRealAlpha": false,
+      "exifOrientation": 1
+    }
+  },
+  {
+    "file": "02-novelai-itxt.png",
+    "expected": {
+      "parsed": true,
+      "prompt": "1girl, 나하린, school uniform, classroom",
+      "negativePrompt": "lowres, blurry",
+      "seed": 1002003,
+      "steps": 23,
+      "width": 832,
+      "height": 1216,
+      "hasRealAlpha": false,
+      "exifOrientation": 1
+    }
+  },
+  {
+    "file": "03-novelai-ztxt.png",
+    "expected": {
+      "parsed": true,
+      "prompt": "1girl, cyberpunk jacket, rain, neon lights",
+      "negativePrompt": "bad anatomy, watermark",
+      "seed": 77788899,
+      "steps": 28,
+      "width": 1024,
+      "height": 1024,
+      "hasRealAlpha": false,
+      "exifOrientation": 1
+    }
+  },
+  {
+    "file": "04-stealth-alpha-comp.png",
+    "expected": {
+      "parsed": true,
+      "prompt": "1girl, stealth alpha test, starlight sky",
+      "negativePrompt": "lowres, worst quality",
+      "seed": 31415926,
+      "steps": 28,
+      "source": "stealth_alpha",
+      "hasRealAlpha": false,
+      "exifOrientation": 1
+    }
+  },
+  {
+    "file": "05-stealth-rgb-comp.png",
+    "expected": {
+      "parsed": true,
+      "prompt": "1boy, stealth rgb test, sunset rooftop",
+      "negativePrompt": "bad hands, blurry",
+      "seed": 27182818,
+      "steps": 24,
+      "source": "stealth_rgb",
+      "hasRealAlpha": false,
+      "exifOrientation": 1
+    }
+  },
+  {
+    "file": "06-transparent-png.png",
+    "expected": {
+      "parsed": true,
+      "prompt": "1girl, chibi sticker, transparent background",
+      "negativePrompt": "background",
+      "seed": 5550001,
+      "hasRealAlpha": true,
+      "exifOrientation": 1
+    }
+  },
+  {
+    "file": "07-nais3-params.png",
+    "expected": {
+      "parsed": true,
+      "prompt": "masterpiece, best quality, 1girl, solo, silver hair, soft lighting, bokeh",
+      "negativePrompt": "lowres, bad hands",
+      "seed": 9090909,
+      "promptPartsBase": "masterpiece, best quality",
+      "promptPartsAdditional": "1girl, solo, silver hair",
+      "hasRealAlpha": false,
+      "exifOrientation": 1
+    }
+  },
+  {
+    "file": "08-naia-comfyui.png",
+    "expected": {
+      "parsed": true,
+      "prompt": "1girl, idol stage, twintails, spotlight",
+      "negativePrompt": "lowres, extra fingers",
+      "seed": 6543210,
+      "steps": 28,
+      "width": 832,
+      "height": 1216,
+      "hasRealAlpha": false,
+      "exifOrientation": 1
+    }
+  },
+  {
+    "file": "09-novelai-webp-exif.webp",
+    "expected": {
+      "parsed": true,
+      "prompt": "1girl, autumn park, maple leaves, warm light",
+      "negativePrompt": "lowres, bad anatomy",
+      "seed": 88811122,
+      "steps": 28,
+      "width": 832,
+      "height": 1216,
+      "exifOrientation": 1
+    }
+  },
+  {
+    "file": "10-novelai-jpeg-exif.jpg",
+    "expected": {
+      "parsed": true,
+      "prompt": "1girl, portrait photo, cafe window, coffee",
+      "negativePrompt": "lowres, watermark",
+      "seed": 12345678,
+      "steps": 25,
+      "width": 832,
+      "height": 1216,
+      "exifOrientation": 6
+    }
+  },
+  {
+    "file": "11-non-novelai-clip.png",
+    "expected": {
+      "parsed": false,
+      "hasRealAlpha": false,
+      "exifOrientation": 1
+    }
+  },
+  {
+    "file": "12-corrupt.png",
+    "expected": {
+      "parsed": false,
+      "corrupt": true
+    }
+  }
+]

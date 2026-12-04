@@ -2,7 +2,9 @@ import type { SavedArtifactBinding } from '@/application/scene/scene-image-sourc
 import type { ArtifactRecord } from '@/domain/organizer/types'
 import { sha256Bytes } from '@/lib/binary-digest'
 import { getRuntimeArtifactRepository } from '@/services/organizer/runtime'
+import { getRuntimeImageIndex } from '@/services/image-index/runtime'
 import { childOutputRef, type OutputPlatformAdapter } from '@/services/output/platform-adapter'
+import { readNativeBinaryFile } from '@/platform/native-file-system'
 
 export const MAX_AGENT_ORIGINAL_IMAGE_BYTES = 25 * 1024 * 1024
 export const MAX_AGENT_PREVIEW_BYTES = 1024 * 1024
@@ -33,9 +35,25 @@ export async function readSavedArtifactImage(artifactId: string, expectedChecksu
         || (expectedChecksum !== undefined && expectedChecksum !== artifact.original.contentChecksum)) {
         throw new SavedArtifactImageError('binding-mismatch', 'Saved image binding is unavailable or changed')
     }
-    const directory = await ports.platform.resolveDirectory({ portableDirectory: artifact.original.file.directory,
-        workflowDefaultDirectory: 'NAI_Blue_Output' })
-    const bytes = await ports.platform.readFile(childOutputRef(directory, artifact.original.file.fileName))
+    let bytes: Uint8Array | null = null
+    // When using runtime defaults, consult SQLite image index first so renamed/moved originals remain readable.
+    if (dependencies === undefined) {
+        const relocatedPath = await getRuntimeImageIndex()
+            .resolveArtifactCurrentPath(artifactId)
+            .catch(() => null)
+        if (relocatedPath) {
+            try {
+                bytes = await readNativeBinaryFile(relocatedPath)
+            } catch {
+                bytes = null
+            }
+        }
+    }
+    if (bytes === null) {
+        const directory = await ports.platform.resolveDirectory({ portableDirectory: artifact.original.file.directory,
+            workflowDefaultDirectory: 'NAI_Blue_Output' })
+        bytes = await ports.platform.readFile(childOutputRef(directory, artifact.original.file.fileName))
+    }
     const checksum = await sha256Bytes(bytes)
     if (bytes.length !== artifact.original.size || bytes.length > MAX_AGENT_ORIGINAL_IMAGE_BYTES || checksum !== artifact.original.contentChecksum) {
         throw new SavedArtifactImageError('content-mismatch', 'Saved image content differs from its committed Artifact')

@@ -301,80 +301,21 @@ async function renderRescueMode(diagnostic: DiagnosticEvent): Promise<void> {
     )
 }
 
-async function reconcileSceneArtifactsAfterStartup(): Promise<void> {
-    if (!sceneAuthorityV2Active) return
+async function runImageIndexPostStartup(): Promise<void> {
     try {
-        const [
-            { reconcileSceneArtifactLinks, latestReconciledSceneDocuments },
-            { getRuntimeSceneRepository },
-            { getRuntimeArtifactRepository },
-            { applySceneDocumentProjection },
-            { sceneImagePresentationKey, useSceneStore },
-            { createRuntimeOutputPlatformAdapter },
-            { childOutputRef },
-        ] = await Promise.all([
-            import('./application/scene/link-scene-artifact'),
-            import('./lib/scene-migration-startup'),
-            import('./services/organizer/runtime'),
-            import('./lib/scene-authority-runtime'),
-            import('./stores/scene-store'),
-            import('./services/output/tauri-output-adapter'),
-            import('./services/output/platform-adapter'),
-        ])
-        const artifacts = getRuntimeArtifactRepository()
-        const reconciled = await reconcileSceneArtifactLinks(
-            getRuntimeSceneRepository(),
-            artifacts,
-            {
-                shouldLink: input => useSceneStore.getState().legacyImagePresentation[
-                    sceneImagePresentationKey(input.presetId, input.sceneId, input.artifactId)
-                ]?.deleted !== true,
-            },
-        )
-        const outputPlatform = createRuntimeOutputPlatformAdapter()
-        // A large history repeats the same preset in many results; apply its latest revision once.
-        for (const document of latestReconciledSceneDocuments(reconciled)) {
-            applySceneDocumentProjection(document)
-            for (const scene of document.scenes) {
-                for (const reference of scene.artifactRefs) {
-                    const state = useSceneStore.getState()
-                    const presentation = state.legacyImagePresentation[
-                        sceneImagePresentationKey(document.presetId, scene.id, reference.artifactId)
-                    ]
-                    const projected = state.presets.find(preset => preset.id === document.presetId)
-                        ?.scenes.find(candidate => candidate.id === scene.id)
-                        ?.images.some(image => image.id === reference.artifactId)
-                    if (presentation?.deleted || projected) continue
-                    try {
-                        const record = await artifacts.get(reference.artifactId)
-                        if (record === null) continue
-                        const directory = await outputPlatform.resolveDirectory({
-                            portableDirectory: record.original.file.directory,
-                            workflowDefaultDirectory: 'NAI_Blue_Output',
-                        })
-                        const original = childOutputRef(directory, record.original.file.fileName)
-                        if (!await outputPlatform.exists(original)) continue
-                        useSceneStore.getState().addImageToScene(
-                            document.presetId,
-                            scene.id,
-                            original.displayPath,
-                            reference.artifactId,
-                            reference.favorite,
-                        )
-                    } catch {
-                        // Missing portable grants remain recoverable on a later startup.
-                    }
-                }
-            }
-        }
-        const pending = reconciled.filter(result => result.status === 'PENDING_CONFLICT')
-        if (pending.length > 0) {
-            console.warn(`[Startup] ${pending.length} Scene artifact links remain pending`)
+        const {
+            runImageIndexCrashRecovery,
+            runImageIndexLegacyMigration,
+        } = await import('./lib/image-index-startup')
+        // Journal crash recovery always runs unconditionally so locked folders are recovered.
+        await runImageIndexCrashRecovery()
+        if (sceneAuthorityV2Active) {
+            await runImageIndexLegacyMigration()
         }
     } catch (err) {
         reportDiagnostic(err, {
-            operation: 'startup.scene-artifact-reconcile',
-            stage: 'link',
+            operation: 'startup.image-index',
+            stage: 'recover-or-migrate',
             category: 'persistence',
             severity: 'error',
             recoverable: true,
@@ -422,13 +363,10 @@ async function runPostRenderStartupTasks(): Promise<void> {
         for (const failure of failures) {
             console.warn(`[Startup] Output recovery is still pending for ${failure.transactionId}:`, failure.error)
         }
-        // Queue recovery may materialize ArtifactRecords after the independent
-        // pass below, so replay once more after it succeeds.
-        await reconcileSceneArtifactsAfterStartup()
+        await runImageIndexPostStartup()
     }).catch(async err => {
         reportDiagnostic(err, { operation: 'startup.output-recovery', stage: 'scan', category: 'local_io' })
-        // A rejected Queue gate must not suppress the independent Scene projection pass.
-        await reconcileSceneArtifactsAfterStartup()
+        await runImageIndexPostStartup()
     })
     // Agent Workspace takes an initial Scene snapshot. Wait for the Queue
     // recovery authority first so that this read-only projection cannot race
@@ -680,45 +618,13 @@ async function runStartupMigrations(): Promise<void> {
                 applyLegacySceneProjection,
             } = await import('./lib/scene-authority-runtime')
             if (sceneMigration?.status === 'V2_ACTIVE') {
-                const [
-                    { getRuntimeArtifactRepository },
-                    { createRuntimeOutputPlatformAdapter },
-                    { childOutputRef },
-                    { hydrateDurableSceneOutputDirectories },
-                ] = await Promise.all([
-                    import('./services/organizer/runtime'),
-                    import('./services/output/tauri-output-adapter'),
-                    import('./services/output/platform-adapter'),
-                    import('./lib/scene-output-portable-locator'),
-                ])
-                const artifacts = getRuntimeArtifactRepository()
-                const outputPlatform = createRuntimeOutputPlatformAdapter()
-                const resolvedDirectories = new Map<string, ReturnType<typeof outputPlatform.resolveDirectory>>()
-                // Artifact bookmarks are creation-time bindings. Hydrate their local
-                // opaque tokens independently of mutable Settings/Folder authority.
+                const { hydrateDurableSceneOutputDirectories } = await import('./lib/scene-output-portable-locator')
                 await hydrateDurableSceneOutputDirectories()
+                // Phase 4 (ADR-022): omit startup O(N) artifactPresentation scan;
+                // image records are served on-demand per page from the unified SQLite index.
                 await activateSceneAuthorityRuntime(sceneRepository, {
                     onStartupPhase: phase => { void startupCheckpoint(phase) },
                     documents: sceneMigration.documents,
-                    artifactPresentation: {
-                        get: artifactId => artifacts.get(artifactId),
-                        resolveOriginalPath: async record => {
-                            // Files in a saved folder share one immutable creation-time
-                            // locator. Reuse only its startup resolution, never file existence.
-                            const key = JSON.stringify(record.original.file.directory)
-                            let resolution = resolvedDirectories.get(key)
-                            if (resolution === undefined) {
-                                resolution = outputPlatform.resolveDirectory({
-                                    portableDirectory: record.original.file.directory,
-                                    workflowDefaultDirectory: 'NAI_Blue_Output',
-                                })
-                                resolvedDirectories.set(key, resolution)
-                            }
-                            const directory = await resolution
-                            const original = childOutputRef(directory, record.original.file.fileName)
-                            return await outputPlatform.exists(original) ? original.displayPath : null
-                        },
-                    },
                 })
                 sceneAuthorityV2Active = true
             } else {

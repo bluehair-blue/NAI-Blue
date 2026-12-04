@@ -27,6 +27,7 @@ import {
 import {
     FOLDER_MIGRATION_MAP_STORE_KEY,
     FULL_BACKUP_STORE_KEYS,
+    IMAGE_ANNOTATIONS_BACKUP_STORE_KEY,
     LEGACY_BACKUP_STORE_KEYS,
     PROMPT_PRESETS_STORE_KEY,
     RETIRED_IGNORED_BACKUP_KEYS,
@@ -57,6 +58,7 @@ import {
 } from '@/services/asset-profile-file'
 import { GENERATION_PRESET_STORE_VERSION } from '@/lib/composition/preset-store-migration'
 import { resetWorkbenchMigrationForLegacyBackupRestore } from '@/lib/workbench-migration-startup'
+import { resetImageIndexMigrationForLegacyBackupRestore } from '@/lib/image-index-startup'
 
 const BACKUP_ROOT = 'NAI_Blue_Backup'
 const FULL_BACKUP_DIR = `${BACKUP_ROOT}/full`
@@ -125,6 +127,7 @@ export const SUPPORTED_BACKUP_STORE_VERSIONS: Readonly<Record<string, SupportedB
     [WORKBENCH_SCENES_STORE_KEY]: { schemaVersion: 1 },
     [PROMPT_PRESETS_STORE_KEY]: { schemaVersion: 1 },
     [FOLDER_MIGRATION_MAP_STORE_KEY]: { schemaVersion: 1 },
+    [IMAGE_ANNOTATIONS_BACKUP_STORE_KEY]: { schemaVersion: 1 },
     'nai-blue-library': { version: 2, schemaVersion: 2 },
     'nai-blue-tools': { version: 2, schemaVersion: 2 },
     'nai-blue-update': { version: 2, schemaVersion: 2 },
@@ -1643,6 +1646,9 @@ export async function restoreFullAutoBackup(
     if (restoreResult.failed.length > 0) throw new BackupRestoreWriteError(restoreResult)
     if (isLegacyPreWorkbenchBackup(prepared.report.restoreKeys)) {
         await resetWorkbenchMigrationForLegacyBackupRestore()
+    }
+    if (!prepared.report.restoreKeys.includes(IMAGE_ANNOTATIONS_BACKUP_STORE_KEY)) {
+        await resetImageIndexMigrationForLegacyBackupRestore()
     }
     return restoreResult
 }

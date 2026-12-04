@@ -33,6 +33,8 @@ export const WORKBENCH_STATE_STORE_KEY = 'nai-blue-workbench-state' as const
 export const WORKBENCH_SCENES_STORE_KEY = 'nai-blue-workbench-scenes' as const
 export const PROMPT_PRESETS_STORE_KEY = 'nai-blue-prompt-presets' as const
 export const FOLDER_MIGRATION_MAP_STORE_KEY = 'nai-blue-folder-migration-map' as const
+export const IMAGE_ANNOTATIONS_BACKUP_STORE_KEY = 'nai-blue-image-annotations' as const
+export const IMAGE_INDEX_MIGRATION_MARKER_STORE_KEY = 'nai-blue-image-index-migration-done' as const
 /** Local crash-recovery migration journal & pre-migration snapshot (excluded from backup/export). */
 export const WORKBENCH_MIGRATION_JOURNAL_STORE_KEY = 'nai-blue-workbench-migration-journal' as const
 export const WORKBENCH_MIGRATION_SNAPSHOT_STORE_KEY = 'nai-blue-workbench-migration-snapshot' as const
@@ -63,6 +65,7 @@ export const BACKUP_STORE_KEYS = [
     WORKBENCH_SCENES_STORE_KEY,
     PROMPT_PRESETS_STORE_KEY,
     FOLDER_MIGRATION_MAP_STORE_KEY,
+    IMAGE_ANNOTATIONS_BACKUP_STORE_KEY,
     'nai-blue-character-rotation',
     'nai-blue-shortcuts',
     'nai-blue-theme',
@@ -119,6 +122,7 @@ export const CRITICAL_PERSISTENCE_KEYS = Object.freeze([
     WORKBENCH_SCENES_STORE_KEY,
     PROMPT_PRESETS_STORE_KEY,
     FOLDER_MIGRATION_MAP_STORE_KEY,
+    IMAGE_ANNOTATIONS_BACKUP_STORE_KEY,
     WORKBENCH_MIGRATION_JOURNAL_STORE_KEY,
     WORKBENCH_MIGRATION_SNAPSHOT_STORE_KEY,
     'nai-blue-composition-repository',
