@@ -29,7 +29,7 @@
 | `architecture/` | 결정 기록 ADR-001~020, [영속화 지도](./architecture/persistence-map.md), import graph |
 | `research/` | V5 프롬프트와 작가 태그 연구, 프롬프트 메타데이터 빈도 정렬 |
 | `의도/` | 큰 작업의 의도와 구현 계획 |
-| [에이전트 자동화 안내](./에이전트%20자동화%20안내.md) | MCP 사용 규칙과 Windows 실행 환경 |
+| [AGENTS.md](../AGENTS.md) | 에이전트 MCP 사용 규칙, Windows 실행 환경, 검증 명령 |
 | `images/` | README 스크린샷. 걷어낸 옛 생성 화면을 찍은 것이고, 새 화면이 생기면 다시 찍는다 |
 | `releases/evidence/queue-edge-benchmark.json` | 대기열 벤치마크 기준선. 테스트와 벤치마크 스크립트가 이 경로를 참조한다 |
 | `local/`, `_trash/` | Git에 넣지 않는 로컬 자료. 현재 동작의 기준은 소스 코드와 추적된 문서다 |

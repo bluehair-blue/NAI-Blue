@@ -76,7 +76,9 @@ docs/*
 !docs/의도/**
 !docs/images/
 !docs/images/**
-!docs/에이전트 자동화 안내.md
+
+# Vitest generated reports
+.vitest/
 
 # Claude Code
 .claude/

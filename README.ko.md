@@ -68,7 +68,7 @@ Cloudflare R2 업로드는 선택 사항입니다. 원격 저장이 필요할 �
 
 **데이터 허브 → AI 편집**에서 등록한 AI 에이전트의 요청을 받을 수 있습니다. 등록된 에이전트는 이 저장소의 MCP 어댑터(`scripts/run-agent-mcp-stdio.mjs`)로 프롬프트, 생성 설정, 저장 위치를 읽고, 검증된 편집을 제출하고, 생성을 요청합니다. 편집과 생성을 매번 승인할지는 등록한 접속마다 직접 정합니다.
 
-연결 방법은 [ADR-013](docs/architecture/ADR-013-agent-folder-production.md)에, 자동화 에이전트가 지킬 규칙은 [에이전트 자동화 안내](docs/에이전트%20자동화%20안내.md)에 있습니다.
+연결 방법은 [ADR-013](docs/architecture/ADR-013-agent-folder-production.md)에, 자동화 에이전트가 지킬 규칙은 [AGENTS.md](AGENTS.md)에 있습니다.
 
 ## 문제 해결과 오류 제보
 

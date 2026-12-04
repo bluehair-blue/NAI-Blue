@@ -1,0 +1,148 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const SRC_DIR = join(ROOT, 'src')
+
+// Existing canvas/pixel helpers that intentionally manipulate RGB/hex data.
+// New UI and workbench modules must consume semantic OKLCH tokens from src/styles/globals.css.
+const LEGACY_RAW_COLOR_ALLOWLIST = new Set([
+    'src/components/tools/InpaintingDialog.tsx',
+    'src/components/tools/MosaicDialog.tsx',
+    'src/lib/image-metadata-purge.ts',
+    'src/services/agent/saved-artifact-image.ts',
+    'src/services/library/library-image-workflow.ts',
+    'src/services/nai/refs.ts',
+])
+
+const REQUIRED_CSS_TOKENS = [
+    '--surface-view',
+    '--surface-edit',
+    '--background',
+    '--canvas',
+    '--card',
+    '--primary',
+    '--destructive-text',
+    '--warning-text',
+    '--success-text',
+    '--info-text',
+    '--text-meta',
+    '--text-label',
+    '--text-body',
+    '--text-control',
+    '--text-title',
+    '--text-head',
+    '--gap-pair',
+    '--gap-inline',
+    '--gap-field',
+    '--gap-group',
+    '--radius-control',
+    '--touch-target',
+    '--font-sans',
+    '--font-mono',
+]
+
+function walkSourceFiles(dir: string, exts: string[]): string[] {
+    if (!existsSync(dir)) return []
+    const out: string[] = []
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) {
+            out.push(...walkSourceFiles(full, exts))
+        } else if (exts.some((ext) => entry.name.endsWith(ext))) {
+            out.push(full)
+        }
+    }
+    return out
+}
+
+// Preserves string literals so patterns like "image/*" or "//cdn..." are never stripped as comments.
+function stripCommentsPreservingStrings(source: string): string {
+    return source.replace(
+        /('(?:\\.|[^'\\\r\n])*'|"(?:\\.|[^"\\\r\n])*"|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
+        (match, str) => (str ?? ''),
+    )
+}
+
+describe('NAI Blue executable design & workspace contracts', () => {
+    it('defines all semantic surface, typography, spacing, and status CSS tokens in globals.css', () => {
+        const css = readFileSync(join(SRC_DIR, 'styles/globals.css'), 'utf8')
+        for (const token of REQUIRED_CSS_TOKENS) {
+            expect(css, `Missing required token ${token} in src/styles/globals.css`).toContain(`${token}:`)
+        }
+        expect(css).toContain('prefers-reduced-motion')
+    })
+
+    it('bans raw hex/rgb/hsl color literals outside the checked-in canvas/pixel allowlist', () => {
+        const files = walkSourceFiles(SRC_DIR, ['.ts', '.tsx', '.css'])
+        expect(files.length).toBeGreaterThan(0)
+        // Exclude HTML numeric entities (&#039;) while catching CSS/JS hex, rgb(), hsl() colors.
+        const rawColorPattern = /(?:(?<!&)#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|\brgba?\(|\bhsla?\()/
+        const violations: string[] = []
+        for (const file of files) {
+            const rel = relative(ROOT, file).replace(/\\/g, '/')
+            if (LEGACY_RAW_COLOR_ALLOWLIST.has(rel)) continue
+            const stripped = stripCommentsPreservingStrings(readFileSync(file, 'utf8'))
+            const match = stripped.match(rawColorPattern)
+            if (match) {
+                violations.push(`${rel} (${match[0]})`)
+            }
+        }
+        expect(violations, `New raw color literals found: ${violations.join(', ')}`).toEqual([])
+    })
+
+    it('bans Inter and Roboto as font defaults in src/', () => {
+        const files = walkSourceFiles(SRC_DIR, ['.ts', '.tsx', '.css'])
+        expect(files.length).toBeGreaterThan(0)
+        const bannedFontPattern = /(?:['"](?:Inter|Roboto)(?:\s+Variable)?['"]|font-family\s*:[^;\n]*\b(?:Inter|Roboto)\b)/
+        const violations: string[] = []
+        for (const file of files) {
+            const rel = relative(ROOT, file).replace(/\\/g, '/')
+            const stripped = stripCommentsPreservingStrings(readFileSync(file, 'utf8'))
+            if (bannedFontPattern.test(stripped)) {
+                violations.push(rel)
+            }
+        }
+        expect(violations).toEqual([])
+    })
+
+    // Hardened from ablation eval recurring failure modes (>= 2 replicates):
+    it('bans decorative shadow/blur/gradient chrome and unguarded keydown shortcuts in workbench components', () => {
+        const workbenchDir = join(SRC_DIR, 'components/workbench')
+        const decorativeChrome = /\b(?:shadow-(?:sm|md|lg|xl|2xl)|drop-shadow-|backdrop-blur|bg-gradient-)\b/
+        const chromeViolations: string[] = []
+        const keydownViolations: string[] = []
+
+        for (const file of walkSourceFiles(workbenchDir, ['.ts', '.tsx'])) {
+            const rel = relative(ROOT, file).replace(/\\/g, '/')
+            const stripped = stripCommentsPreservingStrings(readFileSync(file, 'utf8'))
+            const m = stripped.match(decorativeChrome)
+            if (m) chromeViolations.push(`${rel} (${m[0]})`)
+
+            if (/addEventListener\s*\(\s*['"]keydown['"]/.test(stripped)) {
+                const hasGuard = /\b(?:isComposing|isEditableTarget|isEditableElement|isContentEditable|normalizeKeyboardEvent|shouldIgnoreShortcut)\b|['"](?:INPUT|TEXTAREA)['"]/.test(stripped)
+                if (!hasGuard) keydownViolations.push(rel)
+            }
+        }
+        expect(chromeViolations, `Decorative chrome in workbench components: ${chromeViolations.join(', ')}`).toEqual([])
+        expect(keydownViolations, `Workbench keydown listener missing editable-target/IME guard: ${keydownViolations.join(', ')}`).toEqual([])
+    })
+
+    it('ignores generated .vitest artifacts in .gitignore', () => {
+        const gitignore = readFileSync(join(ROOT, '.gitignore'), 'utf8')
+        expect(gitignore).toMatch(/^\.vitest\/?$/m)
+    })
+
+    it('keeps origin remote pointed at bluehair-blue/NAI-Blue (not retired private review repo) when configured', () => {
+        const gitConfigPath = join(ROOT, '.git/config')
+        if (!existsSync(gitConfigPath)) return
+        const config = readFileSync(gitConfigPath, 'utf8')
+        const originBlock = config.match(/\[remote "origin"\]([\s\S]*?)(?:\n\[|$)/)?.[1]
+        if (!originBlock) return
+        const url = originBlock.match(/url\s*=\s*(.+)/)?.[1]?.trim()
+        if (!url) return
+        expect(url).toMatch(/github\.com[:/]bluehair-blue\/NAI-Blue(?:\.git)?$/i)
+    })
+})
