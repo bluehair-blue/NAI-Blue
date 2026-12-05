@@ -3,8 +3,9 @@ import { dirname, join } from '@tauri-apps/api/path'
 import { getMediaStorageRoot } from '@/platform/storage'
 import { useLibraryStore, type LibraryItem } from '@/stores/library-store'
 import { useSceneStore, type SceneCard, type SceneImage, type ScenePreset } from '@/stores/scene-store'
-import { useCharacterPromptStore, type CharacterPreset } from '@/stores/character-prompt-store'
-import type { WorkbenchCharacterRecord } from '@/domain/workbench/types'
+import { useCharacterPromptStore } from '@/stores/character-prompt-store'
+import { characterPresetToWorkbench, workbenchToCharacterPreset } from '@/domain/workbench/character-adapter'
+import { DEFAULT_LIBRARY_FOLDER_NAME } from '@/domain/workbench/types'
 import { useWorkbenchDataStore } from '@/stores/workbench-data-store'
 import {
     restoreCharactersFromTrashCommand,
@@ -696,44 +697,6 @@ function prepareLibraryRestore(item: Extract<TrashItem, { kind: 'library' }>): D
     }
 }
 
-function characterPresetToWorkbench(preset: CharacterPreset): WorkbenchCharacterRecord {
-    const nowIso = new Date().toISOString()
-    return {
-        id: preset.id,
-        folder: preset.folder ?? '미분류',
-        name: preset.name,
-        flow: preset.flow ?? (preset.prompt ? [{ kind: 'tag', text: preset.prompt }] : []),
-        ucFlow: preset.ucFlow ?? (preset.negative ? [{ kind: 'tag', text: preset.negative }] : []),
-        ucUnpacked: preset.ucUnpacked ?? [],
-        prompt: preset.prompt,
-        uc: preset.negative,
-        precise: preset.precise ?? false,
-        preciseStrength: preset.preciseStrength ?? 0.6,
-        refImages: preset.refImages ?? [],
-        cover: preset.image ?? '',
-        createdAt: nowIso,
-        updatedAt: nowIso,
-    }
-}
-
-function workbenchToCharacterPreset(record: WorkbenchCharacterRecord, existing?: CharacterPreset): CharacterPreset {
-    return {
-        ...(existing ?? {}),
-        id: record.id,
-        name: record.name,
-        prompt: record.prompt,
-        negative: record.uc,
-        ...(record.cover ? { image: record.cover } : {}),
-        folder: record.folder,
-        flow: record.flow,
-        ucFlow: record.ucFlow,
-        ucUnpacked: record.ucUnpacked,
-        precise: record.precise,
-        preciseStrength: record.preciseStrength,
-        refImages: record.refImages,
-    }
-}
-
 function preparePresetRestore(item: Extract<TrashItem, { kind: 'preset' }>): DomainRestorePlan {
     const wb = useWorkbenchDataStore.getState()
     const conflicts: string[] = []
@@ -748,6 +711,9 @@ function preparePresetRestore(item: Extract<TrashItem, { kind: 'preset' }>): Dom
             const affectedCharIds = new Set(
                 item.preset.links.filter(l => l.ownerKind === 'character').map(l => l.ownerId),
             )
+            const targetFolder = item.preset.item.folder || DEFAULT_LIBRARY_FOLDER_NAME
+            const folderExists = current.state.libFolders.preset.some(f => f.toLowerCase() === targetFolder.toLowerCase())
+            const restoredItem = folderExists ? item.preset.item : { ...item.preset.item, folder: DEFAULT_LIBRARY_FOLDER_NAME }
             const restored = restorePresetsFromTrashCommand({
                 dataset: {
                     state: current.state,
@@ -757,7 +723,7 @@ function preparePresetRestore(item: Extract<TrashItem, { kind: 'preset' }>): Dom
                     folders: { schemaVersion: 2, workspaceId: 'local', revision: 0, folders: [] },
                     sceneDocuments: [],
                 },
-                payloads: [item.preset],
+                payloads: [{ ...item.preset, item: restoredItem }],
             })
             await current.replaceAll({ presets: restored.presets, scenes: restored.scenes })
             if (affectedCharIds.size > 0) {
@@ -785,6 +751,9 @@ function prepareCharacterRestore(item: Extract<TrashItem, { kind: 'character' }>
         apply: async () => {
             const current = useWorkbenchDataStore.getState()
             const existingChars = useCharacterPromptStore.getState().presets
+            const targetFolder = item.character.item.folder || DEFAULT_LIBRARY_FOLDER_NAME
+            const folderExists = current.state.libFolders.character.some(f => f.toLowerCase() === targetFolder.toLowerCase())
+            const restoredItem = folderExists ? item.character.item : { ...item.character.item, folder: DEFAULT_LIBRARY_FOLDER_NAME }
             const restored = restoreCharactersFromTrashCommand({
                 dataset: {
                     state: current.state,
@@ -794,13 +763,13 @@ function prepareCharacterRestore(item: Extract<TrashItem, { kind: 'character' }>
                     folders: { schemaVersion: 2, workspaceId: 'local', revision: 0, folders: [] },
                     sceneDocuments: [],
                 },
-                payloads: [item.character],
+                payloads: [{ ...item.character, item: restoredItem }],
             })
             await current.replaceAll({ scenes: restored.scenes })
-            const restoredChar = restored.characters.find(c => c.id === item.character.item.id)
+            const restoredChar = restored.characters.find(c => c.id === restoredItem.id)
             if (restoredChar && !existingChars.some(c => c.id === restoredChar.id)) {
                 useCharacterPromptStore.setState({
-                    presets: [...existingChars, workbenchToCharacterPreset(restoredChar)],
+                    presets: [...existingChars, workbenchToCharacterPreset(restoredChar, item.character.originalPreset)],
                 })
             }
         },

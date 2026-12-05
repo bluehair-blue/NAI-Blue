@@ -307,6 +307,7 @@ describe('Phase 5: Payload parity for Vibe normalize, V5 Outfit/Furry/Transparen
         const costVibe = estimateWorkbenchSceneCost({
             state,
             scene: sceneVibe,
+            characters: [],
             count: 1,
             activeCredentialsAreOpus: true,
             v5OpusAllowanceAvailable: true,
@@ -334,6 +335,7 @@ describe('Phase 5: Payload parity for Vibe normalize, V5 Outfit/Furry/Transparen
         const costPrecise = estimateWorkbenchSceneCost({
             state,
             scene: scenePrecise,
+            characters: [],
             count: 1,
             activeCredentialsAreOpus: true,
             v5OpusAllowanceAvailable: true,

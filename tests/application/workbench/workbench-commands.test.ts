@@ -48,6 +48,10 @@ function createMemoryDisk(options?: {
         getStorageRoots: async () => roots,
         exists: async path => dirs.has(path),
         mkdir: async path => { dirs.add(path) },
+        renameDir: async (fromPath, toPath) => {
+            dirs.delete(fromPath)
+            dirs.add(toPath)
+        },
         isEmptyDir: async () => true,
         removeEmptyDir: async path => { dirs.delete(path) },
         authorizeDirectory: async () => {

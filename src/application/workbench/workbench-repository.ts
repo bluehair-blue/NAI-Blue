@@ -19,9 +19,11 @@ export interface WorkbenchDiskPort {
     getStorageRoots(): Promise<WorkbenchStorageRoots>
     exists(path: string): Promise<boolean>
     mkdir(path: string): Promise<void>
+    renameDir(fromPath: string, toPath: string): Promise<void>
     isEmptyDir(path: string): Promise<boolean>
     removeEmptyDir(path: string): Promise<void>
     authorizeDirectory(path: string): Promise<void>
+    writeBinaryFile?(path: string, bytes: Uint8Array): Promise<void>
 }
 
 export interface WorkbenchKeyValueEntry {

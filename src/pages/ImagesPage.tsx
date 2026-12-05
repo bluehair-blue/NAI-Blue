@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import '@/styles/images-workbench.css'
 import { SplitHandle } from '@/components/workbench/SplitHandle'
 import { EditModal } from '@/components/workbench/WorkbenchModals'
@@ -12,6 +12,7 @@ import { AnlasConsentDialog } from '@/components/images/AnlasConsentDialog'
 import { BoardBlock } from '@/components/images/BoardBlock'
 import { EditorBlock } from '@/components/images/EditorBlock'
 import { EditSheet } from '@/components/images/EditSheet'
+import { EmbeddedCharacterSheetHost } from '@/components/library-workbench/EmbeddedCharacterSheetHost'
 import { FoldersBlock } from '@/components/images/FoldersBlock'
 import { GalleryBlock } from '@/components/images/GalleryBlock'
 import { HistoryBlock } from '@/components/images/HistoryBlock'
@@ -32,7 +33,9 @@ function isImageFile(file: File): boolean {
 
 export function ImagesPage() {
     const navigate = useNavigate()
+    const location = useLocation()
     const rt = useWorkbenchImagesRuntime()
+    const [embeddedRenameSignal, setEmbeddedRenameSignal] = useState(0)
     const [renameSceneId, setRenameSceneId] = useState<string | null>(null)
     const [savePresetOpen, setSavePresetOpen] = useState(false)
     // Phase 6 overlay states
@@ -45,17 +48,33 @@ export function ImagesPage() {
     const [dropImportFiles, setDropImportFiles] = useState<readonly File[] | null>(null)
     const [globalDragOver, setGlobalDragOver] = useState(false)
 
+    const isCharacterSheet = rt.sheetOpen && rt.sheetKind === 'character' && Boolean(rt.activeCharacterId)
+    const openSceneById = rt.openSceneById
+
+    // Consume `?openScene=<sceneId>` deep-links from Presets / Characters `쓰는 곳` (preserving `?backend=mock`).
+    useEffect(() => {
+        const params = new URLSearchParams(location.search)
+        const targetSceneId = params.get('openScene')
+        if (!targetSceneId) return
+        if (openSceneById(targetSceneId)) {
+            params.delete('openScene')
+            const cleanSearch = params.toString()
+            navigate(`${location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}`, { replace: true })
+            requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
+        }
+    }, [location.pathname, location.search, navigate, openSceneById])
+
     // Keep shortcut legend synchronized with open sheets/overlays.
     useEffect(() => {
         workbenchFocusRegistry.notify()
     }, [rt.sheetOpen, rt.historyOpen, rt.boardOpen])
 
-    // Global Ctrl+Enter on Images Screen triggers single-scene generation.
+    // Global Ctrl+Enter on Images Screen triggers single-scene generation (disabled while editing an embedded character sheet).
     useWorkbenchAction({
         actionId: 'global.generate',
         blockId: '*',
         page: 'images',
-        when: () => Boolean(rt.activeSceneRecord) && !rt.pendingConsent,
+        when: () => Boolean(rt.activeSceneRecord) && !rt.pendingConsent && !isCharacterSheet,
         run: () => {
             void rt.requestGenerate()
             return true
@@ -322,16 +341,25 @@ export function ImagesPage() {
 
             <EditSheet
                 open={rt.sheetOpen}
-                kind={rt.sheetKind}
-                boardOpen={rt.boardOpen}
+                kind={isCharacterSheet ? 'character' : 'scene'}
+                boardOpen={!isCharacterSheet && rt.boardOpen}
                 historyOpen={rt.historyOpen}
-                title={rt.activeSceneMeta?.name ?? '씬 편집'}
+                title={
+                    isCharacterSheet
+                        ? (rt.characters.find(c => c.id === rt.activeCharacterId)?.name ?? '캐릭터 편집')
+                        : (rt.activeSceneMeta?.name ?? '씬 편집')
+                }
+                fromProduction={rt.sheetFromProduction}
                 recentThumbs={rt.recentSheetThumbs}
                 activeHistoryImageId={rt.activeHistoryShotId}
                 totalShotCount={rt.historyShotViews.length}
                 onWidthCommit={size => rt.setSplitSize('sheetWidth', size)}
                 onRename={() => {
-                    if (rt.activeSceneId) setRenameSceneId(rt.activeSceneId)
+                    if (isCharacterSheet) {
+                        setEmbeddedRenameSignal(v => v + 1)
+                    } else if (rt.activeSceneId) {
+                        setRenameSceneId(rt.activeSceneId)
+                    }
                 }}
                 onSelectThumb={(imageId) => {
                     rt.setHistoryScope('scene')
@@ -343,7 +371,16 @@ export function ImagesPage() {
                 onToggleHistory={handleToggleHistory}
                 onClose={handleCloseSheet}
             >
-                {rt.activeSceneRecord && (
+                {isCharacterSheet && rt.activeCharacterId ? (
+                    <EmbeddedCharacterSheetHost
+                        characterId={rt.activeCharacterId}
+                        renameSignal={embeddedRenameSignal}
+                        onOpenScene={sceneId => {
+                            rt.openSceneById(sceneId)
+                        }}
+                        onCloseSheet={handleCloseSheet}
+                    />
+                ) : rt.activeSceneRecord && (
                     <>
                         <BoardBlock
                             open={rt.boardOpen}

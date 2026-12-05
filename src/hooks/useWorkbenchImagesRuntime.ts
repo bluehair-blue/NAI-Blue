@@ -111,10 +111,15 @@ import {
 import type { NAIMetadata } from '@/lib/metadata-parser'
 import { splitFileName } from '@/domain/image-index/rename-template'
 import {
-    createMockWorkbenchDataset,
     type MockSceneMeta,
     type MockWorkbenchDataset,
 } from '@/services/workbench/mock-workbench-seed'
+import {
+    ensureMockWorkbenchLoaded,
+    getMockWorkbenchSnapshot,
+    subscribeMockWorkbench,
+    updateMockWorkbench,
+} from '@/services/workbench/mock-workbench-store'
 import {
     encodeWorkbenchVibeItem,
     ingestReferenceFile,
@@ -246,17 +251,36 @@ export function useWorkbenchImagesRuntime() {
     // Shell state
     const sheetOpen = useWorkbenchShellStore(s => s.sheetOpen)
     const sheetKind = useWorkbenchShellStore(s => s.sheetKind)
+    const activeCharacterId = useWorkbenchShellStore(s => s.activeCharacterId)
+    const sheetFromProduction = useWorkbenchShellStore(s => s.sheetFromProduction)
     const openSheet = useWorkbenchShellStore(s => s.openSheet)
+    const openCharacterSheet = useWorkbenchShellStore(s => s.openCharacterSheet)
     const closeSheet = useWorkbenchShellStore(s => s.closeSheet)
     const historyOpen = useWorkbenchShellStore(s => s.historyOpen)
     const openHistory = useWorkbenchShellStore(s => s.openHistory)
     const closeHistory = useWorkbenchShellStore(s => s.closeHistory)
     const setSplitSize = useWorkbenchShellStore(s => s.setSplitSize)
 
-    // Mock ephemeral state (never writes to IndexedDB)
-    const [mockData, setMockData] = useState<MockWorkbenchDataset | null>(null)
+    // Mock ephemeral state shared across /, /presets, /characters (never writes to IndexedDB)
+    const mockData = useSyncExternalStore(
+        subscribeMockWorkbench,
+        getMockWorkbenchSnapshot,
+        getMockWorkbenchSnapshot,
+    )
     const mockDataRef = useRef<MockWorkbenchDataset | null>(null)
     mockDataRef.current = mockData
+    const setMockData = useCallback((
+        updater: MockWorkbenchDataset | null | ((prev: MockWorkbenchDataset | null) => MockWorkbenchDataset | null),
+    ) => {
+        if (typeof updater === 'function') {
+            updateMockWorkbench(prev => {
+                const next = updater(prev)
+                return next ? { ...prev, ...next } : prev
+            })
+        } else if (updater) {
+            updateMockWorkbench(prev => ({ ...prev, ...updater }))
+        }
+    }, [])
     const [realFolderDoc, setRealFolderDoc] = useState<GenerationFolderDocument | null>(null)
 
     // UI transient state
@@ -304,9 +328,8 @@ export function useWorkbenchImagesRuntime() {
     useEffect(() => {
         let cancelled = false
         if (isMock) {
-            void createMockWorkbenchDataset(getRuntimeImageIndex()).then(seeded => {
+            void ensureMockWorkbenchLoaded().then(() => {
                 if (!cancelled) {
-                    setMockData(seeded)
                     setIndexRevision(v => v + 1)
                 }
             })
@@ -935,6 +958,21 @@ export function useWorkbenchImagesRuntime() {
         if (shouldOpenSheet) openSheet('scene')
     }, [mutateWorkbench, openSheet])
 
+    const openSceneById = useCallback((sceneId: string): boolean => {
+        const meta = sceneMetaList.find(s => s.id === sceneId)
+        if (!meta) return false
+        void mutateWorkbench(cur => ({
+            state: {
+                ...cur.state,
+                activeFolderId: meta.folderId,
+                activeSceneId: sceneId,
+                updatedAt: new Date().toISOString(),
+            },
+        }))
+        openSheet('scene')
+        return true
+    }, [sceneMetaList, mutateWorkbench, openSheet])
+
     const createNewScene = useCallback(() => {
         const nowIso = new Date().toISOString()
         const nextNum = sceneMetaList.length + 1
@@ -1528,6 +1566,7 @@ export function useWorkbenchImagesRuntime() {
             return estimateWorkbenchSceneCost({
                 state,
                 scene: createDefaultSceneWorkbenchRecord('empty', 'default'),
+                characters,
                 count: state.count,
                 activeCredentialsAreOpus: isMock ? true : isOpus,
                 v5OpusAllowanceAvailable: isMock ? true : v5OpusAvailable,
@@ -1536,11 +1575,12 @@ export function useWorkbenchImagesRuntime() {
         return estimateWorkbenchSceneCost({
             state,
             scene: activeSceneRecord,
+            characters,
             count: state.count,
             activeCredentialsAreOpus: isMock ? true : isOpus,
             v5OpusAllowanceAvailable: isMock ? true : v5OpusAvailable,
         })
-    }, [activeSceneRecord, state, isMock, isOpus, v5OpusAvailable])
+    }, [activeSceneRecord, characters, state, isMock, isOpus, v5OpusAvailable])
 
     const executePlan = useCallback(async (plan: WorkbenchGenerationPlan, approvedTotalAnlas: number, approvedAt?: string) => {
         setGeneratingSceneIds(prev => new Set(prev).add(plan.sceneId))
@@ -2412,6 +2452,10 @@ export function useWorkbenchImagesRuntime() {
         addFolderViaPicker,
         stepFolder,
         selectScene,
+        openSceneById,
+        activeCharacterId,
+        sheetFromProduction,
+        openCharacterSheet,
         createNewScene,
         renameScene,
         setGalleryView: (view: GalleryViewMode) => void mutateWorkbench(cur => ({ state: { ...cur.state, view } })),

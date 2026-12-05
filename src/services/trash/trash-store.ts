@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 import { indexedDBStorage } from '@/lib/indexed-db'
 import type { LibraryItem } from '@/stores/library-store'
 import type { SceneCard, SceneImage, ScenePreset } from '@/stores/scene-store'
+import type { CharacterPreset } from '@/stores/character-prompt-store'
 import type {
     PromptPresetRecord,
     TrashFlowRestoreLink,
@@ -68,6 +69,8 @@ export interface TrashedCharacterSnapshot {
     readonly item: WorkbenchCharacterRecord
     readonly folder: string
     readonly sceneLinks: ReadonlyArray<{ readonly sceneId: string; readonly index: number }>
+    /** Original store record preserved for lossless restore of legacy fields (e.g. groupId). */
+    readonly originalPreset?: CharacterPreset
 }
 
 export type TrashItem = {

@@ -81,6 +81,63 @@ export function isPathUnder(folderPath: string, rootPath: string): boolean {
     return a === b || a.startsWith(`${b}/`)
 }
 
+const MAX_LIBRARY_FOLDER_DEPTH = 6
+
+/**
+ * Normalizes a slash-delimited library folder path (e.g. `그림체` or `그림체/수채화`).
+ * Rejects backslashes, drive prefixes, leading/trailing slashes, `.` / `..`, reserved names
+ * (sanitized per segment), and excessive depth. Returns null when invalid/empty.
+ */
+export function normalizeLibraryFolderPath(raw: string): string | null {
+    const trimmed = String(raw ?? '').trim()
+    if (!trimmed) return null
+    if (trimmed.includes('\\')) return null
+    if (/^[a-zA-Z]:/.test(trimmed)) return null
+    if (trimmed.startsWith('/') || trimmed.endsWith('/')) return null
+
+    const rawSegments = trimmed.split('/')
+    if (rawSegments.length === 0 || rawSegments.length > MAX_LIBRARY_FOLDER_DEPTH) return null
+
+    const cleanSegments: string[] = []
+    for (const part of rawSegments) {
+        const piece = part.trim()
+        if (!piece || piece === '.' || piece === '..') return null
+        if (piece.toLowerCase().startsWith('_tests')) return null
+        const { segment } = sanitizeDiskFolderSegment(piece)
+        if (!segment || segment === '.' || segment === '..') return null
+        cleanSegments.push(segment)
+    }
+    return cleanSegments.join('/')
+}
+
+/** Returns all ancestor folder paths for a normalized nested folder (`a/b/c` -> `['a', 'a/b', 'a/b/c']`). */
+export function expandLibraryFolderAncestors(normalizedFolder: string): string[] {
+    const segments = normalizedFolder.split('/').filter(Boolean)
+    const out: string[] = []
+    for (let i = 0; i < segments.length; i++) {
+        out.push(segments.slice(0, i + 1).join('/'))
+    }
+    return out
+}
+
+/** Segment-boundary prefix test so `부모2` never matches `부모`. */
+export function isLibraryFolderOrDescendant(candidate: string, folder: string): boolean {
+    const a = candidate.toLowerCase()
+    const b = folder.toLowerCase()
+    return a === b || a.startsWith(`${b}/`)
+}
+
+/** Rewrites a folder or descendant path when `oldFolder` is renamed to `newFolder`. */
+export function rewriteLibraryFolderPrefix(candidate: string, oldFolder: string, newFolder: string): string {
+    const a = candidate.toLowerCase()
+    const b = oldFolder.toLowerCase()
+    if (a === b) return newFolder
+    if (a.startsWith(`${b}/`)) {
+        return `${newFolder}${candidate.slice(oldFolder.length)}`
+    }
+    return candidate
+}
+
 /**
  * Allocates a collision-free child path under `baseDir` for a sequence of sanitized segments,
  * honoring Windows case-insensitive uniqueness, pre-existing unrelated directories, and

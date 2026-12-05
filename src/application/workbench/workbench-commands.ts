@@ -42,10 +42,14 @@ import {
 } from '@/domain/workbench/prompt-flow'
 import {
     buildWorkbenchFolderTree,
+    expandLibraryFolderAncestors,
     filterWorkbenchFolderRows,
+    isLibraryFolderOrDescendant,
     isPathUnder,
     joinDiskPath,
     normalizeDiskPath,
+    normalizeLibraryFolderPath,
+    rewriteLibraryFolderPrefix,
     sanitizeDiskFolderSegment,
     type WorkbenchFolderTreeNode,
     type WorkbenchFolderTreeRow,
@@ -68,7 +72,7 @@ import {
 } from '@/domain/workbench/types'
 import { normalizeWorkbenchSettingsForModel } from '@/domain/workbench/model-normalization'
 import type { SceneAuthoringRecord, SceneDocument } from '@/application/scene/scene-repository'
-import type { WorkbenchDiskPort } from './workbench-repository'
+import type { WorkbenchDiskPort, WorkbenchStorageRoots } from './workbench-repository'
 
 export interface WorkbenchDataset {
     readonly state: WorkbenchStateDocument
@@ -400,15 +404,36 @@ export async function registerExternalSceneFolderCommand(input: {
     }
 }
 
+/** Resolves a normalized library folder name to its confined disk path under Presets/Characters root. */
+export function resolveLibraryFolderDiskPath(
+    roots: Pick<WorkbenchStorageRoots, 'presetsRoot' | 'charactersRoot'>,
+    kind: 'preset' | 'character',
+    folderName: string,
+): { readonly ok: true; readonly normalizedFolder: string; readonly diskPath: string } | { readonly ok: false; readonly reason: string } {
+    const normalized = normalizeLibraryFolderPath(folderName)
+    if (!normalized) {
+        return { ok: false, reason: '올바른 폴더 이름이 아니에요. 역슬래시·..·빈 이름은 쓸 수 없어요.' }
+    }
+    const baseRoot = kind === 'preset' ? roots.presetsRoot : roots.charactersRoot
+    const diskPath = joinDiskPath(baseRoot, ...normalized.split('/'))
+    if (!isPathUnder(diskPath, baseRoot)) {
+        return { ok: false, reason: '허용된 자료 폴더 바깥 경로예요.' }
+    }
+    return { ok: true, normalizedFolder: normalized, diskPath }
+}
+
 /**
  * Command: creates a real disk library folder under `NAI_Blue_Library/Presets/<name>`
  * or `NAI_Blue_Library/Characters/<name>` (ADR-021 #2).
+ * Supports nested relative folders (`부모/자식`), rolls back newly created empty dirs on error,
+ * and returns `{ ok: false, reason }` instead of throwing.
  */
 export async function createRealLibraryFolderCommand(input: {
     readonly disk: WorkbenchDiskPort
     readonly state: WorkbenchStateDocument
     readonly kind: 'preset' | 'character'
     readonly folderName: string
+    readonly allowExisting?: boolean
     readonly nowIso?: string
 }): Promise<{
     readonly ok: true
@@ -416,30 +441,342 @@ export async function createRealLibraryFolderCommand(input: {
     readonly diskPath: string
     readonly nextState: WorkbenchStateDocument
 } | { readonly ok: false; readonly reason: string }> {
-    const { segment } = sanitizeDiskFolderSegment(input.folderName)
-    if (!segment) return { ok: false, reason: '폴더 이름이 비어 있어요.' }
+    let roots: WorkbenchStorageRoots
+    try {
+        roots = await input.disk.getStorageRoots()
+    } catch (error) {
+        return { ok: false, reason: error instanceof Error ? error.message : '저장소 루트 경로를 확인하지 못했어요.' }
+    }
+    const resolved = resolveLibraryFolderDiskPath(roots, input.kind, input.folderName)
+    if (!resolved.ok) return resolved
+    const { normalizedFolder, diskPath } = resolved
 
     const existing = input.state.libFolders[input.kind]
-    if (existing.some(name => name.toLowerCase() === segment.toLowerCase())) {
+    const alreadyExists = existing.some(name => name.toLowerCase() === normalizedFolder.toLowerCase())
+    if (alreadyExists && !input.allowExisting) {
         return { ok: false, reason: '같은 이름의 폴더가 이미 있어요.' }
     }
 
-    const roots = await input.disk.getStorageRoots()
-    const baseRoot = input.kind === 'preset' ? roots.presetsRoot : roots.charactersRoot
-    const targetPath = joinDiskPath(baseRoot, segment)
-    if (!(await input.disk.exists(targetPath))) {
-        await input.disk.mkdir(targetPath)
+    let existedBefore = false
+    try {
+        existedBefore = await input.disk.exists(diskPath)
+        if (!existedBefore) {
+            await input.disk.mkdir(diskPath)
+        }
+        await input.disk.authorizeDirectory(diskPath)
+    } catch (error) {
+        if (!existedBefore && await input.disk.isEmptyDir(diskPath).catch(() => false)) {
+            await input.disk.removeEmptyDir(diskPath).catch(() => undefined)
+        }
+        return { ok: false, reason: error instanceof Error ? error.message : '폴더를 만들거나 권한을 얻지 못했어요.' }
+    }
+
+    const nextFolderList = [...existing]
+    for (const ancestor of expandLibraryFolderAncestors(normalizedFolder)) {
+        if (!nextFolderList.some(name => name.toLowerCase() === ancestor.toLowerCase())) {
+            nextFolderList.push(ancestor)
+        }
     }
 
     const nextState: WorkbenchStateDocument = {
         ...input.state,
         libFolders: {
             ...input.state.libFolders,
-            [input.kind]: [...existing, segment],
+            [input.kind]: nextFolderList,
         },
         updatedAt: input.nowIso ?? new Date().toISOString(),
     }
-    return { ok: true, folderName: segment, diskPath: targetPath, nextState }
+    return { ok: true, folderName: normalizedFolder, diskPath, nextState }
+}
+
+/**
+ * Command: renames a real disk library folder (and its nested descendants) cleanly on Windows
+ * (including case-only renames via 2-step temp path), updating `libFolders` and all presets/characters.
+ */
+export async function renameRealLibraryFolderCommand(input: {
+    readonly disk: WorkbenchDiskPort
+    readonly state: WorkbenchStateDocument
+    readonly kind: 'preset' | 'character'
+    readonly oldFolderName: string
+    readonly newFolderName: string
+    readonly presets: readonly PromptPresetRecord[]
+    readonly characters: readonly WorkbenchCharacterRecord[]
+    readonly nowIso?: string
+}): Promise<{
+    readonly ok: true
+    readonly oldFolderName: string
+    readonly newFolderName: string
+    readonly fromPath: string
+    readonly toPath: string
+    readonly nextState: WorkbenchStateDocument
+    readonly nextPresets: readonly PromptPresetRecord[]
+    readonly nextCharacters: readonly WorkbenchCharacterRecord[]
+    readonly rollbackDisk: () => Promise<void>
+} | { readonly ok: false; readonly reason: string }> {
+    const oldNorm = normalizeLibraryFolderPath(input.oldFolderName)
+    if (!oldNorm) return { ok: false, reason: '원본 폴더 이름이 올바르지 않아요.' }
+    if (oldNorm === DEFAULT_LIBRARY_FOLDER_NAME) {
+        return { ok: false, reason: `'${DEFAULT_LIBRARY_FOLDER_NAME}' 기본 폴더는 이름을 바꿀 수 없어요.` }
+    }
+
+    const roots = await input.disk.getStorageRoots()
+    const fromResolved = resolveLibraryFolderDiskPath(roots, input.kind, oldNorm)
+    if (!fromResolved.ok) return fromResolved
+    const toResolved = resolveLibraryFolderDiskPath(roots, input.kind, input.newFolderName)
+    if (!toResolved.ok) return toResolved
+
+    const newNorm = toResolved.normalizedFolder
+    if (newNorm === oldNorm) {
+        return {
+            ok: true,
+            oldFolderName: oldNorm,
+            newFolderName: newNorm,
+            fromPath: fromResolved.diskPath,
+            toPath: toResolved.diskPath,
+            nextState: input.state,
+            nextPresets: input.presets,
+            nextCharacters: input.characters,
+            rollbackDisk: async () => undefined,
+        }
+    }
+    if (newNorm === DEFAULT_LIBRARY_FOLDER_NAME) {
+        return { ok: false, reason: `'${DEFAULT_LIBRARY_FOLDER_NAME}' 이름은 기본 폴더 전용이에요.` }
+    }
+    if (isLibraryFolderOrDescendant(newNorm, oldNorm) && newNorm.toLowerCase() !== oldNorm.toLowerCase()) {
+        return { ok: false, reason: '폴더를 자기 자신의 하위 폴더로 옮길 수 없어요.' }
+    }
+
+    const existing = input.state.libFolders[input.kind]
+    const isCaseOnly = newNorm.toLowerCase() === oldNorm.toLowerCase()
+    if (!isCaseOnly && existing.some(name => name.toLowerCase() === newNorm.toLowerCase())) {
+        return { ok: false, reason: '같은 이름의 폴더가 이미 있어요.' }
+    }
+
+    const fromExists = await input.disk.exists(fromResolved.diskPath)
+    const toExists = await input.disk.exists(toResolved.diskPath)
+    if (!isCaseOnly && toExists) {
+        return { ok: false, reason: '디스크에 같은 이름의 폴더가 이미 있어 덮어쓸 수 없어요.' }
+    }
+
+    // Ensure parent directory exists when renaming into a nested path.
+    const parentSegments = newNorm.split('/').slice(0, -1)
+    if (parentSegments.length > 0) {
+        const baseRoot = input.kind === 'preset' ? roots.presetsRoot : roots.charactersRoot
+        const parentDiskPath = joinDiskPath(baseRoot, ...parentSegments)
+        try {
+            if (!(await input.disk.exists(parentDiskPath))) {
+                await input.disk.mkdir(parentDiskPath)
+            }
+        } catch (error) {
+            return { ok: false, reason: error instanceof Error ? error.message : '상위 폴더를 만들지 못했어요.' }
+        }
+    }
+
+    let renamedOnDisk = false
+    let createdOnDisk = false
+    const rollbackDisk = async () => {
+        if (renamedOnDisk) {
+            if (isCaseOnly) {
+                const tempPath = `${toResolved.diskPath}.__rollback_${Date.now().toString(36)}`
+                await input.disk.renameDir(toResolved.diskPath, tempPath).catch(() => undefined)
+                await input.disk.renameDir(tempPath, fromResolved.diskPath).catch(() => undefined)
+            } else {
+                await input.disk.renameDir(toResolved.diskPath, fromResolved.diskPath).catch(() => undefined)
+            }
+        } else if (createdOnDisk) {
+            await input.disk.removeEmptyDir(toResolved.diskPath).catch(() => undefined)
+        }
+    }
+
+    try {
+        if (fromExists) {
+            if (isCaseOnly) {
+                const tempPath = `${fromResolved.diskPath}.__renaming_${Date.now().toString(36)}`
+                await input.disk.renameDir(fromResolved.diskPath, tempPath)
+                try {
+                    await input.disk.renameDir(tempPath, toResolved.diskPath)
+                } catch (secondErr) {
+                    await input.disk.renameDir(tempPath, fromResolved.diskPath).catch(() => undefined)
+                    throw secondErr
+                }
+            } else {
+                await input.disk.renameDir(fromResolved.diskPath, toResolved.diskPath)
+            }
+            renamedOnDisk = true
+        } else {
+            await input.disk.mkdir(toResolved.diskPath)
+            createdOnDisk = true
+        }
+        await input.disk.authorizeDirectory(toResolved.diskPath)
+    } catch (error) {
+        await rollbackDisk()
+        return {
+            ok: false,
+            reason: error instanceof Error
+                ? `디스크 폴더 이름을 바꾸지 못했어요: ${error.message}`
+                : '디스크 폴더 이름을 바꾸지 못했어요. 폴더 안의 파일이 열려 있는지 확인해 주세요.',
+        }
+    }
+
+    const nowIso = input.nowIso ?? new Date().toISOString()
+    const rewrittenFolders: string[] = []
+    for (const folder of existing) {
+        const nextName = rewriteLibraryFolderPrefix(folder, oldNorm, newNorm)
+        for (const anc of expandLibraryFolderAncestors(nextName)) {
+            if (!rewrittenFolders.some(item => item.toLowerCase() === anc.toLowerCase())) {
+                rewrittenFolders.push(anc)
+            }
+        }
+    }
+
+    const nextPresets = input.kind === 'preset'
+        ? input.presets.map(p => (
+            isLibraryFolderOrDescendant(p.folder || DEFAULT_LIBRARY_FOLDER_NAME, oldNorm)
+                ? { ...p, folder: rewriteLibraryFolderPrefix(p.folder || DEFAULT_LIBRARY_FOLDER_NAME, oldNorm, newNorm), updatedAt: nowIso }
+                : p
+        ))
+        : input.presets
+
+    const nextCharacters = input.kind === 'character'
+        ? input.characters.map(c => (
+            isLibraryFolderOrDescendant(c.folder || DEFAULT_LIBRARY_FOLDER_NAME, oldNorm)
+                ? { ...c, folder: rewriteLibraryFolderPrefix(c.folder || DEFAULT_LIBRARY_FOLDER_NAME, oldNorm, newNorm), updatedAt: nowIso }
+                : c
+        ))
+        : input.characters
+
+    const nextState: WorkbenchStateDocument = {
+        ...input.state,
+        libFolders: {
+            ...input.state.libFolders,
+            [input.kind]: rewrittenFolders,
+        },
+        updatedAt: nowIso,
+    }
+
+    return {
+        ok: true,
+        oldFolderName: oldNorm,
+        newFolderName: newNorm,
+        fromPath: fromResolved.diskPath,
+        toPath: toResolved.diskPath,
+        nextState,
+        nextPresets,
+        nextCharacters,
+        rollbackDisk,
+    }
+}
+
+/**
+ * Command: deletes a library folder (and its nested descendants) from `libFolders`,
+ * reassigning items in those folders to `'미분류'`, and removes empty directories bottom-up on disk
+ * (NEVER deletes non-empty user files on disk).
+ */
+export async function deleteRealLibraryFolderCommand(input: {
+    readonly disk: WorkbenchDiskPort
+    readonly state: WorkbenchStateDocument
+    readonly kind: 'preset' | 'character'
+    readonly folderName: string
+    readonly presets: readonly PromptPresetRecord[]
+    readonly characters: readonly WorkbenchCharacterRecord[]
+    readonly nowIso?: string
+}): Promise<{
+    readonly ok: true
+    readonly removedFolders: readonly string[]
+    readonly retainedNonEmptyDiskPaths: readonly string[]
+    readonly previousItemFolders: Readonly<Record<string, string>>
+    readonly nextState: WorkbenchStateDocument
+    readonly nextPresets: readonly PromptPresetRecord[]
+    readonly nextCharacters: readonly WorkbenchCharacterRecord[]
+} | { readonly ok: false; readonly reason: string }> {
+    const norm = normalizeLibraryFolderPath(input.folderName)
+    if (!norm) return { ok: false, reason: '폴더 이름이 올바르지 않아요.' }
+    if (norm === DEFAULT_LIBRARY_FOLDER_NAME) {
+        return { ok: false, reason: `'${DEFAULT_LIBRARY_FOLDER_NAME}' 기본 폴더는 삭제할 수 없어요.` }
+    }
+
+    const existing = input.state.libFolders[input.kind]
+    const removedFolders = existing.filter(f => isLibraryFolderOrDescendant(f, norm))
+    const remainingFolders = existing.filter(f => !isLibraryFolderOrDescendant(f, norm))
+    if (!remainingFolders.some(f => f === DEFAULT_LIBRARY_FOLDER_NAME)) {
+        remainingFolders.unshift(DEFAULT_LIBRARY_FOLDER_NAME)
+    }
+
+    const roots = await input.disk.getStorageRoots()
+    const retainedNonEmptyDiskPaths: string[] = []
+
+    // Remove deepest folders first so newly emptied parents can also be removed cleanly.
+    const sortedDeepestFirst = [...removedFolders].sort((a, b) => b.split('/').length - a.split('/').length)
+    for (const folder of sortedDeepestFirst) {
+        const res = resolveLibraryFolderDiskPath(roots, input.kind, folder)
+        if (!res.ok) continue
+        if (await input.disk.exists(res.diskPath)) {
+            if (await input.disk.isEmptyDir(res.diskPath)) {
+                await input.disk.removeEmptyDir(res.diskPath).catch(() => {
+                    retainedNonEmptyDiskPaths.push(res.diskPath)
+                })
+            } else {
+                retainedNonEmptyDiskPaths.push(res.diskPath)
+            }
+        }
+    }
+
+    const nowIso = input.nowIso ?? new Date().toISOString()
+    const previousItemFolders: Record<string, string> = {}
+
+    const nextPresets = input.kind === 'preset'
+        ? input.presets.map(p => {
+            const cur = p.folder || DEFAULT_LIBRARY_FOLDER_NAME
+            if (!isLibraryFolderOrDescendant(cur, norm)) return p
+            previousItemFolders[p.id] = cur
+            return { ...p, folder: DEFAULT_LIBRARY_FOLDER_NAME, updatedAt: nowIso }
+        })
+        : input.presets
+
+    const nextCharacters = input.kind === 'character'
+        ? input.characters.map(c => {
+            const cur = c.folder || DEFAULT_LIBRARY_FOLDER_NAME
+            if (!isLibraryFolderOrDescendant(cur, norm)) return c
+            previousItemFolders[c.id] = cur
+            return { ...c, folder: DEFAULT_LIBRARY_FOLDER_NAME, updatedAt: nowIso }
+        })
+        : input.characters
+
+    const nextState: WorkbenchStateDocument = {
+        ...input.state,
+        libFolders: {
+            ...input.state.libFolders,
+            [input.kind]: remainingFolders,
+        },
+        updatedAt: nowIso,
+    }
+
+    return {
+        ok: true,
+        removedFolders,
+        retainedNonEmptyDiskPaths,
+        previousItemFolders,
+        nextState,
+        nextPresets,
+        nextCharacters,
+    }
+}
+
+/** Checks disk existence for each library folder without ever deleting DB items (ADR-021 #2). */
+export async function inspectRealLibraryFoldersCommand(input: {
+    readonly disk: WorkbenchDiskPort
+    readonly kind: 'preset' | 'character'
+    readonly folderNames: readonly string[]
+}): Promise<Readonly<Record<string, { readonly diskPath: string; readonly exists: boolean }>>> {
+    const roots = await input.disk.getStorageRoots()
+    const out: Record<string, { readonly diskPath: string; readonly exists: boolean }> = {}
+    for (const name of input.folderNames) {
+        const res = resolveLibraryFolderDiskPath(roots, input.kind, name)
+        if (!res.ok) continue
+        const present = await input.disk.exists(res.diskPath)
+        out[name] = { diskPath: res.diskPath, exists: present }
+    }
+    return out
 }
 
 /** Command: toggles a parameter part (`settings` | `refs` | `size`) between shared and scene-own. */
@@ -572,11 +909,12 @@ export function forkPresetCommand(input: {
     const cleanName = input.newPreset.name.trim()
     if (!cleanName) return null
     const nowIso = input.nowIso ?? new Date().toISOString()
-    const { segment: cleanFolder } = sanitizeDiskFolderSegment(input.newPreset.folder || DEFAULT_LIBRARY_FOLDER_NAME)
+    const cleanFolder = normalizeLibraryFolderPath(input.newPreset.folder || DEFAULT_LIBRARY_FOLDER_NAME)
+        ?? DEFAULT_LIBRARY_FOLDER_NAME
 
     const created: PromptPresetRecord = {
         id: input.newPreset.id,
-        folder: cleanFolder || DEFAULT_LIBRARY_FOLDER_NAME,
+        folder: cleanFolder,
         name: cleanName,
         prompt: input.newPreset.prompt,
         uc: input.newPreset.uc,
@@ -632,7 +970,9 @@ export function updatePresetCommand(input: {
     const current = input.dataset.presets[idx]
     const updated: PromptPresetRecord = {
         ...current,
-        ...(input.patch.folder !== undefined ? { folder: sanitizeDiskFolderSegment(input.patch.folder).segment } : {}),
+        ...(input.patch.folder !== undefined
+            ? { folder: normalizeLibraryFolderPath(input.patch.folder) ?? DEFAULT_LIBRARY_FOLDER_NAME }
+            : {}),
         ...(input.patch.name !== undefined && input.patch.name.trim() ? { name: input.patch.name.trim() } : {}),
         ...(input.patch.prompt !== undefined ? { prompt: input.patch.prompt } : {}),
         ...(input.patch.uc !== undefined ? { uc: input.patch.uc } : {}),
@@ -749,20 +1089,43 @@ export function restorePresetsFromTrashCommand(input: {
     const nextScenes: Record<string, SceneWorkbenchRecord> = { ...input.dataset.scenes }
     const nextCharacters = [...input.dataset.characters]
 
+    // Group links per owner and sort by ascending flowIndex so batch restore reproduces exact original slots.
+    const sceneLinksByOwner = new Map<string, Array<{ readonly presetId: string; readonly link: TrashFlowRestoreLink }>>()
+    const charLinksByOwner = new Map<string, Array<{ readonly presetId: string; readonly link: TrashFlowRestoreLink }>>()
     for (const payload of input.payloads) {
         for (const link of payload.links) {
             if (link.ownerKind === 'scene') {
-                const scene = nextScenes[link.ownerId]
-                if (scene) {
-                    nextScenes[link.ownerId] = restorePresetLinkToOwner(scene, payload.item.id, link, ctx)
-                }
+                const list = sceneLinksByOwner.get(link.ownerId) ?? []
+                list.push({ presetId: payload.item.id, link })
+                sceneLinksByOwner.set(link.ownerId, list)
             } else {
-                const charIdx = nextCharacters.findIndex(c => c.id === link.ownerId)
-                if (charIdx >= 0) {
-                    nextCharacters[charIdx] = restorePresetLinkToOwner(nextCharacters[charIdx], payload.item.id, link, ctx)
-                }
+                const list = charLinksByOwner.get(link.ownerId) ?? []
+                list.push({ presetId: payload.item.id, link })
+                charLinksByOwner.set(link.ownerId, list)
             }
         }
+    }
+
+    for (const [sceneId, entries] of sceneLinksByOwner.entries()) {
+        const scene = nextScenes[sceneId]
+        if (!scene) continue
+        const ordered = [...entries].sort((a, b) => a.link.flowIndex - b.link.flowIndex)
+        let current = scene
+        for (const entry of ordered) {
+            current = restorePresetLinkToOwner(current, entry.presetId, entry.link, ctx)
+        }
+        nextScenes[sceneId] = current
+    }
+
+    for (const [charId, entries] of charLinksByOwner.entries()) {
+        const charIdx = nextCharacters.findIndex(c => c.id === charId)
+        if (charIdx < 0) continue
+        const ordered = [...entries].sort((a, b) => a.link.flowIndex - b.link.flowIndex)
+        let current = nextCharacters[charIdx]
+        for (const entry of ordered) {
+            current = restorePresetLinkToOwner(current, entry.presetId, entry.link, ctx)
+        }
+        nextCharacters[charIdx] = current
     }
 
     return { presets: nextPresets, scenes: nextScenes, characters: nextCharacters }
@@ -816,18 +1179,30 @@ export function restoreCharactersFromTrashCommand(input: {
     const nextCharacters = [...input.dataset.characters]
     const nextScenes: Record<string, SceneWorkbenchRecord> = { ...input.dataset.scenes }
 
+    // Group scene character links per scene and sort by ascending index so multi-delete undo restores exact slots.
+    const linksByScene = new Map<string, Array<{ readonly characterId: string; readonly index: number }>>()
     for (const payload of input.payloads) {
         if (!existingIds.has(payload.item.id)) {
             nextCharacters.push(payload.item)
             existingIds.add(payload.item.id)
         }
         for (const link of payload.sceneLinks) {
-            const scene = nextScenes[link.sceneId]
-            if (!scene || scene.characterIds.includes(payload.item.id)) continue
-            const nextIds = [...scene.characterIds]
-            nextIds.splice(Math.min(link.index, nextIds.length), 0, payload.item.id)
-            nextScenes[link.sceneId] = { ...scene, characterIds: nextIds }
+            const list = linksByScene.get(link.sceneId) ?? []
+            list.push({ characterId: payload.item.id, index: link.index })
+            linksByScene.set(link.sceneId, list)
         }
+    }
+
+    for (const [sceneId, entries] of linksByScene.entries()) {
+        const scene = nextScenes[sceneId]
+        if (!scene) continue
+        const nextIds = [...scene.characterIds]
+        const ordered = [...entries].sort((a, b) => a.index - b.index)
+        for (const entry of ordered) {
+            if (nextIds.includes(entry.characterId)) continue
+            nextIds.splice(Math.min(entry.index, nextIds.length), 0, entry.characterId)
+        }
+        nextScenes[sceneId] = { ...scene, characterIds: nextIds }
     }
 
     return { characters: nextCharacters, scenes: nextScenes }

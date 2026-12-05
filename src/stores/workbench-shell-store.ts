@@ -53,12 +53,15 @@ function applySplitsToRoot(splits: SavedSplits): void {
 export interface WorkbenchShellState extends SavedSplits {
     sheetOpen: boolean
     sheetKind: 'scene' | 'character'
+    activeCharacterId: string | null
+    sheetFromProduction: boolean
     productionOpen: boolean
     historyOpen: boolean
     /** Ref-counted mounted PageSide / PageLeft slots so AppShell aligns bottom chrome across all tabs. */
     sidePaneCount: number
     leftPaneCount: number
     openSheet: (kind?: 'scene' | 'character') => void
+    openCharacterSheet: (characterId: string, fromProduction?: boolean) => void
     closeSheet: () => void
     toggleSheet: () => void
     openProduction: () => void
@@ -79,14 +82,29 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
     ...initialSplits,
     sheetOpen: false,
     sheetKind: 'scene',
+    activeCharacterId: null,
+    sheetFromProduction: false,
     productionOpen: false,
     historyOpen: false,
     sidePaneCount: 0,
     leftPaneCount: 0,
 
-    openSheet: (kind = 'scene') => set({ sheetOpen: true, sheetKind: kind }),
-    closeSheet: () => set({ sheetOpen: false }),
-    toggleSheet: () => set(state => ({ sheetOpen: !state.sheetOpen })),
+    openSheet: (kind = 'scene') => set(state => ({
+        sheetOpen: true,
+        sheetKind: kind,
+        sheetFromProduction: kind === 'scene' ? false : state.sheetFromProduction,
+    })),
+    openCharacterSheet: (characterId, fromProduction = false) => set({
+        sheetOpen: true,
+        sheetKind: 'character',
+        activeCharacterId: characterId,
+        sheetFromProduction: fromProduction,
+    }),
+    closeSheet: () => set({ sheetOpen: false, sheetFromProduction: false }),
+    toggleSheet: () => set(state => ({
+        sheetOpen: !state.sheetOpen,
+        sheetFromProduction: state.sheetOpen ? false : state.sheetFromProduction,
+    })),
 
     openProduction: () => set({ productionOpen: true }),
     closeProduction: () => set({ productionOpen: false }),

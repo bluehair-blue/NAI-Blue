@@ -33,6 +33,8 @@ const WORKBENCH_NATIVE_ROUTES = ['/', '/presets', '/characters']
 const DATA_SUB_ROUTES = ['/data', '/trash', '/r2']
 
 const GATE_KIND_LABELS: Readonly<Record<string, string>> = {
+    'generate': '이미지 생성',
+    'generate-stream': '스트리밍 생성',
     'generate-image': '이미지 생성',
     'generate-image-stream': '스트리밍 생성',
     'augment-image': '스마트 툴',

@@ -42,8 +42,10 @@ import {
     ucPresetIdToIndex,
 } from '@/domain/workbench/prompt-flow'
 import {
+    mergeEffectiveSceneRefs,
     normalizeWorkbenchRefsForModel,
     normalizeWorkbenchSettingsForModel,
+    type NormalizedPreciseRefEntry,
     type NormalizedWorkbenchRefs,
     type NormalizedWorkbenchSettings,
 } from '@/domain/workbench/model-normalization'
@@ -86,7 +88,9 @@ import {
     getRuntimeQueueResourceMaterializer,
 } from '@/services/queue/queue-resource-materializer'
 import { ensureImageFileExtension } from '@/services/output/filename-policy'
+import { loadReferenceImage } from '@/lib/image-utils'
 import { getReferenceAsset, getVibeEncoding } from './reference-asset-store'
+import { readOriginalImageAsDataUrl } from './reference-image-service'
 import { notifyImageIndexChanged } from './image-index-events'
 
 export interface WorkbenchCostBreakdown {
@@ -99,6 +103,7 @@ export interface WorkbenchCostBreakdown {
     readonly unencodedVibeCount: number
     readonly vibeCount: number
     readonly preciseRefCount: number
+    readonly truncatedPreciseCount: number
     readonly effectiveWidth: number
     readonly effectiveHeight: number
     readonly pricingBasis: AnlasPricingBasis
@@ -136,13 +141,68 @@ function parseOptionalSeed(raw: string): number | null {
 }
 
 /**
+ * Hydrates normalized Precise Reference items into wire arrays.
+ * Resolves original bytes in order: Phase 5/7 content-addressed `assetId` -> legacy 1.5.1 `filePath`.
+ * Never falls back to 160px thumbnails or empty strings when original bytes cannot be read.
+ */
+export async function hydratePreciseReferenceItems(
+    entries: readonly NormalizedPreciseRefEntry[],
+    options: { readonly persistentAssets: boolean },
+): Promise<{
+    readonly charImages: string[]
+    readonly charStrength: number[]
+    readonly charFidelity: number[]
+    readonly charReferenceType: NonNullable<GenerationParams['charReferenceType']>
+    readonly charCacheKeys: (string | null)[]
+}> {
+    const charImages: string[] = []
+    const charStrength: number[] = []
+    const charFidelity: number[] = []
+    const charReferenceType: NonNullable<GenerationParams['charReferenceType']> = []
+    const charCacheKeys: (string | null)[] = []
+
+    for (const ref of entries) {
+        let dataUrl: string | null = null
+        if (ref.item.assetId) {
+            const asset = await getReferenceAsset(ref.item.assetId, { persistent: options.persistentAssets })
+            if (asset?.dataUrl) dataUrl = asset.dataUrl
+        }
+        if (!dataUrl && ref.item.filePath) {
+            try {
+                dataUrl = await readOriginalImageAsDataUrl(ref.item.filePath, null)
+            } catch {
+                const legacyLoaded = await loadReferenceImage(ref.item.filePath).catch(() => null)
+                if (legacyLoaded) dataUrl = legacyLoaded
+            }
+        }
+        if (!dataUrl && !ref.item.cacheKey) {
+            throw new Error(`Precise Reference '${ref.item.name}'의 원본 이미지를 읽지 못했어요. 이미지를 다시 첨부해 주세요.`)
+        }
+        charImages.push(dataUrl ?? '')
+        charStrength.push(ref.strength)
+        charFidelity.push(ref.fidelity)
+        charReferenceType.push(ref.wireCaption)
+        charCacheKeys.push(ref.item.cacheKey ?? null)
+    }
+
+    return {
+        charImages,
+        charStrength,
+        charFidelity,
+        charReferenceType,
+        charCacheKeys,
+    }
+}
+
+/**
  * Pure/fast synchronous Anlas estimate for the sticky bottom `생성` bar and consent dialog.
  * Respects i2i source dimensions (snapped to NAI limits), V5 Full Medium fixed steps,
- * Opus allowance, pre-encoded Vibe keys, and Precise Reference counts.
+ * Opus allowance, pre-encoded Vibe keys, and merged Scene + connected Character Precise References.
  */
 export function estimateWorkbenchSceneCost(input: {
     readonly state: WorkbenchStateDocument
     readonly scene: SceneWorkbenchRecord
+    readonly characters: readonly WorkbenchCharacterRecord[]
     readonly count: number
     readonly activeCredentialsAreOpus: boolean
     readonly v5OpusAllowanceAvailable: boolean
@@ -151,7 +211,14 @@ export function estimateWorkbenchSceneCost(input: {
 }): WorkbenchCostBreakdown {
     const effective = resolveEffectiveSceneParts(input.state, input.scene)
     const normalizedSettings = normalizeWorkbenchSettingsForModel(effective.settings)
-    const normalizedRefs = normalizeWorkbenchRefsForModel(effective.refs, normalizedSettings.model)
+    const charById = new Map(input.characters.map(c => [c.id, c]))
+    const connectedChars = input.scene.characterIds
+        .map(id => charById.get(id))
+        .filter((c): c is WorkbenchCharacterRecord => c !== undefined)
+        .slice(0, normalizedSettings.entry.capabilities.maxCharacters)
+
+    const merged = mergeEffectiveSceneRefs(effective.refs, connectedChars)
+    const normalizedRefs = normalizeWorkbenchRefsForModel(merged.refs, normalizedSettings.model)
 
     const clampedSize = clampOfficialResolutionPair(effective.size.width, effective.size.height, 'width')
     const i2iDims = normalizedRefs.i2i?.item.width && normalizedRefs.i2i?.item.height
@@ -212,6 +279,7 @@ export function estimateWorkbenchSceneCost(input: {
         unencodedVibeCount,
         vibeCount,
         preciseRefCount,
+        truncatedPreciseCount: merged.truncatedPreciseCount,
         effectiveWidth,
         effectiveHeight,
         pricingBasis,
@@ -242,7 +310,6 @@ export async function buildWorkbenchGenerationPlan(input: {
     const presetById = buildPresetLookup(input.presets)
     const effective = resolveEffectiveSceneParts(input.state, input.scene)
     const normalizedSettings = normalizeWorkbenchSettingsForModel(effective.settings)
-    const normalizedRefs = normalizeWorkbenchRefsForModel(effective.refs, normalizedSettings.model)
 
     const assembled = assembleScenePrompts({
         state: input.state,
@@ -257,6 +324,9 @@ export async function buildWorkbenchGenerationPlan(input: {
         .map(id => charById.get(id))
         .filter((c): c is WorkbenchCharacterRecord => c !== undefined)
         .slice(0, normalizedSettings.entry.capabilities.maxCharacters)
+
+    const merged = mergeEffectiveSceneRefs(effective.refs, connectedChars)
+    const normalizedRefs = normalizeWorkbenchRefsForModel(merged.refs, normalizedSettings.model)
 
     const characterPrompts = connectedChars.map(char => {
         const charAssembled = assembleCharacterPrompts({ character: char, presetById })
@@ -275,29 +345,16 @@ export async function buildWorkbenchGenerationPlan(input: {
         return pos !== undefined && pos !== 'auto'
     })
 
-    // Hydrate Precise References
-    const charImages: string[] = []
-    const charStrength: number[] = []
-    const charFidelity: number[] = []
-    const charReferenceType: GenerationParams['charReferenceType'] = []
-    const charCacheKeys: (string | null)[] = []
-
-    for (const ref of normalizedRefs.precise) {
-        if (!ref.item.assetId && !ref.item.cacheKey) {
-            throw new Error(`Precise Reference '${ref.item.name}'의 원본 이미지가 없어요. 다시 첨부해 주세요.`)
-        }
-        const asset = ref.item.assetId
-            ? await getReferenceAsset(ref.item.assetId, { persistent: input.persistentAssets })
-            : null
-        if (!asset && !ref.item.cacheKey) {
-            throw new Error(`Precise Reference '${ref.item.name}' 자산을 찾지 못했어요. 이미지를 다시 첨부해 주세요.`)
-        }
-        charImages.push(asset?.dataUrl ?? ref.item.thumbnail ?? '')
-        charStrength.push(ref.strength)
-        charFidelity.push(ref.fidelity)
-        charReferenceType.push(ref.wireCaption)
-        charCacheKeys.push(ref.item.cacheKey ?? null)
-    }
+    // Hydrate merged Scene + connected Character Precise References
+    const {
+        charImages,
+        charStrength,
+        charFidelity,
+        charReferenceType,
+        charCacheKeys,
+    } = await hydratePreciseReferenceItems(normalizedRefs.precise, {
+        persistentAssets: input.persistentAssets,
+    })
 
     // Hydrate Vibe Transfer + model-keyed cache lookup
     const vibeImages: string[] = []
@@ -414,6 +471,7 @@ export async function buildWorkbenchGenerationPlan(input: {
     const cost = estimateWorkbenchSceneCost({
         state: input.state,
         scene: input.scene,
+        characters: input.characters,
         count: input.count,
         activeCredentialsAreOpus: input.activeCredentialsAreOpus,
         v5OpusAllowanceAvailable: input.v5OpusAllowanceAvailable,

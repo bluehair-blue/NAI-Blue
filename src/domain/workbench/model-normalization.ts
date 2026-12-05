@@ -27,6 +27,7 @@ import {
     type PreciseReferenceType,
 } from '@/domain/generation/precise-reference'
 import type {
+    WorkbenchCharacterRecord,
     WorkbenchRefImageItem,
     WorkbenchRefsPart,
     WorkbenchSettingsPart,
@@ -155,6 +156,74 @@ export interface NormalizedWorkbenchRefs {
     readonly vibeNormalizeStrength: boolean
     readonly i2i: NormalizedI2iRefEntry | null
     readonly vibeBlockedByPrecise: boolean
+}
+
+export const MAX_PRECISE_REFERENCES_PER_REQUEST = 10
+
+export interface MergedSceneRefsResult {
+    readonly refs: WorkbenchRefsPart
+    readonly truncatedPreciseCount: number
+}
+
+/**
+ * Merges scene-level Precise References with enabled Precise References from connected
+ * active characters BEFORE model normalization, so V4 omission, V4.5 Vibe exclusivity
+ * (`vibeBlockedByPrecise`), strength/fidelity clamping, and Anlas cost estimation all
+ * run through one single source of truth.
+ *
+ * Precedence: scene-level refs come first; character refs are appended in scene `characterIds`
+ * order (already sliced to `maxCharacters`). Duplicates by `assetId ?? filePath ?? id` keep
+ * the first occurrence so a scene-level override wins over a character default.
+ */
+export function mergeEffectiveSceneRefs(
+    sceneRefs: WorkbenchRefsPart,
+    connectedCharacters: readonly Pick<WorkbenchCharacterRecord, 'precise' | 'preciseStrength' | 'refImages'>[],
+    maxPreciseReferences = MAX_PRECISE_REFERENCES_PER_REQUEST,
+): MergedSceneRefsResult {
+    const combined: WorkbenchRefImageItem[] = []
+    const seenKeys = new Set<string>()
+
+    const pushIfUnique = (item: WorkbenchRefImageItem, fallbackStrength: number) => {
+        if (item.enabled === false) return
+        const resolvedStrength = item.strength ?? fallbackStrength
+        const baseId = item.assetId
+            ? `asset:${item.assetId}`
+            : item.filePath
+                ? `file:${item.filePath.toLowerCase()}`
+                : `id:${item.id}`
+        const dedupeKey = `${baseId}|${item.referenceType ?? 'character&style'}|${resolvedStrength.toFixed(2)}`
+        if (seenKeys.has(dedupeKey)) return
+        seenKeys.add(dedupeKey)
+        combined.push({
+            ...item,
+            strength: resolvedStrength,
+        })
+    }
+
+    if (sceneRefs.precise) {
+        for (const item of sceneRefs.preciseImages) {
+            pushIfUnique(item, sceneRefs.preciseStrength)
+        }
+    }
+
+    for (const char of connectedCharacters) {
+        if (!char.precise) continue
+        for (const item of char.refImages) {
+            pushIfUnique(item, char.preciseStrength)
+        }
+    }
+
+    const capped = combined.slice(0, maxPreciseReferences)
+    const truncatedPreciseCount = Math.max(0, combined.length - capped.length)
+
+    return {
+        refs: {
+            ...sceneRefs,
+            precise: capped.length > 0,
+            preciseImages: capped,
+        },
+        truncatedPreciseCount,
+    }
 }
 
 /**

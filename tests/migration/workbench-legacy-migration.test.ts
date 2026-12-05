@@ -72,6 +72,10 @@ function createInMemoryDisk(options?: {
         getStorageRoots: async () => roots,
         exists: async path => dirs.has(path),
         mkdir: async path => { dirs.add(path) },
+        renameDir: async (fromPath, toPath) => {
+            dirs.delete(fromPath)
+            dirs.add(toPath)
+        },
         isEmptyDir: async path => !nonEmpty.has(path),
         removeEmptyDir: async path => {
             if (!nonEmpty.has(path)) dirs.delete(path)

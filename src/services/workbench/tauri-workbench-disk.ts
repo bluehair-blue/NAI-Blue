@@ -8,7 +8,14 @@
  */
 
 import { invoke } from '@tauri-apps/api/core'
-import { exists as fsExists, mkdir as fsMkdir, readDir as fsReadDir, remove as fsRemove } from '@tauri-apps/plugin-fs'
+import {
+    exists as fsExists,
+    mkdir as fsMkdir,
+    readDir as fsReadDir,
+    remove as fsRemove,
+    rename as fsRename,
+    writeFile as fsWriteFile,
+} from '@tauri-apps/plugin-fs'
 import type { WorkbenchDiskPort, WorkbenchStorageRoots } from '@/application/workbench/workbench-repository'
 import { isPathUnder, joinDiskPath, normalizeDiskPath } from '@/domain/workbench/folder-tree'
 import { IS_QA_BUILD } from '@/platform/qa-runtime'
@@ -78,6 +85,13 @@ export function createTauriWorkbenchDiskPort(
             await fsMkdir(path, { recursive: true })
         },
 
+        async renameDir(fromPath: string, toPath: string): Promise<void> {
+            await assertQaConfinement(fromPath, 'renameDir(from)')
+            await assertQaConfinement(toPath, 'renameDir(to)')
+            if (!hasNativeFs()) return
+            await fsRename(fromPath, toPath)
+        },
+
         async isEmptyDir(path: string): Promise<boolean> {
             if (!hasNativeFs()) return true
             try {
@@ -99,6 +113,14 @@ export function createTauriWorkbenchDiskPort(
             await assertQaConfinement(path, 'authorizeDirectory')
             if (!hasNativeFs() || isMobileRuntime) return
             await invoke('authorize_native_directory', { path })
+        },
+
+        async writeBinaryFile(path: string, bytes: Uint8Array): Promise<void> {
+            await assertQaConfinement(path, 'writeBinaryFile')
+            if (!hasNativeFs()) {
+                throw new Error('네이티브 파일 시스템을 사용할 수 없어 디스크에 저장하지 못했어요.')
+            }
+            await fsWriteFile(path, bytes)
         },
     }
 }

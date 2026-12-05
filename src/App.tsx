@@ -8,13 +8,11 @@ import { RuntimeProviders } from '@/components/runtime/RuntimeProviders'
 import { WorkbenchBackendProvider } from '@/composition-root/workbench-backend-provider'
 import { useTrashStore } from '@/stores/trash-store'
 import { pruneExpiredTrashItems } from '@/services/trash/asset-trash-service'
-import {
-    CharactersShellSlot,
-    PresetsShellSlot,
-} from '@/components/shell/PlaceholderSlots'
 
 const AppShell = lazy(() => import('@/components/shell/AppShell').then(module => ({ default: module.AppShell })))
 const ImagesPage = lazy(() => import('@/pages/ImagesPage').then(module => ({ default: module.ImagesPage })))
+const PresetsPage = lazy(() => import('@/pages/LibraryWorkbenchPage').then(module => ({ default: module.PresetsPage })))
+const CharactersPage = lazy(() => import('@/pages/LibraryWorkbenchPage').then(module => ({ default: module.CharactersPage })))
 const WebView = lazy(() => import('@/pages/WebView'))
 const Library = lazy(() => import('@/pages/Library'))
 const Settings = lazy(() => import('@/pages/Settings'))
@@ -59,8 +57,8 @@ function AppContent() {
             <Routes>
                 <Route element={<Shell />}>
                     <Route path="/" element={<ImagesPage />} />
-                    <Route path="/presets" element={<PresetsShellSlot />} />
-                    <Route path="/characters" element={<CharactersShellSlot />} />
+                    <Route path="/presets" element={<PresetsPage />} />
+                    <Route path="/characters" element={<CharactersPage />} />
                     <Route path="/tools" element={<ToolsMode />} />
                     <Route path="/style-lab" element={<StyleLab />} />
                     <Route path="/r2" element={<R2Upload />} />
