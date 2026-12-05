@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Image as ImageIcon, Maximize2, Minimize2, MoreHorizontal, Sparkles, X } from 'lucide-react'
+import { Ban, ChevronLeft, ChevronRight, Image as ImageIcon, Maximize2, Minimize2, MoreHorizontal, Sparkles, Undo2, X } from 'lucide-react'
 import type { WorkbenchRefKind } from '@/domain/workbench/types'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { Pager, paginateList } from '@/components/workbench/Pager'
@@ -25,6 +25,8 @@ export interface HistoryShotViewItem {
     readonly prompt: string
     readonly negativePrompt: string
     readonly matchesEditor: boolean
+    readonly excluded?: boolean
+    readonly pairLabel?: string | null
 }
 
 export interface HistoryBlockProps {
@@ -39,6 +41,7 @@ export interface HistoryBlockProps {
     readonly onLoadSettings: (shotId: string) => void
     readonly onApplySeed: (seed: number) => void
     readonly onSendToReference: (shotId: string, kind: WorkbenchRefKind) => void
+    readonly onToggleExcludeShot?: (shotId: string) => void
     readonly onOpenImageContextMenu?: (target: ImageContextMenuTarget) => void
     readonly onStepScene: (delta: -1 | 1) => void
     readonly onClose: () => void
@@ -60,6 +63,7 @@ export function HistoryBlock({
     onLoadSettings,
     onApplySeed,
     onSendToReference,
+    onToggleExcludeShot,
     onOpenImageContextMenu,
     onStepScene,
     onClose,
@@ -179,6 +183,18 @@ export function HistoryBlock({
         when: () => open && Boolean(onHistoryScopeChange),
         run: () => {
             onHistoryScopeChange?.(historyScope === 'scene' ? 'queue' : 'scene')
+            return true
+        },
+    })
+
+    useWorkbenchAction({
+        actionId: 'history.excludeResult',
+        blockId: 'history',
+        page: 'images',
+        when: () => open && historyScope === 'queue' && Boolean(currentShot) && Boolean(onToggleExcludeShot),
+        run: () => {
+            if (!currentShot || !onToggleExcludeShot) return false
+            onToggleExcludeShot(currentShot.id)
             return true
         },
     })
@@ -437,12 +453,35 @@ export function HistoryBlock({
                     {currentShot && (
                         <div className="nb-rec-info">
                             <span className="font-mono text-xs text-muted-foreground">
+                                {currentShot.pairLabel ? `${currentShot.pairLabel} · ` : ''}
                                 {currentShot.width}×{currentShot.height}
                                 {currentShot.seed !== null ? ` · seed ${currentShot.seed}` : ''}
                                 {currentShot.model ? ` · ${currentShot.model}` : ''}
                             </span>
+                            {currentShot.excluded && (
+                                <span className="inline-flex items-center rounded bg-destructive/15 px-2 py-0.5 text-xs font-semibold text-destructive">
+                                    제외됨 (다시 생성 대기)
+                                </span>
+                            )}
 
                             <div className="ml-auto flex flex-wrap items-center gap-2">
+                                {historyScope === 'queue' && onToggleExcludeShot && (
+                                    <button
+                                        type="button"
+                                        className="nb-act min-h-8 px-2.5 text-xs"
+                                        data-current={currentShot.excluded ? 'true' : undefined}
+                                        onClick={() => onToggleExcludeShot(currentShot.id)}
+                                    >
+                                        {currentShot.excluded ? (
+                                            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                        ) : (
+                                            <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                                        )}
+                                        <span>{currentShot.excluded ? '제외 해제' : '제외'}</span>
+                                        <ShortcutBadge actionId="history.excludeResult" zoneOnly="history" />
+                                    </button>
+                                )}
+
                                 <button
                                     type="button"
                                     className="nb-act min-h-8 px-2.5 text-xs"
@@ -544,8 +583,10 @@ export function HistoryBlock({
                             key={shot.id}
                             type="button"
                             data-current={shot.id === currentShot?.id ? 'true' : undefined}
+                            data-excluded={shot.excluded ? 'true' : undefined}
                             className="nb-rec-shot"
-                            title={shot.seed !== null ? `seed ${shot.seed}` : shot.fileName}
+                            style={shot.excluded ? { opacity: 0.48 } : undefined}
+                            title={`${shot.pairLabel ? `${shot.pairLabel} · ` : ''}${shot.seed !== null ? `seed ${shot.seed}` : shot.fileName}${shot.excluded ? ' (제외됨)' : ''}`}
                             onClick={() => {
                                 onSelectShot(shot.id)
                                 if (viewMode === 'all') setViewMode('one')
@@ -558,6 +599,14 @@ export function HistoryBlock({
                         >
                             {(shot.thumbUrl || shot.fullUrl) && (
                                 <img src={shot.thumbUrl ?? shot.fullUrl ?? ''} alt={shot.fileName} loading="lazy" />
+                            )}
+                            {shot.excluded && (
+                                <span
+                                    className="absolute top-1 left-1 rounded bg-destructive px-1.5 py-0.5 text-[10px] font-bold text-destructive-foreground"
+                                    title="제외됨"
+                                >
+                                    제외
+                                </span>
                             )}
                             {shot.matchesEditor && (
                                 <span className="nb-rec-match-dot" title="현재 편집과 같음">

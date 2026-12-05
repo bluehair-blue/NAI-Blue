@@ -1,19 +1,24 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeftRight, Settings } from 'lucide-react'
+import { ArrowLeftRight, Play, RotateCcw, Settings, Square } from 'lucide-react'
 import '@/styles/workspace.css'
 import '@/styles/workbench.css'
+import '@/styles/production-popup.css'
 import { DiagnosticDrawer } from '@/components/diagnostics/DiagnosticDrawer'
+import { AnlasConsentDialog } from '@/components/images/AnlasConsentDialog'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { useWorkbenchBackend } from '@/composition-root/workbench-backend-provider'
+import { useProductionRuntime } from '@/hooks/useProductionRuntime'
 import { ACTION_BY_ID, PAGE_LABELS } from '@/domain/shortcuts/keymap'
 import { formatKeyChordDisplay } from '@/domain/shortcuts/normalize'
 import type { WorkbenchPageId } from '@/domain/shortcuts/types'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { formatNavWalletSummary } from '@/lib/workbench/wallet-format'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { sendSystemNotification } from '@/platform/notifications'
 import { isAndroidRuntime, isMobileRuntime, supportsKeyboardShortcuts } from '@/platform/runtime'
 import { useAuthStore } from '@/stores/auth-store'
 import { useDiagnosticsStore } from '@/stores/diagnostics-store'
@@ -50,14 +55,28 @@ function getRegistryVersion() {
     return workbenchFocusRegistry.getVersion()
 }
 
+function formatTrayDuration(ms: number): string {
+    const totalSec = Math.max(0, Math.round(ms / 1000))
+    if (totalSec < 60) return `약 ${totalSec}초`
+    const min = Math.floor(totalSec / 60)
+    const sec = totalSec % 60
+    if (min < 60) return sec > 0 ? `약 ${min}분 ${sec}초` : `약 ${min}분`
+    const hr = Math.floor(min / 60)
+    const remMin = min % 60
+    return remMin > 0 ? `약 ${hr}시간 ${remMin}분` : `약 ${hr}시간`
+}
+
 function BottomQueueBar() {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const { pathname } = useLocation()
+    const { pathname, search } = useLocation()
     const backend = useWorkbenchBackend()
+    const { scheduler, snapshot: prod } = useProductionRuntime()
     const productionOpen = useWorkbenchShellStore(state => state.productionOpen)
     const toggleProduction = useWorkbenchShellStore(state => state.toggleProduction)
     const openProduction = useWorkbenchShellStore(state => state.openProduction)
+    const closeSheet = useWorkbenchShellStore(state => state.closeSheet)
+    const requestOpenHistory = useWorkbenchShellStore(state => state.requestOpenHistory)
     const shortcutsEnabled = useShortcutStore(state => state.enabled)
 
     const gateSnapshot = useSyncExternalStore(
@@ -66,25 +85,57 @@ function BottomQueueBar() {
         backend.gateStatus.getSnapshot,
     )
 
-    // Tick once per second only while a request-gate cooldown countdown is active.
+    // Tick every 500ms only while a request-gate cooldown or inter-image delay countdown is active.
+    const needsCountdown = gateSnapshot.cooldownUntilMs !== null || prod.nextSlotAtMs !== null
     const [nowMs, setNowMs] = useState(() => Date.now())
     useEffect(() => {
-        if (gateSnapshot.cooldownUntilMs === null) return
+        if (!needsCountdown) return
         setNowMs(Date.now())
-        const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
+        const timer = window.setInterval(() => setNowMs(Date.now()), 500)
         return () => window.clearInterval(timer)
-    }, [gateSnapshot.cooldownUntilMs])
+    }, [needsCountdown])
 
     const cooldownSeconds = gateSnapshot.cooldownUntilMs !== null
         ? Math.max(0, Math.ceil((gateSnapshot.cooldownUntilMs - nowMs) / 1000))
         : 0
+    const nextSlotSeconds = prod.nextSlotAtMs !== null
+        ? Math.max(0, Math.ceil((prod.nextSlotAtMs - nowMs) / 1000))
+        : 0
+
+    const onImages = pathname === '/'
+    const imagesUrl = search ? `/${search}` : '/'
 
     const handleOpenProduction = () => {
-        if (pathname === '/') {
+        if (onImages) {
             toggleProduction()
         } else {
+            closeSheet()
             openProduction()
-            navigate('/')
+            navigate(imagesUrl)
+        }
+    }
+
+    const handleOpenRecentShot = (imageId?: string) => {
+        const targetId = imageId ?? prod.plan.recentShots[0]?.imageId ?? null
+        requestOpenHistory('queue', targetId)
+        if (!onImages) {
+            closeSheet()
+            navigate(imagesUrl)
+        } else {
+            requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
+        }
+    }
+
+    const handleClearDone = () => {
+        const cleared = scheduler.clearDoneJobs()
+        if (cleared.length > 0) {
+            toast({
+                title: t('workbench.queueBar.cleared', '완료된 작업 {{count}}건을 비웠어요 · 만든 이미지는 그대로예요', {
+                    count: cleared.length,
+                }),
+                undoLabel: t('common.undo', '되돌리기'),
+                onUndo: () => scheduler.restoreJobs(cleared),
+            })
         }
     }
 
@@ -95,53 +146,260 @@ function BottomQueueBar() {
         ? ` · ${t('workbench.queueBar.waiters', '관문 대기 {{count}}건', { count: gateSnapshot.gateWaiterCount })}`
         : ''
 
-    return (
-        <div data-block="tray" aria-label={t('workbench.queueBar.label', '대기열 상태')}>
-            <div className="nb-tray-left">
-                <span className="nb-tray-title">{t('workbench.queueBar.title', '대기열')}</span>
+    const { stats, running, stopping, plan } = prod
+    const runningJob = plan.jobs.find(j => j.state === 'run') ?? null
+    const recentThumbs = plan.recentShots.slice(0, 4)
+    const progressPct = stats.total > 0 ? Math.min(100, (stats.done / stats.total) * 100) : 0
+    const redoOnly = stats.redoCount > 0 && stats.redoCount === stats.left
+
+    const settingButton = (
+        <button
+            type="button"
+            tabIndex={shortcutsEnabled ? -1 : 0}
+            className="nb-act"
+            data-current={onImages && productionOpen ? 'true' : undefined}
+            onClick={handleOpenProduction}
+        >
+            <span>{t('workbench.queueBar.setting', '생산 세팅')}</span>
+            {onImages && <ShortcutBadge actionId="zone.bottom" />}
+        </button>
+    )
+
+    let leftNode: ReactNode
+    let centerNode: ReactNode = null
+    let rightNode: ReactNode = settingButton
+
+    if (running) {
+        const activeText = stopping
+            ? <b>{t('workbench.queueBar.stopping', '이 장까지 받고 멈춥니다')}</b>
+            : prod.nextSlotAtMs !== null
+                ? <>다음 장까지 <b>{nextSlotSeconds}초</b></>
+                : runningJob
+                    ? (
+                        <>
+                            {prod.runningJobLabel
+                                ? <>{prod.runningJobLabel} · </>
+                                : `${t('workbench.queueBar.running', '생성 중')} · `}
+                            <b>{runningJob.done + 1}/{runningJob.count}장째</b>
+                        </>
+                    )
+                    : <b>{t('workbench.queueBar.running', '생성 중')}</b>
+        leftNode = (
+            <>
                 <button
                     type="button"
                     tabIndex={shortcutsEnabled ? -1 : 0}
                     className="nb-tray-sum"
                     onClick={handleOpenProduction}
                 >
-                    {activeKindLabel ? (
+                    {activeText}
+                    {' · 전체 '}
+                    {stats.done.toLocaleString('ko-KR')} / {stats.total.toLocaleString('ko-KR')}
+                    {' · 남은 '}
+                    {formatTrayDuration(stats.leftMs)}
+                    {stats.errors > 0 && (
                         <>
-                            <b>{t('workbench.queueBar.active', '요청 중')}</b>
                             {' · '}
-                            {activeKindLabel}
-                            {waiterSuffix}
+                            <em className="nb-tray-err">오류 {stats.errors.toLocaleString('ko-KR')}</em>
                         </>
-                    ) : cooldownSeconds > 0 ? (
-                        <>
-                            <b>{t('workbench.queueBar.cooldown', '요청 간 대기')}</b>
-                            {' · '}
-                            {t('workbench.queueBar.secondsLeft', '{{seconds}}초 남음', { seconds: cooldownSeconds })}
-                            {waiterSuffix}
-                        </>
-                    ) : gateSnapshot.gateWaiterCount > 0 ? (
-                        <>
-                            <b>{t('workbench.queueBar.waiting', '요청 대기')}</b>
-                            {waiterSuffix}
-                        </>
-                    ) : (
-                        t('workbench.queueBar.empty', '비어 있음')
                     )}
                 </button>
-            </div>
-            <div className="nb-tray-center" />
-            <div className="nb-tray-acts">
+                <span className="nb-tray-bar" aria-hidden="true">
+                    <i style={{ width: `${progressPct.toFixed(1)}%` }} />
+                </span>
+            </>
+        )
+        centerNode = stopping ? (
+            <button
+                type="button"
+                tabIndex={shortcutsEnabled ? -1 : 0}
+                className="nb-act nb-tray-go"
+                onClick={() => void scheduler.start()}
+            >
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t('workbench.queueBar.resumeStopping', '멈추는 중 · 이어서')}</span>
+                <ShortcutBadge actionId="global.generate" />
+            </button>
+        ) : (
+            <button
+                type="button"
+                tabIndex={shortcutsEnabled ? -1 : 0}
+                className="nb-act nb-tray-go"
+                onClick={() => scheduler.pause()}
+            >
+                <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t('workbench.queueBar.pause', '일시정지')}</span>
+                <ShortcutBadge actionId="global.queuePause" />
+            </button>
+        )
+    } else if (stats.runnableLeft > 0) {
+        const nonProdGateNote = activeKindLabel
+            ? ` · ${activeKindLabel} 진행 중`
+            : cooldownSeconds > 0
+                ? ` · 관문 대기 ${cooldownSeconds}초`
+                : ''
+        leftNode = (
+            <button
+                type="button"
+                tabIndex={shortcutsEnabled ? -1 : 0}
+                className="nb-tray-sum"
+                onClick={handleOpenProduction}
+            >
+                {redoOnly ? (
+                    <>
+                        완료 {stats.done.toLocaleString('ko-KR')}장 ·{' '}
+                        <b>제외 {stats.redoCount.toLocaleString('ko-KR')}장은 다시 생성 대기</b>
+                    </>
+                ) : stats.hasPartialProgress ? (
+                    <>
+                        <b>일시정지</b> · {stats.done.toLocaleString('ko-KR')} / {stats.total.toLocaleString('ko-KR')} · 남은{' '}
+                        {stats.runnableLeft.toLocaleString('ko-KR')}장
+                    </>
+                ) : (
+                    <>
+                        씬 <b>{stats.scenes.toLocaleString('ko-KR')}</b>개 ·{' '}
+                        {stats.characters > 0 && <>캐릭터 <b>{stats.characters.toLocaleString('ko-KR')}</b>명 · </>}
+                        <b>{stats.runnableLeft.toLocaleString('ko-KR')}장</b> · 예상{' '}
+                        <b>{stats.totalCostAnlas.toLocaleString('ko-KR')} Anlas</b>
+                    </>
+                )}
+                {stats.errors > 0 && (
+                    <>
+                        {' · '}
+                        <em className="nb-tray-err">오류 {stats.errors.toLocaleString('ko-KR')}</em>
+                    </>
+                )}
+                {nonProdGateNote}
+            </button>
+        )
+        centerNode = (
+            <button
+                type="button"
+                tabIndex={shortcutsEnabled ? -1 : 0}
+                className="nb-act nb-tray-go"
+                onClick={() => void scheduler.start()}
+            >
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{stats.hasPartialProgress && !redoOnly ? t('workbench.queueBar.resume', '이어서 시작') : t('workbench.queueBar.start', '시작')}</span>
+                <ShortcutBadge actionId="global.generate" />
+            </button>
+        )
+    } else if (stats.errors > 0) {
+        leftNode = (
+            <button
+                type="button"
+                tabIndex={shortcutsEnabled ? -1 : 0}
+                className="nb-tray-sum"
+                onClick={handleOpenProduction}
+            >
+                멈춤 · <em className="nb-tray-err">오류 {stats.errors.toLocaleString('ko-KR')}</em> · 남은 장은 다시 시도하면 이어서 만들어요
+            </button>
+        )
+        centerNode = (
+            <button
+                type="button"
+                tabIndex={shortcutsEnabled ? -1 : 0}
+                className="nb-act nb-tray-go"
+                onClick={() => {
+                    if (scheduler.retryAllErrors() > 0) void scheduler.start()
+                }}
+            >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t('workbench.queueBar.retry', '다시 시도')}</span>
+            </button>
+        )
+    } else if (stats.finished > 0) {
+        leftNode = (
+            <>
                 <button
                     type="button"
                     tabIndex={shortcutsEnabled ? -1 : 0}
-                    className="nb-act"
-                    data-current={pathname === '/' && productionOpen ? 'true' : undefined}
+                    className="nb-tray-sum"
                     onClick={handleOpenProduction}
                 >
-                    <span>{t('workbench.queueBar.production', '생산 팝업')}</span>
-                    <ShortcutBadge actionId="zone.bottom" />
+                    <b>완료 {stats.done.toLocaleString('ko-KR')}장</b>
                 </button>
+                {recentThumbs.length > 0 && (
+                    <span className="nb-tray-shots">
+                        {recentThumbs.map(shot => (
+                            <button
+                                key={shot.imageId}
+                                type="button"
+                                tabIndex={-1}
+                                title={`${shot.label} · 대기열 결과에서 보기`}
+                                onClick={() => handleOpenRecentShot(shot.imageId)}
+                            >
+                                {shot.thumbUrl ? <img src={shot.thumbUrl} alt="" /> : null}
+                            </button>
+                        ))}
+                    </span>
+                )}
+            </>
+        )
+        centerNode = recentThumbs.length > 0 ? (
+            <button
+                type="button"
+                tabIndex={shortcutsEnabled ? -1 : 0}
+                className="nb-act"
+                onClick={() => handleOpenRecentShot()}
+            >
+                <span>{t('workbench.queueBar.viewFresh', '새 결과 보기')}</span>
+            </button>
+        ) : null
+        rightNode = (
+            <button
+                type="button"
+                tabIndex={shortcutsEnabled ? -1 : 0}
+                className="nb-act"
+                onClick={handleClearDone}
+            >
+                <span>{t('workbench.queueBar.clear', '비우기')}</span>
+            </button>
+        )
+    } else {
+        leftNode = (
+            <button
+                type="button"
+                tabIndex={shortcutsEnabled ? -1 : 0}
+                className="nb-tray-sum"
+                onClick={handleOpenProduction}
+            >
+                {activeKindLabel ? (
+                    <>
+                        <b>{t('workbench.queueBar.active', '요청 중')}</b>
+                        {' · '}
+                        {activeKindLabel}
+                        {waiterSuffix}
+                    </>
+                ) : cooldownSeconds > 0 ? (
+                    <>
+                        <b>{t('workbench.queueBar.cooldown', '요청 간 대기')}</b>
+                        {' · '}
+                        {t('workbench.queueBar.secondsLeft', '{{seconds}}초 남음', { seconds: cooldownSeconds })}
+                        {waiterSuffix}
+                    </>
+                ) : gateSnapshot.gateWaiterCount > 0 ? (
+                    <>
+                        <b>{t('workbench.queueBar.waiting', '요청 대기')}</b>
+                        {waiterSuffix}
+                    </>
+                ) : (
+                    onImages
+                        ? t('workbench.queueBar.emptyImages', '비어 있음 · 씬 선택 모드나 Space로 고르면 여기에 모여요')
+                        : t('workbench.queueBar.emptyOther', '비어 있음 · 이미지 화면에서 씬을 고르면 여기에 모여요')
+                )}
+            </button>
+        )
+    }
+
+    return (
+        <div data-block="tray" aria-label={t('workbench.queueBar.label', '대기열 상태')}>
+            <div className="nb-tray-left">
+                <span className="nb-tray-title">{t('workbench.queueBar.title', '대기열')}</span>
+                {leftNode}
             </div>
+            <div className="nb-tray-center">{centerNode}</div>
+            <div className="nb-tray-acts">{rightNode}</div>
         </div>
     )
 }
@@ -327,13 +585,15 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
  */
 export function AppShell({ children }: { readonly children: ReactNode }) {
     const { t } = useTranslation()
-    const { pathname } = useLocation()
+    const { pathname, search } = useLocation()
     const navigate = useNavigate()
     const pageId = resolvePageIdFromPathname(pathname)
+    const { scheduler, snapshot: productionSnap } = useProductionRuntime()
     const sheetOpen = useWorkbenchShellStore(state => state.sheetOpen)
     const sidePaneCount = useWorkbenchShellStore(state => state.sidePaneCount)
     const leftPaneCount = useWorkbenchShellStore(state => state.leftPaneCount)
     const openProduction = useWorkbenchShellStore(state => state.openProduction)
+    const closeSheet = useWorkbenchShellStore(state => state.closeSheet)
     const isVerified = useAuthStore(state => state.isVerified)
     const anlas = useAuthStore(state => state.anlas)
     const tier = useAuthStore(state => state.tier)
@@ -344,14 +604,60 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         [isVerified, anlas, tier, opusUsage],
     )
 
+    // Subscribe once globally to production completion / pause events (toast + OS notification).
+    useEffect(() => {
+        return scheduler.subscribeEvents(event => {
+            toast({
+                title: event.title,
+                description: event.description,
+                variant: event.variant,
+            })
+            if (event.type === 'completed') {
+                void sendSystemNotification(event.title, event.description ?? '')
+            }
+        })
+    }, [scheduler])
+
+    // Global Ctrl+. pauses running production from any of the 7 screens (even with an overlay open).
+    useWorkbenchAction({
+        actionId: 'global.queuePause',
+        blockId: '*',
+        when: () => true,
+        run: () => {
+            if (!scheduler.pause()) {
+                toast({ title: t('workbench.queueBar.noRunning', '실행 중인 대기열이 없어요') })
+            }
+            return true
+        },
+    })
+
+    // Global Ctrl+Enter on non-image screens resumes/starts production (requiring confirmation if paid).
+    useWorkbenchAction({
+        actionId: 'global.generate',
+        blockId: '*',
+        when: () => {
+            if (pageId === 'images' || workbenchFocusRegistry.hasOpenOverlay()) return false
+            const active = document.activeElement
+            if (active instanceof Element && active.closest('input, textarea, select, [contenteditable="true"]')) {
+                return false
+            }
+            return productionSnap.stats.runnableLeft > 0 || (productionSnap.running && productionSnap.stopping)
+        },
+        run: () => {
+            void scheduler.start({ requireExplicitConfirmIfPaid: !productionSnap.running })
+            return true
+        },
+    })
+
     // Allow Alt+V from non-image screens to jump straight into the image production popup.
     useWorkbenchAction({
         actionId: 'zone.bottom',
         blockId: '*',
         when: () => pageId !== 'images' && pageId !== 'tools',
         run: () => {
+            closeSheet()
             openProduction()
-            navigate('/')
+            navigate(search ? `/${search}` : '/')
             return true
         },
     })
@@ -510,6 +816,48 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
             <BottomQueueBar />
             <BottomShortcutLegend pageId={pageId} />
+
+            {productionSnap.pendingConsent && (
+                <AnlasConsentDialog
+                    open
+                    title={
+                        productionSnap.pendingConsent.isReconsent
+                            ? t('workbench.production.reconsentTitle', '생산 예상 Anlas가 바뀌어 다시 동의가 필요해요')
+                            : t('workbench.production.consentTitle', '대량 생산 예상 Anlas를 확인해 주세요')
+                    }
+                    description={
+                        productionSnap.pendingConsent.reason === 'pricing-basis-changed'
+                            ? t('workbench.production.reconsentPricing', 'Opus 무료 한도 또는 요금 기준이 바뀌었어요. 바뀐 비용으로 이어서 생성할까요?')
+                            : productionSnap.pendingConsent.isReconsent
+                                ? t('workbench.production.reconsentChanged', '실행 중 씬·캐릭터 설정이나 조합이 바뀌어 직전 동의 금액을 넘겼어요.')
+                                : t('workbench.production.consentDesc', '생산 시작 전 계획 전체의 예상 Anlas를 한 번 동의받아요.')
+                    }
+                    totalAnlas={productionSnap.pendingConsent.remainingTotalAnlas}
+                    confirmLabel={
+                        productionSnap.pendingConsent.isReconsent
+                            ? t('workbench.production.reconsentConfirm', '동의하고 이어서 생성')
+                            : t('workbench.production.consentConfirm', '동의하고 생산 시작')
+                    }
+                    lines={[
+                        {
+                            label: t('workbench.production.consentRemaining', '남은 생성 장수'),
+                            value: `${productionSnap.pendingConsent.totalRemainingImages.toLocaleString('ko-KR')}장`,
+                        },
+                        {
+                            label: t('workbench.production.consentRemainingCost', '남은 계획 예상 비용'),
+                            value: `${productionSnap.pendingConsent.remainingTotalAnlas.toLocaleString('ko-KR')} Anlas`,
+                        },
+                        ...(productionSnap.pendingConsent.isReconsent
+                            ? [{
+                                label: t('workbench.production.consentApprovedPrev', '직전 동의 총액'),
+                                value: `${productionSnap.pendingConsent.approvedTotalAnlas.toLocaleString('ko-KR')} Anlas`,
+                            }]
+                            : []),
+                    ]}
+                    onConfirm={() => void scheduler.approveConsentAndStart()}
+                    onCancel={() => scheduler.dismissPendingConsent()}
+                />
+            )}
         </div>
     )
 }

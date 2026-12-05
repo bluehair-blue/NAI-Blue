@@ -60,6 +60,12 @@ export interface SceneQueueWorkflowSnapshot {
     readonly r2Delivery: R2QueueDeliverySnapshot
     /** Absent only on snapshots written before the Phase 7 application path. */
     readonly r2DeliveryVersion?: 1
+    /** Present on Phase 8 production-scheduler jobs so outputs link back to their run & pair. */
+    readonly production?: {
+        readonly runId: string
+        readonly jobKey: string
+        readonly slotKey: string
+    }
 }
 
 export interface SceneQueueSnapshotParameters extends DehydratedGenerationParameters {
@@ -82,6 +88,7 @@ export interface EncodeSceneJobSnapshotInput {
     readonly batch: NonNullable<SceneQueueWorkflowSnapshot['batch']>
     readonly costConsent: NonNullable<SceneQueueWorkflowSnapshot['costConsent']>
     readonly r2Delivery?: R2QueueDeliverySnapshot
+    readonly production?: SceneQueueWorkflowSnapshot['production']
 }
 
 export interface EncodedSceneJobSnapshot {
@@ -180,6 +187,7 @@ export function encodeSceneJobSnapshot(
             batch: input.batch,
             costConsent: input.costConsent,
             ...(input.r2Delivery === undefined ? {} : { r2DeliveryVersion: 1 as const }),
+            ...(input.production === undefined ? {} : { production: input.production }),
             r2Delivery: input.r2Delivery ?? (input.outputContext.autoR2UploadProfileId == null
                 ? { requirement: 'disabled', planned: null }
                 : { requirement: 'best-effort', planned: null }),
@@ -259,6 +267,14 @@ export function decodeSceneJobSnapshot(snapshot: GenerationJobSnapshot): SceneQu
                 || !isR2QueueDeliverySnapshot(candidate.sceneWorkflow.r2Delivery)
                 || (candidate.sceneWorkflow.r2Delivery.requirement !== 'disabled'
                     && candidate.sceneWorkflow.r2Delivery.planned === null)))
+        || (candidate.sceneWorkflow.production !== undefined
+            && (!isRecord(candidate.sceneWorkflow.production)
+                || typeof candidate.sceneWorkflow.production.runId !== 'string'
+                || candidate.sceneWorkflow.production.runId.length === 0
+                || typeof candidate.sceneWorkflow.production.jobKey !== 'string'
+                || candidate.sceneWorkflow.production.jobKey.length === 0
+                || typeof candidate.sceneWorkflow.production.slotKey !== 'string'
+                || candidate.sceneWorkflow.production.slotKey.length === 0))
         || !isR2DeliveryCoherent(candidate.sceneWorkflow.r2Delivery, candidate.sceneWorkflow.outputContext)
         || !isRecord(candidate.sceneWorkflow.saveContext)
         || typeof candidate.sceneWorkflow.saveContext.activePresetId !== 'string'

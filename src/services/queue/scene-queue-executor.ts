@@ -329,8 +329,8 @@ export async function executeSceneQueueJob(
                     parsedParamsJson,
                     rawFormat: imageFormat,
                     source: 'generated',
-                    productionRunId: null,
-                    productionJobKey: null,
+                    productionRunId: payload.sceneWorkflow.production?.runId ?? null,
+                    productionJobKey: payload.sceneWorkflow.production?.jobKey ?? null,
                     excluded: false,
                     seen: false,
                     favorite: false,
@@ -338,7 +338,13 @@ export async function executeSceneQueueJob(
                     artifactId: artifactRegistration?.record.artifactId ?? artifactReference.artifactId,
                     sourceJobId: job.id,
                 }, base64Body)
-                notifyImageIndexChanged({ sceneId, folderId, imageId: ingested.id })
+                notifyImageIndexChanged({
+                    sceneId,
+                    folderId,
+                    imageId: ingested.id,
+                    productionRunId: payload.sceneWorkflow.production?.runId ?? null,
+                    productionJobKey: payload.sceneWorkflow.production?.jobKey ?? null,
+                })
             } catch (error) {
                 reportDiagnostic(error, {
                     operation: 'image-index.ingest-generated',

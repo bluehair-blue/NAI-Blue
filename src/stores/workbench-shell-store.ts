@@ -57,10 +57,12 @@ export interface WorkbenchShellState extends SavedSplits {
     sheetFromProduction: boolean
     productionOpen: boolean
     historyOpen: boolean
+    /** Pending cross-page request to open History in a specific scope/shot (consumed by ImagesPage). */
+    pendingHistoryRequest: { readonly scope: 'scene' | 'queue'; readonly shotId: string | null } | null
     /** Ref-counted mounted PageSide / PageLeft slots so AppShell aligns bottom chrome across all tabs. */
     sidePaneCount: number
     leftPaneCount: number
-    openSheet: (kind?: 'scene' | 'character') => void
+    openSheet: (kind?: 'scene' | 'character', fromProduction?: boolean) => void
     openCharacterSheet: (characterId: string, fromProduction?: boolean) => void
     closeSheet: () => void
     toggleSheet: () => void
@@ -70,6 +72,8 @@ export interface WorkbenchShellState extends SavedSplits {
     openHistory: () => void
     closeHistory: () => void
     toggleHistory: () => void
+    requestOpenHistory: (scope: 'scene' | 'queue', shotId?: string | null) => void
+    consumePendingHistoryRequest: () => { readonly scope: 'scene' | 'queue'; readonly shotId: string | null } | null
     mountSidePane: () => () => void
     mountLeftPane: () => () => void
     setSplitSize: (name: 'treeWidth' | 'sheetWidth' | 'sideWidth' | 'boardHeight', value: number | null) => void
@@ -86,14 +90,15 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
     sheetFromProduction: false,
     productionOpen: false,
     historyOpen: false,
+    pendingHistoryRequest: null,
     sidePaneCount: 0,
     leftPaneCount: 0,
 
-    openSheet: (kind = 'scene') => set(state => ({
+    openSheet: (kind = 'scene', fromProduction = false) => set({
         sheetOpen: true,
         sheetKind: kind,
-        sheetFromProduction: kind === 'scene' ? false : state.sheetFromProduction,
-    })),
+        sheetFromProduction: fromProduction,
+    }),
     openCharacterSheet: (characterId, fromProduction = false) => set({
         sheetOpen: true,
         sheetKind: 'character',
@@ -113,6 +118,15 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
     openHistory: () => set({ historyOpen: true }),
     closeHistory: () => set({ historyOpen: false }),
     toggleHistory: () => set(state => ({ historyOpen: !state.historyOpen })),
+    requestOpenHistory: (scope, shotId = null) => set({
+        pendingHistoryRequest: { scope, shotId },
+        historyOpen: true,
+    }),
+    consumePendingHistoryRequest: () => {
+        const req = get().pendingHistoryRequest
+        if (req) set({ pendingHistoryRequest: null })
+        return req
+    },
 
     mountSidePane: () => {
         set(state => ({ sidePaneCount: state.sidePaneCount + 1 }))

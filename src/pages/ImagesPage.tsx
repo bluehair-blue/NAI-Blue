@@ -25,6 +25,7 @@ import { ImageDropImportDialog } from '@/components/images/ImageDropImportDialog
 import { ImageInfoDialog } from '@/components/images/ImageInfoDialog'
 import { ImageMoveDialog } from '@/components/images/ImageMoveDialog'
 import { ImageRenameDialog } from '@/components/images/ImageRenameDialog'
+import { ProductionPopup } from '@/components/production/ProductionPopup'
 
 function isImageFile(file: File): boolean {
     if (file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/jpeg') return true
@@ -67,24 +68,105 @@ export function ImagesPage() {
     // Keep shortcut legend synchronized with open sheets/overlays.
     useEffect(() => {
         workbenchFocusRegistry.notify()
-    }, [rt.sheetOpen, rt.historyOpen, rt.boardOpen])
+    }, [rt.sheetOpen, rt.historyOpen, rt.boardOpen, rt.productionOpen])
 
-    // Global Ctrl+Enter on Images Screen triggers single-scene generation (disabled while editing an embedded character sheet).
+    // Consume cross-page History open requests from BottomQueueBar (e.g. recent shot click or '새 결과 보기').
+    useEffect(() => {
+        if (!rt.pendingHistoryRequest) return
+        const req = rt.consumePendingHistoryRequest()
+        if (!req) return
+        rt.setHistoryScope(req.scope)
+        if (req.shotId) rt.setActiveHistoryShotId(req.shotId)
+        rt.closeProduction()
+        rt.openHistory()
+        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
+    }, [rt])
+
+    // Alt+V toggles Production Popup cleanly on Images Screen.
     useWorkbenchAction({
-        actionId: 'global.generate',
+        actionId: 'zone.bottom',
         blockId: '*',
         page: 'images',
-        when: () => Boolean(rt.activeSceneRecord) && !rt.pendingConsent && !isCharacterSheet,
+        when: () => !workbenchFocusRegistry.hasOpenOverlay(),
         run: () => {
-            void rt.requestGenerate()
+            if (rt.productionOpen) {
+                rt.closeProduction()
+                workbenchFocusRegistry.goToZone('gallery', false)
+            } else {
+                rt.openProduction()
+                requestAnimationFrame(() => workbenchFocusRegistry.goToZone('production', false))
+            }
             return true
         },
     })
 
+    // Global Ctrl+Enter on Images Screen:
+    // - Production Popup open/focused (outside EditSheet) -> start/resume production queue.
+    // - EditSheet (editor/board) focused -> single-scene generation.
+    // - Gallery focused with queued production jobs -> start/resume production queue.
+    // - Otherwise with active scene -> single-scene generation.
+    useWorkbenchAction({
+        actionId: 'global.generate',
+        blockId: '*',
+        page: 'images',
+        when: () => !workbenchFocusRegistry.hasOpenOverlay()
+            && !rt.pendingConsent
+            && !rt.productionSnap.pendingConsent,
+        run: () => {
+            const zoneId = workbenchFocusRegistry.getActiveZone()?.id ?? 'gallery'
+            const inEditor = zoneId === 'editor' || zoneId === 'board'
+            if (rt.productionOpen && !inEditor && !isCharacterSheet) {
+                void rt.productionScheduler.start()
+                return true
+            }
+            if (inEditor) {
+                if (isCharacterSheet || !rt.activeSceneRecord) return false
+                void rt.requestGenerate()
+                return true
+            }
+            const hasProductionWork = rt.productionSnap.stats.runnableLeft > 0
+                || (rt.productionSnap.running && rt.productionSnap.stopping)
+            if (zoneId === 'gallery' && hasProductionWork) {
+                void rt.productionScheduler.start()
+                return true
+            }
+            if (rt.activeSceneRecord && !isCharacterSheet) {
+                void rt.requestGenerate()
+                return true
+            }
+            return false
+        },
+    })
+
     const handleCloseSheet = useCallback(() => {
+        const returnToProduction = rt.sheetFromProduction && rt.productionOpen
         rt.setBoardOpen(false)
         rt.closeSheet()
+        workbenchFocusRegistry.goToZone(returnToProduction ? 'production' : 'gallery', false)
+    }, [rt])
+
+    const handleCloseProduction = useCallback(() => {
+        rt.closeProduction()
         workbenchFocusRegistry.goToZone('gallery', false)
+    }, [rt])
+
+    const handleEditSceneFromProduction = useCallback((sceneId: string) => {
+        rt.selectScene(sceneId, false)
+        rt.openSheet('scene', true)
+        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
+    }, [rt])
+
+    const handleEditCharacterFromProduction = useCallback((characterId: string) => {
+        rt.openCharacterSheet(characterId, true)
+        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
+    }, [rt])
+
+    const handleOpenShotInQueueHistory = useCallback((imageId: string) => {
+        rt.closeProduction()
+        rt.setHistoryScope('queue')
+        rt.setActiveHistoryShotId(imageId)
+        rt.openHistory()
+        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
     }, [rt])
 
     const handleCloseHistory = useCallback(() => {
@@ -320,11 +402,23 @@ export function ImagesPage() {
                 onBatchRenameImages={ids => setRenameImageIds(ids)}
                 onBatchMoveImages={ids => setMoveImageIds(ids)}
                 onBatchTrashImages={ids => void rt.trashImages(ids)}
+                onToggleSceneQueued={sceneId => rt.productionScheduler.togglePairs([sceneId], null)}
+                onToggleScenesQueued={sceneIds => rt.productionScheduler.togglePairs(sceneIds, null)}
+                onSetSceneQueueCount={(sceneId, count) => rt.productionScheduler.setSceneSameCount(sceneId, count)}
+                onAdjustScenesQueueCount={(sceneIds, delta) => rt.productionScheduler.adjustScenesSameCount(sceneIds, delta)}
+                onOpenFreshHistory={(sceneId) => {
+                    void rt.markSceneFreshSeen(sceneId)
+                    handleOpenHistoryForScene(sceneId)
+                }}
             />
 
             <HistoryBlock
                 open={rt.historyOpen}
-                sceneName={rt.historyScope === 'queue' ? `${rt.activeFolderName} · 대기열 결과` : (rt.activeSceneMeta?.name ?? '씬')}
+                sceneName={
+                    rt.historyScope === 'queue'
+                        ? (rt.queueHistoryIsProductionRun ? '이번 생산 · 대기열 결과' : '폴더 최근 이미지')
+                        : (rt.activeSceneMeta?.name ?? '씬')
+                }
                 historyScope={rt.historyScope}
                 onHistoryScopeChange={rt.setHistoryScope}
                 shots={rt.historyShotViews}
@@ -334,9 +428,27 @@ export function ImagesPage() {
                 onLoadSettings={shotId => void rt.loadHistorySettingsToEditor(shotId)}
                 onApplySeed={rt.applyHistorySeed}
                 onSendToReference={(shotId, kind) => void rt.attachRefFromHistory(kind, shotId)}
+                onToggleExcludeShot={
+                    rt.historyScope === 'queue' && rt.queueHistoryIsProductionRun
+                        ? (shotId => void rt.toggleHistoryShotExcluded(shotId))
+                        : undefined
+                }
                 onOpenImageContextMenu={setContextMenuTarget}
                 onStepScene={rt.stepHistoryScene}
                 onClose={handleCloseHistory}
+            />
+
+            <ProductionPopup
+                open={rt.productionOpen}
+                scenes={rt.productionScenes}
+                sceneRecords={rt.scenes}
+                activeSceneId={rt.activeSceneId}
+                characters={rt.characters}
+                presets={rt.presets}
+                onEditSceneFromProduction={handleEditSceneFromProduction}
+                onEditCharacterFromProduction={handleEditCharacterFromProduction}
+                onOpenShotInQueueHistory={handleOpenShotInQueueHistory}
+                onClose={handleCloseProduction}
             />
 
             <EditSheet

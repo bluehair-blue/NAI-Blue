@@ -23,8 +23,8 @@ export const isDesktopRuntime = runtimeCapabilities.platform === 'desktop'
 // consume the full capability object so unsupported reasons are visible.
 export { runtimeCapabilities }
 
-export const supportsEmbeddedBrowser = runtimeCapabilities.embeddedBrowser.supported
-export const supportsLocalTaggerSidecar = runtimeCapabilities.localTaggerSidecar.supported
+export const supportsEmbeddedBrowser = Boolean(runtimeCapabilities.embeddedBrowser?.supported)
+export const supportsLocalTaggerSidecar = Boolean(runtimeCapabilities.localTaggerSidecar?.supported)
 export const supportsKeyboardShortcuts = !isMobileRuntime
 
 export function getRuntimePlatform(): NaisRuntimePlatform {

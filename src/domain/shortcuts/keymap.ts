@@ -526,6 +526,30 @@ export const DEFAULT_ACTIONS: readonly ActionDefinition[] = Object.freeze([
         blockTitleKey: 'shortcuts.v2.blocks.production',
         defaultBlockTitle: '생산 팝업',
     },
+    {
+        id: 'production.toggleView',
+        scope: 'block',
+        page: 'images',
+        blockId: 'production',
+        defaultKey: 'V',
+        customizable: true,
+        labelKey: 'shortcuts.v2.productionToggleView',
+        defaultLabel: '세팅 · 진행 전환',
+        blockTitleKey: 'shortcuts.v2.blocks.production',
+        defaultBlockTitle: '생산 팝업',
+    },
+    {
+        id: 'production.retryAllErrors',
+        scope: 'block',
+        page: 'images',
+        blockId: 'production',
+        defaultKey: 'Shift+R',
+        customizable: true,
+        labelKey: 'shortcuts.v2.productionRetryAllErrors',
+        defaultLabel: '오류 전체 재시도',
+        blockTitleKey: 'shortcuts.v2.blocks.production',
+        defaultBlockTitle: '생산 팝업',
+    },
 
     // ---- Presets & Characters ----
     {

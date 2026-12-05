@@ -36,6 +36,9 @@ export interface GallerySceneCardItem {
     readonly livePreviewUrl: string | null
     readonly isGenerating: boolean
     readonly shotCount: number
+    readonly queuedCount?: number
+    readonly sameCount?: number
+    readonly freshCount?: number
     readonly linkLabels: readonly string[]
     readonly paramsSummary: string
 }
@@ -99,6 +102,12 @@ export interface GalleryBlockProps {
     readonly onBatchRenameImages?: (imageIds: readonly string[]) => void
     readonly onBatchMoveImages?: (imageIds: readonly string[]) => void
     readonly onBatchTrashImages?: (imageIds: readonly string[]) => void
+    // Phase 8: Scene Selection Mode & Production Queue binding
+    readonly onToggleSceneQueued?: (sceneId: string) => void
+    readonly onToggleScenesQueued?: (sceneIds: readonly string[]) => void
+    readonly onSetSceneQueueCount?: (sceneId: string, count: number) => void
+    readonly onAdjustScenesQueueCount?: (sceneIds: readonly string[], delta: number) => void
+    readonly onOpenFreshHistory?: (sceneId: string) => void
 }
 
 const PAGE_SIZE_BY_COLS: Readonly<Record<GalleryGridCols, number>> = {
@@ -169,14 +178,31 @@ export function GalleryBlock({
     onBatchRenameImages,
     onBatchMoveImages,
     onBatchTrashImages,
+    onToggleSceneQueued,
+    onToggleScenesQueued,
+    onSetSceneQueueCount,
+    onAdjustScenesQueueCount,
+    onOpenFreshHistory,
 }: GalleryBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const scrollRef = useRef<HTMLDivElement | null>(null)
     const searchInputRef = useRef<HTMLInputElement | null>(null)
     const swallowContextMenuUntilRef = useRef(0)
     const lastSelectedAnchorRef = useRef<string | null>(null)
+    const lastScenePickAnchorRef = useRef<string | null>(null)
     const [scenePage, setScenePage] = useState(1)
     const [hasMoreBelow, setHasMoreBelow] = useState(false)
+    const [sceneSelectMode, setSceneSelectMode] = useState(false)
+
+    // Exit scene select mode automatically when switching to Images mode.
+    useEffect(() => {
+        if (galleryMode !== 'scenes' && sceneSelectMode) setSceneSelectMode(false)
+    }, [galleryMode, sceneSelectMode])
+
+    const queuedSceneIdsInFolder = useMemo(
+        () => scenes.filter(s => (s.queuedCount ?? 0) > 0).map(s => s.id),
+        [scenes],
+    )
 
     const scenePageSize = viewMode === 'list' ? 24 : PAGE_SIZE_BY_COLS[galleryCols]
     const sceneSlice = useMemo(() => paginateList(scenes, scenePage, scenePageSize), [scenes, scenePage, scenePageSize])
@@ -249,8 +275,12 @@ export function GalleryBlock({
         home: true,
         ref: blockRef,
         onFocus: focusGallery,
-        canLeave: () => sheetOpen || (galleryMode === 'images' && selectedImageIds.size > 0),
+        canLeave: () => sceneSelectMode || sheetOpen || (galleryMode === 'images' && selectedImageIds.size > 0),
         onLeave: () => {
+            if (sceneSelectMode) {
+                setSceneSelectMode(false)
+                return true
+            }
             if (galleryMode === 'images' && selectedImageIds.size > 0) {
                 onSelectedImageIdsChange?.(new Set())
                 return true
@@ -318,11 +348,26 @@ export function GalleryBlock({
     })
 
     useWorkbenchAction({
+        actionId: 'gallery.selectMode',
+        blockId: 'gallery',
+        page: 'images',
+        when: () => galleryMode === 'scenes',
+        run: () => {
+            setSceneSelectMode(prev => !prev)
+            return true
+        },
+    })
+
+    useWorkbenchAction({
         actionId: 'gallery.selectAll',
         blockId: 'gallery',
         page: 'images',
-        when: () => galleryMode === 'images' && images.length > 0,
+        when: () => (galleryMode === 'images' && images.length > 0) || (galleryMode === 'scenes' && scenes.length > 0),
         run: () => {
+            if (galleryMode === 'scenes') {
+                onToggleScenesQueued?.(scenes.map(s => s.id))
+                return true
+            }
             onSelectedImageIdsChange?.(new Set(images.map(i => i.id)))
             return true
         },
@@ -399,26 +444,56 @@ export function GalleryBlock({
 
         if (galleryMode === 'scenes') {
             if (sceneSlice.items.length === 0) return
+            if (event.target instanceof Element && event.target.closest('input, textarea, select')) return
             const currentIdx = Math.max(0, sceneSlice.items.findIndex(item => item.id === activeSceneId))
             const stepCols = viewMode === 'list' ? 1 : galleryCols
 
+            const moveSceneCursor = (nextIdx: number) => {
+                const current = sceneSlice.items[currentIdx]
+                const next = sceneSlice.items[Math.max(0, Math.min(sceneSlice.items.length - 1, nextIdx))]
+                if (!next) return
+                if (event.shiftKey && onToggleScenesQueued) {
+                    const start = Math.min(currentIdx, nextIdx)
+                    const end = Math.max(currentIdx, nextIdx)
+                    const sweepIds: string[] = []
+                    for (let i = start; i <= end; i += 1) {
+                        const entry = sceneSlice.items[i]
+                        if (entry && (entry.queuedCount ?? 0) === 0) sweepIds.push(entry.id)
+                    }
+                    if (current && (current.queuedCount ?? 0) === 0 && !sweepIds.includes(current.id)) {
+                        sweepIds.unshift(current.id)
+                    }
+                    if (sweepIds.length > 0) onToggleScenesQueued(sweepIds)
+                }
+                onSelectScene(next.id, false)
+            }
+
             if (event.key === 'ArrowRight') {
                 event.preventDefault()
-                const next = sceneSlice.items[Math.min(sceneSlice.items.length - 1, currentIdx + 1)]
-                if (next) onSelectScene(next.id, false)
+                moveSceneCursor(currentIdx + 1)
             } else if (event.key === 'ArrowLeft') {
                 event.preventDefault()
-                const next = sceneSlice.items[Math.max(0, currentIdx - 1)]
-                if (next) onSelectScene(next.id, false)
+                moveSceneCursor(currentIdx - 1)
             } else if (event.key === 'ArrowDown') {
                 event.preventDefault()
-                const next = sceneSlice.items[Math.min(sceneSlice.items.length - 1, currentIdx + stepCols)]
-                if (next) onSelectScene(next.id, false)
+                moveSceneCursor(currentIdx + stepCols)
             } else if (event.key === 'ArrowUp') {
                 event.preventDefault()
-                const next = sceneSlice.items[Math.max(0, currentIdx - stepCols)]
-                if (next) onSelectScene(next.id, false)
-            } else if (event.key === 'Enter') {
+                moveSceneCursor(currentIdx - stepCols)
+            } else if (event.key === ' ') {
+                event.preventDefault()
+                const target = sceneSlice.items[currentIdx]
+                if (target) {
+                    onToggleSceneQueued?.(target.id)
+                    lastScenePickAnchorRef.current = target.id
+                }
+            } else if (!event.ctrlKey && !event.metaKey && !event.altKey && /^[1-9]$/.test(event.key)) {
+                const target = sceneSlice.items[currentIdx]
+                if (target && (target.queuedCount ?? 0) > 0 && onSetSceneQueueCount) {
+                    event.preventDefault()
+                    onSetSceneQueueCount(target.id, Number(event.key))
+                }
+            } else if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey) {
                 event.preventDefault()
                 const target = sceneSlice.items[currentIdx]
                 if (target) onSelectScene(target.id, true)
@@ -608,15 +683,27 @@ export function GalleryBlock({
                             )}
                         </>
                     ) : (
-                        <button
-                            type="button"
-                            className="nb-act min-h-8 px-3 text-sm"
-                            onClick={onNewScene}
-                        >
-                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>새 씬</span>
-                            <ShortcutBadge actionId="gallery.newScene" zoneOnly="gallery" />
-                        </button>
+                        <>
+                            <button
+                                type="button"
+                                className="nb-act min-h-8 px-2.5 text-sm"
+                                data-current={sceneSelectMode ? 'true' : undefined}
+                                onClick={() => setSceneSelectMode(prev => !prev)}
+                            >
+                                <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>씬 선택</span>
+                                <ShortcutBadge actionId="gallery.selectMode" zoneOnly="gallery" />
+                            </button>
+                            <button
+                                type="button"
+                                className="nb-act min-h-8 px-3 text-sm"
+                                onClick={onNewScene}
+                            >
+                                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>새 씬</span>
+                                <ShortcutBadge actionId="gallery.newScene" zoneOnly="gallery" />
+                            </button>
+                        </>
                     )}
 
                     <div className="nb-switch" role="radiogroup" aria-label="배치 방식">
@@ -646,6 +733,57 @@ export function GalleryBlock({
                     </div>
                 </div>
             </div>
+
+            {galleryMode === 'scenes' && sceneSelectMode && (
+                <div className="nb-batch-bar" role="toolbar" aria-label="씬 선택 일괄 장수 조절">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <CheckSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                        {queuedSceneIdsInFolder.length > 0
+                            ? `${queuedSceneIdsInFolder.length}개 씬 고름`
+                            : '카드를 클릭해 대량 생산에 넣을 씬을 고르세요'}
+                    </span>
+                    <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            className="nb-act min-h-7 px-2.5 text-xs"
+                            onClick={() => onToggleScenesQueued?.(scenes.map(s => s.id))}
+                        >
+                            모두 선택
+                        </button>
+                        <button
+                            type="button"
+                            className="nb-act min-h-7 px-2.5 font-mono text-xs"
+                            disabled={queuedSceneIdsInFolder.length === 0}
+                            onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, -1)}
+                        >
+                            −1
+                        </button>
+                        <button
+                            type="button"
+                            className="nb-act min-h-7 px-2.5 font-mono text-xs"
+                            disabled={queuedSceneIdsInFolder.length === 0}
+                            onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, 1)}
+                        >
+                            +1
+                        </button>
+                        <button
+                            type="button"
+                            className="nb-act min-h-7 px-2.5 font-mono text-xs"
+                            disabled={queuedSceneIdsInFolder.length === 0}
+                            onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, 5)}
+                        >
+                            +5
+                        </button>
+                        <button
+                            type="button"
+                            className="nb-primary min-h-7 px-3 text-xs"
+                            onClick={() => setSceneSelectMode(false)}
+                        >
+                            완료
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {galleryMode === 'images' && activeSelectedList.length > 0 && (
                 <div className="nb-batch-bar">
@@ -717,6 +855,7 @@ export function GalleryBlock({
                     data-mode={galleryMode}
                     data-view={viewMode}
                     data-cols={galleryCols}
+                    data-select-mode={sceneSelectMode ? 'true' : undefined}
                     style={{ ['--cols' as string]: galleryCols }}
                     onScroll={updateScrollCue}
                     onKeyDown={handleGridKeyDown}
@@ -888,9 +1027,35 @@ export function GalleryBlock({
                             )
                         })
                     ) : (
-                        sceneSlice.items.map(scene => {
+                        sceneSlice.items.map((scene, idx) => {
                             const links = formatLinkSummary(scene.linkLabels)
                             const displayImg = scene.livePreviewUrl ?? scene.coverUrl
+                            const isQueued = (scene.queuedCount ?? 0) > 0
+                            const sameQueued = (scene.sameCount ?? 0) > 0
+                            const sameCount = scene.sameCount ?? 0
+                            const freshCount = scene.freshCount ?? 0
+
+                            const handleSceneCardClick = (event: React.MouseEvent) => {
+                                if (event.shiftKey && lastScenePickAnchorRef.current && onToggleScenesQueued) {
+                                    const anchorIdx = sceneSlice.items.findIndex(s => s.id === lastScenePickAnchorRef.current)
+                                    if (anchorIdx >= 0) {
+                                        const start = Math.min(anchorIdx, idx)
+                                        const end = Math.max(anchorIdx, idx)
+                                        const rangeIds = sceneSlice.items.slice(start, end + 1).map(s => s.id)
+                                        onToggleScenesQueued(rangeIds)
+                                        onSelectScene(scene.id, false)
+                                        return
+                                    }
+                                }
+                                if (sceneSelectMode || event.ctrlKey || event.metaKey) {
+                                    onToggleSceneQueued?.(scene.id)
+                                    lastScenePickAnchorRef.current = scene.id
+                                    onSelectScene(scene.id, false)
+                                    return
+                                }
+                                onSelectScene(scene.id, true)
+                            }
+
                             return (
                                 <div
                                     key={scene.id}
@@ -899,8 +1064,9 @@ export function GalleryBlock({
                                     data-scene-card={scene.id}
                                     data-current={scene.id === activeSceneId ? 'true' : undefined}
                                     data-generating={scene.isGenerating ? 'true' : undefined}
+                                    data-queued={isQueued ? 'true' : undefined}
                                     className="nb-scene-card"
-                                    onClick={() => onSelectScene(scene.id, true)}
+                                    onClick={handleSceneCardClick}
                                 >
                                     <div className="nb-scene-shot">
                                         {displayImg ? (
@@ -908,20 +1074,80 @@ export function GalleryBlock({
                                         ) : (
                                             <ImageIcon className="h-8 w-8 text-muted-foreground/50" aria-hidden="true" />
                                         )}
-                                        <span className="nb-scene-pick-slot" aria-hidden="true" />
-                                        {scene.shotCount > 0 && (
+                                        <button
+                                            type="button"
+                                            tabIndex={-1}
+                                            className="nb-scene-pick-btn"
+                                            data-picked={sameQueued ? 'true' : (isQueued ? 'some' : undefined)}
+                                            aria-label={sameQueued ? `${scene.name} 씬 그대로 대기열에서 빼기` : `${scene.name} 씬 그대로 대기열에 넣기`}
+                                            aria-pressed={sameQueued ? 'true' : (isQueued ? 'mixed' : 'false')}
+                                            onClick={(event) => {
+                                                event.stopPropagation()
+                                                onToggleSceneQueued?.(scene.id)
+                                                lastScenePickAnchorRef.current = scene.id
+                                            }}
+                                        >
+                                            {sameQueued ? '✓' : (isQueued ? '·' : '')}
+                                        </button>
+                                        {freshCount > 0 && (
                                             <button
                                                 type="button"
                                                 tabIndex={-1}
-                                                className="nb-shot-count"
-                                                title={`${scene.name} 기록 ${scene.shotCount}장 열기`}
+                                                className="nb-scene-fresh-badge"
+                                                title={`새 결과 ${freshCount}장 보기`}
                                                 onClick={(event) => {
                                                     event.stopPropagation()
-                                                    onOpenHistory(scene.id)
+                                                    ;(onOpenFreshHistory ?? onOpenHistory)(scene.id)
                                                 }}
                                             >
-                                                {scene.shotCount}
+                                                새 결과 {freshCount}
                                             </button>
+                                        )}
+                                        {sceneSelectMode && sameQueued ? (
+                                            <div
+                                                className="nb-scene-stepper"
+                                                onClick={event => event.stopPropagation()}
+                                            >
+                                                <button
+                                                    type="button"
+                                                    tabIndex={-1}
+                                                    aria-label={`${scene.name} 장수 1 줄이기`}
+                                                    onClick={() => onSetSceneQueueCount?.(scene.id, Math.max(1, sameCount - 1))}
+                                                >
+                                                    −
+                                                </button>
+                                                <span>{sameCount.toLocaleString('ko-KR')}장</span>
+                                                <button
+                                                    type="button"
+                                                    tabIndex={-1}
+                                                    aria-label={`${scene.name} 장수 1 늘리기`}
+                                                    onClick={() => onSetSceneQueueCount?.(scene.id, sameCount + 1)}
+                                                >
+                                                    ＋
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <>
+                                                {isQueued && (
+                                                    <span className="nb-scene-queue-badge" title="대기열 예정 장수">
+                                                        {scene.queuedCount}장 대기
+                                                    </span>
+                                                )}
+                                                {scene.shotCount > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        tabIndex={-1}
+                                                        className="nb-shot-count"
+                                                        title={`${scene.name} 기록 ${scene.shotCount}장 열기`}
+                                                        onClick={(event) => {
+                                                            event.stopPropagation()
+                                                            onOpenHistory(scene.id)
+                                                        }}
+                                                    >
+                                                        {scene.shotCount}
+                                                    </button>
+                                                )}
+                                            </>
                                         )}
                                     </div>
                                     <b className="nb-scene-title" title={scene.name}>{scene.name}</b>

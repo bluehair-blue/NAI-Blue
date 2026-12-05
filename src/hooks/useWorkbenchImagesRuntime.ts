@@ -22,6 +22,13 @@ import {
     type ImageSortKey,
 } from '@/domain/image-index/types'
 import {
+    getJobRemainingCount,
+    makePairKey,
+    parsePairKey,
+} from '@/domain/production/operations'
+import type { ProductionSceneEntry } from '@/domain/production/types'
+import { useProductionRuntime } from '@/hooks/useProductionRuntime'
+import {
     convertMetadataToPromptPreset,
     convertMetadataToWorkbenchCharacters,
     convertMetadataToWorkbenchScene,
@@ -256,10 +263,18 @@ export function useWorkbenchImagesRuntime() {
     const openSheet = useWorkbenchShellStore(s => s.openSheet)
     const openCharacterSheet = useWorkbenchShellStore(s => s.openCharacterSheet)
     const closeSheet = useWorkbenchShellStore(s => s.closeSheet)
+    const productionOpen = useWorkbenchShellStore(s => s.productionOpen)
+    const openProduction = useWorkbenchShellStore(s => s.openProduction)
+    const closeProduction = useWorkbenchShellStore(s => s.closeProduction)
     const historyOpen = useWorkbenchShellStore(s => s.historyOpen)
     const openHistory = useWorkbenchShellStore(s => s.openHistory)
     const closeHistory = useWorkbenchShellStore(s => s.closeHistory)
+    const pendingHistoryRequest = useWorkbenchShellStore(s => s.pendingHistoryRequest)
+    const consumePendingHistoryRequest = useWorkbenchShellStore(s => s.consumePendingHistoryRequest)
     const setSplitSize = useWorkbenchShellStore(s => s.setSplitSize)
+
+    // Phase 8 production plan & scheduler
+    const { scheduler: productionScheduler, snapshot: productionSnap } = useProductionRuntime()
 
     // Mock ephemeral state shared across /, /presets, /characters (never writes to IndexedDB)
     const mockData = useSyncExternalStore(
@@ -308,7 +323,9 @@ export function useWorkbenchImagesRuntime() {
     const [folderImageCounts, setFolderImageCounts] = useState<Readonly<Record<string, number>>>({})
     const [historyScope, setHistoryScope] = useState<HistoryScopeMode>('scene')
     const [queueShots, setQueueShots] = useState<readonly ImageIndexItem[]>([])
+    const [queueHistoryIsProductionRun, setQueueHistoryIsProductionRun] = useState(false)
     const [pinnedHistoryItem, setPinnedHistoryItem] = useState<ImageIndexItem | null>(null)
+    const [unseenBySceneId, setUnseenBySceneId] = useState<Readonly<Record<string, number>>>({})
     const imagesQuerySeqRef = useRef(0)
 
     const primaryPromptRef = useRef<HTMLTextAreaElement | null>(null)
@@ -705,24 +722,153 @@ export function useWorkbenchImagesRuntime() {
         return () => { cancelled = true }
     }, [state.galleryMode, activeFolderId, debouncedImageSearch, imageSort, imagesPageNum, imagesPageSize, activeThumbTier, indexRevision])
 
-    // Phase 6: Queue-scope History items (latest outputs in active folder or root)
+    // Phase 8: Queue-scope History items persisted across restarts via productionRunId.
+    // Falls back to active folder images only when current production run has no outputs yet.
     useEffect(() => {
         if (!historyOpen || historyScope !== 'queue') return
         let cancelled = false
         const index = getRuntimeImageIndex()
-        const queryFolderId = activeFolderId === DEFAULT_GENERATION_FOLDER_ID ? null : activeFolderId
+        const runId = productionSnap.plan.runId
+        void (async () => {
+            const runRes = await index.queryPage({
+                productionRunId: runId,
+                excludeHidden: false,
+                sortBy: 'created_desc',
+                page: 1,
+                pageSize: 200,
+                thumbTier: THUMB_TIER_SM,
+            })
+            if (cancelled) return
+            if (runRes.items.length > 0) {
+                setQueueHistoryIsProductionRun(true)
+                setQueueShots(runRes.items)
+                return
+            }
+            const queryFolderId = activeFolderId === DEFAULT_GENERATION_FOLDER_ID ? null : activeFolderId
+            const fallbackRes = await index.queryPage({
+                folderId: queryFolderId,
+                excludeHidden: false,
+                sortBy: 'created_desc',
+                page: 1,
+                pageSize: 64,
+                thumbTier: THUMB_TIER_SM,
+            })
+            if (!cancelled) {
+                setQueueHistoryIsProductionRun(false)
+                setQueueShots(fallbackRes.items)
+            }
+        })().catch(() => undefined)
+        return () => { cancelled = true }
+    }, [historyOpen, historyScope, activeFolderId, indexRevision, productionSnap.plan.runId])
+
+    // Phase 8: Query persisted unseen production results per scene so `새 결과 N` survives restart.
+    useEffect(() => {
+        let cancelled = false
+        const index = getRuntimeImageIndex()
+        const runId = productionSnap.plan.runId
         void index.queryPage({
-            folderId: queryFolderId,
+            productionRunId: runId,
+            onlyUnseen: true,
             excludeHidden: true,
             sortBy: 'created_desc',
             page: 1,
-            pageSize: 64,
-            thumbTier: THUMB_TIER_SM,
+            pageSize: 200,
         }).then(res => {
-            if (!cancelled) setQueueShots(res.items)
+            if (cancelled) return
+            const counts: Record<string, number> = {}
+            for (const item of res.items) {
+                if (item.primarySceneId) {
+                    counts[item.primarySceneId] = (counts[item.primarySceneId] ?? 0) + 1
+                }
+            }
+            setUnseenBySceneId(counts)
         }).catch(() => undefined)
         return () => { cancelled = true }
-    }, [historyOpen, historyScope, activeFolderId, indexRevision])
+    }, [indexRevision, productionSnap.plan.runId])
+
+    const markSceneFreshSeen = useCallback(async (sceneId: string) => {
+        productionScheduler.clearFreshForScene(sceneId)
+        setUnseenBySceneId(prev => {
+            if (!prev[sceneId]) return prev
+            const next = { ...prev }
+            delete next[sceneId]
+            return next
+        })
+        try {
+            const index = getRuntimeImageIndex()
+            const res = await index.queryPage({
+                sceneId,
+                onlyUnseen: true,
+                sortBy: 'created_desc',
+                page: 1,
+                pageSize: 200,
+            })
+            if (res.items.length > 0) {
+                await index.updateAnnotations({
+                    imageIds: res.items.map(item => item.id),
+                    seen: true,
+                })
+                notifyImageIndexChanged({ sceneId, folderId: null })
+            }
+        } catch {
+            // Non-fatal
+        }
+    }, [productionScheduler])
+
+    // Automatically mark unseen results for active scene as seen when viewing its History.
+    useEffect(() => {
+        if (!historyOpen || historyScope !== 'scene' || !activeSceneId) return
+        const hasFresh = (productionSnap.plan.freshBySceneId[activeSceneId] ?? 0) > 0
+            || (unseenBySceneId[activeSceneId] ?? 0) > 0
+        if (hasFresh) {
+            void markSceneFreshSeen(activeSceneId)
+        }
+    }, [historyOpen, historyScope, activeSceneId, productionSnap.plan.freshBySceneId, unseenBySceneId, markSceneFreshSeen])
+
+    const toggleHistoryShotExcluded = useCallback(async (imageId: string) => {
+        const shot = queueShots.find(item => item.id === imageId)
+            ?? (pinnedHistoryItem?.id === imageId ? pinnedHistoryItem : null)
+            ?? activeSceneShots.find(item => item.id === imageId)
+            ?? null
+        if (!shot) return
+        const nextExcluded = !shot.excluded
+        try {
+            const index = getRuntimeImageIndex()
+            await index.updateAnnotations({
+                imageIds: [shot.id],
+                excluded: nextExcluded,
+            })
+            productionScheduler.toggleShotExcluded({
+                imageId: shot.id,
+                shotRunId: shot.productionRunId,
+                pairKey: shot.productionJobKey,
+                excluded: nextExcluded,
+            })
+            notifyImageIndexChanged({
+                sceneId: shot.primarySceneId,
+                folderId: shot.folderId,
+                imageId: shot.id,
+                productionRunId: shot.productionRunId,
+                productionJobKey: shot.productionJobKey,
+            })
+            const belongsToCurrentRun = Boolean(
+                shot.productionRunId && shot.productionRunId === productionSnap.plan.runId,
+            )
+            toast({
+                title: nextExcluded
+                    ? (belongsToCurrentRun
+                        ? '제외했어요 · 부족한 1장이 다시 생성 대기에 들어갔어요'
+                        : '제외했어요')
+                    : '제외를 해제했어요',
+            })
+        } catch (error) {
+            toast({
+                title: '제외 상태를 바꾸지 못했어요',
+                description: error instanceof Error ? error.message : String(error),
+                variant: 'destructive',
+            })
+        }
+    }, [queueShots, pinnedHistoryItem, activeSceneShots, productionScheduler, productionSnap.plan.runId])
 
     const activeHistorySourceShots = useMemo(() => {
         if (historyScope !== 'queue') return activeSceneShots
@@ -1760,6 +1906,17 @@ export function useWorkbenchImagesRuntime() {
             const fullUrl = resolveImageDisplayUrl(shot)
             const thumbUrl = shot.thumbUrl
                 ?? (shot.thumbPath && (isDesktopRuntime || isMobileRuntime) ? toNativeAssetUrl(shot.thumbPath) : null)
+            let pairLabel: string | null = null
+            if (shot.productionJobKey) {
+                const parsedPair = parsePairKey(shot.productionJobKey)
+                if (parsedPair) {
+                    const sName = sceneMetaList.find(m => m.id === parsedPair.sceneId)?.name ?? '씬'
+                    const cName = parsedPair.characterId
+                        ? (characters.find(c => c.id === parsedPair.characterId)?.name ?? '캐릭터')
+                        : '씬 그대로'
+                    pairLabel = `${sName} × ${cName}`
+                }
+            }
             return {
                 id: shot.id,
                 fileName: shot.fileName,
@@ -1773,9 +1930,11 @@ export function useWorkbenchImagesRuntime() {
                 prompt: detail?.prompt ?? '',
                 negativePrompt: detail?.negativePrompt ?? '',
                 matchesEditor,
+                excluded: shot.excluded,
+                pairLabel,
             }
         })
-    }, [activeHistorySourceShots, shotDetailsMap, activeSceneRecord, activeEffectiveParts, activeSceneAssembled, resolveImageDisplayUrl])
+    }, [activeHistorySourceShots, shotDetailsMap, activeSceneRecord, activeEffectiveParts, activeSceneAssembled, resolveImageDisplayUrl, sceneMetaList, characters])
 
     const loadHistorySettingsToEditor = useCallback(async (shotId: string) => {
         if (!activeSceneRecord || !activeSceneId) return
@@ -2340,6 +2499,17 @@ export function useWorkbenchImagesRuntime() {
                 .map(id => charById.get(id)?.name)
                 .filter((n): n is string => Boolean(n))
             const effective = rec ? resolveEffectiveSceneParts(state, rec) : createDefaultWorkbenchParts()
+            const unfinishedForScene = productionSnap.unfinishedBySceneId.get(meta.id) ?? []
+            const queuedCount = unfinishedForScene.reduce(
+                (sum, job) => sum + getJobRemainingCount(job, productionSnap.plan.rules, productionSnap.plan.baselineExistingByPair),
+                0,
+            )
+            const sameJob = productionSnap.jobsByPairKey.get(makePairKey(meta.id, null))
+            const sameCount = sameJob && sameJob.state !== 'done' ? sameJob.count : 0
+            const freshCount = Math.max(
+                productionSnap.plan.freshBySceneId[meta.id] ?? 0,
+                unseenBySceneId[meta.id] ?? 0,
+            )
             return {
                 id: meta.id,
                 name: meta.name,
@@ -2348,11 +2518,57 @@ export function useWorkbenchImagesRuntime() {
                 livePreviewUrl: live?.preview ?? null,
                 isGenerating: Boolean(live) || generatingSceneIds.has(meta.id),
                 shotCount: sceneShotTotals[meta.id] ?? shots.length,
+                queuedCount,
+                sameCount,
+                freshCount,
                 linkLabels: [...presetNames, ...charNames],
                 paramsSummary: `${effective.size.width}×${effective.size.height} · ${effective.settings.steps}스텝`,
             }
         })
-    }, [visibleSceneMetas, scenes, sceneShotsMap, livePreviews, presetById, charById, state, folderNameById, generatingSceneIds])
+    }, [
+        visibleSceneMetas,
+        scenes,
+        sceneShotsMap,
+        sceneShotTotals,
+        livePreviews,
+        presetById,
+        charById,
+        state,
+        folderNameById,
+        generatingSceneIds,
+        productionSnap.unfinishedBySceneId,
+        productionSnap.jobsByPairKey,
+        productionSnap.plan.rules,
+        productionSnap.plan.baselineExistingByPair,
+        productionSnap.plan.freshBySceneId,
+        unseenBySceneId,
+    ])
+
+    const productionScenes: readonly ProductionSceneEntry[] = useMemo(() => {
+        const groupedOrder: string[] = []
+        const byFolder = new Map<string, ProductionSceneEntry[]>()
+        for (const meta of sceneMetaList) {
+            const folderPath = folderPathById.get(meta.folderId) ?? defaultOutputRoot
+            const folderName = folderNameById.get(meta.folderId) ?? '기본 출력'
+            const rec = scenes[meta.id]
+            const hasPresets = Boolean(rec?.flow.some(e => e.kind === 'preset' && Boolean(presetById[e.presetId])))
+            const entry: ProductionSceneEntry = {
+                id: meta.id,
+                name: meta.name,
+                folderName,
+                folderPath,
+                hasPresets,
+            }
+            const bucket = byFolder.get(folderPath)
+            if (bucket) {
+                bucket.push(entry)
+            } else {
+                groupedOrder.push(folderPath)
+                byFolder.set(folderPath, [entry])
+            }
+        }
+        return groupedOrder.flatMap(path => byFolder.get(path) ?? [])
+    }, [sceneMetaList, folderPathById, defaultOutputRoot, folderNameById, scenes, presetById])
 
     const boardScenes: readonly BoardSceneEntry[] = useMemo(() => {
         return visibleSceneMetas.map(meta => {
@@ -2534,5 +2750,18 @@ export function useWorkbenchImagesRuntime() {
         importFilesToFolder,
         openImageInHistoryFromGallery,
         ensureImageDetailLoaded,
+        // Phase 8 exports
+        scenes,
+        productionOpen,
+        openProduction,
+        closeProduction,
+        productionScenes,
+        productionScheduler,
+        productionSnap,
+        pendingHistoryRequest,
+        consumePendingHistoryRequest,
+        queueHistoryIsProductionRun,
+        toggleHistoryShotExcluded,
+        markSceneFreshSeen,
     }
 }

@@ -12,6 +12,8 @@ export interface ImageIndexChangeEvent {
     readonly sceneId: string | null
     readonly folderId: string | null
     readonly imageId?: string
+    readonly productionRunId?: string | null
+    readonly productionJobKey?: string | null
     readonly timestamp: number
 }
 

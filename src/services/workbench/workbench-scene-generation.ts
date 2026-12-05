@@ -42,6 +42,10 @@ import {
     ucPresetIdToIndex,
 } from '@/domain/workbench/prompt-flow'
 import {
+    sanitizeSubfolderSegment,
+} from '@/domain/production/operations'
+import type { ProductionCharacterRefMode } from '@/domain/production/types'
+import {
     mergeEffectiveSceneRefs,
     normalizeWorkbenchRefsForModel,
     normalizeWorkbenchSettingsForModel,
@@ -109,6 +113,27 @@ export interface WorkbenchCostBreakdown {
     readonly pricingBasis: AnlasPricingBasis
 }
 
+export interface ProductionGenerationOverride {
+    /** `null` or `undefined` = '씬 그대로'; non-null = replace scene's active characters with this 1 character. */
+    readonly swapCharacter?: WorkbenchCharacterRecord | null
+    /** Appended at the very end of the assembled scene prompt. */
+    readonly extraPrompt?: string
+    /** `'off'` suppresses character-owned Precise References while keeping scene-owned refs. */
+    readonly characterRefMode?: ProductionCharacterRefMode
+    /** Subfolder segment appended under outputDirectory when subfolderMode !== 'none'. */
+    readonly subfolderName?: string | null
+    /** True when the user specified an explicit per-pair folderOverride outside the scene's folder. */
+    readonly isCustomFolderOverride?: boolean
+    readonly productionRunId: string
+    readonly productionJobKey: string
+    readonly productionSlotKey: string
+    readonly queueJobId?: string
+    readonly queueBatchId?: string
+    readonly idempotencyKey?: string
+    readonly maxAttempts?: number
+    readonly seedOverride?: number | null
+}
+
 export interface WorkbenchGenerationPlan {
     readonly planId: string
     readonly sceneId: string
@@ -118,6 +143,8 @@ export interface WorkbenchGenerationPlan {
     readonly outputDirectory: string
     readonly defaultOutputRoot?: string
     readonly useAbsolutePath: boolean
+    readonly hasSubfolder?: boolean
+    readonly isCustomFolderOverride?: boolean
     readonly count: number
     readonly baseSeed: number | null
     readonly normalizedSettings: NormalizedWorkbenchSettings
@@ -126,6 +153,15 @@ export interface WorkbenchGenerationPlan {
     readonly assembledUc: string
     readonly paramsTemplate: GenerationParams
     readonly cost: WorkbenchCostBreakdown
+    readonly production?: {
+        readonly runId: string
+        readonly jobKey: string
+        readonly slotKey: string
+        readonly queueJobId?: string
+        readonly queueBatchId?: string
+        readonly idempotencyKey?: string
+        readonly maxAttempts?: number
+    }
 }
 
 function randomSeed(): number {
@@ -208,16 +244,21 @@ export function estimateWorkbenchSceneCost(input: {
     readonly v5OpusAllowanceAvailable: boolean
     readonly encodedVibeCheck?: (assetId: string, modelId: string, ie: number) => boolean
     readonly overrideDimensions?: { readonly width: number; readonly height: number }
+    readonly swapCharacter?: WorkbenchCharacterRecord | null
+    readonly characterRefMode?: ProductionCharacterRefMode
 }): WorkbenchCostBreakdown {
     const effective = resolveEffectiveSceneParts(input.state, input.scene)
     const normalizedSettings = normalizeWorkbenchSettingsForModel(effective.settings)
     const charById = new Map(input.characters.map(c => [c.id, c]))
-    const connectedChars = input.scene.characterIds
-        .map(id => charById.get(id))
-        .filter((c): c is WorkbenchCharacterRecord => c !== undefined)
-        .slice(0, normalizedSettings.entry.capabilities.maxCharacters)
+    const connectedChars = input.swapCharacter
+        ? [input.swapCharacter]
+        : input.scene.characterIds
+            .map(id => charById.get(id))
+            .filter((c): c is WorkbenchCharacterRecord => c !== undefined)
+            .slice(0, normalizedSettings.entry.capabilities.maxCharacters)
 
-    const merged = mergeEffectiveSceneRefs(effective.refs, connectedChars)
+    const refChars = input.characterRefMode === 'off' ? [] : connectedChars
+    const merged = mergeEffectiveSceneRefs(effective.refs, refChars)
     const normalizedRefs = normalizeWorkbenchRefsForModel(merged.refs, normalizedSettings.model)
 
     const clampedSize = clampOfficialResolutionPair(effective.size.width, effective.size.height, 'width')
@@ -244,7 +285,7 @@ export function estimateWorkbenchSceneCost(input: {
     }).length
 
     const preciseRefCount = normalizedRefs.precise.length
-    const safeCount = Math.max(1, Math.min(50, Math.round(input.count) || 1))
+    const safeCount = Math.max(1, Math.min(10_000, Math.round(input.count) || 1))
 
     // Each job in the durable queue is a 1-image NovelAI request; calculate per-image and total accurately.
     const perImageWithoutEncode = calculateAnlasCost({
@@ -306,7 +347,9 @@ export async function buildWorkbenchGenerationPlan(input: {
     readonly v5OpusAllowanceAvailable: boolean
     readonly persistentAssets: boolean
     readonly imageFormat?: 'png' | 'webp'
+    readonly productionOverride?: ProductionGenerationOverride
 }): Promise<WorkbenchGenerationPlan> {
+    const prod = input.productionOverride
     const presetById = buildPresetLookup(input.presets)
     const effective = resolveEffectiveSceneParts(input.state, input.scene)
     const normalizedSettings = normalizeWorkbenchSettingsForModel(effective.settings)
@@ -317,20 +360,32 @@ export async function buildWorkbenchGenerationPlan(input: {
         presetById,
         includeModelPresets: false,
     })
+    const extraTrimmed = prod?.extraPrompt?.trim() ?? ''
+    const finalAssembledPrompt = extraTrimmed
+        ? (assembled.prompt ? `${assembled.prompt}, ${extraTrimmed}` : extraTrimmed)
+        : assembled.prompt
     const effectiveUc = normalizedSettings.suppressCustomUc ? '' : assembled.uc
 
     const charById = new Map(input.characters.map(c => [c.id, c]))
-    const connectedChars = input.scene.characterIds
-        .map(id => charById.get(id))
-        .filter((c): c is WorkbenchCharacterRecord => c !== undefined)
-        .slice(0, normalizedSettings.entry.capabilities.maxCharacters)
+    const connectedChars = prod?.swapCharacter
+        ? [prod.swapCharacter]
+        : input.scene.characterIds
+            .map(id => charById.get(id))
+            .filter((c): c is WorkbenchCharacterRecord => c !== undefined)
+            .slice(0, normalizedSettings.entry.capabilities.maxCharacters)
 
-    const merged = mergeEffectiveSceneRefs(effective.refs, connectedChars)
+    const refChars = prod?.characterRefMode === 'off' ? [] : connectedChars
+    const merged = mergeEffectiveSceneRefs(effective.refs, refChars)
     const normalizedRefs = normalizeWorkbenchRefsForModel(merged.refs, normalizedSettings.model)
+
+    const firstSceneCharId = input.scene.characterIds[0]
+    const inheritedSwapPos = firstSceneCharId ? (input.scene.positions[firstSceneCharId] ?? 'auto') : 'auto'
 
     const characterPrompts = connectedChars.map(char => {
         const charAssembled = assembleCharacterPrompts({ character: char, presetById })
-        const pos = input.scene.positions[char.id] ?? 'auto'
+        const pos = prod?.swapCharacter
+            ? (input.scene.positions[char.id] ?? inheritedSwapPos)
+            : (input.scene.positions[char.id] ?? 'auto')
         return {
             stableId: char.id,
             prompt: charAssembled.prompt,
@@ -341,7 +396,9 @@ export async function buildWorkbenchGenerationPlan(input: {
     })
 
     const hasExplicitPos = connectedChars.some(char => {
-        const pos = input.scene.positions[char.id]
+        const pos = prod?.swapCharacter
+            ? (input.scene.positions[char.id] ?? inheritedSwapPos)
+            : input.scene.positions[char.id]
         return pos !== undefined && pos !== 'auto'
     })
 
@@ -413,10 +470,10 @@ export async function buildWorkbenchGenerationPlan(input: {
     const clampedSize = clampOfficialResolutionPair(effective.size.width, effective.size.height, 'width')
     const finalWidth = i2iWidth ?? clampedSize.width
     const finalHeight = i2iHeight ?? clampedSize.height
-    const baseSeed = parseOptionalSeed(input.seedText)
+    const baseSeed = prod?.seedOverride !== undefined ? prod.seedOverride : parseOptionalSeed(input.seedText)
 
     const paramsTemplate: GenerationParams = {
-        prompt: assembled.prompt,
+        prompt: finalAssembledPrompt,
         negative_prompt: effectiveUc,
         model: normalizedSettings.model,
         width: finalWidth,
@@ -478,7 +535,15 @@ export async function buildWorkbenchGenerationPlan(input: {
         encodedVibeCheck: (assetId, modelId, ie) =>
             cachedVibeAssetSet.has(`${assetId}:${modelId}:${ie.toFixed(2)}`),
         overrideDimensions: { width: finalWidth, height: finalHeight },
+        swapCharacter: prod?.swapCharacter ?? null,
+        characterRefMode: prod?.characterRefMode,
     })
+
+    const cleanSubfolder = prod?.subfolderName ? sanitizeSubfolderSegment(prod.subfolderName) : null
+    const baseDirNormalized = normalizeDiskPath(input.outputDirectory)
+    const finalOutputDirectory = cleanSubfolder
+        ? `${baseDirNormalized}/${cleanSubfolder}`
+        : input.outputDirectory
 
     const planId = globalThis.crypto?.randomUUID?.()
         ?? `wb-plan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
@@ -489,17 +554,32 @@ export async function buildWorkbenchGenerationPlan(input: {
         sceneName: input.sceneName,
         presetId: input.scene.presetId,
         folderId: input.folderId,
-        outputDirectory: input.outputDirectory,
+        outputDirectory: finalOutputDirectory,
         ...(input.defaultOutputRoot === undefined ? {} : { defaultOutputRoot: input.defaultOutputRoot }),
         useAbsolutePath: input.useAbsolutePath,
+        ...(cleanSubfolder ? { hasSubfolder: true } : {}),
+        ...(prod?.isCustomFolderOverride ? { isCustomFolderOverride: true } : {}),
         count: Math.max(1, Math.min(50, Math.round(input.count) || 1)),
         baseSeed,
         normalizedSettings,
         normalizedRefs,
-        assembledPrompt: assembled.prompt,
+        assembledPrompt: finalAssembledPrompt,
         assembledUc: effectiveUc,
         paramsTemplate,
         cost,
+        ...(prod
+            ? {
+                production: {
+                    runId: prod.productionRunId,
+                    jobKey: prod.productionJobKey,
+                    slotKey: prod.productionSlotKey,
+                    ...(prod.queueJobId ? { queueJobId: prod.queueJobId } : {}),
+                    ...(prod.queueBatchId ? { queueBatchId: prod.queueBatchId } : {}),
+                    ...(prod.idempotencyKey ? { idempotencyKey: prod.idempotencyKey } : {}),
+                    ...(prod.maxAttempts !== undefined ? { maxAttempts: prod.maxAttempts } : {}),
+                },
+            }
+            : {}),
     }
 }
 
@@ -527,7 +607,7 @@ export async function enqueueRealWorkbenchGeneration(input: {
     const now = new Date()
     const createdAt = now.toISOString()
     const approvedAt = input.approvedAt ?? createdAt
-    const batchId = `wb-batch-${plan.planId}`
+    const batchId = plan.production?.queueBatchId ?? `wb-batch-${plan.planId}`
     const extension: 'png' | 'webp' = plan.paramsTemplate.imageFormat === 'webp' ? 'webp' : 'png'
     const mimeType = extension === 'webp' ? 'image/webp' : 'image/png'
     const materializer = getRuntimeQueueResourceMaterializer()
@@ -565,7 +645,7 @@ export async function enqueueRealWorkbenchGeneration(input: {
             throw new Error('출력 폴더 설정이 변경되었어요. 잠시 후 다시 시도해 주세요.')
         }
         const folderBinding = authoritativeBinding
-        if (plan.folderId) {
+        if (plan.folderId && !plan.isCustomFolderOverride) {
             const authDoc = await new IndexedDbGenerationFolderRepository().getDocument(DEFAULT_GENERATION_FOLDER_WORKSPACE_ID)
             if (authDoc && authDoc.folders.some(f => f.id === plan.folderId)) {
                 const resolvedAuthDir = resolveGenerationFolderDiskPath(
@@ -573,7 +653,12 @@ export async function enqueueRealWorkbenchGeneration(input: {
                     authDoc.folders,
                     plan.defaultOutputRoot ?? plan.outputDirectory,
                 )
-                if (normalizeDiskPath(resolvedAuthDir).toLowerCase() !== normalizeDiskPath(plan.outputDirectory).toLowerCase()) {
+                const authNorm = normalizeDiskPath(resolvedAuthDir).toLowerCase()
+                const outNorm = normalizeDiskPath(plan.outputDirectory).toLowerCase()
+                const validDir = plan.hasSubfolder
+                    ? (outNorm === authNorm || outNorm.startsWith(`${authNorm}/`))
+                    : outNorm === authNorm
+                if (!validDir) {
                     throw new Error('선택한 폴더 경로가 최신 설정과 달라졌어요. 폴더를 다시 확인해 주세요.')
                 }
             }
@@ -598,7 +683,9 @@ export async function enqueueRealWorkbenchGeneration(input: {
                 ...plan.paramsTemplate,
                 seed,
             }
-            const jobId = `${batchId}-job-${ordinal + 1}`
+            const jobId = (plan.count === 1 && plan.production?.queueJobId)
+                ? plan.production.queueJobId
+                : `${batchId}-job-${ordinal + 1}`
             const fileName = ensureImageFileExtension(
                 `${safeName}_${seed}_${now.getTime().toString(36)}_${ordinal + 1}`,
                 extension,
@@ -749,6 +836,15 @@ export async function enqueueRealWorkbenchGeneration(input: {
                         planHash: destinationBoundPlanHash,
                     },
                     costConsent: jobCostConsent,
+                    ...(plan.production
+                        ? {
+                            production: {
+                                runId: plan.production.runId,
+                                jobKey: plan.production.jobKey,
+                                slotKey: plan.production.slotKey,
+                            },
+                        }
+                        : {}),
                 },
                 dehydrated,
             )
@@ -765,8 +861,10 @@ export async function enqueueRealWorkbenchGeneration(input: {
                 ordinal: item.ordinal,
                 compositionPlanHash: destinationBoundPlanHash,
                 snapshot: bindOutputReservationSnapshot(encoded.snapshot, reservationSnapshot),
-                maxAttempts: 2,
-                idempotencyKey: `wb-job:${batchId}:${item.ordinal}`,
+                maxAttempts: plan.production?.maxAttempts ?? 2,
+                idempotencyKey: (plan.count === 1 && plan.production?.idempotencyKey)
+                    ? plan.production.idempotencyKey
+                    : `wb-job:${batchId}:${item.ordinal}`,
             })
         }
 
@@ -777,7 +875,9 @@ export async function enqueueRealWorkbenchGeneration(input: {
                 workflow: 'scene',
                 origin: 'fresh',
                 failurePolicy: 'continue',
-                idempotencyKey: `wb-batch:${plan.planId}`,
+                idempotencyKey: plan.production?.queueBatchId
+                    ? `wb-batch:${plan.production.queueBatchId}`
+                    : `wb-batch:${plan.planId}`,
                 createdAt,
             },
             jobs,
@@ -813,13 +913,18 @@ function renderMockSvgDataUrl(input: {
  * Publishes real `queueLivePreview` frames and ingests final images into `MemoryImageIndexAdapter`
  * so `ui-capture` visual checks and browser interaction tests exercise the exact same UI pipeline.
  */
-export async function runMockWorkbenchGeneration(plan: WorkbenchGenerationPlan): Promise<void> {
+export async function runMockWorkbenchGeneration(
+    plan: WorkbenchGenerationPlan,
+    options?: { readonly stepDelayMs?: number },
+): Promise<readonly import('@/domain/image-index/types').ImageIndexItem[]> {
     const index = getRuntimeImageIndex()
-    const batchId = `mock-batch-${Date.now().toString(36)}`
+    const batchId = plan.production?.queueBatchId ?? `mock-batch-${Date.now().toString(36)}`
+    const stepDelayMs = options?.stepDelayMs ?? 140
+    const createdItems: import('@/domain/image-index/types').ImageIndexItem[] = []
 
     for (let i = 0; i < plan.count; i++) {
         const seed = plan.baseSeed !== null ? ((plan.baseSeed + i) % 4_294_967_295) : randomSeed()
-        const jobId = `${batchId}-${i + 1}`
+        const jobId = (plan.count === 1 && plan.production?.queueJobId) ? plan.production.queueJobId : `${batchId}-${i + 1}`
         const totalSteps = plan.normalizedSettings.steps
         queueLivePreview.begin({
             id: jobId,
@@ -831,7 +936,9 @@ export async function runMockWorkbenchGeneration(plan: WorkbenchGenerationPlan):
 
         try {
             for (const fraction of [0.35, 0.72, 1]) {
-                await new Promise(resolve => setTimeout(resolve, 140))
+                if (stepDelayMs > 0) {
+                    await new Promise(resolve => setTimeout(resolve, stepDelayMs))
+                }
                 const frameDataUrl = renderMockSvgDataUrl({
                     title: plan.sceneName,
                     subtitle: plan.assembledPrompt || '(빈 프롬프트)',
@@ -897,8 +1004,8 @@ export async function runMockWorkbenchGeneration(plan: WorkbenchGenerationPlan):
                 }),
                 rawFormat: 'png',
                 source: 'generated',
-                productionRunId: null,
-                productionJobKey: null,
+                productionRunId: plan.production?.runId ?? null,
+                productionJobKey: plan.production?.jobKey ?? null,
                 excluded: false,
                 seen: false,
                 favorite: false,
@@ -906,16 +1013,20 @@ export async function runMockWorkbenchGeneration(plan: WorkbenchGenerationPlan):
                 artifactId: `mock-artifact:${jobId}`,
                 sourceJobId: jobId,
             }, base64Body)
+            createdItems.push(ingested)
 
             notifyImageIndexChanged({
                 sceneId: plan.sceneId,
                 folderId,
                 imageId: ingested.id,
+                productionRunId: plan.production?.runId ?? null,
+                productionJobKey: plan.production?.jobKey ?? null,
             })
         } finally {
             queueLivePreview.finish(jobId)
         }
     }
+    return createdItems
 }
 
 async function svgDataUrlToPngDataUrl(svgDataUrl: string, width: number, height: number): Promise<string | null> {

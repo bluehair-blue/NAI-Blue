@@ -63,6 +63,8 @@ export type ActionId =
     | 'history.contextMenu'
     | 'production.toggleRules'
     | 'production.editPair'
+    | 'production.toggleView'
+    | 'production.retryAllErrors'
     | 'lib.newItem'
     | 'lib.newFolder'
     | 'lib.renameFolder'
