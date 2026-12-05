@@ -1,3 +1,11 @@
+import {
+    applyNovelAiTagRenamesPure,
+    NAI_RENAMED_TAGS,
+    type RawTagEntry,
+} from '@/domain/autocomplete/tag-index'
+
+export { NAI_RENAMED_TAGS }
+
 export interface Tag {
     label: string
     value: string
@@ -19,68 +27,39 @@ interface AutocompleteTagIndex {
 let tagsPromise: Promise<Tag[]> | null = null
 let autocompleteIndexPromise: Promise<AutocompleteTagIndex> | null = null
 
-// Source: https://docs.novelai.net/en/image/tags/#renamed-tags
-export const NAI_RENAMED_TAGS: Readonly<Record<string, string>> = {
-    v: 'peace sign',
-    double_v: 'double peace',
-    '|_|': 'bar eyes',
-    '\\||/': 'open \\m/',
-    ':|': 'neutral face',
-    ';|': 'neutral face',
-    '<|>_<|>': 'neco-arc eyes',
-    eyepatch_bikini: 'square bikini',
-    'tachi-e': 'character image',
-}
-
-function renamedTagKey(value: string): string {
-    return value.trim().toLowerCase().replace(/\s+/g, '_').replace(/_+/g, '_')
-}
-
-function recommendedTag(value: string): string | undefined {
-    return NAI_RENAMED_TAGS[renamedTagKey(value)]
-}
-
 /** Canonicalize NovelAI-incompatible Danbooru names without mutating tag data. */
 export function applyNovelAiTagRenames(tags: readonly Tag[]): Tag[] {
-    const merged = new Map<string, Tag>()
-
-    for (const tag of tags) {
-        const replacement = recommendedTag(tag.label) ?? recommendedTag(tag.value)
-        const candidate: Tag = {
-            ...tag,
-            label: replacement ?? tag.label,
-            value: replacement ?? tag.value,
-            ...(replacement === undefined
-                ? {}
-                : { searchAliases: [...new Set([...(tag.searchAliases ?? []), tag.label, tag.value])] }),
-        }
-        const key = `${candidate.value}\0${candidate.type}`
-        const existing = merged.get(key)
-        if (!existing) {
-            merged.set(key, candidate)
-            continue
-        }
-
-        const preferred = candidate.count > existing.count ? candidate : existing
-        const aliases = [...new Set([
-            ...(existing.searchAliases ?? []),
-            ...(candidate.searchAliases ?? []),
-        ])].filter(alias => alias !== preferred.label && alias !== preferred.value)
-        merged.set(key, {
-            ...preferred,
-            ...(aliases.length === 0 ? {} : { searchAliases: aliases }),
-        })
-    }
-
-    return [...merged.values()]
+    return applyNovelAiTagRenamesPure(tags as readonly RawTagEntry[]).map(entry => ({
+        label: entry.label,
+        value: entry.value,
+        count: entry.count,
+        type: entry.type,
+        ...(entry.searchAliases ? { searchAliases: [...entry.searchAliases] } : {}),
+    }))
 }
 
-// Shared by AutocompleteTextarea and tag-matcher so the large tags JSON stays out of
-// the startup bundle and is fetched only after a tag feature is actually used.
+function resolvePublicTagsUrl(): string {
+    if (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
+        return new URL('/tags/tags.json', window.location.origin).toString()
+    }
+    return '/tags/tags.json'
+}
+
+/**
+ * Loads the replaceable `/tags/tags.json` asset lazily (never bundled into the JS
+ * startup chunk). Prefer `tagAutocompleteService` (Web Worker) for UI search.
+ */
 export function loadTags(): Promise<Tag[]> {
     if (!tagsPromise) {
-        tagsPromise = import('@/assets/tags.json')
-            .then(module => applyNovelAiTagRenames(module.default as Tag[]))
+        tagsPromise = fetch(resolvePublicTagsUrl())
+            .then(async response => {
+                if (!response.ok) throw new Error(`Failed to fetch tags.json (${response.status})`)
+                return applyNovelAiTagRenames((await response.json()) as Tag[])
+            })
+            .catch(error => {
+                tagsPromise = null
+                throw error
+            })
     }
 
     return tagsPromise

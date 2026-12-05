@@ -100,7 +100,8 @@ describe('Phase 13 token estimator gate', () => {
         })
 
         expect(result.tokenizerFamily).toBe('qwen35')
-        expect(result.contextLimitTokens).toBeNull()
+        expect(result.contextLimitTokens).toBe(1471)
+        expect(result.limitClassification).toBe('confirmed')
         expect(result.positive.expandedBaseCharacters).toBe('1girl, "안녕", teXt: 안녕\n\n잘 가'.length)
     })
 

@@ -11,8 +11,13 @@ import { createPortal } from 'react-dom'
 import EditorExport from 'react-simple-code-editor'
 import { getCaretCoordinates } from '@/utils/caret-coords'
 import { cn } from '@/lib/utils'
-import { loadAutocompleteTagIndex } from '@/lib/tag-data'
-import { useFragmentStore } from '@/stores/fragment-store'
+import type { TagAutocompletePort } from '@/application/autocomplete/tag-autocomplete-port'
+
+export interface AutocompleteFragmentFile {
+    readonly folder?: string
+    readonly name: string
+    readonly lineCount?: number
+}
 
 // react-simple-code-editor publishes a transpiled CommonJS default; Vite 8 can
 // preserve that wrapper, so normalize both the wrapped and direct ESM shapes.
@@ -37,6 +42,10 @@ interface AutocompleteTextareaProps {
     readOnly?: boolean
     id?: string
     ariaLabel?: string
+    /** Injected off-thread autocomplete port (decouples this component from stores and tag assets). */
+    autocompletePort?: TagAutocompletePort
+    /** Optional fragment wildcard entries provided by the caller instead of reading stores directly. */
+    fragmentFiles?: readonly AutocompleteFragmentFile[]
     onPromptContextMenu?: (context: {
         value: string
         selectionStart: number
@@ -62,6 +71,8 @@ export function AutocompleteTextarea({
     placeholder,
     id,
     ariaLabel,
+    autocompletePort,
+    fragmentFiles = [],
     onPromptContextMenu,
     ...props
 }: AutocompleteTextareaProps) {
@@ -99,8 +110,7 @@ export function AutocompleteTextarea({
         onChangeTimerRef.current = setTimeout(flushPendingChange, delayMs)
     }, [flushPendingChange])
 
-    // Fragment Store 구독 (조각 프롬프트 목록)
-    const fragmentFiles = useFragmentStore(state => state.files)
+    // Fragment files and tag search are injected via props (no direct store reads).
 
     // --- State ---
     // 내부 state로 즉시 렌더링 (uncontrolled 방식)
@@ -192,45 +202,28 @@ export function AutocompleteTextarea({
             return
         }
 
-        const lower = word.toLowerCase()
-        const firstChar = lower[0] || ''
-        let tagIndex
+        if (!autocompletePort) {
+            setIsVisible(false)
+            return
+        }
 
+        let matches: SuggestionItem[] = []
         try {
-            tagIndex = await loadAutocompleteTagIndex()
+            const found = await autocompletePort.searchLocal(word, maxSuggestions)
+            matches = found.map(item => ({
+                label: item.label,
+                value: item.value,
+                count: item.count,
+                type: item.type,
+            }))
         } catch (err) {
-            console.error('[Autocomplete] Failed to load tag data:', err)
+            console.error('[Autocomplete] Failed to search tag index:', err)
             setIsVisible(false)
             return
         }
 
         if (requestId !== autocompleteRequestRef.current || textareaRef.current !== el || el.value !== val) {
             return
-        }
-
-        // 인덱스 기반 검색 (해당 첫 글자 태그만 검색)
-        const indexedTags = tagIndex.byFirstChar[firstChar] || []
-        const matches: SuggestionItem[] = []
-
-        // 1단계: 인덱스된 태그에서 startsWith 매칭
-        for (const tag of indexedTags) {
-            if (matches.length >= maxSuggestions) break
-            if (tag._searchTerms.some(term => term.startsWith(lower))) {
-                matches.push(tag)
-            }
-        }
-
-        // 2단계: 부족하면 전체에서 includes 보조 검색
-        if (matches.length < maxSuggestions) {
-            for (const tag of tagIndex.all) {
-                if (matches.length >= maxSuggestions) break
-                if (
-                    !tag._searchTerms.some(term => term.startsWith(lower))
-                    && tag._searchTerms.some(term => term.includes(lower))
-                ) {
-                    matches.push(tag)
-                }
-            }
         }
 
         if (matches.length > 0) {
@@ -249,13 +242,11 @@ export function AutocompleteTextarea({
         } else {
             setIsVisible(false)
         }
-    }, [maxSuggestions, fragmentFiles])
+    }, [maxSuggestions, fragmentFiles, autocompletePort])
 
     const warmTagIndex = useCallback(() => {
-        void loadAutocompleteTagIndex().catch(err => {
-            console.error('[Autocomplete] Failed to warm tag data:', err)
-        })
-    }, [])
+        autocompletePort?.preload?.()
+    }, [autocompletePort])
 
     const insertSuggestion = (suggestion: SuggestionItem) => {
         if (!textareaRef.current) return

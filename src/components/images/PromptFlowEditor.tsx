@@ -18,6 +18,8 @@ import type {
 import { getFlowSlots, type FlowContext } from '@/domain/workbench/prompt-flow'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
+import type { TagAutocompletePort } from '@/application/autocomplete/tag-autocomplete-port'
+import { PromptSyntaxTextarea } from './PromptSyntaxTextarea'
 
 export type FlowMode = 'write' | 'order'
 
@@ -37,7 +39,10 @@ export interface PromptFlowEditorProps {
     readonly usedInPreset: (presetId: string) => { readonly sceneCount: number; readonly charCount: number }
     readonly ucPresetChip?: UcPresetChipInfo | null
     readonly placeholder?: string
+    readonly modelId?: string
+    readonly autocompletePort?: TagAutocompletePort | null
     readonly headActions?: ReactNode
+    readonly footerContent?: ReactNode
     readonly onSetSlot: (slotIndex: number, text: string) => void
     readonly onMoveItem: (fromIndex: number, toIndex: number) => void
     readonly onDropItem: (index: number) => void
@@ -92,7 +97,10 @@ export function PromptFlowEditor({
     usedInPreset,
     ucPresetChip = null,
     placeholder = '프롬프트 태그를 적어 주세요…',
+    modelId = 'nai-diffusion-5-full',
+    autocompletePort = null,
     headActions,
+    footerContent,
     onSetSlot,
     onMoveItem,
     onDropItem,
@@ -454,30 +462,20 @@ export function PromptFlowEditor({
                                 const isFirstSlot = !assignedPrimaryRef
                                 assignedPrimaryRef = true
                                 return (
-                                    <textarea
+                                    <PromptSyntaxTextarea
                                         key={`slot-${row.slotIndex}`}
-                                        ref={(el) => {
-                                            if (isFirstSlot && primaryTextareaRef) {
-                                                primaryTextareaRef.current = el
-                                            }
-                                        }}
+                                        textareaRef={isFirstSlot ? primaryTextareaRef : undefined}
                                         data-fp-node="seg"
                                         data-flow-seg={row.slotIndex}
                                         data-multi={slotCount > 1 ? 'true' : undefined}
                                         rows={2}
-                                        spellCheck={false}
                                         placeholder={placeholder}
                                         value={row.text}
+                                        modelId={modelId}
+                                        autocompletePort={autocompletePort}
                                         className="nb-fp-seg"
-                                        onCompositionStart={event => onCompositionChange?.(true, event.currentTarget)}
-                                        onCompositionEnd={event => {
-                                            onCompositionChange?.(false, event.currentTarget)
-                                            onSetSlot(row.slotIndex, event.currentTarget.value)
-                                        }}
-                                        onChange={(event) => {
-                                            autoSizeTextarea(event.currentTarget)
-                                            onSetSlot(row.slotIndex, event.target.value)
-                                        }}
+                                        onCompositionStateChange={onCompositionChange}
+                                        onValueChange={(nextVal) => onSetSlot(row.slotIndex, nextVal)}
                                         onKeyDown={(event) => {
                                             if (event.nativeEvent.isComposing || event.keyCode === 229) return
                                             const key = event.key
@@ -684,6 +682,8 @@ export function PromptFlowEditor({
                     })
                 )}
             </div>
+
+            {footerContent}
 
             {editCard && (
                 <InPlaceEditCard

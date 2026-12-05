@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Image as ImageIcon, Maximize2, Minimize2, Sparkles, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Image as ImageIcon, Maximize2, Minimize2, MoreHorizontal, Sparkles, X } from 'lucide-react'
 import type { WorkbenchRefKind } from '@/domain/workbench/types'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { Pager, paginateList } from '@/components/workbench/Pager'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
+import {
+    getKeyboardMenuAnchor,
+    type ImageContextMenuTarget,
+} from './ImageContextMenu'
+
+export type HistoryScopeMode = 'scene' | 'queue'
 
 export interface HistoryShotViewItem {
     readonly id: string
@@ -24,12 +30,16 @@ export interface HistoryShotViewItem {
 export interface HistoryBlockProps {
     readonly open: boolean
     readonly sceneName: string
+    readonly historyScope?: HistoryScopeMode
+    readonly onHistoryScopeChange?: (next: HistoryScopeMode) => void
     readonly shots: readonly HistoryShotViewItem[]
     readonly activeShotId: string | null
+    readonly canOpenFolder?: boolean
     readonly onSelectShot: (shotId: string) => void
     readonly onLoadSettings: (shotId: string) => void
     readonly onApplySeed: (seed: number) => void
     readonly onSendToReference: (shotId: string, kind: WorkbenchRefKind) => void
+    readonly onOpenImageContextMenu?: (target: ImageContextMenuTarget) => void
     readonly onStepScene: (delta: -1 | 1) => void
     readonly onClose: () => void
 }
@@ -41,18 +51,23 @@ const DRAG_PAN_THRESHOLD_PX = 4
 export function HistoryBlock({
     open,
     sceneName,
+    historyScope = 'scene',
+    onHistoryScopeChange,
     shots,
     activeShotId,
+    canOpenFolder = false,
     onSelectShot,
     onLoadSettings,
     onApplySeed,
     onSendToReference,
+    onOpenImageContextMenu,
     onStepScene,
     onClose,
 }: HistoryBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const stageRef = useRef<HTMLDivElement | null>(null)
     const imgRef = useRef<HTMLImageElement | null>(null)
+    const swallowContextMenuUntilRef = useRef(0)
     const [viewMode, setViewMode] = useState<'one' | 'all'>('one')
     const [actualSize, setActualSize] = useState(false)
     const [panning, setPanning] = useState(false)
@@ -139,6 +154,48 @@ export function HistoryBlock({
         },
     })
 
+    const openMenuForShot = useCallback((
+        shot: HistoryShotViewItem,
+        coords: { readonly x: number; readonly y: number },
+    ) => {
+        if (!onOpenImageContextMenu) return
+        onSelectShot(shot.id)
+        onOpenImageContextMenu({
+            anchorImageId: shot.id,
+            selectedImageIds: [shot.id],
+            hasMetadata: Boolean(shot.prompt || shot.negativePrompt || shot.model || shot.seed !== null),
+            hasSeed: shot.seed !== null,
+            canOpenFolder,
+            openerActionId: 'history.contextMenu',
+            x: coords.x,
+            y: coords.y,
+        })
+    }, [onOpenImageContextMenu, onSelectShot, canOpenFolder])
+
+    useWorkbenchAction({
+        actionId: 'history.toggleScope',
+        blockId: 'history',
+        page: 'images',
+        when: () => open && Boolean(onHistoryScopeChange),
+        run: () => {
+            onHistoryScopeChange?.(historyScope === 'scene' ? 'queue' : 'scene')
+            return true
+        },
+    })
+
+    useWorkbenchAction({
+        actionId: 'history.contextMenu',
+        blockId: 'history',
+        page: 'images',
+        when: () => open && Boolean(currentShot) && Boolean(onOpenImageContextMenu),
+        run: () => {
+            if (!currentShot) return false
+            swallowContextMenuUntilRef.current = Date.now() + 250
+            openMenuForShot(currentShot, getKeyboardMenuAnchor(imgRef.current ?? stageRef.current))
+            return true
+        },
+    })
+
     const toggleZoomAtPoint = (clientX?: number, clientY?: number) => {
         const stage = stageRef.current
         const img = imgRef.current
@@ -173,6 +230,14 @@ export function HistoryBlock({
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
         if (!open) return
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        if ((event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) && currentShot && onOpenImageContextMenu) {
+            event.preventDefault()
+            event.stopPropagation()
+            swallowContextMenuUntilRef.current = Date.now() + 250
+            openMenuForShot(currentShot, getKeyboardMenuAnchor(imgRef.current ?? stageRef.current))
+            return
+        }
         if (event.key === 'ArrowRight' && shots.length > 0) {
             event.preventDefault()
             const next = shots[Math.min(shots.length - 1, currentIndex + 1)]
@@ -259,6 +324,11 @@ export function HistoryBlock({
             aria-label="생성 기록"
             className="nb-history-block"
             onKeyDown={handleKeyDown}
+            onContextMenu={(event) => {
+                if (Date.now() < swallowContextMenuUntilRef.current) {
+                    event.preventDefault()
+                }
+            }}
         >
             <header className="nb-rec-head">
                 <ZoneHead title="기록" zoneId="history" slot="side" />
@@ -289,6 +359,19 @@ export function HistoryBlock({
                 </div>
 
                 <div className="ml-auto flex items-center gap-2">
+                    {onHistoryScopeChange && (
+                        <SwitchControl<HistoryScopeMode>
+                            ariaLabel="기록 범위"
+                            value={historyScope}
+                            onChange={onHistoryScopeChange}
+                            actionId="history.toggleScope"
+                            zoneOnly="history"
+                            options={[
+                                { value: 'scene', label: '이 씬' },
+                                { value: 'queue', label: '대기열 결과' },
+                            ]}
+                        />
+                    )}
                     <SwitchControl
                         ariaLabel="기록 보기 방식"
                         value={viewMode}
@@ -336,6 +419,11 @@ export function HistoryBlock({
                                         return
                                     }
                                     toggleZoomAtPoint(event.clientX, event.clientY)
+                                }}
+                                onContextMenu={(event) => {
+                                    if (!currentShot || !onOpenImageContextMenu) return
+                                    event.preventDefault()
+                                    openMenuForShot(currentShot, { x: event.clientX, y: event.clientY })
                                 }}
                             />
                         ) : (
@@ -405,6 +493,21 @@ export function HistoryBlock({
                                     </button>
                                 </div>
 
+                                {onOpenImageContextMenu && (
+                                    <button
+                                        type="button"
+                                        className="nb-act min-h-8 px-2.5 text-xs"
+                                        onClick={(event) => {
+                                            const rect = event.currentTarget.getBoundingClientRect()
+                                            openMenuForShot(currentShot, { x: rect.left, y: rect.bottom + 4 })
+                                        }}
+                                    >
+                                        <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>메뉴</span>
+                                        <ShortcutBadge actionId="history.contextMenu" zoneOnly="history" />
+                                    </button>
+                                )}
+
                                 {currentShot.matchesEditor ? (
                                     <span className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1.5 text-xs font-semibold text-primary">
                                         <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -446,6 +549,11 @@ export function HistoryBlock({
                             onClick={() => {
                                 onSelectShot(shot.id)
                                 if (viewMode === 'all') setViewMode('one')
+                            }}
+                            onContextMenu={(event) => {
+                                if (!onOpenImageContextMenu) return
+                                event.preventDefault()
+                                openMenuForShot(shot, { x: event.clientX, y: event.clientY })
                             }}
                         >
                             {(shot.thumbUrl || shot.fullUrl) && (

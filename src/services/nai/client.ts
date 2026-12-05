@@ -15,9 +15,11 @@ import { buildGenerateImagePayload } from '@/services/nai/payload'
 import { stripBase64Header } from '@/services/nai/refs'
 import { getNaiRequestGate } from '@/services/nai/request-gate'
 import { readNaiImageStream } from '@/services/nai/stream'
+import { NAI_ENDPOINTS } from '@/services/nai/endpoints'
 import {
     NaiTransportCancelledError,
     NaiTransportTimeoutError,
+    getNaiReadOnlyFetch,
     getRuntimeNaiTransport,
     type NaiProviderFaultInjector,
     type NaiProviderObserver,
@@ -529,5 +531,89 @@ export async function upscaleImage(
     } catch (error) {
         const event = reportDiagnostic(error, { operation: 'nai.upscale', stage: 'request' })
         return { success: false, error: event.userSummary }
+    }
+}
+
+export interface RemoteSuggestedTagItem {
+    readonly tag: string
+    readonly count: number
+    readonly confidence?: number
+}
+
+const SUGGEST_TAGS_TIMEOUT_MS = 3_000
+const SUGGEST_TAGS_BACKOFF_MS = 30_000
+let suggestTagsBackoffUntil = 0
+
+/** Resets remote suggest-tags backoff (intended for tests). */
+export function resetSuggestTagsBackoff(): void {
+    suggestTagsBackoffUntil = 0
+}
+
+/**
+ * Calls NovelAI's read-only `suggest-tags` endpoint without acquiring the
+ * generation request gate, so live typing never competes with generation.
+ */
+export async function fetchSuggestedTags(options: {
+    readonly model: string
+    readonly prompt: string
+    readonly token?: string | null
+    readonly lang?: string
+    readonly signal?: AbortSignal
+    readonly fetchImpl?: typeof fetch
+}): Promise<readonly RemoteSuggestedTagItem[]> {
+    const query = options.prompt.trim()
+    if (query.length < 2) return []
+    if (Date.now() < suggestTagsBackoffUntil) return []
+
+    const url = new URL(NAI_ENDPOINTS.suggestTags)
+    url.searchParams.set('model', options.model)
+    url.searchParams.set('prompt', query)
+    url.searchParams.set('lang', options.lang ?? 'en')
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), SUGGEST_TAGS_TIMEOUT_MS)
+    const onExternalAbort = () => controller.abort()
+    options.signal?.addEventListener('abort', onExternalAbort, { once: true })
+
+    try {
+        const headers: Record<string, string> = {
+            Accept: 'application/json',
+        }
+        const trimmedToken = options.token?.trim()
+        if (trimmedToken) {
+            headers.Authorization = `Bearer ${trimmedToken}`
+        }
+        const fetchFn = options.fetchImpl ?? getNaiReadOnlyFetch()
+        const response = await fetchFn(url.toString(), {
+            method: 'GET',
+            headers,
+            signal: controller.signal,
+        })
+        if (response.status === 429 || response.status >= 500) {
+            suggestTagsBackoffUntil = Date.now() + SUGGEST_TAGS_BACKOFF_MS
+            return []
+        }
+        if (!response.ok) return []
+        const data = (await response.json()) as {
+            readonly tags?: ReadonlyArray<{ readonly tag?: unknown; readonly count?: unknown; readonly confidence?: unknown }>
+        }
+        if (!Array.isArray(data?.tags)) return []
+        const out: RemoteSuggestedTagItem[] = []
+        for (const item of data.tags) {
+            if (typeof item?.tag !== 'string' || !item.tag.trim()) continue
+            out.push({
+                tag: item.tag.trim(),
+                count: typeof item.count === 'number' && Number.isFinite(item.count) ? item.count : 0,
+                ...(typeof item.confidence === 'number' && Number.isFinite(item.confidence)
+                    ? { confidence: item.confidence }
+                    : {}),
+            })
+        }
+        return out
+    } catch {
+        return []
+    } finally {
+        clearTimeout(timer)
+        options.signal?.removeEventListener('abort', onExternalAbort)
     }
 }

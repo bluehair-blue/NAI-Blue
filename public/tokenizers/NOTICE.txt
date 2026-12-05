@@ -1,0 +1,19 @@
+NAI Blue Bundled Tokenizer Tables — Third-Party Notices
+=======================================================
+
+1. t5-unigram.json.gz
+   - Derived from: google-t5/t5-base (tokenizer.json)
+   - License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   - Source SHA-256: d2acde0d8d71dd30a711834b07781b9c89feaac33fd332f60507699282740066
+   - Output SHA-256: 449c339a5d714b852618dd8a6b59f340f79997882dae4ed646bbd3dc552b2e96
+   - Entries: 32100
+
+2. qwen35-merges.txt.gz
+   - Derived from: Qwen/Qwen3.5-0.8B (tokenizer.json)
+   - License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   - Source SHA-256: 5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42
+   - Output SHA-256: bf6fd834a157d03186c5d92101a6758c76bd1ff4348a3b14ca6ce812b1db3b4d
+   - Merges: 247587
+
+Both tables are used solely for local client-side prompt token counting and
+breakdown parity with NovelAI V4 / V4.5 (T5) and V5 (Qwen 3.5).

@@ -63,7 +63,12 @@ import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workben
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
+import type { TagAutocompletePort } from '@/application/autocomplete/tag-autocomplete-port'
+import { useSceneTokenBreakdown } from '@/hooks/useSceneTokenBreakdown'
 import { PromptFlowEditor } from './PromptFlowEditor'
+import { PromptSyntaxTextarea } from './PromptSyntaxTextarea'
+import { TokenBreakdownDialog, type TokenBreakdownTab } from './TokenBreakdownDialog'
+import { TokenGaugeBar } from './TokenGaugeBar'
 import type { SheetHistoryThumb } from './EditSheet'
 
 const GRID_COLS = ['A', 'B', 'C', 'D', 'E'] as const
@@ -153,6 +158,8 @@ export interface EditorBlockProps {
     readonly onUpdateRefItem: (kind: WorkbenchRefKind, itemId: string, patch: Partial<WorkbenchRefImageItem>) => void
     readonly onRemoveRefItem: (kind: WorkbenchRefKind, itemId: string) => void
     readonly onEncodeVibeRef: (itemId: string) => void
+    // Autocomplete
+    readonly autocompletePort?: TagAutocompletePort | null
     // Generate
     readonly onGenerate: () => void
 }
@@ -208,6 +215,7 @@ export function EditorBlock({
     onUpdateRefItem,
     onRemoveRefItem,
     onEncodeVibeRef,
+    autocompletePort = null,
     onGenerate,
 }: EditorBlockProps) {
     const blockRef = useRef<HTMLDivElement | null>(null)
@@ -217,6 +225,14 @@ export function EditorBlock({
     const [posPopup, setPosPopup] = useState<{ readonly charId: string; readonly charName: string; readonly rect: DOMRect } | null>(null)
     const [historyPickerKind, setHistoryPickerKind] = useState<WorkbenchRefKind | null>(null)
     const [dragOverKind, setDragOverKind] = useState<WorkbenchRefKind | null>(null)
+    const [tokenModalTab, setTokenModalTab] = useState<TokenBreakdownTab | null>(null)
+
+    const { breakdown: tokenBreakdown, loading: tokenLoading } = useSceneTokenBreakdown({
+        state,
+        scene,
+        presets,
+        characters,
+    })
 
     const effective = useMemo(() => resolveEffectiveSceneParts(state, scene), [state, scene])
     const [widthDraft, setWidthDraft] = useState<string>(String(effective.size.width))
@@ -307,6 +323,24 @@ export function EditorBlock({
         run: () => {
             const target: WorkbenchPartKey = activeStep === 4 ? 'refs' : activeStep === 5 ? 'size' : 'settings'
             onTogglePinPart(target)
+            return true
+        },
+    })
+
+    useWorkbenchAction({
+        actionId: 'editor.tokenDetails',
+        blockId: 'editor',
+        page: 'images',
+        run: () => {
+            if (activeStep === 2) {
+                setTokenModalTab('uc')
+            } else if (activeStep === 3 && connectedChars.length > 0) {
+                const focusedCard = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-char-id]')
+                const cid = focusedCard?.dataset.charId ?? connectedChars[0].id
+                setTokenModalTab(`char:${cid}`)
+            } else {
+                setTokenModalTab('prompt')
+            }
             return true
         },
     })
@@ -496,8 +530,18 @@ export function EditorBlock({
                                                 presets={presets}
                                                 usedInPreset={usedInPreset}
                                                 placeholder="태그를 적어 주세요 (쉼표로 구분, Enter 줄바꿈)…"
+                                                modelId={normalizedSettings.model}
+                                                autocompletePort={autocompletePort}
                                                 primaryTextareaRef={primaryPromptRef}
                                                 onCompositionChange={onCompositionChange}
+                                                footerContent={(
+                                                    <TokenGaugeBar
+                                                        breakdown={tokenBreakdown?.prompt ?? null}
+                                                        loading={tokenLoading}
+                                                        showShortcutBadge
+                                                        onOpenDetails={() => setTokenModalTab('prompt')}
+                                                    />
+                                                )}
                                                 headActions={(
                                                     <button
                                                         type="button"
@@ -550,6 +594,16 @@ export function EditorBlock({
                                                             : null
                                                     }
                                                     placeholder="제외할 태그를 적어 주세요…"
+                                                    modelId={normalizedSettings.model}
+                                                    autocompletePort={autocompletePort}
+                                                    footerContent={(
+                                                        <TokenGaugeBar
+                                                            breakdown={tokenBreakdown?.uc ?? null}
+                                                            loading={tokenLoading}
+                                                            showShortcutBadge
+                                                            onOpenDetails={() => setTokenModalTab('uc')}
+                                                        />
+                                                    )}
                                                     onSetSlot={(slotIndex, text) => onSetFlowSlot('uc', slotIndex, text)}
                                                     onMoveItem={(from, to) => onMoveFlowItem('uc', from, to)}
                                                     onDropItem={index => onDropFlowItem('uc', index)}
@@ -644,30 +698,37 @@ export function EditorBlock({
                                                             </button>
                                                         </div>
 
-                                                        <label className="nb-field">
+                                                        <div className="nb-field">
                                                             <span className="nb-field-label">캐릭터 프롬프트</span>
-                                                            <textarea
+                                                            <PromptSyntaxTextarea
                                                                 data-char-prompt={char.id}
                                                                 rows={2}
-                                                                spellCheck={false}
                                                                 value={char.prompt}
-                                                                onChange={e => onUpdateCharacterPromptUc(char.id, { prompt: e.target.value })}
+                                                                modelId={normalizedSettings.model}
+                                                                autocompletePort={autocompletePort}
+                                                                onValueChange={next => onUpdateCharacterPromptUc(char.id, { prompt: next })}
                                                                 className="nb-field-textarea text-sm"
                                                             />
-                                                        </label>
+                                                            <TokenGaugeBar
+                                                                breakdown={tokenBreakdown?.characters.find(c => c.characterId === char.id)?.prompt ?? null}
+                                                                loading={tokenLoading}
+                                                                onOpenDetails={() => setTokenModalTab(`char:${char.id}`)}
+                                                            />
+                                                        </div>
 
                                                         {!normalizedSettings.suppressCustomUc && (
-                                                            <label className="nb-field">
+                                                            <div className="nb-field">
                                                                 <span className="nb-field-label">캐릭터 UC</span>
-                                                                <textarea
+                                                                <PromptSyntaxTextarea
                                                                     rows={2}
-                                                                    spellCheck={false}
                                                                     placeholder="없음"
                                                                     value={char.uc}
-                                                                    onChange={e => onUpdateCharacterPromptUc(char.id, { uc: e.target.value })}
+                                                                    modelId={normalizedSettings.model}
+                                                                    autocompletePort={autocompletePort}
+                                                                    onValueChange={next => onUpdateCharacterPromptUc(char.id, { uc: next })}
                                                                     className="nb-field-textarea text-sm"
                                                                 />
-                                                            </label>
+                                                            </div>
                                                         )}
                                                     </div>
                                                 )
@@ -741,6 +802,7 @@ export function EditorBlock({
 
                                                     <div
                                                         className="nb-ref-drop"
+                                                        data-ref-drop-zone="true"
                                                         data-drag-over={dragOverKind === 'precise' ? 'true' : undefined}
                                                         onDragOver={(e) => { e.preventDefault(); setDragOverKind('precise') }}
                                                         onDragLeave={() => setDragOverKind(null)}
@@ -908,6 +970,7 @@ export function EditorBlock({
 
                                                     <div
                                                         className="nb-ref-drop"
+                                                        data-ref-drop-zone="true"
                                                         data-drag-over={dragOverKind === 'vibe' ? 'true' : undefined}
                                                         onDragOver={(e) => { e.preventDefault(); setDragOverKind('vibe') }}
                                                         onDragLeave={() => setDragOverKind(null)}
@@ -1472,6 +1535,13 @@ export function EditorBlock({
                     onClose={() => setPosPopup(null)}
                 />
             )}
+
+            <TokenBreakdownDialog
+                open={tokenModalTab !== null}
+                initialTab={tokenModalTab ?? 'prompt'}
+                breakdown={tokenBreakdown}
+                onClose={() => setTokenModalTab(null)}
+            />
         </div>
     )
 }

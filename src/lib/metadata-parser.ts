@@ -26,8 +26,8 @@ async function decompressZlib(data: Uint8Array): Promise<Uint8Array> {
         if (typeof DecompressionStream !== 'undefined') {
             const stream = new DecompressionStream('deflate')
             const writer = stream.writable.getWriter()
-            writer.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength))
-            writer.close()
+            void writer.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength)).catch(() => undefined)
+            void writer.close().catch(() => undefined)
 
             const reader = stream.readable.getReader()
             const chunks: Uint8Array[] = []
@@ -61,8 +61,8 @@ async function decompressGzip(data: Uint8Array): Promise<string> {
         if (typeof DecompressionStream !== 'undefined') {
             const stream = new DecompressionStream('gzip')
             const writer = stream.writable.getWriter()
-            writer.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength))
-            writer.close()
+            void writer.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength)).catch(() => undefined)
+            void writer.close().catch(() => undefined)
 
             const reader = stream.readable.getReader()
             const chunks: Uint8Array[] = []

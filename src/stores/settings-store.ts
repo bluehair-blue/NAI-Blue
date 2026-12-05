@@ -86,6 +86,7 @@ export interface SettingsState {
     // Generation settings
     useStreaming: boolean  // Use streaming API for image generation
     generationDelay: number  // Delay between batch generations in ms (0-5000)
+    remoteTagAutocompleteEnabled: boolean
 
     // Gemini API settings
     geminiApiKey: string
@@ -127,6 +128,7 @@ export interface SettingsState {
     setNegativePromptCollapsed: (collapsed: boolean) => void
     setUseStreaming: (useStreaming: boolean) => void
     setGenerationDelay: (delay: number) => void
+    setRemoteTagAutocompleteEnabled: (enabled: boolean) => void
     setGeminiApiKey: (key: string) => void
     setLibraryPath: (path: string, useAbsolute?: boolean) => void
     setImageFormat: (format: 'png' | 'webp') => void
@@ -284,6 +286,9 @@ export function normalizePersistedSettingsState(persistedState: unknown): Partia
         agentAuthoringConsent: normalizeAgentAuthoringConsent(persisted.agentAuthoringConsent),
         agentGenerationConsent: normalizeAgentGenerationConsent(persisted.agentGenerationConsent),
         activeGenerationFolderId,
+        remoteTagAutocompleteEnabled: typeof persisted.remoteTagAutocompleteEnabled === 'boolean'
+            ? persisted.remoteTagAutocompleteEnabled
+            : true,
         sceneSubfoldersEnabled: typeof persisted.sceneSubfoldersEnabled === 'boolean'
             ? persisted.sceneSubfoldersEnabled
             : true,
@@ -323,6 +328,7 @@ export const useSettingsStore = create<SettingsState>()(
             negativePromptCollapsed: false, // Default: expanded
             useStreaming: true, // Default: enabled
             generationDelay: 1000, // Default: 1s delay between batch generations
+            remoteTagAutocompleteEnabled: true, // Default: enabled (Decision 11 & 25)
             geminiApiKey: '', // Default: empty
             libraryPath: 'NAI_Blue_Library', // Default: relative to Pictures folder
             useAbsoluteLibraryPath: false, // Default: relative to Pictures folder
@@ -377,6 +383,7 @@ export const useSettingsStore = create<SettingsState>()(
             setNegativePromptCollapsed: (collapsed) => set({ negativePromptCollapsed: collapsed }),
             setUseStreaming: (useStreaming) => set({ useStreaming }),
             setGenerationDelay: (delay) => set({ generationDelay: Math.max(0, Math.min(5000, delay)) }),
+            setRemoteTagAutocompleteEnabled: (remoteTagAutocompleteEnabled) => set({ remoteTagAutocompleteEnabled }),
             setGeminiApiKey: (key) => set({ geminiApiKey: key }),
             setLibraryPath: (libraryPath, useAbsolute) => set({
                 libraryPath,

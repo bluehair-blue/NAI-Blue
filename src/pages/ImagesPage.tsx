@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
 import '@/styles/images-workbench.css'
 import { SplitHandle } from '@/components/workbench/SplitHandle'
 import { EditModal } from '@/components/workbench/WorkbenchModals'
 import { useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
+import { toast } from '@/lib/toast'
+import { defaultTagAutocompleteService } from '@/services/autocomplete/tag-autocomplete-service'
 import { useWorkbenchImagesRuntime } from '@/hooks/useWorkbenchImagesRuntime'
 import { AnlasConsentDialog } from '@/components/images/AnlasConsentDialog'
 import { BoardBlock } from '@/components/images/BoardBlock'
@@ -12,11 +15,35 @@ import { EditSheet } from '@/components/images/EditSheet'
 import { FoldersBlock } from '@/components/images/FoldersBlock'
 import { GalleryBlock } from '@/components/images/GalleryBlock'
 import { HistoryBlock } from '@/components/images/HistoryBlock'
+import {
+    ImageContextMenu,
+    type ImageContextActionId,
+    type ImageContextMenuTarget,
+} from '@/components/images/ImageContextMenu'
+import { ImageDropImportDialog } from '@/components/images/ImageDropImportDialog'
+import { ImageInfoDialog } from '@/components/images/ImageInfoDialog'
+import { ImageMoveDialog } from '@/components/images/ImageMoveDialog'
+import { ImageRenameDialog } from '@/components/images/ImageRenameDialog'
+
+function isImageFile(file: File): boolean {
+    if (file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/jpeg') return true
+    return /\.(?:png|webp|jpe?g)$/i.test(file.name)
+}
 
 export function ImagesPage() {
+    const navigate = useNavigate()
     const rt = useWorkbenchImagesRuntime()
     const [renameSceneId, setRenameSceneId] = useState<string | null>(null)
     const [savePresetOpen, setSavePresetOpen] = useState(false)
+    // Phase 6 overlay states
+    const [contextMenuTarget, setContextMenuTarget] = useState<ImageContextMenuTarget | null>(null)
+    const [infoImageId, setInfoImageId] = useState<string | null>(null)
+    const [renameImageIds, setRenameImageIds] = useState<readonly string[] | null>(null)
+    const [moveImageIds, setMoveImageIds] = useState<readonly string[] | null>(null)
+    const [renameFolderId, setRenameFolderId] = useState<string | null>(null)
+    const [moveFolderId, setMoveFolderId] = useState<string | null>(null)
+    const [dropImportFiles, setDropImportFiles] = useState<readonly File[] | null>(null)
+    const [globalDragOver, setGlobalDragOver] = useState(false)
 
     // Keep shortcut legend synchronized with open sheets/overlays.
     useEffect(() => {
@@ -57,20 +84,153 @@ export function ImagesPage() {
 
     const handleOpenHistoryForScene = useCallback((sceneId: string) => {
         rt.selectScene(sceneId, false)
+        rt.setHistoryScope('scene')
         rt.openHistory()
         requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
     }, [rt])
+
+    const handleImageContextAction = useCallback((action: ImageContextActionId, target: ImageContextMenuTarget) => {
+        const anchorId = target.anchorImageId
+        const batchIds = target.selectedImageIds.length > 0 ? target.selectedImageIds : [anchorId]
+        switch (action) {
+            case 'sendToTools':
+                void rt.sendImageToTools(anchorId, () => navigate('/tools'))
+                break
+            case 'saveAsScene':
+                void rt.saveImageAsScene(anchorId)
+                break
+            case 'saveAsPreset':
+                void rt.saveImageAsPreset(anchorId)
+                break
+            case 'saveAsCharacter':
+                void rt.saveImageAsCharacter(anchorId)
+                break
+            case 'loadSettings':
+                void rt.loadHistorySettingsToEditor(anchorId)
+                break
+            case 'applySeed': {
+                const item = rt.findImageItemById(anchorId)
+                if (item && item.seed !== null) rt.applyHistorySeed(item.seed)
+                break
+            }
+            case 'rename':
+                setRenameImageIds(batchIds)
+                break
+            case 'move':
+                setMoveImageIds(batchIds)
+                break
+            case 'openFolder':
+                void rt.openImageFolder(anchorId)
+                break
+            case 'showInfo':
+                rt.ensureImageDetailLoaded(anchorId)
+                setInfoImageId(anchorId)
+                break
+            case 'trash':
+                void rt.trashImages(batchIds)
+                break
+        }
+    }, [rt, navigate])
+
+    const handleRootDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+        // Ignore internal app drags (chips, reorder) and drops targeting Step 4 Reference zones.
+        if (!event.dataTransfer.types.includes('Files')) return
+        if (workbenchFocusRegistry.hasOpenOverlay()) return
+        if ((event.target as Element | null)?.closest('[data-ref-drop-zone]')) {
+            if (globalDragOver) setGlobalDragOver(false)
+            return
+        }
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+        if (!globalDragOver) setGlobalDragOver(true)
+    }
+
+    const handleRootDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        setGlobalDragOver(false)
+    }
+
+    const handleRootDrop = (event: React.DragEvent<HTMLDivElement>) => {
+        setGlobalDragOver(false)
+        if (!event.dataTransfer.types.includes('Files')) return
+        if (workbenchFocusRegistry.hasOpenOverlay()) return
+        if ((event.target as Element | null)?.closest('[data-ref-drop-zone]')) return
+        event.preventDefault()
+        const allFiles = Array.from(event.dataTransfer.files)
+        if (allFiles.length === 0) return
+        const validImages = allFiles.filter(isImageFile)
+        if (validImages.length === 0) {
+            toast({
+                title: '지원하지 않는 파일이에요',
+                description: 'PNG, WebP, JPEG 이미지만 가져올 수 있어요.',
+                variant: 'destructive',
+            })
+            return
+        }
+        if (validImages.length < allFiles.length) {
+            toast({
+                title: `이미지 ${validImages.length}장만 골라냈어요`,
+                description: `이미지 외 ${allFiles.length - validImages.length}개 파일은 건너뛰었어요.`,
+            })
+        }
+        setDropImportFiles(validImages)
+    }
 
     const renameTargetName = renameSceneId
         ? (rt.galleryScenes.find(s => s.id === renameSceneId)?.name ?? rt.activeSceneMeta?.name ?? '')
         : ''
 
+    const renameFolderTargetName = renameFolderId
+        ? (rt.moveFolderOptions.find(f => f.folderId === renameFolderId)?.name ?? '')
+        : ''
+
+    const infoItem = infoImageId ? rt.findImageItemById(infoImageId) : null
+    const infoDetail = infoImageId ? (rt.shotDetailsMap[infoImageId] ?? null) : null
+    const infoPreviewUrl = infoItem ? rt.resolveImageDisplayUrl(infoItem) : null
+
+    const findImageItemById = rt.findImageItemById
+    const renameCandidateItems = useMemo(() => {
+        if (!renameImageIds) return []
+        return renameImageIds
+            .map(id => findImageItemById(id))
+            .filter((item): item is NonNullable<typeof item> => item !== null)
+            .map(item => ({
+                id: item.id,
+                fileName: item.fileName,
+                createdAt: item.createdAt,
+                mtimeMs: item.mtimeMs,
+                seed: item.seed,
+            }))
+    }, [renameImageIds, findImageItemById])
+
+    const siblingFileNames = useMemo(
+        () => rt.galleryImages.map(i => i.fileName),
+        [rt.galleryImages],
+    )
+
     return (
-        <div className="nb-images-grid">
+        <div
+            className="nb-images-grid relative"
+            onDragOver={handleRootDragOver}
+            onDragLeave={handleRootDragLeave}
+            onDrop={handleRootDrop}
+        >
+            {globalDragOver && (
+                <div className="nb-drop-overlay" aria-hidden="true">
+                    <div className="nb-drop-overlay-box">
+                        <p className="text-base font-semibold text-foreground">여기에 이미지를 놓아 가져오기</p>
+                        <p className="text-xs text-muted-foreground">
+                            씬·프리셋·캐릭터로 저장하거나 폴더로 사본을 가져올 수 있어요.
+                        </p>
+                    </div>
+                </div>
+            )}
+
             <FoldersBlock
                 rows={rt.folderRows}
                 activeFolderPath={rt.activeFolderPath}
                 rootMode={rt.rootMode}
+                galleryMode={rt.state.galleryMode}
                 searchQuery={rt.folderSearch}
                 onSearchChange={rt.setFolderSearch}
                 onRootModeChange={rt.setRootMode}
@@ -80,6 +240,8 @@ export function ImagesPage() {
                 }}
                 onToggleCollapsed={rt.toggleFolderCollapsed}
                 onAddFolder={() => void rt.addFolderViaPicker()}
+                onRenameFolder={fid => setRenameFolderId(fid)}
+                onMoveFolder={fid => setMoveFolderId(fid)}
             />
 
             <SplitHandle
@@ -114,17 +276,46 @@ export function ImagesPage() {
                 onRenameScene={sceneId => setRenameSceneId(sceneId)}
                 onStepFolder={rt.stepFolder}
                 onCloseSheet={handleCloseSheet}
+                images={rt.galleryImages}
+                imagesTotalCount={rt.imagesTotalCount}
+                imagesPage={rt.imagesPage}
+                imagesTotalPages={rt.imagesTotalPages}
+                imagesLoading={rt.imagesLoading}
+                imageSort={rt.imageSort}
+                imageSearch={rt.imageSearch}
+                selectedImageIds={rt.selectedImageIds}
+                focusedImageId={rt.focusedImageId}
+                canOpenFolder={rt.canOpenFolder}
+                onImagesPageChange={rt.setImagesPageNum}
+                onImageSortChange={rt.setImageSort}
+                onImageSearchChange={rt.setImageSearch}
+                onSelectedImageIdsChange={rt.setSelectedImageIds}
+                onFocusedImageIdChange={rt.setFocusedImageId}
+                onOpenImageContextMenu={setContextMenuTarget}
+                onOpenImageInHistory={rt.openImageInHistoryFromGallery}
+                onOpenImageInfo={(id) => {
+                    rt.ensureImageDetailLoaded(id)
+                    setInfoImageId(id)
+                }}
+                onImportFilesPicked={files => setDropImportFiles(files)}
+                onBatchRenameImages={ids => setRenameImageIds(ids)}
+                onBatchMoveImages={ids => setMoveImageIds(ids)}
+                onBatchTrashImages={ids => void rt.trashImages(ids)}
             />
 
             <HistoryBlock
                 open={rt.historyOpen}
-                sceneName={rt.activeSceneMeta?.name ?? '씬'}
+                sceneName={rt.historyScope === 'queue' ? `${rt.activeFolderName} · 대기열 결과` : (rt.activeSceneMeta?.name ?? '씬')}
+                historyScope={rt.historyScope}
+                onHistoryScopeChange={rt.setHistoryScope}
                 shots={rt.historyShotViews}
                 activeShotId={rt.activeHistoryShotId}
+                canOpenFolder={rt.canOpenFolder}
                 onSelectShot={rt.setActiveHistoryShotId}
                 onLoadSettings={shotId => void rt.loadHistorySettingsToEditor(shotId)}
                 onApplySeed={rt.applyHistorySeed}
                 onSendToReference={(shotId, kind) => void rt.attachRefFromHistory(kind, shotId)}
+                onOpenImageContextMenu={setContextMenuTarget}
                 onStepScene={rt.stepHistoryScene}
                 onClose={handleCloseHistory}
             />
@@ -143,6 +334,7 @@ export function ImagesPage() {
                     if (rt.activeSceneId) setRenameSceneId(rt.activeSceneId)
                 }}
                 onSelectThumb={(imageId) => {
+                    rt.setHistoryScope('scene')
                     rt.setActiveHistoryShotId(imageId)
                     rt.openHistory()
                     requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
@@ -212,11 +404,73 @@ export function ImagesPage() {
                             onUpdateRefItem={rt.updateRefItem}
                             onRemoveRefItem={rt.removeRefItem}
                             onEncodeVibeRef={itemId => void rt.encodeVibeRef(itemId)}
+                            autocompletePort={defaultTagAutocompleteService}
                             onGenerate={() => void rt.requestGenerate()}
                         />
                     </>
                 )}
             </EditSheet>
+
+            {/* Unified 11-item image context menu (shared by Gallery Images & History) */}
+            <ImageContextMenu
+                target={contextMenuTarget}
+                onAction={handleImageContextAction}
+                onClose={() => setContextMenuTarget(null)}
+            />
+
+            <ImageInfoDialog
+                open={infoImageId !== null}
+                item={infoItem}
+                detail={infoDetail}
+                previewUrl={infoPreviewUrl}
+                onLoadSettings={id => void rt.loadHistorySettingsToEditor(id)}
+                onSaveAsScene={id => void rt.saveImageAsScene(id)}
+                onSendToTools={id => void rt.sendImageToTools(id, () => navigate('/tools'))}
+                onClose={() => setInfoImageId(null)}
+            />
+
+            <ImageRenameDialog
+                open={renameImageIds !== null && renameCandidateItems.length > 0}
+                items={renameCandidateItems}
+                existingSiblingNames={siblingFileNames}
+                onSubmit={specs => rt.renameImages(specs)}
+                onClose={() => setRenameImageIds(null)}
+            />
+
+            <ImageMoveDialog
+                open={moveImageIds !== null && moveImageIds.length > 0}
+                itemCount={moveImageIds?.length ?? 0}
+                currentFolderId={rt.activeFolderId}
+                folders={rt.moveFolderOptions}
+                onConfirm={(targetFolderId, targetFolderPath) => (
+                    moveImageIds ? rt.moveImages(moveImageIds, targetFolderId, targetFolderPath) : undefined
+                )}
+                onClose={() => setMoveImageIds(null)}
+            />
+
+            <ImageMoveDialog
+                open={moveFolderId !== null}
+                title="폴더 이동 (상위 폴더 선택)"
+                itemCount={1}
+                currentFolderId={moveFolderId}
+                folders={rt.moveFolderOptions}
+                onConfirm={(targetParentId) => (
+                    moveFolderId ? rt.moveRegisteredFolder(moveFolderId, targetParentId) : undefined
+                )}
+                onClose={() => setMoveFolderId(null)}
+            />
+
+            <ImageDropImportDialog
+                open={dropImportFiles !== null && dropImportFiles.length > 0}
+                files={dropImportFiles ?? []}
+                folders={rt.moveFolderOptions}
+                activeFolderId={rt.activeFolderId}
+                onSaveAsScene={(meta, name) => void rt.saveMetadataAsScene(meta, name)}
+                onSaveAsPreset={(meta, name) => void rt.saveMetadataAsPreset(meta, name)}
+                onSaveAsCharacter={(meta, name) => void rt.saveMetadataAsCharacter(meta, name)}
+                onImportToFolder={opts => rt.importFilesToFolder(opts)}
+                onClose={() => setDropImportFiles(null)}
+            />
 
             <EditModal
                 open={renameSceneId !== null}
@@ -236,6 +490,26 @@ export function ImagesPage() {
                     return true
                 }}
                 onClose={() => setRenameSceneId(null)}
+            />
+
+            <EditModal
+                open={renameFolderId !== null}
+                title="폴더 이름 변경"
+                fields={[
+                    {
+                        key: 'name',
+                        label: '새 폴더 이름',
+                        value: renameFolderTargetName,
+                        placeholder: '폴더 이름을 적어 주세요',
+                    },
+                ]}
+                onSave={(values) => {
+                    const next = values.name?.trim() ?? ''
+                    if (!next || !renameFolderId) return false
+                    void rt.renameRegisteredFolder(renameFolderId, next)
+                    return true
+                }}
+                onClose={() => setRenameFolderId(null)}
             />
 
             <EditModal

@@ -12,7 +12,21 @@ import {
     type GenerationFolderDocument,
     type GenerationFolderV2,
 } from '@/domain/generation-folders'
-import type { ImageDetailRecord, ImageIndexItem } from '@/domain/image-index/types'
+import {
+    THUMB_TIER_LG,
+    THUMB_TIER_SM,
+    type FileRenameSpec,
+    type ImageDetailRecord,
+    type ImageIndexItem,
+    type ImagePageResult,
+    type ImageSortKey,
+} from '@/domain/image-index/types'
+import {
+    convertMetadataToPromptPreset,
+    convertMetadataToWorkbenchCharacters,
+    convertMetadataToWorkbenchScene,
+    type MetadataConvertInput,
+} from '@/domain/workbench/metadata-converter'
 import {
     buildWorkbenchFolderTree,
     filterWorkbenchFolderRows,
@@ -83,11 +97,19 @@ import {
     initializeGenerationFolderAuthority,
     useSettingsStore,
 } from '@/stores/settings-store'
+import { useToolsStore } from '@/stores/tools-store'
 import { useWorkbenchDataStore } from '@/stores/workbench-data-store'
 import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 import { getRuntimeImageIndex } from '@/services/image-index/runtime'
 import { queueLivePreview } from '@/services/queue/queue-live-preview'
-import { subscribeImageIndexChanges } from '@/services/workbench/image-index-events'
+import { notifyImageIndexChanged, subscribeImageIndexChanges } from '@/services/workbench/image-index-events'
+import {
+    importImagesToFolder,
+    revealImageFileInExplorer,
+    type ImportTargetFormat,
+} from '@/services/workbench/image-import-service'
+import type { NAIMetadata } from '@/lib/metadata-parser'
+import { splitFileName } from '@/domain/image-index/rename-template'
 import {
     createMockWorkbenchDataset,
     type MockSceneMeta,
@@ -109,10 +131,11 @@ import {
     type WorkbenchGenerationPlan,
 } from '@/services/workbench/workbench-scene-generation'
 import type { FolderRowView } from '@/components/images/FoldersBlock'
-import type { GallerySceneCardItem } from '@/components/images/GalleryBlock'
+import type { GalleryImageCardItem, GallerySceneCardItem } from '@/components/images/GalleryBlock'
 import type { BoardSceneEntry } from '@/components/images/BoardBlock'
 import type { SheetHistoryThumb } from '@/components/images/EditSheet'
-import type { HistoryShotViewItem } from '@/components/images/HistoryBlock'
+import type { HistoryScopeMode, HistoryShotViewItem } from '@/components/images/HistoryBlock'
+import type { MoveFolderOption } from '@/components/images/ImageMoveDialog'
 
 export interface PendingConsentRequest {
     readonly title: string
@@ -249,6 +272,20 @@ export function useWorkbenchImagesRuntime() {
     const [shotDetailsMap, setShotDetailsMap] = useState<Readonly<Record<string, ImageDetailRecord | null>>>({})
     const [generatingSceneIds, setGeneratingSceneIds] = useState<ReadonlySet<string>>(() => new Set())
     const [encodingRefIds, setEncodingRefIds] = useState<ReadonlySet<string>>(() => new Set())
+    // Phase 6: Gallery Images Mode & History Queue Scope state
+    const [imageSort, setImageSort] = useState<ImageSortKey>('created_desc')
+    const [imageSearch, setImageSearch] = useState('')
+    const [debouncedImageSearch, setDebouncedImageSearch] = useState('')
+    const [imagesPageNum, setImagesPageNum] = useState(1)
+    const [imagesPageResult, setImagesPageResult] = useState<ImagePageResult | null>(null)
+    const [imagesLoading, setImagesLoading] = useState(false)
+    const [selectedImageIds, setSelectedImageIds] = useState<ReadonlySet<string>>(() => new Set())
+    const [focusedImageId, setFocusedImageId] = useState<string | null>(null)
+    const [folderImageCounts, setFolderImageCounts] = useState<Readonly<Record<string, number>>>({})
+    const [historyScope, setHistoryScope] = useState<HistoryScopeMode>('scene')
+    const [queueShots, setQueueShots] = useState<readonly ImageIndexItem[]>([])
+    const [pinnedHistoryItem, setPinnedHistoryItem] = useState<ImageIndexItem | null>(null)
+    const imagesQuerySeqRef = useRef(0)
 
     const primaryPromptRef = useRef<HTMLTextAreaElement | null>(null)
     const imeComposingRef = useRef<{ composing: boolean; el: HTMLTextAreaElement | null }>({ composing: false, el: null })
@@ -463,9 +500,22 @@ export function useWorkbenchImagesRuntime() {
                 const sp = normalizeDiskPath(folderPathById.get(m.folderId) ?? '').toLowerCase()
                 return sp === normPath || sp.startsWith(`${normPath}/`)
             }).length
-            return { ...row, folderId: fid, sceneCount: count }
+            // Match Gallery Images mode query scope: root folder shows all active images; sub-folders show direct counts.
+            const isRootScope = fid === DEFAULT_GENERATION_FOLDER_ID || fid === null
+            let imgCount = 0
+            if (isRootScope) {
+                for (const f of folderList) {
+                    const fp = normalizeDiskPath(folderPathById.get(f.id) ?? '').toLowerCase()
+                    if (fp === normPath || fp.startsWith(`${normPath}/`)) {
+                        imgCount += folderImageCounts[f.id] ?? 0
+                    }
+                }
+            } else {
+                imgCount = folderImageCounts[fid] ?? 0
+            }
+            return { ...row, folderId: fid, sceneCount: count, imageCount: imgCount }
         })
-    }, [folderList, folderPathById, folderIdByPath, state.registeredFolderIds, state.collapsedFolderIds, sceneMetaList, rootMode, folderSearch, defaultOutputRoot])
+    }, [folderList, folderPathById, folderIdByPath, state.registeredFolderIds, state.collapsedFolderIds, sceneMetaList, rootMode, folderSearch, defaultOutputRoot, folderImageCounts])
 
     // Filter scenes under active folder (including descendants), matching tree fallback to defaultOutputRoot.
     const visibleSceneMetas = useMemo(() => {
@@ -526,21 +576,161 @@ export function useWorkbenchImagesRuntime() {
         [activeSceneId, sceneShotsMap],
     )
 
-    // Keep activeHistoryShotId synchronized to latest shot of active scene
+    // Phase 6: Debounce image search so fast typing does not flood IPC
     useEffect(() => {
-        if (activeSceneShots.length === 0) {
-            setActiveHistoryShotId(null)
-        } else if (!activeHistoryShotId || !activeSceneShots.some(s => s.id === activeHistoryShotId)) {
-            setActiveHistoryShotId(activeSceneShots[0].id)
-        }
-    }, [activeSceneShots, activeHistoryShotId])
+        const timer = setTimeout(() => setDebouncedImageSearch(imageSearch), 180)
+        return () => clearTimeout(timer)
+    }, [imageSearch])
 
-    // Load ImageDetailRecord for shots of active scene (for History metadata & match badge)
+    // Phase 6: Reset image pagination when folder/sort/search changes, and clear selection on page change too
+    useEffect(() => {
+        setImagesPageNum(1)
+    }, [activeFolderId, imageSort, debouncedImageSearch])
+
+    useEffect(() => {
+        setSelectedImageIds(new Set())
+    }, [activeFolderId, imageSort, debouncedImageSearch, imagesPageNum])
+
+    // Phase 6: Query per-folder image counts (matching excludeHidden: true) ONLY in Images mode
+    useEffect(() => {
+        if (state.galleryMode !== 'images' || folderList.length === 0) return
+        let cancelled = false
+        const index = getRuntimeImageIndex()
+        void Promise.all(
+            folderList.map(async f => {
+                const res = await index.queryPage({
+                    folderId: f.id,
+                    excludeHidden: true,
+                    sortBy: 'created_desc',
+                    page: 1,
+                    pageSize: 1,
+                }).catch(() => null)
+                return [f.id, res?.totalCount ?? 0] as const
+            }),
+        ).then(entries => {
+            if (cancelled) return
+            const next: Record<string, number> = {}
+            for (const [fid, total] of entries) next[fid] = total
+            setFolderImageCounts(next)
+        })
+        return () => { cancelled = true }
+    }, [folderList, state.galleryMode, indexRevision])
+
+    // Phase 6: 1-IPC-per-page Gallery Images mode query + incremental thumbnail fill
+    const imagesPageSize = state.view === 'list' ? 24 : (state.galleryCols === 2 ? 12 : state.galleryCols === 8 ? 48 : 24)
+    const activeThumbTier = state.galleryCols === 2 ? THUMB_TIER_LG : THUMB_TIER_SM
+
+    useEffect(() => {
+        if (state.galleryMode !== 'images') return
+        let cancelled = false
+        const seq = ++imagesQuerySeqRef.current
+        const index = getRuntimeImageIndex()
+        setImagesLoading(true)
+
+        // When viewing the root default output folder, query across all indexed folders in 1 IPC call
+        // so root folder tree count and Gallery Images view match 1:1.
+        const queryFolderId = activeFolderId === DEFAULT_GENERATION_FOLDER_ID ? null : activeFolderId
+
+        void index.queryPage({
+            folderId: queryFolderId,
+            excludeHidden: true,
+            searchQuery: debouncedImageSearch.trim() || null,
+            sortBy: imageSort,
+            page: imagesPageNum,
+            pageSize: imagesPageSize,
+            thumbTier: activeThumbTier,
+        }).then(async result => {
+            if (cancelled || seq !== imagesQuerySeqRef.current) return
+            setImagesPageResult(result)
+            setImagesLoading(false)
+            if (result.items.length > 0) {
+                setFocusedImageId(prev => (prev && result.items.some(i => i.id === prev) ? prev : result.items[0].id))
+            } else {
+                setFocusedImageId(null)
+            }
+
+            // Fill missing thumbnails incrementally without re-querying the whole page
+            const missingThumbIds = result.items
+                .filter(item => !item.thumbUrl && !item.thumbPath)
+                .map(item => item.id)
+            if (missingThumbIds.length > 0) {
+                const thumbRes = await index.ensureThumbnails(missingThumbIds, activeThumbTier, 0).catch(() => null)
+                if (cancelled || seq !== imagesQuerySeqRef.current || !thumbRes || thumbRes.items.length === 0) return
+                const byId = new Map(thumbRes.items.map(t => [t.imageId, t]))
+                setImagesPageResult(prev => {
+                    if (!prev) return prev
+                    return {
+                        ...prev,
+                        items: prev.items.map(item => {
+                            const ready = byId.get(item.id)
+                            if (!ready) return item
+                            return {
+                                ...item,
+                                thumbKey: ready.thumbKey,
+                                thumbPath: ready.thumbPath,
+                                thumbUrl: ready.thumbUrl ?? (ready.thumbPath ? toNativeAssetUrl(ready.thumbPath) : item.thumbUrl),
+                                thumbRev: ready.thumbRev,
+                            }
+                        }),
+                    }
+                })
+            }
+        }).catch(() => {
+            if (!cancelled && seq === imagesQuerySeqRef.current) setImagesLoading(false)
+        })
+
+        return () => { cancelled = true }
+    }, [state.galleryMode, activeFolderId, debouncedImageSearch, imageSort, imagesPageNum, imagesPageSize, activeThumbTier, indexRevision])
+
+    // Phase 6: Queue-scope History items (latest outputs in active folder or root)
+    useEffect(() => {
+        if (!historyOpen || historyScope !== 'queue') return
+        let cancelled = false
+        const index = getRuntimeImageIndex()
+        const queryFolderId = activeFolderId === DEFAULT_GENERATION_FOLDER_ID ? null : activeFolderId
+        void index.queryPage({
+            folderId: queryFolderId,
+            excludeHidden: true,
+            sortBy: 'created_desc',
+            page: 1,
+            pageSize: 64,
+            thumbTier: THUMB_TIER_SM,
+        }).then(res => {
+            if (!cancelled) setQueueShots(res.items)
+        }).catch(() => undefined)
+        return () => { cancelled = true }
+    }, [historyOpen, historyScope, activeFolderId, indexRevision])
+
+    const activeHistorySourceShots = useMemo(() => {
+        if (historyScope !== 'queue') return activeSceneShots
+        if (!pinnedHistoryItem) return queueShots
+        if (queueShots.some(item => item.id === pinnedHistoryItem.id)) return queueShots
+        // Guarantee a clicked image from page 2+ or alternate sort stays visible & selected in History.
+        return [pinnedHistoryItem, ...queueShots]
+    }, [historyScope, queueShots, activeSceneShots, pinnedHistoryItem])
+
+    // Keep activeHistoryShotId synchronized to current history list
+    useEffect(() => {
+        if (activeHistorySourceShots.length === 0) {
+            if (!pinnedHistoryItem) setActiveHistoryShotId(null)
+        } else if (!activeHistoryShotId || !activeHistorySourceShots.some(s => s.id === activeHistoryShotId)) {
+            setActiveHistoryShotId(activeHistorySourceShots[0].id)
+        }
+    }, [activeHistorySourceShots, activeHistoryShotId, pinnedHistoryItem])
+
+    // Load ImageDetailRecord lazily for active History shots only (keeps Gallery Images mode strictly 1 IPC per page).
     useEffect(() => {
         let cancelled = false
-        if (activeSceneShots.length === 0) return
+        if (!historyOpen || activeHistorySourceShots.length === 0) return
         const index = getRuntimeImageIndex()
-        const missing = activeSceneShots.filter(s => !(s.id in shotDetailsMap)).slice(0, 24)
+        const seen = new Set<string>()
+        const missing: ImageIndexItem[] = []
+        for (const item of activeHistorySourceShots) {
+            if (seen.has(item.id) || item.id in shotDetailsMap) continue
+            seen.add(item.id)
+            missing.push(item)
+            if (missing.length >= 24) break
+        }
         if (missing.length === 0) return
 
         void Promise.all(
@@ -554,7 +744,7 @@ export function useWorkbenchImagesRuntime() {
             })
         })
         return () => { cancelled = true }
-    }, [activeSceneShots, shotDetailsMap])
+    }, [historyOpen, activeHistorySourceShots, shotDetailsMap])
 
     // Atomic state/scene/preset mutation helper (works identically in mock and real modes)
     const mutateWorkbench = useCallback(async (
@@ -1212,7 +1402,10 @@ export function useWorkbenchImagesRuntime() {
     }, [isMock, state, activeSceneId, updateRefsAtomic])
 
     const attachRefFromHistory = useCallback(async (kind: WorkbenchRefKind, imageId: string) => {
-        const shot = Object.values(sceneShotsMap).flat().find(s => s.id === imageId)
+        const shot = imagesPageResult?.items.find(s => s.id === imageId)
+            ?? queueShots.find(s => s.id === imageId)
+            ?? (pinnedHistoryItem?.id === imageId ? pinnedHistoryItem : undefined)
+            ?? Object.values(sceneShotsMap).flat().find(s => s.id === imageId)
         if (!shot) {
             toast({ title: '기록 이미지를 찾지 못했어요', variant: 'destructive' })
             return
@@ -1490,8 +1683,32 @@ export function useWorkbenchImagesRuntime() {
         [activeSceneRecord, state],
     )
 
+    const findImageItemById = useCallback((imageId: string): ImageIndexItem | null => {
+        if (pinnedHistoryItem?.id === imageId) return pinnedHistoryItem
+        const fromGallery = imagesPageResult?.items.find(i => i.id === imageId)
+        if (fromGallery) return fromGallery
+        const fromActive = activeSceneShots.find(i => i.id === imageId)
+        if (fromActive) return fromActive
+        const fromQueue = queueShots.find(i => i.id === imageId)
+        if (fromQueue) return fromQueue
+        for (const list of Object.values(sceneShotsMap)) {
+            const hit = list.find(i => i.id === imageId)
+            if (hit) return hit
+        }
+        return null
+    }, [pinnedHistoryItem, imagesPageResult, activeSceneShots, queueShots, sceneShotsMap])
+
+    const resolveImageDisplayUrl = useCallback((item: ImageIndexItem): string | null => {
+        if ((isDesktopRuntime || isMobileRuntime) && item.filePath && !item.filePath.startsWith('memory:')) {
+            return toNativeAssetUrl(item.filePath)
+        }
+        if (item.thumbUrl) return item.thumbUrl
+        if (item.thumbPath && (isDesktopRuntime || isMobileRuntime)) return toNativeAssetUrl(item.thumbPath)
+        return null
+    }, [])
+
     const historyShotViews: readonly HistoryShotViewItem[] = useMemo(() => {
-        return activeSceneShots.map(shot => {
+        return activeHistorySourceShots.map(shot => {
             const detail = shotDetailsMap[shot.id] ?? null
             const meta = parseDetailMetadata(shot, detail)
             const matchesEditor = activeSceneRecord !== null && doesHistoryMatchEditor({
@@ -1500,13 +1717,13 @@ export function useWorkbenchImagesRuntime() {
                 assembledPrompt: activeSceneAssembled.prompt,
                 assembledUc: activeSceneAssembled.uc,
             })
-            const fullUrl = (isDesktopRuntime || isMobileRuntime) && shot.filePath && !shot.filePath.startsWith('memory:')
-                ? toNativeAssetUrl(shot.filePath)
-                : (shot.thumbUrl ?? null)
+            const fullUrl = resolveImageDisplayUrl(shot)
+            const thumbUrl = shot.thumbUrl
+                ?? (shot.thumbPath && (isDesktopRuntime || isMobileRuntime) ? toNativeAssetUrl(shot.thumbPath) : null)
             return {
                 id: shot.id,
                 fileName: shot.fileName,
-                thumbUrl: shot.thumbUrl ?? null,
+                thumbUrl,
                 fullUrl,
                 width: shot.width,
                 height: shot.height,
@@ -1518,11 +1735,11 @@ export function useWorkbenchImagesRuntime() {
                 matchesEditor,
             }
         })
-    }, [activeSceneShots, shotDetailsMap, activeSceneRecord, activeEffectiveParts, activeSceneAssembled])
+    }, [activeHistorySourceShots, shotDetailsMap, activeSceneRecord, activeEffectiveParts, activeSceneAssembled, resolveImageDisplayUrl])
 
     const loadHistorySettingsToEditor = useCallback(async (shotId: string) => {
         if (!activeSceneRecord || !activeSceneId) return
-        const shot = activeSceneShots.find(s => s.id === shotId)
+        const shot = findImageItemById(shotId)
         if (!shot) return
         const detail = shotDetailsMap[shotId] ?? await getRuntimeImageIndex().getDetail(shotId).catch(() => null)
         const meta = parseDetailMetadata(shot, detail)
@@ -1597,7 +1814,7 @@ export function useWorkbenchImagesRuntime() {
                 }))
             },
         })
-    }, [activeSceneRecord, activeSceneId, activeSceneShots, shotDetailsMap, state, activeEffectiveParts, mutateWorkbench])
+    }, [activeSceneRecord, activeSceneId, findImageItemById, shotDetailsMap, state, activeEffectiveParts, mutateWorkbench])
 
     const applyHistorySeed = useCallback((seed: number) => {
         void mutateWorkbench(cur => ({
@@ -1613,6 +1830,457 @@ export function useWorkbenchImagesRuntime() {
         const next = visibleSceneMetas[nextIdx]
         if (next) selectScene(next.id, false)
     }, [visibleSceneMetas, activeSceneId, selectScene])
+
+    // ---- Phase 6: Unified 11-item Image Context Menu, Drop Import, & Folder Ops ----
+    const buildConvertInputFromImage = useCallback(async (imageId: string): Promise<{
+        readonly item: ImageIndexItem
+        readonly input: MetadataConvertInput
+    } | null> => {
+        const item = findImageItemById(imageId)
+        if (!item) return null
+        const detail = shotDetailsMap[imageId] ?? await getRuntimeImageIndex().getDetail(imageId).catch(() => null)
+        let parsed: Record<string, unknown> = {}
+        if (detail?.parsedParamsJson) {
+            try {
+                const candidate = JSON.parse(detail.parsedParamsJson)
+                if (candidate && typeof candidate === 'object') parsed = candidate as Record<string, unknown>
+            } catch {
+                // ignore malformed params json
+            }
+        }
+        const input: MetadataConvertInput = {
+            prompt: detail?.prompt || (typeof parsed.prompt === 'string' ? parsed.prompt : undefined),
+            negativePrompt: detail?.negativePrompt || (typeof parsed.negativePrompt === 'string' ? parsed.negativePrompt : undefined),
+            model: (typeof parsed.model === 'string' ? parsed.model : undefined) || item.model || undefined,
+            steps: typeof parsed.steps === 'number' ? parsed.steps : undefined,
+            cfgScale: typeof parsed.cfgScale === 'number' ? parsed.cfgScale : undefined,
+            cfgRescale: typeof parsed.cfgRescale === 'number' ? parsed.cfgRescale : undefined,
+            seed: item.seed ?? (typeof parsed.seed === 'number' ? parsed.seed : undefined),
+            sampler: typeof parsed.sampler === 'string' ? parsed.sampler : undefined,
+            scheduler: typeof parsed.scheduler === 'string'
+                ? parsed.scheduler
+                : (typeof parsed.noiseSchedule === 'string' ? parsed.noiseSchedule : undefined),
+            variety: typeof parsed.variety === 'boolean' ? parsed.variety : undefined,
+            qualityToggle: typeof parsed.qualityToggle === 'boolean' ? parsed.qualityToggle : undefined,
+            ucPreset: typeof parsed.ucPreset === 'number' ? parsed.ucPreset : undefined,
+            transparentBackground: typeof parsed.transparentBackground === 'boolean' ? parsed.transparentBackground : undefined,
+            width: item.width || (typeof parsed.width === 'number' ? parsed.width : undefined),
+            height: item.height || (typeof parsed.height === 'number' ? parsed.height : undefined),
+            useCoords: typeof parsed.useCoords === 'boolean' ? parsed.useCoords : undefined,
+            characters: Array.isArray(parsed.characters)
+                ? (parsed.characters as MetadataConvertInput['characters'])
+                : undefined,
+            strength: typeof parsed.strength === 'number' ? parsed.strength : undefined,
+            noise: typeof parsed.noise === 'number' ? parsed.noise : undefined,
+            sourceImagePath: item.filePath,
+            sourceImageName: item.fileName,
+        }
+        return { item, input }
+    }, [findImageItemById, shotDetailsMap])
+
+    const saveMetadataAsScene = useCallback(async (meta: MetadataConvertInput | NAIMetadata, suggestedName: string) => {
+        const cleanName = splitFileName(suggestedName).stem.trim() || '가져온 씬'
+        const sceneId = createId('scene')
+        const presetId = realActivePresetId ?? realScenePresets[0]?.id ?? 'default'
+        const naiMeta = meta as NAIMetadata
+        const normalizedMeta: MetadataConvertInput = {
+            ...(meta as MetadataConvertInput),
+            ...(!(meta as MetadataConvertInput).characters && naiMeta.v4_prompt?.caption?.char_captions?.length
+                ? {
+                    useCoords: Boolean(naiMeta.v4_prompt.use_coords),
+                    characters: naiMeta.v4_prompt.caption.char_captions.map((cc, idx) => ({
+                        prompt: cc.char_caption,
+                        negativePrompt: naiMeta.v4_negative_prompt?.caption?.char_captions?.[idx]?.char_caption ?? '',
+                        centers: cc.centers,
+                    })),
+                }
+                : {}),
+        }
+        const bundle = convertMetadataToWorkbenchScene(normalizedMeta, {
+            sceneId,
+            presetId,
+            name: cleanName,
+        })
+
+        // Persist converted characters with their exact bundle IDs so scene.characterIds always resolve.
+        if (bundle.characters.length > 0) {
+            if (isMock) {
+                setMockData(prev => prev ? { ...prev, characters: [...prev.characters, ...bundle.characters] } : prev)
+            } else {
+                for (const c of bundle.characters) {
+                    addCharPreset({
+                        id: c.id,
+                        name: c.name,
+                        prompt: c.prompt,
+                        negative: c.uc,
+                        folder: c.folder,
+                    })
+                }
+            }
+        }
+
+        if (isMock) {
+            setMockData(prev => {
+                if (!prev) return prev
+                return {
+                    ...prev,
+                    sceneMeta: {
+                        ...prev.sceneMeta,
+                        [sceneId]: {
+                            id: sceneId,
+                            name: bundle.name,
+                            folderId: activeFolderId,
+                            presetId,
+                            createdAt: new Date().toISOString(),
+                        },
+                    },
+                    scenes: { ...prev.scenes, [sceneId]: bundle.workbench },
+                    state: {
+                        ...prev.state,
+                        activeSceneId: sceneId,
+                        galleryMode: 'scenes',
+                        ...(bundle.seed !== null ? { seed: String(bundle.seed) } : {}),
+                        updatedAt: new Date().toISOString(),
+                    },
+                }
+            })
+        } else {
+            const store = useSceneStore.getState()
+            const targetPresetId = (store.activePresetId && store.presets.some(p => p.id === store.activePresetId))
+                ? store.activePresetId
+                : (store.presets[0]?.id ?? store.addPreset('기본 프리셋'))
+            const newLegacyId = store.addScene(targetPresetId, bundle.name)
+            const realSceneId = typeof newLegacyId === 'string' && newLegacyId ? newLegacyId : sceneId
+            store.updateScenePrompt(targetPresetId, realSceneId, bundle.workbench.prompt)
+            store.updateSceneSettings(targetPresetId, realSceneId, {
+                generationFolderId: activeFolderId,
+            })
+            const workbenchRec: SceneWorkbenchRecord = {
+                ...bundle.workbench,
+                sceneId: realSceneId,
+                presetId: targetPresetId,
+            }
+            await mutateWorkbench(cur => ({
+                scenes: { ...cur.scenes, [realSceneId]: workbenchRec },
+                state: {
+                    ...cur.state,
+                    activeSceneId: realSceneId,
+                    galleryMode: 'scenes',
+                    ...(bundle.seed !== null ? { seed: String(bundle.seed) } : {}),
+                    updatedAt: new Date().toISOString(),
+                },
+            }))
+        }
+
+        openSheet('scene')
+        toast({ title: `'${bundle.name}' 씬으로 저장했어요` })
+    }, [realActivePresetId, realScenePresets, isMock, activeFolderId, addCharPreset, mutateWorkbench, openSheet])
+
+    const saveMetadataAsPreset = useCallback(async (meta: MetadataConvertInput | NAIMetadata, suggestedName: string) => {
+        const cleanName = splitFileName(suggestedName).stem.trim() || '가져온 프리셋'
+        const record = convertMetadataToPromptPreset(meta as MetadataConvertInput, {
+            id: createId('preset'),
+            name: cleanName,
+        })
+        await mutateWorkbench(cur => ({
+            presets: [...cur.presets, record],
+        }))
+        toast({ title: `'${record.name}' 프리셋으로 저장했어요` })
+    }, [mutateWorkbench])
+
+    const saveMetadataAsCharacter = useCallback(async (meta: MetadataConvertInput | NAIMetadata, suggestedName: string) => {
+        const cleanName = splitFileName(suggestedName).stem.trim() || '가져온 캐릭터'
+        const chars = convertMetadataToWorkbenchCharacters(meta as MetadataConvertInput, {
+            idPrefix: createId('char'),
+            namePrefix: cleanName,
+        })
+        if (chars.length === 0) return
+        if (isMock) {
+            setMockData(prev => prev ? { ...prev, characters: [...prev.characters, ...chars] } : prev)
+        } else {
+            for (const c of chars) {
+                addCharPreset({
+                    name: c.name,
+                    prompt: c.prompt,
+                    negative: c.uc,
+                    folder: c.folder,
+                })
+            }
+        }
+        toast({ title: `캐릭터 ${chars.length}명을 저장했어요` })
+    }, [isMock, addCharPreset])
+
+    const sendImageToTools = useCallback(async (imageId: string, navigateToTools: () => void) => {
+        const item = findImageItemById(imageId)
+        if (!item) return
+        let payloadUrl: string | null = null
+        if (!isMock && item.filePath && !item.filePath.startsWith('memory:')) {
+            payloadUrl = await readOriginalImageAsDataUrl(item.filePath, item.thumbUrl ?? null).catch(() => null)
+        }
+        payloadUrl = payloadUrl ?? resolveImageDisplayUrl(item)
+        if (!payloadUrl) {
+            toast({ title: '스마트 툴로 보낼 이미지를 읽지 못했어요', variant: 'destructive' })
+            return
+        }
+        useToolsStore.getState().setActiveImage(payloadUrl)
+        navigateToTools()
+        toast({ title: `'${item.fileName}'을 스마트 툴로 보냈어요` })
+    }, [findImageItemById, isMock, resolveImageDisplayUrl])
+
+    const saveImageAsScene = useCallback(async (imageId: string) => {
+        const res = await buildConvertInputFromImage(imageId)
+        if (!res) return
+        await saveMetadataAsScene(res.input, res.item.fileName)
+    }, [buildConvertInputFromImage, saveMetadataAsScene])
+
+    const saveImageAsPreset = useCallback(async (imageId: string) => {
+        const res = await buildConvertInputFromImage(imageId)
+        if (!res) return
+        await saveMetadataAsPreset(res.input, res.item.fileName)
+    }, [buildConvertInputFromImage, saveMetadataAsPreset])
+
+    const saveImageAsCharacter = useCallback(async (imageId: string) => {
+        const res = await buildConvertInputFromImage(imageId)
+        if (!res) return
+        await saveMetadataAsCharacter(res.input, res.item.fileName)
+    }, [buildConvertInputFromImage, saveMetadataAsCharacter])
+
+    const renameImages = useCallback(async (specs: readonly FileRenameSpec[]) => {
+        if (specs.length === 0) return
+        const index = getRuntimeImageIndex()
+        const result = await index.renameFiles(specs)
+        if (result.status === 'committed') {
+            notifyImageIndexChanged({ sceneId: null, folderId: activeFolderId })
+            toast({ title: `${result.affectedCount}개 이미지 이름을 변경했어요` })
+        } else {
+            toast({
+                title: '이름을 변경하지 못했어요',
+                description: result.diagnostic ?? result.status,
+                variant: 'destructive',
+            })
+        }
+    }, [activeFolderId])
+
+    const moveImages = useCallback(async (imageIds: readonly string[], targetFolderId: string, targetFolderPath: string) => {
+        if (imageIds.length === 0) return
+        const index = getRuntimeImageIndex()
+        const result = await index.moveFiles(imageIds, targetFolderId, targetFolderPath)
+        if (result.status === 'committed') {
+            setSelectedImageIds(new Set())
+            notifyImageIndexChanged({ sceneId: null, folderId: activeFolderId })
+            notifyImageIndexChanged({ sceneId: null, folderId: targetFolderId })
+            toast({ title: `${result.affectedCount}장 이동했어요` })
+        } else {
+            toast({
+                title: '이미지를 이동하지 못했어요',
+                description: result.diagnostic ?? result.status,
+                variant: 'destructive',
+            })
+        }
+    }, [activeFolderId])
+
+    const trashImages = useCallback(async (imageIds: readonly string[]) => {
+        if (imageIds.length === 0) return
+        const index = getRuntimeImageIndex()
+        const result = await index.trashFiles(imageIds)
+        if (result.status === 'committed') {
+            setSelectedImageIds(prev => {
+                const next = new Set(prev)
+                for (const id of imageIds) next.delete(id)
+                return next
+            })
+            notifyImageIndexChanged({ sceneId: null, folderId: activeFolderId })
+            toast({
+                title: `${result.affectedCount}장을 휴지통으로 보냈어요`,
+                undoLabel: '되돌리기',
+                onUndo: () => {
+                    const fallbackDir = activeFolderId === DEFAULT_GENERATION_FOLDER_ID ? null : activeFolderPath
+                    void index.restoreTrashedFiles(imageIds, fallbackDir).then(() => {
+                        notifyImageIndexChanged({ sceneId: null, folderId: activeFolderId })
+                        toast({ title: '휴지통에서 복원했어요' })
+                    }).catch(() => undefined)
+                },
+            })
+        } else {
+            toast({
+                title: '휴지통으로 보내지 못했어요',
+                description: result.diagnostic ?? result.status,
+                variant: 'destructive',
+            })
+        }
+    }, [activeFolderId, activeFolderPath])
+
+    const openImageFolder = useCallback(async (imageId: string) => {
+        const item = findImageItemById(imageId)
+        if (!item) return
+        const opened = await revealImageFileInExplorer(item.filePath)
+        if (!opened) {
+            toast({ title: '폴더를 열 수 없는 환경이에요', variant: 'destructive' })
+        }
+    }, [findImageItemById])
+
+    const renameRegisteredFolder = useCallback(async (folderId: string, newName: string) => {
+        const clean = newName.trim()
+        if (!clean) return
+        if (isMock) {
+            setMockData(prev => {
+                if (!prev) return prev
+                return {
+                    ...prev,
+                    folders: {
+                        ...prev.folders,
+                        folders: prev.folders.folders.map(f => (
+                            f.id === folderId ? { ...f, displayName: clean } : f
+                        )),
+                    },
+                }
+            })
+            toast({ title: `폴더 이름을 '${clean}'으로 바꿨어요` })
+            return
+        }
+        try {
+            await useSettingsStore.getState().updateGenerationFolder(folderId, { name: clean })
+            const updatedDoc = useSettingsStore.getState().generationFolderDocument
+            if (updatedDoc) setRealFolderDoc(updatedDoc)
+            toast({ title: `폴더 이름을 '${clean}'으로 바꿨어요` })
+        } catch (err) {
+            toast({
+                title: '폴더 이름을 바꾸지 못했어요',
+                description: err instanceof Error ? err.message : String(err),
+                variant: 'destructive',
+            })
+        }
+    }, [isMock])
+
+    const moveRegisteredFolder = useCallback(async (folderId: string, newParentId: string | null) => {
+        if (folderId === DEFAULT_GENERATION_FOLDER_ID || folderId === newParentId) return
+        // Reject descendant cycle: walk parentId chain from newParentId upward.
+        if (newParentId !== null) {
+            const parentById = new Map(folderList.map(f => [f.id, f.parentId]))
+            let cursor: string | null | undefined = newParentId
+            const visited = new Set<string>()
+            while (cursor) {
+                if (cursor === folderId || visited.has(cursor)) {
+                    toast({ title: '하위 폴더 안으로는 이동할 수 없어요', variant: 'destructive' })
+                    return
+                }
+                visited.add(cursor)
+                cursor = parentById.get(cursor)
+            }
+        }
+        if (isMock) {
+            setMockData(prev => {
+                if (!prev) return prev
+                return {
+                    ...prev,
+                    folders: {
+                        ...prev.folders,
+                        folders: prev.folders.folders.map(f => (
+                            f.id === folderId ? { ...f, parentId: newParentId } : f
+                        )),
+                    },
+                }
+            })
+            toast({ title: '폴더 위치를 이동했어요' })
+            return
+        }
+        try {
+            await useSettingsStore.getState().moveGenerationFolders([folderId], newParentId)
+            const updatedDoc = useSettingsStore.getState().generationFolderDocument
+            if (updatedDoc) setRealFolderDoc(updatedDoc)
+            toast({ title: '폴더 위치를 이동했어요' })
+        } catch (err) {
+            toast({
+                title: '폴더를 이동하지 못했어요',
+                description: err instanceof Error ? err.message : String(err),
+                variant: 'destructive',
+            })
+        }
+    }, [isMock])
+
+    const importFilesToFolder = useCallback(async (options: {
+        readonly files: readonly File[]
+        readonly targetFolderId: string
+        readonly targetFolderPath: string
+        readonly targetFormat: ImportTargetFormat
+        readonly preserveMetadata: boolean
+    }) => {
+        const result = await importImagesToFolder({
+            ...options,
+            imageIndex: getRuntimeImageIndex(),
+            isMock,
+        })
+        if (result.importedCount > 0) {
+            toast({
+                title: `${result.importedCount}장을 폴더로 가져왔어요`,
+                description: result.failedCount > 0 ? `${result.failedCount}장은 건너뛰었어요.` : undefined,
+            })
+        } else if (result.errors.length > 0) {
+            toast({
+                title: '이미지를 가져오지 못했어요',
+                description: result.errors[0],
+                variant: 'destructive',
+            })
+        }
+    }, [isMock])
+
+    const openImageInHistoryFromGallery = useCallback((imageId: string) => {
+        const picked = findImageItemById(imageId)
+        setPinnedHistoryItem(picked)
+        setHistoryScope('queue')
+        setActiveHistoryShotId(imageId)
+        openHistory()
+    }, [findImageItemById, openHistory])
+
+    const ensureImageDetailLoaded = useCallback((imageId: string) => {
+        if (imageId in shotDetailsMap) return
+        void getRuntimeImageIndex().getDetail(imageId).then(detail => {
+            setShotDetailsMap(prev => ({ ...prev, [imageId]: detail }))
+        }).catch(() => undefined)
+    }, [shotDetailsMap])
+
+    const galleryImages: readonly GalleryImageCardItem[] = useMemo(() => {
+        return (imagesPageResult?.items ?? []).map(item => {
+            const detail = shotDetailsMap[item.id] ?? null
+            const thumbUrl = item.thumbUrl
+                ?? (item.thumbPath && (isDesktopRuntime || isMobileRuntime) ? toNativeAssetUrl(item.thumbPath) : null)
+            const fullUrl = resolveImageDisplayUrl(item)
+            const hasMetadata = Boolean(
+                detail?.prompt
+                || detail?.negativePrompt
+                || detail?.parsedParamsJson
+                || item.model
+                || item.seed !== null
+                || item.metaStatus === 'parsed',
+            )
+            return {
+                id: item.id,
+                folderId: item.folderId,
+                fileName: item.fileName,
+                filePath: item.filePath,
+                fileSize: item.fileSize,
+                width: item.width,
+                height: item.height,
+                format: item.format,
+                seed: item.seed,
+                model: item.model,
+                createdAt: item.createdAt,
+                mtimeMs: item.mtimeMs,
+                thumbUrl,
+                fullUrl,
+                hasMetadata,
+            }
+        })
+    }, [imagesPageResult, shotDetailsMap, resolveImageDisplayUrl])
+
+    const moveFolderOptions: readonly MoveFolderOption[] = useMemo(() => (
+        folderList.map(f => ({
+            folderId: f.id,
+            name: f.displayName,
+            diskPath: folderPathById.get(f.id) ?? defaultOutputRoot,
+            count: folderImageCounts[f.id] ?? 0,
+        }))
+    ), [folderList, folderPathById, defaultOutputRoot, folderImageCounts])
 
     // ---- View projections for Gallery / Board / EditSheet ----
     const presetById = useMemo(() => buildPresetLookup(presets), [presets])
@@ -1783,5 +2451,44 @@ export function useWorkbenchImagesRuntime() {
         applyHistorySeed,
         stepHistoryScene,
         usedInPreset,
+        // Phase 6 exports
+        activeFolderId,
+        galleryImages,
+        imagesTotalCount: imagesPageResult?.totalCount ?? 0,
+        imagesPage: imagesPageResult?.page ?? imagesPageNum,
+        imagesTotalPages: imagesPageResult?.totalPages ?? 1,
+        imagesLoading,
+        imageSort,
+        setImageSort,
+        imageSearch,
+        setImageSearch,
+        setImagesPageNum,
+        selectedImageIds,
+        setSelectedImageIds,
+        focusedImageId,
+        setFocusedImageId,
+        historyScope,
+        setHistoryScope,
+        moveFolderOptions,
+        canOpenFolder: isDesktopRuntime && !isMock,
+        findImageItemById,
+        resolveImageDisplayUrl,
+        shotDetailsMap,
+        sendImageToTools,
+        saveImageAsScene,
+        saveImageAsPreset,
+        saveImageAsCharacter,
+        saveMetadataAsScene,
+        saveMetadataAsPreset,
+        saveMetadataAsCharacter,
+        renameImages,
+        moveImages,
+        trashImages,
+        openImageFolder,
+        renameRegisteredFolder,
+        moveRegisteredFolder,
+        importFilesToFolder,
+        openImageInHistoryFromGallery,
+        ensureImageDetailLoaded,
     }
 }

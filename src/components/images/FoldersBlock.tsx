@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Folder, FolderOpen, FolderPlus, Search, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { ChevronRight, Folder, FolderInput, FolderOpen, FolderPlus, Pencil, Search, X } from 'lucide-react'
+import { DEFAULT_GENERATION_FOLDER_ID } from '@/domain/generation-folders'
+import type { GalleryContentMode } from '@/domain/workbench/types'
 import type { WorkbenchFolderTreeRow } from '@/domain/workbench/folder-tree'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
@@ -9,35 +12,59 @@ import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 export interface FolderRowView extends WorkbenchFolderTreeRow {
     readonly folderId: string | null
     readonly sceneCount: number
+    readonly imageCount?: number
 }
 
 export interface FoldersBlockProps {
     readonly rows: readonly FolderRowView[]
     readonly activeFolderPath: string
     readonly rootMode: 'parent' | 'drive'
+    readonly galleryMode?: GalleryContentMode
     readonly searchQuery: string
     readonly onSearchChange: (next: string) => void
     readonly onRootModeChange: (next: 'parent' | 'drive') => void
     readonly onSelectFolder: (row: FolderRowView, moveFocusToGallery?: boolean) => void
     readonly onToggleCollapsed: (row: FolderRowView) => void
     readonly onAddFolder: () => void
+    readonly onRenameFolder?: (folderId: string) => void
+    readonly onMoveFolder?: (folderId: string) => void
 }
 
 export function FoldersBlock({
     rows,
     activeFolderPath,
     rootMode,
+    galleryMode = 'scenes',
     searchQuery,
     onSearchChange,
     onRootModeChange,
     onSelectFolder,
     onToggleCollapsed,
     onAddFolder,
+    onRenameFolder,
+    onMoveFolder,
 }: FoldersBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const treeRef = useRef<HTMLDivElement | null>(null)
     const searchRef = useRef<HTMLInputElement | null>(null)
     const [cursorIndex, setCursorIndex] = useState(0)
+    const [folderMenu, setFolderMenu] = useState<{
+        readonly folderId: string
+        readonly name: string
+        readonly x: number
+        readonly y: number
+    } | null>(null)
+
+    useEffect(() => {
+        if (!folderMenu) return
+        const close = () => setFolderMenu(null)
+        window.addEventListener('mousedown', close)
+        window.addEventListener('resize', close)
+        return () => {
+            window.removeEventListener('mousedown', close)
+            window.removeEventListener('resize', close)
+        }
+    }, [folderMenu])
 
     const activeRowIndex = useMemo(
         () => Math.max(0, rows.findIndex(r => r.path.toLowerCase() === activeFolderPath.toLowerCase())),
@@ -115,6 +142,12 @@ export function FoldersBlock({
         } else if (event.key === 'v' || event.key === 'V') {
             event.preventDefault()
             onRootModeChange(rootMode === 'parent' ? 'drive' : 'parent')
+        } else if (event.key === 'F2' && onRenameFolder) {
+            const row = rows[cursorIndex]
+            if (row?.folderId) {
+                event.preventDefault()
+                onRenameFolder(row.folderId)
+            }
         }
     }
 
@@ -212,6 +245,17 @@ export function FoldersBlock({
                                     onSelectFolder(row, false)
                                 }}
                                 onDoubleClick={() => onSelectFolder(row, true)}
+                                onContextMenu={(event) => {
+                                    if (!row.folderId || (!onRenameFolder && !onMoveFolder)) return
+                                    event.preventDefault()
+                                    setCursorIndex(index)
+                                    setFolderMenu({
+                                        folderId: row.folderId,
+                                        name: displayName,
+                                        x: event.clientX,
+                                        y: event.clientY,
+                                    })
+                                }}
                             >
                                 {hasChildren ? (
                                     <button
@@ -239,9 +283,12 @@ export function FoldersBlock({
                                 {row.missing && (
                                     <span className="nb-tree-missing">없음</span>
                                 )}
-                                {row.sceneCount > 0 && (
-                                    <em className="nb-tree-count">{row.sceneCount}</em>
-                                )}
+                                {(() => {
+                                    const badgeCount = galleryMode === 'images'
+                                        ? (row.imageCount ?? 0)
+                                        : row.sceneCount
+                                    return badgeCount > 0 ? <em className="nb-tree-count">{badgeCount}</em> : null
+                                })()}
                             </div>
                         )
                     })
@@ -261,6 +308,51 @@ export function FoldersBlock({
                     className="max-w-full"
                 />
             </div>
+
+            {folderMenu && typeof document !== 'undefined' && createPortal(
+                <div
+                    role="menu"
+                    aria-label={`${folderMenu.name} 폴더 메뉴`}
+                    className="nb-ctx-menu"
+                    style={{
+                        top: Math.min(folderMenu.y, Math.max(8, window.innerHeight - 110)),
+                        left: Math.min(folderMenu.x, Math.max(8, window.innerWidth - 200)),
+                    }}
+                    onMouseDown={e => e.stopPropagation()}
+                >
+                    {onRenameFolder && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="nb-ctx-item"
+                            onClick={() => {
+                                const fid = folderMenu.folderId
+                                setFolderMenu(null)
+                                onRenameFolder(fid)
+                            }}
+                        >
+                            <Pencil className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
+                            <span>폴더 이름 변경</span>
+                        </button>
+                    )}
+                    {onMoveFolder && folderMenu.folderId !== DEFAULT_GENERATION_FOLDER_ID && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="nb-ctx-item"
+                            onClick={() => {
+                                const fid = folderMenu.folderId
+                                setFolderMenu(null)
+                                onMoveFolder(fid)
+                            }}
+                        >
+                            <FolderInput className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
+                            <span>폴더 이동</span>
+                        </button>
+                    )}
+                </div>,
+                document.body,
+            )}
         </aside>
     )
 }
