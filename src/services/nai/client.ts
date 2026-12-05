@@ -83,6 +83,39 @@ async function firstZipEntryBase64(
     return file.async('base64')
 }
 
+export interface ExtractedZipImage {
+    readonly name: string
+    readonly base64: string
+}
+
+/**
+ * Extracts every image file from a multi-output NovelAI ZIP (e.g. `bg-removal` 3 outputs)
+ * in deterministic numeric filename order without altering single-image `generate` decoding.
+ */
+export async function allZipEntriesBase64(
+    data: ArrayBuffer,
+    emptyMessage: string,
+): Promise<readonly ExtractedZipImage[]> {
+    const zip = await JSZip.loadAsync(data)
+    const entries = Object.values(zip.files)
+        .filter(entry => !entry.dir && /\.(?:png|webp|jpe?g)$/i.test(entry.name))
+        .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' }))
+    const fallbackEntries = entries.length > 0
+        ? entries
+        : Object.values(zip.files)
+            .filter(entry => !entry.dir)
+            .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' }))
+    if (fallbackEntries.length === 0) throw new Error(emptyMessage)
+    const out: ExtractedZipImage[] = []
+    for (const file of fallbackEntries) {
+        out.push({
+            name: file.name,
+            base64: await file.async('base64'),
+        })
+    }
+    return out
+}
+
 function makeSentPayloadSummary(sentPayload: string): string {
     return `sha256:${sha256Utf8(redactSentPayloadForMetadata(sentPayload))}`
 }
@@ -406,7 +439,8 @@ async function augmentViaGate(
     defry?: number,
     prompt?: string,
     signal?: AbortSignal,
-): Promise<string> {
+    estimatedAnlas?: number,
+): Promise<readonly ExtractedZipImage[]> {
     const rawBase64 = stripBase64Header(imageBase64)
     const payload: Record<string, unknown> = {
         image: 'image',
@@ -423,6 +457,7 @@ async function augmentViaGate(
         {
             kind: 'augment',
             model: reqType,
+            ...(estimatedAnlas === undefined ? {} : { estimatedAnlas }),
             signal,
         },
         async (ticket, leaseSignal) => {
@@ -440,8 +475,12 @@ async function augmentViaGate(
                 const errorText = await response.text()
                 throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
             }
+            const buffer = await response.arrayBuffer()
+            const images = reqType === 'bg-removal'
+                ? await allZipEntriesBase64(buffer, 'ZIP 파일이 비어있습니다')
+                : [{ name: 'image_0.png', base64: await firstZipEntryBase64(buffer, 'ZIP 파일이 비어있습니다') }]
             return {
-                result: await firstZipEntryBase64(await response.arrayBuffer(), 'ZIP 파일이 비어있습니다'),
+                result: images,
                 outcome: { status: 'ok' as const, httpStatus: response.status },
             }
         },
@@ -457,15 +496,38 @@ export async function augmentImage(
     defry?: number,
     prompt?: string,
     signal?: AbortSignal,
-): Promise<{ success: boolean; imageData?: string; error?: string }> {
+    estimatedAnlas?: number,
+): Promise<{
+    success: boolean
+    imageData?: string
+    images?: readonly ExtractedZipImage[]
+    httpStatus?: number
+    error?: string
+}> {
     try {
+        const images = await augmentViaGate(
+            token,
+            imageBase64,
+            width,
+            height,
+            reqType,
+            defry,
+            prompt,
+            signal,
+            estimatedAnlas,
+        )
         return {
             success: true,
-            imageData: await augmentViaGate(token, imageBase64, width, height, reqType, defry, prompt, signal),
+            imageData: images[0]?.base64,
+            images,
         }
     } catch (error) {
         const event = reportDiagnostic(error, { operation: 'nai.augment', stage: 'request', prompt })
-        return { success: false, error: event.userSummary }
+        return {
+            success: false,
+            ...(error instanceof NovelAIHttpError ? { httpStatus: error.status } : {}),
+            error: event.userSummary,
+        }
     }
 }
 
@@ -475,7 +537,8 @@ export async function upscaleImage(
     width: number,
     height: number,
     signal?: AbortSignal,
-): Promise<{ success: boolean; imageData?: string; error?: string }> {
+    estimatedAnlas?: number,
+): Promise<{ success: boolean; imageData?: string; httpStatus?: number; error?: string }> {
     try {
         if (width * height > 3_145_728) {
             return { success: false, error: '업스케일 입력 이미지는 3MP 이하만 지원합니다.' }
@@ -495,6 +558,7 @@ export async function upscaleImage(
             {
                 kind: 'upscale',
                 model: 'nai-diffusion-5-curated',
+                ...(estimatedAnlas === undefined ? {} : { estimatedAnlas }),
                 signal,
             },
             async (ticket, leaseSignal) => {
@@ -530,7 +594,11 @@ export async function upscaleImage(
         }
     } catch (error) {
         const event = reportDiagnostic(error, { operation: 'nai.upscale', stage: 'request' })
-        return { success: false, error: event.userSummary }
+        return {
+            success: false,
+            ...(error instanceof NovelAIHttpError ? { httpStatus: error.status } : {}),
+            error: event.userSummary,
+        }
     }
 }
 

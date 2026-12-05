@@ -43,10 +43,17 @@ describe('External review regression fixes', () => {
     })
 
     it('keeps Enhance MAX visible with a V5 compatibility explanation', async () => {
-        const toolsMode = await source('src/pages/ToolsMode.tsx')
+        const [catalog, toolList, toolsOptions] = await Promise.all([
+            source('src/domain/smart-tools/catalog.ts'),
+            source('src/components/tools/ToolListBlock.tsx'),
+            source('src/components/tools/ToolOptionsBlock.tsx'),
+        ])
 
-        expect(toolsMode).toContain('smartTools.enhanceMax')
-        expect(toolsMode).toContain('smartTools.enhanceMaxUnsupported')
+        expect(catalog).toContain("id: 'enhance'")
+        expect(catalog).toContain("name: 'Enhance MAX'")
+        expect(toolList).toContain('SMART_TOOLS_CATALOG')
+        expect(toolsOptions).toContain('smartTools.enhanceMaxUnsupported')
+        expect(toolsOptions).toContain('smartTools.enhanceMaxTooLarge')
         expect(ko.smartTools.enhanceMaxUnsupported).toContain('선택한 이미지 모델')
         expect(ko.smartTools.enhanceMaxTooLarge).toContain('80%')
     })

@@ -10,7 +10,7 @@ import {
 } from '@/domain/queue/anlas-cost-consent'
 import { calculateVibeEncodeAnlasCost } from '@/lib/anlas-calculator'
 
-const MAX_NAI_PIXELS = 1216 * 1216
+const MAX_NAI_PIXELS = 3_145_728
 
 export function stripBase64Header(base64: string): string {
     return base64.replace(/^data:[^,]+,/, '')
@@ -34,15 +34,22 @@ function canvasToPngBase64(canvas: HTMLCanvasElement): string {
 }
 
 export function snapNaiResolution(width: number, height: number): { width: number; height: number } {
-    let nextWidth = width
-    let nextHeight = height
+    let nextWidth = Math.max(64, Math.round(width))
+    let nextHeight = Math.max(64, Math.round(height))
     if (nextWidth * nextHeight > MAX_NAI_PIXELS) {
         const scale = Math.sqrt(MAX_NAI_PIXELS / (nextWidth * nextHeight))
-        nextWidth *= scale
-        nextHeight *= scale
+        nextWidth = Math.max(64, Math.floor((nextWidth * scale) / 64) * 64)
+        nextHeight = Math.max(64, Math.floor((nextHeight * scale) / 64) * 64)
+        return { width: nextWidth, height: nextHeight }
     }
-    const snap = (value: number) => Math.max(64, Math.round(value / 64) * 64)
-    return { width: snap(nextWidth), height: snap(nextHeight) }
+    let snappedW = Math.max(64, Math.round(nextWidth / 64) * 64)
+    let snappedH = Math.max(64, Math.round(nextHeight / 64) * 64)
+    while (snappedW * snappedH > MAX_NAI_PIXELS && (snappedW > 64 || snappedH > 64)) {
+        if (snappedW >= snappedH && snappedW > 64) snappedW -= 64
+        else if (snappedH > 64) snappedH -= 64
+        else break
+    }
+    return { width: snappedW, height: snappedH }
 }
 
 async function resizeFillPng(base64: string, width: number, height: number): Promise<string> {

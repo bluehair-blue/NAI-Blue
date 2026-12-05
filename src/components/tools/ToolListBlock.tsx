@@ -1,0 +1,118 @@
+import { useCallback, useRef } from 'react'
+import { SMART_TOOL_GROUPS, SMART_TOOLS_CATALOG } from '@/domain/smart-tools/catalog'
+import type { SmartToolId } from '@/domain/smart-tools/types'
+import { ZoneHead, useFocusZone } from '@/components/workbench/PageFrame'
+import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
+
+export interface ToolListBlockProps {
+    readonly selectedToolId: SmartToolId
+    readonly onSelectTool: (toolId: SmartToolId) => void
+}
+
+export function ToolListBlock({
+    selectedToolId,
+    onSelectTool,
+}: ToolListBlockProps) {
+    const blockRef = useRef<HTMLElement | null>(null)
+    const bodyRef = useRef<HTMLDivElement | null>(null)
+
+    const focusList = useCallback(() => {
+        bodyRef.current?.focus()
+    }, [])
+
+    useFocusZone({
+        id: 'tool-list',
+        title: '도구',
+        slot: 'left',
+        page: 'tools',
+        ref: blockRef,
+        onFocus: focusList,
+        canLeave: () => true,
+        onLeave: () => {
+            workbenchFocusRegistry.goToZone('tool-stage', false)
+            return true
+        },
+    })
+
+    const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        if (workbenchFocusRegistry.hasOpenOverlay()) return
+
+        const currentIdx = Math.max(0, SMART_TOOLS_CATALOG.findIndex(t => t.id === selectedToolId))
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            const nextIdx = (currentIdx + (event.key === 'ArrowDown' ? 1 : -1) + SMART_TOOLS_CATALOG.length) % SMART_TOOLS_CATALOG.length
+            const nextTool = SMART_TOOLS_CATALOG[nextIdx]
+            onSelectTool(nextTool.id)
+            bodyRef.current?.querySelector<HTMLElement>(`[data-tool-id="${nextTool.id}"]`)?.scrollIntoView({ block: 'nearest' })
+            return
+        }
+        if (event.key === 'Tab') {
+            event.preventDefault()
+            const currentGroup = SMART_TOOLS_CATALOG[currentIdx].group
+            const gIdx = SMART_TOOL_GROUPS.findIndex(g => g.id === currentGroup)
+            const nextGroup = SMART_TOOL_GROUPS[(gIdx + (event.shiftKey ? -1 : 1) + SMART_TOOL_GROUPS.length) % SMART_TOOL_GROUPS.length]
+            const firstInGroup = SMART_TOOLS_CATALOG.find(t => t.group === nextGroup.id)
+            if (firstInGroup) {
+                onSelectTool(firstInGroup.id)
+                bodyRef.current?.querySelector<HTMLElement>(`[data-tool-id="${firstInGroup.id}"]`)?.scrollIntoView({ block: 'nearest' })
+            }
+            return
+        }
+        if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            event.preventDefault()
+            workbenchFocusRegistry.goToZone('tool-options', false)
+        }
+    }
+
+    return (
+        <aside
+            ref={blockRef}
+            data-block="tool-list"
+            className="nb-tool-list"
+            aria-label="스마트 툴 목록"
+        >
+            <header className="nb-tool-list-head">
+                <ZoneHead title="도구" zoneId="tool-list" slot="left" />
+            </header>
+            <div
+                ref={bodyRef}
+                tabIndex={0}
+                className="nb-tool-list-body"
+                onKeyDown={handleKeyDown}
+            >
+                {SMART_TOOL_GROUPS.map(group => {
+                    const items = SMART_TOOLS_CATALOG.filter(t => t.group === group.id)
+                    return (
+                        <section key={group.id} className="nb-tool-group" aria-label={group.label}>
+                            <div className="nb-tool-group-title">{group.label}</div>
+                            {items.map(tool => {
+                                const current = tool.id === selectedToolId
+                                return (
+                                    <button
+                                        key={tool.id}
+                                        type="button"
+                                        tabIndex={-1}
+                                        data-tool-id={tool.id}
+                                        data-current={current ? 'true' : undefined}
+                                        aria-current={current ? 'true' : undefined}
+                                        className="nb-tool-row"
+                                        onClick={() => onSelectTool(tool.id)}
+                                        onDoubleClick={() => workbenchFocusRegistry.goToZone('tool-options', false)}
+                                    >
+                                        <span className="nb-tool-row-name">{tool.name}</span>
+                                        {tool.badge && (
+                                            <span className="nb-tool-row-badge" data-kind={tool.badge}>
+                                                {tool.badge}
+                                            </span>
+                                        )}
+                                    </button>
+                                )
+                            })}
+                        </section>
+                    )
+                })}
+            </div>
+        </aside>
+    )
+}

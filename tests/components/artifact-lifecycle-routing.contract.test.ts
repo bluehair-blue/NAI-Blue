@@ -11,7 +11,7 @@ describe('Artifact lifecycle routing', () => {
             'src/presentation/scene/zustand-scene-result-presentation.ts',
             'src/presentation/queue/zustand-style-lab-queue-presentation.ts',
             'src/presentation/queue/zustand-main-queue-presentation.ts',
-            'src/pages/ToolsMode.tsx',
+            'src/services/smart-tools-runtime.ts',
         ].map(source))
         const mainQueue = await source('src/services/queue/main-queue-executor.ts')
 

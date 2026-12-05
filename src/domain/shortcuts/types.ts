@@ -76,6 +76,7 @@ export type ActionId =
     | 'lib.import'
     | 'lib.export'
     | 'tools.openImage'
+    | 'tools.saveImage'
     | 'tools.compareView'
     | 'tools.brushSmaller'
     | 'tools.brushLarger'

@@ -34,7 +34,7 @@ import {
 
 const isMac = navigator.platform.toUpperCase().includes('MAC') || navigator.userAgent.toUpperCase().includes('MAC')
 const FULL_BLEED_LEGACY_ROUTES = ['/library', '/settings', '/data', '/trash']
-const WORKBENCH_NATIVE_ROUTES = ['/', '/presets', '/characters']
+const WORKBENCH_NATIVE_ROUTES = ['/', '/presets', '/characters', '/tools']
 const DATA_SUB_ROUTES = ['/data', '/trash', '/r2']
 
 const GATE_KIND_LABELS: Readonly<Record<string, string>> = {

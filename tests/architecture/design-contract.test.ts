@@ -9,8 +9,6 @@ const SRC_DIR = join(ROOT, 'src')
 // Existing canvas/pixel helpers that intentionally manipulate RGB/hex data.
 // New UI and workbench modules must consume semantic OKLCH tokens from src/styles/globals.css.
 const LEGACY_RAW_COLOR_ALLOWLIST = new Set([
-    'src/components/tools/InpaintingDialog.tsx',
-    'src/components/tools/MosaicDialog.tsx',
     'src/lib/image-metadata-purge.ts',
     'src/services/agent/saved-artifact-image.ts',
     'src/services/library/library-image-workflow.ts',
