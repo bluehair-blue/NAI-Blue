@@ -239,9 +239,10 @@ export interface DirectorToolAnlasInput {
 }
 
 /**
- * Matches all 28 official web Director Tools cost samples (2026-12-01):
+ * Matches all 28 official web Director Tools display cost samples (2026-12-01):
  * - pixel-snap: always 0 Anlas
- * - bg-removal: baseUnit * 3 + 5 (65 at <= 1024x1024, 185 at 1536x2048; no Opus waiver)
+ * - bg-removal: baseUnit * 3 + 5 (65 displayed at <= 1024x1024, 185 at 1536x2048; no Opus waiver;
+ *   note: live 512x512 server charge observed at 20 Anlas on 2026-12-06, so 65 is a safe upper bound)
  * - lineart / sketch / colorize / emotion / declutter: 0 on Opus at <= 1024x1024,
  *   otherwise baseUnit (20 at <= 1024x1024, 60 at 1536x2048).
  */

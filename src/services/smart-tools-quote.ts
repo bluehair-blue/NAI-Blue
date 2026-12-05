@@ -168,7 +168,7 @@ export function estimateSmartToolQuote(input: EstimateSmartToolInput): SmartTool
                 sendWidth: width,
                 sendHeight: height,
                 eligible: false,
-                blockedReason: '선택한 이미지 모델은 Enhance MAX를 지원하지 않아요. 옵션에서 V4.5나 V5 모델을 골라 주세요.',
+                blockedReason: '선택한 이미지 모델은 Enhance MAX를 지원하지 않아요. 옵션에서 V5 모델을 골라 주세요.',
                 badgeText: '모델 미지원',
             }
         }

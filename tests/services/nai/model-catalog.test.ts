@@ -69,7 +69,8 @@ describe('NovelAI model catalog', () => {
             'nai-diffusion-4-full',
             'nai-diffusion-4-curated-preview',
         ]))
-        expect(NAI_IMAGE_MODELS.slice(2).every(model => model.capabilities.enhanceMax)).toBe(true)
+        expect(NAI_IMAGE_MODELS.slice(0, 3).every(model => model.capabilities.enhanceMax)).toBe(true)
+        expect(NAI_IMAGE_MODELS.slice(3).every(model => !model.capabilities.enhanceMax)).toBe(true)
     })
 
     it('normalizes provider display names and inpaint IDs to selectable model IDs', () => {

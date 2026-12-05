@@ -79,14 +79,13 @@ describe('Smart Tools Enhance MAX', () => {
         expect(calculateEnhanceMaxScale(1024, 1024)).toBeCloseTo(Math.sqrt(3_145_728 / 1_048_576))
     })
 
-    it('sends Enhance MAX as a V4 img2img generation request with original dimensions', async () => {
+    it('rejects Enhance MAX on V4.5 before transport (server only supports V5 upscaled_enhance)', async () => {
         vi.stubGlobal('Image', TestImage)
         globalThis.__smartToolsImageWidth = 1024
         globalThis.__smartToolsImageHeight = 1536
-        generateImageMock.mockResolvedValue({ success: true, imageData: btoa('enhanced') })
         const { smartTools } = await import('@/services/smart-tools')
 
-        const result = await smartTools.enhanceMax(
+        await expect(smartTools.enhanceMax(
             `data:image/png;base64,${btoa('source')}`,
             'token',
             {
@@ -106,26 +105,14 @@ describe('Smart Tools Enhance MAX', () => {
                 qualityToggle: true,
                 ucPreset: 1,
             },
-        )
-
-        expect(result).toBe(`data:image/png;base64,${btoa('enhanced')}`)
-        expect(generateImageMock).toHaveBeenCalledWith('token', expect.objectContaining({
-            model: 'nai-diffusion-4-5-full',
-            width: 1024,
-            height: 1536,
-            sourceImage: `data:image/png;base64,${btoa('source')}`,
-            prompt: 'current prompt',
-            negative_prompt: 'current negative',
-            steps: 31,
-            strength: 0.61,
-            noise: 0.08,
-            upscaledEnhance: true,
-            metadataMode: 'strip-only',
-        }))
+        )).rejects.toThrow(/Enhance MAX/)
+        expect(generateImageMock).not.toHaveBeenCalled()
     })
 
-    it('routes supported V5 Enhance MAX through the existing generation client', async () => {
+    it('routes supported V5 Enhance MAX through the existing generation client with original dimensions', async () => {
         vi.stubGlobal('Image', TestImage)
+        globalThis.__smartToolsImageWidth = 1024
+        globalThis.__smartToolsImageHeight = 1536
         const { smartTools } = await import('@/services/smart-tools')
         generateImageMock.mockResolvedValue({ success: true, imageData: btoa('enhanced') })
 
@@ -133,14 +120,24 @@ describe('Smart Tools Enhance MAX', () => {
             `data:image/png;base64,${btoa('source')}`,
             'token',
             {
-                prompt: '', negative_prompt: '', model: 'nai-diffusion-5-full', steps: 28,
+                prompt: 'current prompt', negative_prompt: 'current negative', model: 'nai-diffusion-5-full', steps: 28,
                 cfg_scale: 5, cfg_rescale: 0, sampler: 'k_euler', scheduler: 'karras',
-                smea: false, smea_dyn: false, variety: false, strength: 0.7, noise: 0,
+                smea: false, smea_dyn: false, variety: false, strength: 0.61, noise: 0.08,
                 qualityToggle: false, ucPreset: 0,
             },
         )).resolves.toBe(`data:image/png;base64,${btoa('enhanced')}`)
         expect(generateImageMock).toHaveBeenCalledWith('token', expect.objectContaining({
-            model: 'nai-diffusion-5-full', upscaledEnhance: true,
+            model: 'nai-diffusion-5-full',
+            width: 1024,
+            height: 1536,
+            sourceImage: `data:image/png;base64,${btoa('source')}`,
+            prompt: 'current prompt',
+            negative_prompt: 'current negative',
+            steps: 28,
+            strength: 0.61,
+            noise: 0.08,
+            upscaledEnhance: true,
+            metadataMode: 'strip-only',
         }))
     })
 
@@ -154,7 +151,7 @@ describe('Smart Tools Enhance MAX', () => {
             `data:image/png;base64,${btoa('source')}`,
             'token',
             {
-                prompt: '', negative_prompt: '', model: 'nai-diffusion-4-5-full', steps: 28,
+                prompt: '', negative_prompt: '', model: 'nai-diffusion-5-full', steps: 28,
                 cfg_scale: 5, cfg_rescale: 0, sampler: 'k_euler', scheduler: 'karras',
                 smea: false, smea_dyn: false, variety: false, strength: 0.7, noise: 0,
                 qualityToggle: false, ucPreset: 0,

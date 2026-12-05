@@ -154,7 +154,7 @@ describe('adaptGenerationParams V5 capability boundary', () => {
         }))).resolves.toMatchObject({ buildOptions: { enhanceMax: true }, request: { model: 'nai-diffusion-5-full' } })
 
         const adapted = await adaptGenerationParams('token', params({
-            model: 'nai-diffusion-4-5-full',
+            model: 'nai-diffusion-5-full',
             sourceImage: 'data:image/png;base64,source',
             upscaledEnhance: true,
         }))
@@ -162,18 +162,24 @@ describe('adaptGenerationParams V5 capability boundary', () => {
 
         expect(payload).toMatchObject({
             action: 'img2img',
-            model: 'nai-diffusion-4-5-full',
+            model: 'nai-diffusion-5-full',
             parameters: {
                 width: 1400,
                 height: 1600,
                 upscaled_enhance: true,
             },
         })
+
+        await expect(adaptGenerationParams('token', params({
+            model: 'nai-diffusion-4-5-full',
+            sourceImage: 'data:image/png;base64,source',
+            upscaledEnhance: true,
+        }))).rejects.toThrow('Enhance MAX')
     })
 
     it('rejects Enhance MAX masks and inputs at the 80% boundary before transport', async () => {
         await expect(adaptGenerationParams('token', params({
-            model: 'nai-diffusion-4-5-full',
+            model: 'nai-diffusion-5-full',
             sourceImage: 'data:image/png;base64,source',
             mask: 'data:image/png;base64,mask',
             upscaledEnhance: true,
@@ -195,7 +201,7 @@ describe('adaptGenerationParams V5 capability boundary', () => {
             },
         })
         await expect(adaptGenerationParams('token', params({
-            model: 'nai-diffusion-4-5-full',
+            model: 'nai-diffusion-5-full',
             sourceImage: 'data:image/png;base64,source',
             upscaledEnhance: true,
         }))).rejects.toThrow('80%')
