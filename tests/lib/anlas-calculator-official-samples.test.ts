@@ -92,6 +92,29 @@ describe('Phase 0 official NovelAI web cost samples (95 samples)', () => {
         }
     })
 
+    it('matches Phase 5 live NovelAI i2i calibration at 832x1216 (Opus free & paid strength=0.7)', () => {
+        expect(calculateAnlasCost({
+            model: 'nai-diffusion-4-5-full',
+            width: 832,
+            height: 1216,
+            steps: 23,
+            imageCount: 1,
+            pricingBasis: 'all-active-opus',
+            isImageToImage: true,
+            strength: 0.7,
+        })).toBe(0)
+        expect(calculateAnlasCost({
+            model: 'nai-diffusion-4-5-full',
+            width: 832,
+            height: 1216,
+            steps: 29,
+            imageCount: 1,
+            pricingBasis: 'all-active-opus',
+            isImageToImage: true,
+            strength: 0.7,
+        })).toBe(14)
+    })
+
     it('matches all 28 Director Tools samples (7 tools x 4 resolutions)', () => {
         expect(officialSamples.directorTools).toHaveLength(28)
         for (const sample of officialSamples.directorTools) {

@@ -10,11 +10,11 @@ import { useTrashStore } from '@/stores/trash-store'
 import { pruneExpiredTrashItems } from '@/services/trash/asset-trash-service'
 import {
     CharactersShellSlot,
-    ImagesShellSlot,
     PresetsShellSlot,
 } from '@/components/shell/PlaceholderSlots'
 
 const AppShell = lazy(() => import('@/components/shell/AppShell').then(module => ({ default: module.AppShell })))
+const ImagesPage = lazy(() => import('@/pages/ImagesPage').then(module => ({ default: module.ImagesPage })))
 const WebView = lazy(() => import('@/pages/WebView'))
 const Library = lazy(() => import('@/pages/Library'))
 const Settings = lazy(() => import('@/pages/Settings'))
@@ -58,7 +58,7 @@ function AppContent() {
         <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
                 <Route element={<Shell />}>
-                    <Route path="/" element={<ImagesShellSlot />} />
+                    <Route path="/" element={<ImagesPage />} />
                     <Route path="/presets" element={<PresetsShellSlot />} />
                     <Route path="/characters" element={<CharactersShellSlot />} />
                     <Route path="/tools" element={<ToolsMode />} />

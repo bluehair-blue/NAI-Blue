@@ -249,9 +249,26 @@ export class MemoryImageIndexAdapter implements ImageIndexPort {
         return records.length
     }
 
-    async ingestGeneratedImage(record: UpsertIndexRecordInput): Promise<ImageIndexItem> {
+    async ingestGeneratedImage(record: UpsertIndexRecordInput, rawBytesBase64?: string): Promise<ImageIndexItem> {
         await this.upsertRecords([record])
-        return this.rows.get(record.id)!.item
+        const row = this.rows.get(record.id)!
+        if (rawBytesBase64 && rawBytesBase64.length > 0) {
+            const mime = record.format === 'svg' || record.format === 'svg+xml'
+                ? 'image/svg+xml'
+                : record.format === 'webp'
+                    ? 'image/webp'
+                    : 'image/png'
+            const thumbUrl = rawBytesBase64.startsWith('data:')
+                ? rawBytesBase64
+                : `data:${mime};base64,${rawBytesBase64}`
+            row.item = {
+                ...row.item,
+                thumbKey: row.item.thumbKey ?? `mem-thumb:${record.id}`,
+                thumbPath: row.item.thumbPath ?? `memory://thumb/${record.id}`,
+                thumbUrl,
+            }
+        }
+        return row.item
     }
 
     async getSceneArtifactSummaries(sceneIds: readonly string[]): Promise<readonly SceneArtifactSummary[]> {

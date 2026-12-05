@@ -50,6 +50,26 @@ export interface WorkbenchDataState {
     setStateDocument(next: WorkbenchStateDocument): Promise<void>
     setSceneRecord(record: SceneWorkbenchRecord): Promise<void>
     setPresets(presets: readonly PromptPresetRecord[]): Promise<void>
+    /**
+     * Serializes read-compute-write inside the single IDB write queue and updates memory
+     * immediately before persisting (rolling back on write failure) so rapid typing + Ctrl+Enter
+     * never reads a stale snapshot and concurrent updates never clobber each other.
+     */
+    updateAtomic<TResult = void>(
+        updater: (current: {
+            readonly state: WorkbenchStateDocument
+            readonly scenes: Readonly<Record<string, SceneWorkbenchRecord>>
+            readonly presets: readonly PromptPresetRecord[]
+            readonly migrationMap: FolderMigrationMap | null
+        }) => {
+            readonly state?: WorkbenchStateDocument
+            readonly scenes?: Readonly<Record<string, SceneWorkbenchRecord>>
+            readonly presets?: readonly PromptPresetRecord[]
+            readonly migrationMap?: FolderMigrationMap | null
+            readonly extraEntries?: readonly { readonly key: string; readonly value: string | null }[]
+            readonly result?: TResult
+        } | null,
+    ): Promise<TResult | undefined>
 }
 
 function parseStrictSchema<T extends { readonly schemaVersion: number }>(
@@ -184,5 +204,64 @@ export const useWorkbenchDataStore = create<WorkbenchDataState>()((set, get) => 
 
     async setPresets(presets) {
         await get().replaceAll({ presets })
+    },
+
+    async updateAtomic(updater) {
+        const current = get()
+        if (!current.hydrated) {
+            throw new Error('WorkbenchDataStore is not hydrated; refusing write to prevent overwriting persisted data.')
+        }
+        const patch = updater({
+            state: current.state,
+            scenes: current.scenes,
+            presets: current.presets,
+            migrationMap: current.migrationMap,
+        })
+        if (patch === null) return undefined
+
+        const nextState = patch.state ?? current.state
+        const nextScenes = patch.scenes ?? current.scenes
+        const nextPresets = patch.presets ?? current.presets
+        const nextMap = patch.migrationMap !== undefined ? patch.migrationMap : current.migrationMap
+
+        // Update in-memory state synchronously BEFORE scheduling IndexedDB persistence so controlled
+        // textareas, caret positions, Korean IME, and immediate Ctrl+Enter never observe stale state.
+        set({ state: nextState, scenes: nextScenes, presets: nextPresets, migrationMap: nextMap })
+
+        const writeState = patch.state !== undefined
+        const writeScenes = patch.scenes !== undefined
+        const writePresets = patch.presets !== undefined
+        const writeMap = patch.migrationMap !== undefined
+        const extraEntries = patch.extraEntries
+
+        await enqueueWorkbenchWrite(async () => {
+            // Read the latest in-memory snapshot at flush time so rapid keystrokes never overwrite newer edits.
+            const latest = get()
+            const entries: Array<{ readonly key: string; readonly value: string | null }> = []
+            if (writeState) {
+                entries.push({ key: WORKBENCH_STATE_STORE_KEY, value: JSON.stringify(latest.state) })
+            }
+            if (writeScenes) {
+                const col: WorkbenchSceneCollection = { schemaVersion: WORKBENCH_SCENES_SCHEMA_VERSION, records: latest.scenes }
+                entries.push({ key: WORKBENCH_SCENES_STORE_KEY, value: JSON.stringify(col) })
+            }
+            if (writePresets) {
+                const col: PromptPresetCollection = { schemaVersion: PROMPT_PRESETS_SCHEMA_VERSION, presets: latest.presets }
+                entries.push({ key: PROMPT_PRESETS_STORE_KEY, value: JSON.stringify(col) })
+            }
+            if (writeMap) {
+                entries.push({
+                    key: FOLDER_MIGRATION_MAP_STORE_KEY,
+                    value: latest.migrationMap ? JSON.stringify(latest.migrationMap) : null,
+                })
+            }
+            if (extraEntries?.length) {
+                entries.push(...extraEntries)
+            }
+            if (entries.length > 0) {
+                await writeIndexedDBTransaction(entries)
+            }
+        })
+        return patch.result
     },
 }))

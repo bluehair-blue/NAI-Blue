@@ -47,6 +47,7 @@ export interface GenerationRequest {
     characterPrompts: CharacterPromptInput[]
     useCoords: boolean
     transparentBackground?: boolean
+    normalizeReferenceStrengthMultiple?: boolean
 }
 
 export interface I2iOptions {
@@ -193,7 +194,7 @@ export function buildGenerateImagePayload(
             // but NovelAI's current V4/V4.5/V5 client removes both legacy wire flags.
             autoSmea: false,
             controlnet_strength: 1,
-            normalize_reference_strength_multiple: true,
+            normalize_reference_strength_multiple: req.normalizeReferenceStrengthMultiple ?? true,
             inpaintImg2ImgStrength: opts.i2i?.maskBase64 ? opts.i2i.strength : 1,
             deliberate_euler_ancestral_bug: false,
             image_format: opts.imageFormat ?? 'png',

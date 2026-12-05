@@ -140,6 +140,9 @@ export async function adaptGenerationParams(
         ...(params.promptMode === undefined ? {} : { promptMode: params.promptMode }),
         ucPreset: normalizeUcPreset(params.ucPreset),
         transparentBackground: params.transparentBackground ?? false,
+        ...(params.normalizeReferenceStrengthMultiple === undefined
+            ? {}
+            : { normalizeReferenceStrengthMultiple: params.normalizeReferenceStrengthMultiple }),
         characterPrompts: (params.characterPrompts ?? [])
             .filter(char => char.enabled && char.prompt.trim())
             .map(char => ({

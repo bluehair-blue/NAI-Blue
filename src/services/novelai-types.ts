@@ -70,6 +70,8 @@ export interface GenerationParams {
     vibeInfo?: number[]
     vibeStrength?: number[]
     preEncodedVibes?: (string | null)[]
+    /** Official Vibe Transfer checkbox "Normalize Reference Strength Values" (default true). */
+    normalizeReferenceStrengthMultiple?: boolean
     characterPrompts?: {
         /** Stable composition character ID when the v2 resolver supplied one. */
         stableId?: string

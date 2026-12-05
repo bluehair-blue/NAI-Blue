@@ -63,6 +63,11 @@ export type WorkbenchRefKind = 'precise' | 'vibe' | 'i2i'
 export interface WorkbenchRefImageItem {
     readonly id: string
     readonly name: string
+    /** Content-addressed reference asset ID (sha256:...) stored outside scenes/state docs. */
+    readonly assetId?: string
+    readonly enabled?: boolean
+    readonly width?: number
+    readonly height?: number
     readonly filePath?: string
     readonly encodedVibePath?: string
     readonly cacheKey?: string
@@ -74,6 +79,10 @@ export interface WorkbenchRefImageItem {
     readonly fidelity?: number
     readonly preferSameOutfit?: boolean
     readonly informationExtracted?: number
+    /** Cache keys (`<modelId>@<ieFixed2>`) already encoded in the vibe cache store. */
+    readonly encodedKeys?: readonly string[]
+    /** True when imported from a `.naiv4vibe` without an embedded source image (cannot be re-encoded). */
+    readonly preEncodedOnly?: boolean
 }
 
 export interface WorkbenchSettingsPart {
@@ -96,9 +105,11 @@ export interface WorkbenchRefsPart {
     readonly preciseImages: readonly WorkbenchRefImageItem[]
     readonly vibe: boolean
     readonly vibeStrength: number
+    readonly vibeNormalizeStrength?: boolean
     readonly vibeImages: readonly WorkbenchRefImageItem[]
     readonly i2i: boolean
     readonly i2iStrength: number
+    readonly i2iNoise?: number
     readonly i2iImages: readonly WorkbenchRefImageItem[]
 }
 
@@ -292,13 +303,15 @@ export const DEFAULT_WORKBENCH_SETTINGS_PART: Readonly<WorkbenchSettingsPart> = 
 
 export const DEFAULT_WORKBENCH_REFS_PART: Readonly<WorkbenchRefsPart> = Object.freeze({
     precise: false,
-    preciseStrength: 0.6,
+    preciseStrength: 1,
     preciseImages: [],
     vibe: false,
     vibeStrength: 0.6,
+    vibeNormalizeStrength: true,
     vibeImages: [],
     i2i: false,
     i2iStrength: 0.7,
+    i2iNoise: 0,
     i2iImages: [],
 })
 

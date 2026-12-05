@@ -1,0 +1,471 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Image as ImageIcon, Maximize2, Minimize2, Sparkles, X } from 'lucide-react'
+import type { WorkbenchRefKind } from '@/domain/workbench/types'
+import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
+import { Pager, paginateList } from '@/components/workbench/Pager'
+import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
+import { SwitchControl } from '@/components/workbench/SwitchControl'
+
+export interface HistoryShotViewItem {
+    readonly id: string
+    readonly fileName: string
+    readonly thumbUrl: string | null
+    readonly fullUrl: string | null
+    readonly width: number
+    readonly height: number
+    readonly seed: number | null
+    readonly model: string
+    readonly createdAt: number
+    readonly prompt: string
+    readonly negativePrompt: string
+    readonly matchesEditor: boolean
+}
+
+export interface HistoryBlockProps {
+    readonly open: boolean
+    readonly sceneName: string
+    readonly shots: readonly HistoryShotViewItem[]
+    readonly activeShotId: string | null
+    readonly onSelectShot: (shotId: string) => void
+    readonly onLoadSettings: (shotId: string) => void
+    readonly onApplySeed: (seed: number) => void
+    readonly onSendToReference: (shotId: string, kind: WorkbenchRefKind) => void
+    readonly onStepScene: (delta: -1 | 1) => void
+    readonly onClose: () => void
+}
+
+const ALL_VIEW_PAGE_SIZE = 24
+const STRIP_PAGE_SIZE = 32
+const DRAG_PAN_THRESHOLD_PX = 4
+
+export function HistoryBlock({
+    open,
+    sceneName,
+    shots,
+    activeShotId,
+    onSelectShot,
+    onLoadSettings,
+    onApplySeed,
+    onSendToReference,
+    onStepScene,
+    onClose,
+}: HistoryBlockProps) {
+    const blockRef = useRef<HTMLElement | null>(null)
+    const stageRef = useRef<HTMLDivElement | null>(null)
+    const imgRef = useRef<HTMLImageElement | null>(null)
+    const [viewMode, setViewMode] = useState<'one' | 'all'>('one')
+    const [actualSize, setActualSize] = useState(false)
+    const [panning, setPanning] = useState(false)
+    const [page, setPage] = useState(1)
+    const dragRef = useRef<{
+        active: boolean
+        moved: boolean
+        startX: number
+        startY: number
+        scrollLeft: number
+        scrollTop: number
+    }>({ active: false, moved: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 })
+
+    const currentIndex = useMemo(() => {
+        if (shots.length === 0) return -1
+        const found = shots.findIndex(s => s.id === activeShotId)
+        return found >= 0 ? found : 0
+    }, [shots, activeShotId])
+
+    const currentShot = currentIndex >= 0 ? shots[currentIndex] : null
+    const pageSize = viewMode === 'all' ? ALL_VIEW_PAGE_SIZE : STRIP_PAGE_SIZE
+    const slice = useMemo(() => paginateList(shots, page, pageSize), [shots, page, pageSize])
+
+    useEffect(() => {
+        if (!open) setActualSize(false)
+    }, [open])
+
+    useEffect(() => {
+        setActualSize(false)
+    }, [activeShotId])
+
+    const focusHistory = useCallback(() => {
+        blockRef.current?.focus()
+    }, [])
+
+    useFocusZone({
+        id: 'history',
+        title: '기록',
+        slot: 'side',
+        page: 'images',
+        ref: blockRef,
+        onFocus: focusHistory,
+        canLeave: () => open,
+        onLeave: () => {
+            if (!open) return false
+            onClose()
+            return true
+        },
+    })
+
+    useWorkbenchAction({
+        actionId: 'history.toggleView',
+        blockId: 'history',
+        page: 'images',
+        when: () => open,
+        run: () => {
+            setViewMode(prev => (prev === 'one' ? 'all' : 'one'))
+            return true
+        },
+    })
+
+    useWorkbenchAction({
+        actionId: 'history.toggleZoom',
+        blockId: 'history',
+        page: 'images',
+        when: () => open && viewMode === 'one' && Boolean(currentShot),
+        run: () => {
+            setActualSize(prev => !prev)
+            return true
+        },
+    })
+
+    useWorkbenchAction({
+        actionId: 'history.applySeed',
+        blockId: 'history',
+        page: 'images',
+        when: () => open && currentShot?.seed !== null && currentShot?.seed !== undefined,
+        run: () => {
+            if (currentShot?.seed !== null && currentShot?.seed !== undefined) {
+                onApplySeed(currentShot.seed)
+                return true
+            }
+            return false
+        },
+    })
+
+    const toggleZoomAtPoint = (clientX?: number, clientY?: number) => {
+        const stage = stageRef.current
+        const img = imgRef.current
+        if (!stage || !img) {
+            setActualSize(prev => !prev)
+            return
+        }
+        if (actualSize) {
+            setActualSize(false)
+            return
+        }
+        // Preserve cursor's relative image position when zooming from fit -> 1:1 original size.
+        const imgRect = img.getBoundingClientRect()
+        const relX = clientX !== undefined && imgRect.width > 0
+            ? Math.max(0, Math.min(1, (clientX - imgRect.left) / imgRect.width))
+            : 0.5
+        const relY = clientY !== undefined && imgRect.height > 0
+            ? Math.max(0, Math.min(1, (clientY - imgRect.top) / imgRect.height))
+            : 0.5
+        const stageRect = stage.getBoundingClientRect()
+        const offsetX = clientX !== undefined ? clientX - stageRect.left : stageRect.width / 2
+        const offsetY = clientY !== undefined ? clientY - stageRect.top : stageRect.height / 2
+
+        setActualSize(true)
+        requestAnimationFrame(() => {
+            const natW = img.naturalWidth || img.offsetWidth
+            const natH = img.naturalHeight || img.offsetHeight
+            stage.scrollLeft = Math.max(0, natW * relX - offsetX)
+            stage.scrollTop = Math.max(0, natH * relY - offsetY)
+        })
+    }
+
+    const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+        if (!open) return
+        if (event.key === 'ArrowRight' && shots.length > 0) {
+            event.preventDefault()
+            const next = shots[Math.min(shots.length - 1, currentIndex + 1)]
+            if (next) onSelectShot(next.id)
+        } else if (event.key === 'ArrowLeft' && shots.length > 0) {
+            event.preventDefault()
+            const prev = shots[Math.max(0, currentIndex - 1)]
+            if (prev) onSelectShot(prev.id)
+        } else if (event.key === 'ArrowUp') {
+            event.preventDefault()
+            if (viewMode === 'one') onStepScene(-1)
+            else if (shots.length > 0) {
+                const prev = shots[Math.max(0, currentIndex - 4)]
+                if (prev) onSelectShot(prev.id)
+            }
+        } else if (event.key === 'ArrowDown') {
+            event.preventDefault()
+            if (viewMode === 'one') onStepScene(1)
+            else if (shots.length > 0) {
+                const next = shots[Math.min(shots.length - 1, currentIndex + 4)]
+                if (next) onSelectShot(next.id)
+            }
+        } else if (
+            event.key === 'Enter'
+            && !event.ctrlKey
+            && !event.metaKey
+            && !event.altKey
+            && !(event.target instanceof Element && event.target.closest('button, a, input, select, textarea'))
+            && currentShot
+        ) {
+            event.preventDefault()
+            if (viewMode === 'all') {
+                setViewMode('one')
+            } else {
+                onLoadSettings(currentShot.id)
+            }
+        }
+    }
+
+    const handleStageMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+        if (!actualSize || event.button !== 0) return
+        const stage = stageRef.current
+        if (!stage) return
+        dragRef.current = {
+            active: true,
+            moved: false,
+            startX: event.clientX,
+            startY: event.clientY,
+            scrollLeft: stage.scrollLeft,
+            scrollTop: stage.scrollTop,
+        }
+    }
+
+    const handleStageMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+        const drag = dragRef.current
+        const stage = stageRef.current
+        if (!drag.active || !stage) return
+        const dx = event.clientX - drag.startX
+        const dy = event.clientY - drag.startY
+        if (!drag.moved && Math.hypot(dx, dy) >= DRAG_PAN_THRESHOLD_PX) {
+            drag.moved = true
+            setPanning(true)
+        }
+        if (drag.moved) {
+            stage.scrollLeft = drag.scrollLeft - dx
+            stage.scrollTop = drag.scrollTop - dy
+        }
+    }
+
+    const handleStageMouseUp = () => {
+        if (dragRef.current.active) {
+            dragRef.current.active = false
+            setPanning(false)
+        }
+    }
+
+    return (
+        <section
+            ref={blockRef}
+            data-block="history"
+            data-open={open ? 'true' : 'false'}
+            data-view={viewMode}
+            tabIndex={-1}
+            aria-label="생성 기록"
+            className="nb-history-block"
+            onKeyDown={handleKeyDown}
+        >
+            <header className="nb-rec-head">
+                <ZoneHead title="기록" zoneId="history" slot="side" />
+
+                <div className="flex min-w-0 items-center gap-1.5">
+                    <button
+                        type="button"
+                        aria-label="이전 씬"
+                        className="nb-act min-h-7 px-1.5"
+                        onClick={() => onStepScene(-1)}
+                    >
+                        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <b className="max-w-[220px] truncate text-sm font-semibold text-foreground" title={sceneName}>
+                        {sceneName}
+                    </b>
+                    <button
+                        type="button"
+                        aria-label="다음 씬"
+                        className="nb-act min-h-7 px-1.5"
+                        onClick={() => onStepScene(1)}
+                    >
+                        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <span className="text-xs text-muted-foreground whitespace-nowrap">
+                        {shots.length > 0 ? `${currentIndex + 1} / ${shots.length}` : '0장'}
+                    </span>
+                </div>
+
+                <div className="ml-auto flex items-center gap-2">
+                    <SwitchControl
+                        ariaLabel="기록 보기 방식"
+                        value={viewMode}
+                        onChange={setViewMode}
+                        actionId="history.toggleView"
+                        zoneOnly="history"
+                        options={[
+                            { value: 'one', label: '한 장' },
+                            { value: 'all', label: '전체' },
+                        ]}
+                    />
+                    <button
+                        type="button"
+                        className="nb-act min-h-8 px-2.5 text-xs"
+                        onClick={onClose}
+                    >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>닫기</span>
+                        <kbd className="nb-kbd">Esc</kbd>
+                    </button>
+                </div>
+            </header>
+
+            {viewMode === 'one' && (
+                <>
+                    <div
+                        ref={stageRef}
+                        className="nb-rec-stage"
+                        data-actual={actualSize ? 'true' : undefined}
+                        data-panning={panning ? 'true' : undefined}
+                        onMouseDown={handleStageMouseDown}
+                        onMouseMove={handleStageMouseMove}
+                        onMouseUp={handleStageMouseUp}
+                        onMouseLeave={handleStageMouseUp}
+                    >
+                        {currentShot && (currentShot.fullUrl || currentShot.thumbUrl) ? (
+                            <img
+                                ref={imgRef}
+                                src={currentShot.fullUrl ?? currentShot.thumbUrl ?? ''}
+                                alt={currentShot.fileName}
+                                draggable={false}
+                                onClick={(event) => {
+                                    if (dragRef.current.moved) {
+                                        dragRef.current.moved = false
+                                        return
+                                    }
+                                    toggleZoomAtPoint(event.clientX, event.clientY)
+                                }}
+                            />
+                        ) : (
+                            <div className="m-auto flex flex-col items-center gap-2 text-muted-foreground">
+                                <ImageIcon className="h-10 w-10 opacity-45" aria-hidden="true" />
+                                <span className="text-sm">아직 이 씬의 생성 기록이 없어요.</span>
+                            </div>
+                        )}
+                    </div>
+
+                    {currentShot && (
+                        <div className="nb-rec-info">
+                            <span className="font-mono text-xs text-muted-foreground">
+                                {currentShot.width}×{currentShot.height}
+                                {currentShot.seed !== null ? ` · seed ${currentShot.seed}` : ''}
+                                {currentShot.model ? ` · ${currentShot.model}` : ''}
+                            </span>
+
+                            <div className="ml-auto flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    className="nb-act min-h-8 px-2.5 text-xs"
+                                    onClick={() => toggleZoomAtPoint()}
+                                >
+                                    {actualSize ? (
+                                        <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    ) : (
+                                        <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    )}
+                                    <span>{actualSize ? '화면 맞춤' : '원본 크기(1:1)'}</span>
+                                    <ShortcutBadge actionId="history.toggleZoom" zoneOnly="history" />
+                                </button>
+
+                                {currentShot.seed !== null && (
+                                    <button
+                                        type="button"
+                                        className="nb-act min-h-8 px-2.5 text-xs"
+                                        onClick={() => onApplySeed(currentShot.seed!)}
+                                    >
+                                        <span>이 시드 적용</span>
+                                        <ShortcutBadge actionId="history.applySeed" zoneOnly="history" />
+                                    </button>
+                                )}
+
+                                <div className="inline-flex items-center gap-1 rounded-md bg-card px-1.5 py-0.5">
+                                    <span className="px-1 text-xs text-muted-foreground">레퍼런스로:</span>
+                                    <button
+                                        type="button"
+                                        className="nb-act min-h-7 px-2 text-xs"
+                                        onClick={() => onSendToReference(currentShot.id, 'precise')}
+                                    >
+                                        Precise
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="nb-act min-h-7 px-2 text-xs"
+                                        onClick={() => onSendToReference(currentShot.id, 'vibe')}
+                                    >
+                                        Vibe
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="nb-act min-h-7 px-2 text-xs"
+                                        onClick={() => onSendToReference(currentShot.id, 'i2i')}
+                                    >
+                                        i2i
+                                    </button>
+                                </div>
+
+                                {currentShot.matchesEditor ? (
+                                    <span className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1.5 text-xs font-semibold text-primary">
+                                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                        현재 편집과 같음
+                                    </span>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="nb-primary h-8 px-3 text-xs"
+                                        onClick={() => onLoadSettings(currentShot.id)}
+                                    >
+                                        <span>이 설정으로 편집</span>
+                                        <kbd className="nb-kbd">Enter</kbd>
+                                    </button>
+                                )}
+                            </div>
+
+                            {currentShot.prompt && (
+                                <p className="w-full truncate text-xs text-muted-foreground" title={currentShot.prompt}>
+                                    {currentShot.prompt}
+                                </p>
+                            )}
+                        </div>
+                    )}
+                </>
+            )}
+
+            <div className={viewMode === 'all' ? 'nb-rec-grid' : 'nb-rec-strip'}>
+                {slice.items.length === 0 ? (
+                    <p className="col-span-full m-auto py-4 text-sm text-muted-foreground">기록이 없어요.</p>
+                ) : (
+                    slice.items.map(shot => (
+                        <button
+                            key={shot.id}
+                            type="button"
+                            data-current={shot.id === currentShot?.id ? 'true' : undefined}
+                            className="nb-rec-shot"
+                            title={shot.seed !== null ? `seed ${shot.seed}` : shot.fileName}
+                            onClick={() => {
+                                onSelectShot(shot.id)
+                                if (viewMode === 'all') setViewMode('one')
+                            }}
+                        >
+                            {(shot.thumbUrl || shot.fullUrl) && (
+                                <img src={shot.thumbUrl ?? shot.fullUrl ?? ''} alt={shot.fileName} loading="lazy" />
+                            )}
+                            {shot.matchesEditor && (
+                                <span className="nb-rec-match-dot" title="현재 편집과 같음">
+                                    {viewMode === 'all' ? '일치' : ''}
+                                </span>
+                            )}
+                        </button>
+                    ))
+                )}
+            </div>
+
+            {slice.pages > 1 && (
+                <div className="flex justify-center pb-3">
+                    <Pager page={slice.page} pages={slice.pages} onPageChange={setPage} zoneId="history" />
+                </div>
+            )}
+        </section>
+    )
+}

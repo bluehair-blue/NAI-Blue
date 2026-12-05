@@ -47,6 +47,9 @@ import {
 import { OutputWriterError, type OutputWriterDestination } from '@/services/output/output-writer'
 import { enqueueR2Release } from '@/application/r2/enqueue-r2-release'
 import { assertRequiredR2DispatchReady } from './required-r2-dispatch-readiness'
+import { getRuntimeImageIndex } from '@/services/image-index/runtime'
+import { notifyImageIndexChanged } from '@/services/workbench/image-index-events'
+import type { OutputWriteResult } from '@/services/output/output-writer'
 
 function decodeImageBytes(imageData: string): Uint8Array {
     const encoded = imageData.replace(/^data:image\/[^;]+;base64,/, '')
@@ -281,6 +284,69 @@ export async function executeSceneQueueJob(
         let artifactRegistration: QueueArtifactRegistration | null = null
         const autoR2UploadProfileId = payload.sceneWorkflow.outputContext.autoR2UploadProfileId
         const currentR2 = payload.sceneWorkflow.r2Delivery.planned
+        const ingestSavedToImageIndex = async (output: OutputWriteResult): Promise<void> => {
+            try {
+                const displayPath = output.file?.displayPath
+                if (!displayPath) return
+                const folderId = payload.sceneWorkflow.outputContext.generationFolderId ?? 'generation-folder-default'
+                const sceneId = payload.sceneWorkflow.scene.id
+                const base64Body = imageData.replace(/^data:image\/[^;]+;base64,/, '')
+                const nowMs = Date.now()
+                const fileName = output.fileName || displayPath.split(/[\\/]/).pop() || `${job.id}.${imageFormat}`
+                const parsedParamsJson = JSON.stringify({
+                    model: params.model,
+                    width: params.width,
+                    height: params.height,
+                    steps: params.steps,
+                    cfgScale: params.cfg_scale,
+                    cfgRescale: params.cfg_rescale,
+                    sampler: params.sampler,
+                    noiseSchedule: params.scheduler,
+                    variety: params.variety,
+                    qualityPreset: params.qualityPreset,
+                    promptMode: params.promptMode,
+                    transparentBackground: params.transparentBackground,
+                    ucPreset: params.ucPreset,
+                    seed: params.seed,
+                })
+                const ingested = await getRuntimeImageIndex().ingestGeneratedImage({
+                    id: `img:${artifactRegistration?.record.artifactId ?? artifactReference.artifactId}`,
+                    folderId,
+                    sceneIds: [sceneId],
+                    fileName,
+                    filePath: displayPath,
+                    fileSize: bytes.byteLength,
+                    mtimeMs: nowMs,
+                    createdAt: nowMs,
+                    width: params.width,
+                    height: params.height,
+                    format: imageFormat,
+                    contentSha256: digest,
+                    seed: params.seed,
+                    model: params.model,
+                    prompt: payload.sceneWorkflow.finalPrompt,
+                    negativePrompt: params.negative_prompt ?? '',
+                    parsedParamsJson,
+                    rawFormat: imageFormat,
+                    source: 'generated',
+                    productionRunId: null,
+                    productionJobKey: null,
+                    excluded: false,
+                    seen: false,
+                    favorite: false,
+                    sidecarPath: output.sidecarFile?.displayPath ?? null,
+                    artifactId: artifactRegistration?.record.artifactId ?? artifactReference.artifactId,
+                    sourceJobId: job.id,
+                }, base64Body)
+                notifyImageIndexChanged({ sceneId, folderId, imageId: ingested.id })
+            } catch (error) {
+                reportDiagnostic(error, {
+                    operation: 'image-index.ingest-generated',
+                    stage: 'post-commit',
+                    jobId: job.id,
+                })
+            }
+        }
         try {
             const saved = await saveSceneResult(
                 payload.sceneWorkflow.scene,
@@ -298,60 +364,55 @@ export async function executeSceneQueueJob(
                     outputTransactionId: transactionId,
                     outputContext: payload.sceneWorkflow.outputContext,
                     ...(outputReservation === null ? {} : { outputReservation }),
-                    ...(currentR2 !== null
-                        ? {
-                            afterSave: async output => {
-                                if (artifactRegistration === null) throw new Error('R2 release requires a committed ArtifactRecord')
-                                let sidecar: Parameters<typeof enqueueR2Release>[0]['sidecar']
-                                if (currentR2.profile.publicMode === 'private') {
-                                    if (!output.sidecarFile || artifactRegistration.record.sidecar === null) {
-                                        throw new Error('Private R2 release output is missing committed sidecar authority')
-                                    }
-                                    sidecar = {
-                                        file: artifactRegistration.record.sidecar.file,
-                                        localPath: output.sidecarFile.displayPath,
-                                        digest: artifactRegistration.record.sidecar.digest as `sha256:${string}`,
-                                        size: artifactRegistration.record.sidecar.size!,
-                                    }
+                    afterSave: async output => {
+                        await ingestSavedToImageIndex(output)
+                        if (currentR2 !== null) {
+                            if (artifactRegistration === null) throw new Error('R2 release requires a committed ArtifactRecord')
+                            let sidecar: Parameters<typeof enqueueR2Release>[0]['sidecar']
+                            if (currentR2.profile.publicMode === 'private') {
+                                if (!output.sidecarFile || artifactRegistration.record.sidecar === null) {
+                                    throw new Error('Private R2 release output is missing committed sidecar authority')
                                 }
-                                await enqueueR2Release({
-                                    snapshot: currentR2,
-                                    readiness: 'ready',
-                                    artifact: artifactRegistration.record,
-                                    originalLocalPath: output.file.displayPath,
-                                    ...(sidecar === undefined ? {} : { sidecar }),
-                                }, getRuntimeMainQueueDependencies().r2Release)
-                            },
-                        }
-                        : autoR2UploadProfileId == null
-                        ? {}
-                        : {
-                            afterSave: async output => {
-                                try {
-                                    const release = await legacyR2Release({
-                                        profileId: autoR2UploadProfileId,
-                                        sourceJobId: job.id,
-                                        imageFormat: payload.sceneWorkflow.mimeType === 'image/webp' ? 'webp' : 'png',
-                                        output,
-                                        bucket: payload.sceneWorkflow.outputContext.r2Bucket,
-                                        prefix: payload.sceneWorkflow.outputContext.r2Prefix,
-                                    })
-                                    if (release.status !== 'uploaded' && release.status !== 'queued') {
-                                        reportDiagnostic(new Error(`Generated R2 release did not complete: ${release.status}`), {
-                                            operation: 'r2.generated-release',
-                                            stage: release.status,
-                                            jobId: job.id,
-                                        })
-                                    }
-                                } catch (error) {
-                                    reportDiagnostic(error, {
+                                sidecar = {
+                                    file: artifactRegistration.record.sidecar.file,
+                                    localPath: output.sidecarFile.displayPath,
+                                    digest: artifactRegistration.record.sidecar.digest as `sha256:${string}`,
+                                    size: artifactRegistration.record.sidecar.size!,
+                                }
+                            }
+                            await enqueueR2Release({
+                                snapshot: currentR2,
+                                readiness: 'ready',
+                                artifact: artifactRegistration.record,
+                                originalLocalPath: output.file.displayPath,
+                                ...(sidecar === undefined ? {} : { sidecar }),
+                            }, getRuntimeMainQueueDependencies().r2Release)
+                        } else if (autoR2UploadProfileId != null) {
+                            try {
+                                const release = await legacyR2Release({
+                                    profileId: autoR2UploadProfileId,
+                                    sourceJobId: job.id,
+                                    imageFormat: payload.sceneWorkflow.mimeType === 'image/webp' ? 'webp' : 'png',
+                                    output,
+                                    bucket: payload.sceneWorkflow.outputContext.r2Bucket,
+                                    prefix: payload.sceneWorkflow.outputContext.r2Prefix,
+                                })
+                                if (release.status !== 'uploaded' && release.status !== 'queued') {
+                                    reportDiagnostic(new Error(`Generated R2 release did not complete: ${release.status}`), {
                                         operation: 'r2.generated-release',
-                                        stage: 'upload',
+                                        stage: release.status,
                                         jobId: job.id,
                                     })
                                 }
-                            },
-                        }),
+                            } catch (error) {
+                                reportDiagnostic(error, {
+                                    operation: 'r2.generated-release',
+                                    stage: 'upload',
+                                    jobId: job.id,
+                                })
+                            }
+                        }
+                    },
                     ...(sequenceLease === null ? {} : { beforeFinalize: () => sequenceLease.commit() }),
                     registerArtifact: async output => {
                         artifactRegistration = await registerQueueArtifact(

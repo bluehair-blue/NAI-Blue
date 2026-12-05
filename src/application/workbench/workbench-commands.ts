@@ -66,6 +66,7 @@ import {
     type WorkbenchRefKind,
     type WorkbenchStateDocument,
 } from '@/domain/workbench/types'
+import { normalizeWorkbenchSettingsForModel } from '@/domain/workbench/model-normalization'
 import type { SceneAuthoringRecord, SceneDocument } from '@/application/scene/scene-repository'
 import type { WorkbenchDiskPort } from './workbench-repository'
 
@@ -299,6 +300,104 @@ export async function createRealSceneFolderCommand(input: {
     }
 
     return { ok: true, folder: newFolder, diskPath: targetPath, nextFolders, nextState }
+}
+
+/**
+ * Command: registers an existing disk folder selected via the system folder picker
+ * into `GenerationFolderV2` + `registeredFolderIds` and authorizes native access.
+ */
+export async function registerExternalSceneFolderCommand(input: {
+    readonly disk: WorkbenchDiskPort
+    readonly dataset: WorkbenchDataset
+    readonly selectedPath: string
+    readonly newFolderId: string
+    readonly nowIso?: string
+}): Promise<{
+    readonly ok: true
+    readonly folder: GenerationFolderV2
+    readonly diskPath: string
+    readonly alreadyRegistered: boolean
+    readonly nextFolders: GenerationFolderDocument
+    readonly nextState: WorkbenchStateDocument
+} | { readonly ok: false; readonly reason: string }> {
+    const roots = await input.disk.getStorageRoots()
+    const normalizedTarget = normalizeDiskPath(input.selectedPath)
+    if (!normalizedTarget) return { ok: false, reason: '폴더 경로가 비어 있어요.' }
+    if (roots.isMobile && !isPathUnder(normalizedTarget, roots.outputRoot)) {
+        return { ok: false, reason: 'Android에서는 앱 전용 폴더 아래만 등록할 수 있어요.' }
+    }
+
+    const existing = input.dataset.folders.folders.find(folder => {
+        const resolved = normalizeDiskPath(
+            resolveGenerationFolderDiskPath(folder.id, input.dataset.folders.folders, roots.outputRoot),
+        )
+        return resolved.toLowerCase() === normalizedTarget.toLowerCase()
+    })
+    if (existing) {
+        const nextState: WorkbenchStateDocument = {
+            ...input.dataset.state,
+            registeredFolderIds: [...new Set([...input.dataset.state.registeredFolderIds, existing.id])],
+            activeFolderId: existing.id,
+            updatedAt: input.nowIso ?? new Date().toISOString(),
+        }
+        return {
+            ok: true,
+            folder: existing,
+            diskPath: normalizedTarget,
+            alreadyRegistered: true,
+            nextFolders: input.dataset.folders,
+            nextState,
+        }
+    }
+
+    const leafRaw = normalizedTarget.split('/').filter(Boolean).pop() ?? '폴더'
+    const { segment } = sanitizeDiskFolderSegment(leafRaw)
+    const displayName = isGenerationFolderName(leafRaw) ? leafRaw : (segment || '폴더')
+
+    try {
+        await input.disk.authorizeDirectory(normalizedTarget)
+    } catch (error) {
+        return { ok: false, reason: error instanceof Error ? error.message : '선택한 폴더 권한을 얻지 못했어요.' }
+    }
+
+    const newFolder: GenerationFolderV2 = {
+        id: input.newFolderId,
+        displayName,
+        pathSegment: segment || 'folder',
+        parentId: null,
+        rootDirectory: normalizedTarget,
+        useAbsolutePath: true,
+        commonPrompt: '',
+        autoUpload: false,
+        r2ProfilePolicy: { mode: 'inherit' },
+        r2BucketPolicy: { mode: 'inherit' },
+        r2PrefixPolicy: { mode: 'inherit' },
+    }
+
+    const nextFolders: GenerationFolderDocument = {
+        ...input.dataset.folders,
+        revision: input.dataset.folders.revision + 1,
+        folders: [...input.dataset.folders.folders, newFolder],
+    }
+    if (!isGenerationFolderDocument(nextFolders)) {
+        return { ok: false, reason: '폴더 문서 형식 검증에 실패했어요.' }
+    }
+
+    const nextState: WorkbenchStateDocument = {
+        ...input.dataset.state,
+        registeredFolderIds: [...new Set([...input.dataset.state.registeredFolderIds, newFolder.id])],
+        activeFolderId: newFolder.id,
+        updatedAt: input.nowIso ?? new Date().toISOString(),
+    }
+
+    return {
+        ok: true,
+        folder: newFolder,
+        diskPath: normalizedTarget,
+        alreadyRegistered: false,
+        nextFolders,
+        nextState,
+    }
 }
 
 /**
@@ -748,6 +847,7 @@ export function projectWorkbenchToSceneAuthoring(input: {
 }): SceneAuthoringRecord {
     const presetById = buildPresetLookup(input.presets)
     const effective = resolveEffectiveSceneParts(input.state, input.workbenchScene)
+    const normalizedSettings = normalizeWorkbenchSettingsForModel(effective.settings)
     const assembled = assembleScenePrompts({
         state: input.state,
         scene: input.workbenchScene,
@@ -757,23 +857,27 @@ export function projectWorkbenchToSceneAuthoring(input: {
     })
 
     const charById = new Map(input.characters.map(c => [c.id, c]))
-    const characterCaptions = input.workbenchScene.characterIds
+    const connectedChars = input.workbenchScene.characterIds
         .map(id => charById.get(id))
         .filter((c): c is WorkbenchCharacterRecord => c !== undefined)
-        .map(char => {
-            const charAssembled = assembleCharacterPrompts({ character: char, presetById })
-            const pos = input.workbenchScene.positions[char.id] ?? 'auto'
-            return {
-                id: char.id,
-                name: char.name,
-                prompt: charAssembled.prompt,
-                negative: charAssembled.uc,
-                enabled: true,
-                position: gridCellToCoords(pos),
-            }
-        })
+    const characterCaptions = connectedChars.map(char => {
+        const charAssembled = assembleCharacterPrompts({ character: char, presetById })
+        const pos = input.workbenchScene.positions[char.id] ?? 'auto'
+        return {
+            id: char.id,
+            name: char.name,
+            prompt: charAssembled.prompt,
+            negative: normalizedSettings.suppressCustomUc ? '' : charAssembled.uc,
+            enabled: true,
+            position: gridCellToCoords(pos),
+        }
+    })
 
-    const hasExplicitPos = Object.values(input.workbenchScene.positions).some(p => p !== 'auto')
+    // Only connected characters determine use_coords; orphaned keys in positions never leak.
+    const hasExplicitPos = connectedChars.some(char => {
+        const pos = input.workbenchScene.positions[char.id]
+        return pos !== undefined && pos !== 'auto'
+    })
 
     return {
         ...input.baseRecord,
@@ -782,21 +886,22 @@ export function projectWorkbenchToSceneAuthoring(input: {
             base: '',
             additional: assembled.prompt,
             character: input.baseRecord.prompts?.character ?? '',
-            negative: assembled.uc,
+            negative: normalizedSettings.suppressCustomUc ? '' : assembled.uc,
             characterNegative: input.baseRecord.prompts?.characterNegative ?? '',
         },
-        ...(characterCaptions.length > 0 ? { characterCaptions, characterPositionEnabled: hasExplicitPos } : {}),
+        characterCaptions,
+        characterPositionEnabled: characterCaptions.length > 0 && hasExplicitPos,
         generation: {
             ...input.baseRecord.generation,
-            model: effective.settings.model,
-            steps: effective.settings.steps,
-            cfgScale: effective.settings.guidance,
-            cfgRescale: effective.settings.rescale,
-            sampler: effective.settings.sampler,
-            scheduler: effective.settings.noise,
-            variety: effective.settings.variety,
-            qualityToggle: qualityPresetToLegacyToggle(effective.settings.quality),
-            ucPreset: ucPresetIdToIndex(effective.settings.ucPreset),
+            model: normalizedSettings.model,
+            steps: normalizedSettings.steps,
+            cfgScale: normalizedSettings.guidance,
+            cfgRescale: normalizedSettings.rescale,
+            sampler: normalizedSettings.sampler,
+            scheduler: normalizedSettings.noise,
+            variety: normalizedSettings.variety,
+            qualityToggle: qualityPresetToLegacyToggle(normalizedSettings.quality),
+            ucPreset: ucPresetIdToIndex(normalizedSettings.ucPreset),
         },
         width: effective.size.width,
         height: effective.size.height,
@@ -825,20 +930,32 @@ export function syncSceneWorkbenchFromMcpDocument(input: {
         .join(', ')
     const negativeRaw = input.scene.prompts?.negative ?? ''
 
-    // Compare against current assembled prompt/UC so a revision bump on an unrelated scene
-    // or artifact link in the same SceneDocument never wipes intact preset/base chips (ADR-021 #11-5).
+    // Compare against current normalized projection so unrelated revision bumps or V5 Medium
+    // fixed-setting projections never wipe intact preset/base chips or saved user settings.
+    const existingEffective = input.existing && input.state
+        ? resolveEffectiveSceneParts(input.state, input.existing)
+        : (input.existing ? input.existing.own : null)
+    const existingNormalized = existingEffective
+        ? normalizeWorkbenchSettingsForModel(existingEffective.settings)
+        : null
+
     const currentAssembled = input.existing && input.state
         ? assembleScenePrompts({
             state: input.state,
             scene: input.existing,
             presetById: buildPresetLookup(input.presets ?? []),
+            promptTextMode: input.scene.promptTextMode,
             includeModelPresets: false,
         })
         : null
+    const expectedNegative = existingNormalized?.suppressCustomUc
+        ? ''
+        : (currentAssembled ? currentAssembled.uc : (input.existing?.uc ?? ''))
+
     const promptChanged = !input.existing
         || (currentAssembled ? currentAssembled.prompt.trim() !== positiveRaw.trim() : input.existing.prompt.trim() !== positiveRaw.trim())
     const ucChanged = !input.existing
-        || (currentAssembled ? currentAssembled.uc.trim() !== negativeRaw.trim() : input.existing.uc.trim() !== negativeRaw.trim())
+        || expectedNegative.trim() !== negativeRaw.trim()
 
     const unpackedPromptPresets = Boolean(promptChanged && input.existing?.flow.some(e => e.kind === 'preset'))
     const unpackedUcPresets = Boolean(ucChanged && input.existing?.ucFlow.some(e => e.kind === 'preset'))
@@ -852,19 +969,32 @@ export function syncSceneWorkbenchFromMcpDocument(input: {
 
     const gen = input.scene.generation
     const baseParts = input.existing?.own ?? createDefaultWorkbenchParts()
+    const nextSettings = { ...baseParts.settings }
+    if (gen?.model && gen.model !== existingNormalized?.model) nextSettings.model = gen.model
+    if (gen?.steps !== undefined && gen.steps !== existingNormalized?.steps) nextSettings.steps = gen.steps
+    if (gen?.cfgScale !== undefined && gen.cfgScale !== existingNormalized?.guidance) nextSettings.guidance = gen.cfgScale
+    if (gen?.cfgRescale !== undefined && gen.cfgRescale !== existingNormalized?.rescale) nextSettings.rescale = gen.cfgRescale
+    if (gen?.sampler && gen.sampler !== existingNormalized?.sampler) nextSettings.sampler = gen.sampler as typeof baseParts.settings.sampler
+    if (gen?.scheduler && gen.scheduler !== existingNormalized?.noise) nextSettings.noise = gen.scheduler as typeof baseParts.settings.noise
+    if (gen?.variety !== undefined && gen.variety !== existingNormalized?.variety) nextSettings.variety = gen.variety
+    if (
+        gen?.qualityToggle !== undefined
+        && existingNormalized !== null
+        && gen.qualityToggle !== qualityPresetToLegacyToggle(existingNormalized.quality)
+    ) {
+        nextSettings.quality = legacyQualityToggleToPreset(gen.qualityToggle)
+    } else if (gen?.qualityToggle !== undefined && existingNormalized === null) {
+        nextSettings.quality = legacyQualityToggleToPreset(gen.qualityToggle)
+    }
+    if (
+        gen?.ucPreset !== undefined
+        && (existingNormalized === null || gen.ucPreset !== ucPresetIdToIndex(existingNormalized.ucPreset))
+    ) {
+        nextSettings.ucPreset = ucPresetIndexToId(gen.ucPreset)
+    }
+
     const nextOwn = createDefaultWorkbenchParts({
-        settings: {
-            ...baseParts.settings,
-            ...(gen?.model ? { model: gen.model } : {}),
-            ...(gen?.steps !== undefined ? { steps: gen.steps } : {}),
-            ...(gen?.cfgScale !== undefined ? { guidance: gen.cfgScale } : {}),
-            ...(gen?.cfgRescale !== undefined ? { rescale: gen.cfgRescale } : {}),
-            ...(gen?.sampler ? { sampler: gen.sampler as typeof baseParts.settings.sampler } : {}),
-            ...(gen?.scheduler ? { noise: gen.scheduler as typeof baseParts.settings.noise } : {}),
-            ...(gen?.variety !== undefined ? { variety: gen.variety } : {}),
-            ...(gen?.qualityToggle !== undefined ? { quality: legacyQualityToggleToPreset(gen.qualityToggle) } : {}),
-            ...(gen?.ucPreset !== undefined ? { ucPreset: ucPresetIndexToId(gen.ucPreset) } : {}),
-        },
+        settings: nextSettings,
         refs: baseParts.refs,
         size: {
             width: input.scene.width ?? baseParts.size.width,

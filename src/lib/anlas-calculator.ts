@@ -56,7 +56,7 @@ export interface BaseGenerationAnlasInput {
     readonly unencodedVibeCount?: number
     /** Number of Precise Reference images attached (+5 Anlas each). */
     readonly preciseReferenceCount?: number
-    /** Conservative upper-bound flags for i2i/inpaint/enhance until Phase 5/9 live calibration. */
+    /** Flags for i2i/inpaint/enhance (V4/V4.5 paid i2i calibrated live; V5/inpaint/enhance stay conservative). */
     readonly isImageToImage?: boolean
     readonly isInpaint?: boolean
     readonly isEnhance?: boolean
@@ -89,8 +89,8 @@ function assertNonNegativeSafeInteger(value: number, name: string): void {
 
 /**
  * Estimates NovelAI image-generation cost including V4/V4.5/V5(High/Curated/Medium),
- * Vibe Transfer (encoding + 5th+ surcharge), Precise Reference (+5/image), and
- * conservative upper bounds for uncalibrated i2i/inpaint/enhance requests.
+ * Vibe Transfer (encoding + 5th+ surcharge), Precise Reference (+5/image),
+ * V4/V4.5 calibrated paid i2i strength scaling, and conservative upper bounds for V5 i2i/inpaint/enhance.
  */
 export function calculateAnlasCost(input: BaseGenerationAnlasInput): number {
     const {
@@ -134,7 +134,19 @@ export function calculateAnlasCost(input: BaseGenerationAnlasInput): number {
     const billablePixels = Math.min(effectivePixels, MAX_BILLABLE_PIXEL_LIMIT)
     const floatingBaseEstimate = BASE_COST_PER_PIXEL * billablePixels
         + STEP_COST_PER_PIXEL * billablePixels * effectiveSteps
-    const v4PaidUnit = Math.max(2, Math.ceil(floatingBaseEstimate))
+    // Phase 5 live NovelAI calibration (2026-12-05): V4/V4.5 paid img2img scales base cost by
+    // strength (V4.5 Full 832x1216 29 steps strength=0.7 billed 14 Anlas vs 20 full base).
+    // Keep V5 i2i conservative (1.0) until live V5 i2i samples are collected in Phase 9.
+    const i2iStrengthMultiplier = pricingProfile !== 'v5-standard'
+        && pricingProfile !== 'v5-medium'
+        && input.isImageToImage === true
+        && input.isInpaint !== true
+        && input.isEnhance !== true
+        && typeof input.strength === 'number'
+        && Number.isFinite(input.strength)
+        ? Math.max(0.01, Math.min(1, input.strength))
+        : 1
+    const v4PaidUnit = Math.max(2, Math.ceil(floatingBaseEstimate * i2iStrengthMultiplier))
     const paidUnit = pricingProfile === 'v5-medium'
         ? Math.max(2, Math.ceil(floatingBaseEstimate * V5_MEDIUM_COST_MULTIPLIER))
         : pricingProfile === 'v5-standard'
