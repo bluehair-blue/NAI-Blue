@@ -31,6 +31,7 @@ import {
     useLibraryWorkbenchRuntime,
 } from '@/hooks/useLibraryWorkbenchRuntime'
 import { toast } from '@/lib/toast'
+import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 
 export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind }) {
@@ -231,9 +232,10 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
                     void file.text()
                         .then(text => rt.importItemsFromJsonText(text))
                         .catch(err => {
+                            const { guidance } = getSafeErrorGuidance(err, { operation: 'library.import-json', category: 'local_io' })
                             toast({
                                 title: '파일을 읽지 못했어요',
-                                description: err instanceof Error ? err.message : String(err),
+                                description: guidance.cause,
                                 variant: 'destructive',
                             })
                         })

@@ -50,6 +50,7 @@ import {
     type ProductionStats,
 } from '@/domain/production/types'
 import { resolveGenerationFolderDiskPath } from '@/application/workbench/workbench-commands'
+import { resolveGuidanceForProductionError } from '@/domain/diagnostics/error-guidance'
 import { resolveEffectiveSceneParts } from '@/domain/workbench/prompt-flow'
 import { resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
 import { estimateWorkbenchSceneCost } from '@/services/workbench/workbench-scene-generation'
@@ -116,6 +117,10 @@ export type ProductionSlotDispatchOutcome =
         readonly errorKind: ProductionErrorKind
         readonly message: string
         readonly billingConfirmed: boolean
+        readonly diagnosticEventId?: string | null
+        readonly diagnosticCode?: string | null
+        readonly httpStatus?: number | null
+        readonly correlationId?: string | null
     }
 
 export type ProductionQueueJobInspection =
@@ -133,6 +138,10 @@ export type ProductionQueueJobInspection =
         readonly errorKind: ProductionErrorKind
         readonly message: string
         readonly billingConfirmed: boolean
+        readonly diagnosticEventId?: string | null
+        readonly diagnosticCode?: string | null
+        readonly httpStatus?: number | null
+        readonly correlationId?: string | null
     }
 
 export interface ProductionSlotExecutorMeta {
@@ -558,6 +567,10 @@ export class ProductionScheduler {
                                 state: 'error',
                                 error: inspected.message,
                                 errorKind: inspected.errorKind,
+                                diagnosticEventId: inspected.diagnosticEventId ?? null,
+                                diagnosticCode: inspected.diagnosticCode ?? null,
+                                httpStatus: inspected.httpStatus ?? null,
+                                correlationId: inspected.correlationId ?? null,
                                 updatedAt: nowIso,
                             }
                             : job
@@ -779,7 +792,18 @@ export class ProductionScheduler {
             ...this.plan,
             jobs: this.plan.jobs.map(j => (
                 j.id === jobId
-                    ? { ...j, state: 'wait', error: null, errorKind: null, attemptsOnCurrentSlot: 0, updatedAt: nowIso }
+                    ? {
+                        ...j,
+                        state: 'wait',
+                        error: null,
+                        errorKind: null,
+                        diagnosticEventId: null,
+                        diagnosticCode: null,
+                        httpStatus: null,
+                        correlationId: null,
+                        attemptsOnCurrentSlot: 0,
+                        updatedAt: nowIso,
+                    }
                     : j
             )),
             errorStreak: 0,
@@ -798,7 +822,18 @@ export class ProductionScheduler {
             ...this.plan,
             jobs: this.plan.jobs.map(j => (
                 j.state === 'error'
-                    ? { ...j, state: 'wait', error: null, errorKind: null, attemptsOnCurrentSlot: 0, updatedAt: nowIso }
+                    ? {
+                        ...j,
+                        state: 'wait',
+                        error: null,
+                        errorKind: null,
+                        diagnosticEventId: null,
+                        diagnosticCode: null,
+                        httpStatus: null,
+                        correlationId: null,
+                        attemptsOnCurrentSlot: 0,
+                        updatedAt: nowIso,
+                    }
                     : j
             )),
             errorStreak: 0,
@@ -807,6 +842,69 @@ export class ProductionScheduler {
         void this.enqueuePersist(this.plan)
         this.emit()
         return failedCount
+    }
+
+    /** Record an external/simulated error state for a pair job (used in dev/QA fault testing). */
+    recordPairDiagnosticFailure(input: {
+        readonly sceneId: string
+        readonly characterId: string | null
+        readonly errorKind: ProductionErrorKind
+        readonly message: string
+        readonly diagnosticEventId?: string | null
+        readonly diagnosticCode?: string | null
+        readonly httpStatus?: number | null
+        readonly correlationId?: string | null
+    }): void {
+        const nowIso = this.nowIso()
+        const pairKey = makePairKey(input.sceneId, input.characterId)
+        const existing = this.plan.jobs.find(j => j.pairKey === pairKey)
+        const nextJobs: ProductionJobRecord[] = existing
+            ? this.plan.jobs.map(j => (
+                j.pairKey === pairKey
+                    ? {
+                        ...j,
+                        state: 'error',
+                        error: input.message,
+                        errorKind: input.errorKind,
+                        diagnosticEventId: input.diagnosticEventId ?? null,
+                        diagnosticCode: input.diagnosticCode ?? null,
+                        httpStatus: input.httpStatus ?? null,
+                        correlationId: input.correlationId ?? null,
+                        updatedAt: nowIso,
+                    }
+                    : j
+            ))
+            : [
+                ...this.plan.jobs,
+                {
+                    id: `qa-job-${pairKey}`,
+                    pairKey,
+                    sceneId: input.sceneId,
+                    characterId: input.characterId,
+                    count: Math.max(1, this.plan.rules.defaultCount),
+                    done: 0,
+                    extraPrompt: '',
+                    folderOverride: null,
+                    state: 'error',
+                    error: input.message,
+                    errorKind: input.errorKind,
+                    diagnosticEventId: input.diagnosticEventId ?? null,
+                    diagnosticCode: input.diagnosticCode ?? null,
+                    httpStatus: input.httpStatus ?? null,
+                    correlationId: input.correlationId ?? null,
+                    attemptsOnCurrentSlot: 1,
+                    createdAt: nowIso,
+                    updatedAt: nowIso,
+                },
+            ]
+        if (this.plan.inFlight !== null) return
+        this.plan = {
+            ...this.plan,
+            jobs: nextJobs,
+            updatedAt: nowIso,
+        }
+        this.view = 'run'
+        this.emit()
     }
 
     toggleShotExcluded(input: {
@@ -1347,7 +1445,19 @@ export class ProductionScheduler {
                     },
                 },
                 jobs: this.plan.jobs.map(j => (
-                    j.id === nextJob.id ? { ...j, state: 'run', error: null, errorKind: null, updatedAt: nowIso } : j
+                    j.id === nextJob.id
+                        ? {
+                            ...j,
+                            state: 'run',
+                            error: null,
+                            errorKind: null,
+                            diagnosticEventId: null,
+                            diagnosticCode: null,
+                            httpStatus: null,
+                            correlationId: null,
+                            updatedAt: nowIso,
+                        }
+                        : j
                 )),
                 inFlight: binding,
                 updatedAt: nowIso,
@@ -1577,6 +1687,7 @@ export class ProductionScheduler {
         const mustPause = options.drainOnly
             || this.stopping
             || isFatalStopQueueError(outcome.errorKind)
+            || outcome.errorKind === 'concurrent-generation'
             || nextStreak >= this.plan.rules.pauseOnErrorStreak
 
         this.plan = {
@@ -1588,6 +1699,10 @@ export class ProductionScheduler {
                         state: 'error',
                         error: outcome.message,
                         errorKind: outcome.errorKind,
+                        diagnosticEventId: outcome.diagnosticEventId ?? null,
+                        diagnosticCode: outcome.diagnosticCode ?? null,
+                        httpStatus: outcome.httpStatus ?? null,
+                        correlationId: outcome.correlationId ?? null,
                         attemptsOnCurrentSlot: nextAttempts,
                         updatedAt: nowIso,
                     }
@@ -1601,17 +1716,20 @@ export class ProductionScheduler {
         await this.enqueuePersist(this.plan)
 
         if (mustPause && !this.stopping && !options.drainOnly) {
+            const guidance = resolveGuidanceForProductionError(outcome.errorKind, outcome.diagnosticCode)
             const title = outcome.errorKind === 'insufficient-anlas'
                 ? 'Anlas가 부족해 생산을 멈췄어요'
                 : outcome.errorKind === 'authentication'
                     ? 'NovelAI 인증에 실패해 생산을 멈췄어요'
-                    : nextStreak >= this.plan.rules.pauseOnErrorStreak
-                        ? `연속 오류 ${nextStreak}회로 생산을 일시정지했어요`
-                        : '오류로 생산을 일시정지했어요'
+                    : outcome.errorKind === 'concurrent-generation'
+                        ? '다른 곳에서 생성이 진행 중이라 일시정지했어요'
+                        : nextStreak >= this.plan.rules.pauseOnErrorStreak
+                            ? `연속 오류 ${nextStreak}회로 생산을 일시정지했어요`
+                            : guidance.title
             this.emitEvent({
                 type: 'paused-error',
                 title,
-                description: outcome.message,
+                description: guidance.cause,
                 variant: 'destructive',
             })
         }

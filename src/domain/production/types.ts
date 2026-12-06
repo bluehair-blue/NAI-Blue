@@ -68,6 +68,10 @@ export interface ProductionJobRecord {
     readonly state: ProductionJobState
     readonly error: string | null
     readonly errorKind: ProductionErrorKind | null
+    readonly diagnosticEventId?: string | null
+    readonly diagnosticCode?: string | null
+    readonly httpStatus?: number | null
+    readonly correlationId?: string | null
     readonly attemptsOnCurrentSlot: number
     readonly createdAt: string
     readonly updatedAt: string

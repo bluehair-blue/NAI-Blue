@@ -5,11 +5,13 @@ import {
     useMemo,
     useRef,
     useState,
+    useSyncExternalStore,
     type KeyboardEvent,
     type MutableRefObject,
     type TextareaHTMLAttributes,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 import type { TagAutocompletePort, TagSuggestion } from '@/application/autocomplete/tag-autocomplete-port'
 import {
     applyTagSuggestionAtCaret,
@@ -18,6 +20,7 @@ import {
     type CaretTokenContext,
 } from '@/domain/autocomplete/tag-index'
 import { tokenizePromptSyntax } from '@/domain/workbench/prompt-syntax-highlight'
+import { isSuggestTagsDegraded, subscribeSuggestTagsStatus } from '@/services/nai/client'
 import { getCaretCoordinates } from '@/utils/caret-coords'
 
 export interface PromptSyntaxTextareaProps
@@ -69,6 +72,7 @@ export function PromptSyntaxTextarea({
     onScroll,
     ...rest
 }: PromptSyntaxTextareaProps) {
+    const { t } = useTranslation()
     const innerRef = useRef<HTMLTextAreaElement | null>(null)
     const mirrorRef = useRef<HTMLDivElement | null>(null)
     const popupRef = useRef<HTMLDivElement | null>(null)
@@ -78,6 +82,11 @@ export function PromptSyntaxTextarea({
     const [popupOpen, setPopupOpen] = useState(false)
     const [popupPos, setPopupPos] = useState<{ readonly top: number; readonly left: number }>({ top: 0, left: 0 })
     const [remoteEnabledUi, setRemoteEnabledUi] = useState<boolean>(() => autocompletePort?.isRemoteEnabled?.() ?? true)
+    const remoteDegraded = useSyncExternalStore(
+        subscribeSuggestTagsStatus,
+        isSuggestTagsDegraded,
+        isSuggestTagsDegraded,
+    )
 
     const activeCtxRef = useRef<CaretTokenContext | null>(null)
     const requestSeqRef = useRef(0)
@@ -396,6 +405,11 @@ export function PromptSyntaxTextarea({
                             </button>
                         ))}
                     </div>
+                    {remoteEnabledUi && remoteDegraded && (
+                        <div className="nb-ac-degraded" data-testid="suggest-tags-degraded-notice">
+                            {t('errorGuidance.suggestTagsInlineNotice', '원격 태그 자동완성에 연결할 수 없어 내장 목록으로 보여드려요.')}
+                        </div>
+                    )}
                     {autocompletePort?.setRemoteEnabled && (
                         <div className="nb-ac-foot">
                             <span className="truncate text-[11px] text-muted-foreground">

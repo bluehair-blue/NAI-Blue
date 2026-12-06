@@ -1,0 +1,187 @@
+/* Phase 12 unified Error Guidance Card styles.
+   100% OKLCH semantic tokens from globals.css (zero raw hex/rgb literals). */
+
+.nb-err-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid oklch(var(--destructive) / 0.36);
+  background: oklch(var(--destructive) / 0.08);
+  color: oklch(var(--foreground));
+  font-size: var(--text-label);
+  line-height: 1.5;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.nb-err-card[data-severity='warning'] {
+  border-color: oklch(var(--warning) / 0.42);
+  background: oklch(var(--warning) / 0.10);
+}
+
+.nb-err-card[data-severity='info'] {
+  border-color: oklch(var(--info) / 0.36);
+  background: oklch(var(--info) / 0.08);
+}
+
+.nb-err-card[data-variant='compact'] {
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.nb-err-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.nb-err-icon {
+  flex: none;
+  margin-top: 2px;
+  color: oklch(var(--destructive-text));
+}
+
+.nb-err-card[data-severity='warning'] .nb-err-icon {
+  color: oklch(var(--warning-text));
+}
+
+.nb-err-card[data-severity='info'] .nb-err-icon {
+  color: oklch(var(--info-text));
+}
+
+.nb-err-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.nb-err-title {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 650;
+  color: oklch(var(--foreground));
+}
+
+.nb-err-cause {
+  margin: 0;
+  font-size: var(--text-meta);
+  color: oklch(var(--muted-foreground));
+}
+
+.nb-err-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--text-meta);
+  color: oklch(var(--foreground));
+  list-style: decimal;
+}
+
+.nb-err-corr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid oklch(var(--border));
+  background: oklch(var(--card));
+  font-size: var(--text-meta);
+}
+
+.nb-err-corr-label {
+  font-weight: 600;
+  color: oklch(var(--muted-foreground));
+}
+
+.nb-err-corr-value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: oklch(var(--foreground));
+  word-break: break-all;
+}
+
+.nb-err-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nb-err-details {
+  border-top: 1px solid oklch(var(--border) / 0.7);
+  padding-top: 8px;
+  font-size: var(--text-meta);
+}
+
+.nb-err-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: oklch(var(--muted-foreground));
+  user-select: none;
+}
+
+.nb-err-details > summary:hover {
+  color: oklch(var(--foreground));
+}
+
+.nb-err-tech-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nb-err-tech-kv {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.nb-err-tech-kv dt {
+  color: oklch(var(--muted-foreground));
+  white-space: nowrap;
+}
+
+.nb-err-tech-kv dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  color: oklch(var(--foreground));
+  word-break: break-all;
+}
+
+.nb-err-tech-pre {
+  margin: 0;
+  max-height: 140px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: oklch(var(--muted));
+  color: oklch(var(--foreground));
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* Autocomplete inline notice when remote suggest-tags is offline */
+.nb-ac-degraded {
+  padding: 6px 10px;
+  border-top: 1px solid oklch(var(--border));
+  background: oklch(var(--warning) / 0.12);
+  color: oklch(var(--warning-text));
+  font-size: 11px;
+  line-height: 1.4;
+}

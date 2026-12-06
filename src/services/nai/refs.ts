@@ -3,7 +3,7 @@ import { fitV5ReferenceBucket } from '@/services/nai/reference-bucket'
 import { getNaiRequestGate } from '@/services/nai/request-gate'
 import { getRuntimeNaiTransport } from '@/services/nai/transport'
 import type { CharacterReferenceOptions, I2iOptions, VibeOptions } from '@/services/nai/payload'
-import type { GenerationParams } from '@/services/novelai-types'
+import { sanitizeCorrelationId, type GenerationParams } from '@/services/novelai-types'
 import {
     assertAnlasCostConsentAllows,
     type AnlasCostConsentSnapshot,
@@ -277,11 +277,12 @@ export async function encodeVibeImage(
 
             if (!response.ok) {
                 const retryAfter = response.headers.get('Retry-After')
-                // Provider bodies can echo request context; retain only the status for
+                const correlationId = sanitizeCorrelationId(response.headers.get('x-correlation-id'))
+                // Provider bodies can echo request context; retain only the status and correlationId for
                 // the diagnostic registry and never put the body in Error.message.
                 const error = Object.assign(
                     new Error(`Vibe encode failed (${response.status})`),
-                    { status: response.status, retryAfter },
+                    { status: response.status, retryAfter, correlationId },
                 )
                 throw error
             }

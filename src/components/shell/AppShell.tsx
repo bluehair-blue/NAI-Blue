@@ -12,7 +12,8 @@ import { useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { useWorkbenchBackend } from '@/composition-root/workbench-backend-provider'
 import { useProductionRuntime } from '@/hooks/useProductionRuntime'
 import { ACTION_BY_ID, PAGE_LABELS } from '@/domain/shortcuts/keymap'
-import { buildSettingsSectionUrl } from '@/domain/workbench/section-routes'
+import { resolveGuidanceForProductionError } from '@/domain/diagnostics/error-guidance'
+import { buildDataSectionUrl, buildSettingsSectionUrl } from '@/domain/workbench/section-routes'
 import { formatKeyChordDisplay } from '@/domain/shortcuts/normalize'
 import type { WorkbenchPageId } from '@/domain/shortcuts/types'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
@@ -103,6 +104,38 @@ function BottomQueueBar() {
     const onImages = pathname === '/'
     const imagesUrl = search ? `/${search}` : '/'
 
+    // Compile-time-only DEV/QA fault injection trigger (?qaFault=...).
+    // Wrapped in a positive compile-time branch so Vite strips the entire body & strings from dist/.
+    const lastQaFaultRef = useRef<string>('')
+    useEffect(() => {
+        if (import.meta.env.DEV || import.meta.env.VITE_NAI_BLUE_QA === '1') {
+            const params = new URLSearchParams(search)
+            const fault = params.get('qaFault')?.trim() ?? ''
+            const surface = params.get('qaSurface')?.trim() ?? ''
+            const key = `${fault}|${surface}`
+            if (!fault || lastQaFaultRef.current === key) return
+            lastQaFaultRef.current = key
+            const isMock = params.get('backend') === 'mock'
+            void import('@/services/diagnostics/qa-fault-injector').then(mod => {
+                if (fault === 'all') {
+                    mod.injectAllQaFaultScenarios()
+                    return
+                }
+                const known = mod.QA_FAULT_SCENARIOS.find(s => s.id === fault)
+                if (!known) return
+                mod.injectQaFaultScenario(known.id, {
+                    backendMode: isMock ? 'mock' : 'real',
+                    // Never inject into the real production scheduler; mock mode only.
+                    projectToQueue: isMock && (surface === 'queue' || surface === 'production' || pathname === '/'),
+                    projectToTools: surface === 'tools' || pathname === '/tools',
+                })
+                if (isMock && surface === 'production') {
+                    openProduction()
+                }
+            }).catch(() => undefined)
+        }
+    }, [openProduction, pathname, search])
+
     const handleOpenProduction = () => {
         if (onImages) {
             toggleProduction()
@@ -146,6 +179,17 @@ function BottomQueueBar() {
 
     const { stats, running, stopping, plan } = prod
     const runningJob = plan.jobs.find(j => j.state === 'run') ?? null
+    const latestFailedJob = useMemo(() => {
+        let latest: (typeof plan.jobs)[number] | null = null
+        for (const job of plan.jobs) {
+            if (job.state !== 'error') continue
+            if (!latest || job.updatedAt >= latest.updatedAt) latest = job
+        }
+        return latest
+    }, [plan.jobs])
+    const failedGuidance = latestFailedJob
+        ? resolveGuidanceForProductionError(latestFailedJob.errorKind, latestFailedJob.diagnosticCode)
+        : null
     const recentThumbs = plan.recentShots.slice(0, 4)
     const progressPct = stats.total > 0 ? Math.min(100, (stats.done / stats.total) * 100) : 0
     const redoOnly = stats.redoCount > 0 && stats.redoCount === stats.left
@@ -283,28 +327,61 @@ function BottomQueueBar() {
             </button>
         )
     } else if (stats.errors > 0) {
+        const jumpTarget = failedGuidance?.action.target
+        const jumpUrl = jumpTarget === 'settings-account'
+            ? buildSettingsSectionUrl('account', search)
+            : jumpTarget === 'settings-storage'
+                ? buildSettingsSectionUrl('storage', search)
+                : jumpTarget === 'data-backup'
+                    ? buildDataSectionUrl('backup', search)
+                    : null
+        const jumpShortLabel = jumpTarget === 'settings-account'
+            ? t('workbench.queueBar.openAccount', '계정 설정')
+            : jumpTarget === 'settings-storage'
+                ? t('workbench.queueBar.openStorage', '저장 위치')
+                : jumpTarget === 'data-backup'
+                    ? t('workbench.queueBar.openBackup', '백업 · 복원')
+                    : null
         leftNode = (
             <button
                 type="button"
                 tabIndex={shortcutsEnabled ? -1 : 0}
                 className="nb-tray-sum"
+                data-testid="queue-bar-error-summary"
                 onClick={handleOpenProduction}
             >
-                멈춤 · <em className="nb-tray-err">오류 {stats.errors.toLocaleString('ko-KR')}</em> · 남은 장은 다시 시도하면 이어서 만들어요
+                <em className="nb-tray-err">오류 {stats.errors.toLocaleString('ko-KR')}</em>
+                {' · '}
+                {failedGuidance
+                    ? failedGuidance.queueBarSummary
+                    : '멈춤 · 남은 장은 다시 시도하면 이어서 만들어요'}
             </button>
         )
         centerNode = (
-            <button
-                type="button"
-                tabIndex={shortcutsEnabled ? -1 : 0}
-                className="nb-act nb-tray-go"
-                onClick={() => {
-                    if (scheduler.retryAllErrors() > 0) void scheduler.start()
-                }}
-            >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{t('workbench.queueBar.retry', '다시 시도')}</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+                {jumpUrl && jumpShortLabel && (
+                    <button
+                        type="button"
+                        tabIndex={shortcutsEnabled ? -1 : 0}
+                        className="nb-act"
+                        data-testid="queue-bar-error-jump"
+                        onClick={() => navigate(jumpUrl)}
+                    >
+                        <span>{jumpShortLabel}</span>
+                    </button>
+                )}
+                <button
+                    type="button"
+                    tabIndex={shortcutsEnabled ? -1 : 0}
+                    className="nb-act nb-tray-go"
+                    onClick={() => {
+                        if (scheduler.retryAllErrors() > 0) void scheduler.start()
+                    }}
+                >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t('workbench.queueBar.retry', '다시 시도')}</span>
+                </button>
+            </div>
         )
     } else if (stats.finished > 0) {
         leftNode = (

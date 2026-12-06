@@ -20,8 +20,10 @@ import {
     type SmartToolStyleTag,
 } from '@/domain/smart-tools/types'
 import { calculateEnhanceMaxScale, canUseEnhanceMaxForPixels } from '@/services/smart-tools'
+import { ErrorGuidanceCard } from '@/components/diagnostics/ErrorGuidanceCard'
 import { ZoneHead, useFocusZone } from '@/components/workbench/PageFrame'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
+import type { DiagnosticEvent } from '@/domain/diagnostics/types'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { toast } from '@/lib/toast'
 
@@ -33,6 +35,7 @@ export interface ToolOptionsBlockProps {
     readonly imageHeight: number | null
     readonly busyLabel: string | null
     readonly styleTags: readonly SmartToolStyleTag[] | null
+    readonly lastDiagnostic?: DiagnosticEvent | null
     readonly remoteConsentAccepted: boolean
     readonly onRemoteConsentChange: (accepted: boolean) => void
     readonly onPatchOptions: <K extends SmartToolId>(
@@ -40,6 +43,7 @@ export interface ToolOptionsBlockProps {
         patch: Partial<SmartToolOptionsById[K]>,
     ) => void
     readonly onRun: () => void
+    readonly onClearDiagnostic?: () => void
 }
 
 function StepperRow({
@@ -119,10 +123,12 @@ export function ToolOptionsBlock({
     imageHeight,
     busyLabel,
     styleTags,
+    lastDiagnostic = null,
     remoteConsentAccepted,
     onRemoteConsentChange,
     onPatchOptions,
     onRun,
+    onClearDiagnostic,
 }: ToolOptionsBlockProps) {
     const { t } = useTranslation()
     const blockRef = useRef<HTMLElement | null>(null)
@@ -195,6 +201,22 @@ export function ToolOptionsBlock({
                     <small>{tool.groupLabel}</small>
                 </div>
                 <p className="nb-tool-note">{tool.note}</p>
+
+                {lastDiagnostic && !isBusy && (
+                    <ErrorGuidanceCard
+                        event={lastDiagnostic}
+                        variant="compact"
+                        live
+                        onRetry={
+                            lastDiagnostic.operation.startsWith('nai.smart-tools.')
+                            || lastDiagnostic.operation === 'smart-tools.style'
+                                ? onRun
+                                : undefined
+                        }
+                        onDismiss={onClearDiagnostic}
+                        testId="tool-error-guidance-card"
+                    />
+                )}
 
                 {/* ---- Inpainting ---- */}
                 {tool.id === 'inpaint' && (

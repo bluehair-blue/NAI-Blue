@@ -8,6 +8,8 @@
  */
 
 import { DEFAULT_GENERATION_FOLDER_ID } from '@/domain/generation-folders'
+import type { DiagnosticEvent } from '@/domain/diagnostics/types'
+import { resolveErrorGuidance } from '@/domain/diagnostics/error-guidance'
 import {
     ANLAS_COST_ESTIMATOR_VERSION,
     type AnlasCostConsentSnapshot,
@@ -45,6 +47,7 @@ import {
     shouldUseAbsoluteMediaPath,
 } from '@/platform/storage'
 import { getRuntimeImageIndex } from '@/services/image-index/runtime'
+import { reportDiagnostic } from '@/services/diagnostics/error-registry'
 import { NovelAIHttpError } from '@/services/novelai-types'
 import {
     SmartToolCostCancelledError,
@@ -112,6 +115,7 @@ export interface SmartToolsRuntimeSnapshot {
     readonly maskPaintedCount: number
     readonly canUndoMask: boolean
     readonly pendingConsent: PendingSmartToolConsent | null
+    readonly lastDiagnostic: DiagnosticEvent | null
     readonly version: number
 }
 
@@ -133,26 +137,29 @@ function decodeBase64ToBytes(base64: string): Uint8Array {
     return bytes
 }
 
-function classifyToolError(error: unknown): string {
-    const status = error instanceof NovelAIHttpError
+function reportSmartToolError(
+    error: unknown,
+    operation: string,
+    stage: string,
+): { readonly event: DiagnosticEvent; readonly description: string } {
+    const httpStatus = error instanceof NovelAIHttpError
         ? error.status
         : error instanceof SmartToolHttpError
             ? error.httpStatus
             : undefined
-    const msg = error instanceof Error ? error.message : String(error)
-    if (status === 402 || /\b402\b|insufficient.*anlas|anlas.*부족/i.test(msg)) {
-        return 'Anlas 잔액이 부족해 실행할 수 없어요.'
+    const correlationId = error instanceof NovelAIHttpError ? (error.correlationId ?? undefined) : undefined
+    const event = reportDiagnostic(error, {
+        operation,
+        stage,
+        httpStatus,
+        correlationId,
+        severity: 'error',
+    })
+    const guidance = resolveErrorGuidance(event)
+    return {
+        event,
+        description: guidance.cause,
     }
-    if (status === 401 || /\b401\b|authentication|인증/i.test(msg)) {
-        return 'NovelAI API 토큰 인증에 실패했어요. 설정에서 토큰을 확인해 주세요.'
-    }
-    if (status === 429 || /\b429\b|rate.?limit/i.test(msg)) {
-        return '요청이 몰려 잠시 제한되었어요. 잠시 뒤 다시 시도해 주세요.'
-    }
-    if (status === 409 || /\b409\b|concurrent/i.test(msg)) {
-        return '다른 생성 요청이 진행 중이에요. 잠시 뒤 다시 시도해 주세요.'
-    }
-    return msg
 }
 
 function isNativeFsAvailable(): boolean {
@@ -346,6 +353,7 @@ class SmartToolsRuntime {
     private maskUndoStack: LogicalMaskGrid[] = []
     private pendingStrokeBase: LogicalMaskGrid | null = null
     private pendingConsent: PendingSmartToolConsent | null = null
+    private lastDiagnostic: DiagnosticEvent | null = null
     private version = 0
     private cachedSnapshot: SmartToolsRuntimeSnapshot | null = null
     private lastConsumedHandoffSeq = 0
@@ -420,6 +428,7 @@ class SmartToolsRuntime {
             maskPaintedCount: this.maskGrid ? countMaskedCells(this.maskGrid) : 0,
             canUndoMask: this.maskUndoStack.length > 0,
             pendingConsent: this.pendingConsent,
+            lastDiagnostic: this.lastDiagnostic,
             version: this.version,
         }
         return this.cachedSnapshot
@@ -460,13 +469,17 @@ class SmartToolsRuntime {
             this.styleTags = null
             this.helpOpen = false
             this.pendingConsent = null
+            this.lastDiagnostic = null
             this.resetMaskForStep(step)
             this.emit()
             return true
         } catch (error) {
+            const { event, description } = reportSmartToolError(error, 'smart-tools.open', 'decode')
+            this.lastDiagnostic = event
+            this.emit()
             this.notify({
                 title: '이미지를 열지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
+                description,
                 variant: 'destructive',
             })
             return false
@@ -493,9 +506,12 @@ class SmartToolsRuntime {
             })
             return await this.openImageSource(dataUrl, file.name)
         } catch (error) {
+            const { event, description } = reportSmartToolError(error, 'smart-tools.open-file', 'read')
+            this.lastDiagnostic = event
+            this.emit()
             this.notify({
                 title: '파일을 읽지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
+                description,
                 variant: 'destructive',
             })
             return false
@@ -799,7 +815,9 @@ class SmartToolsRuntime {
             savedPath = persisted.savedPath
             imageId = persisted.imageId
         } catch (error) {
-            saveError = error instanceof Error ? error.message : String(error)
+            const { event, description } = reportSmartToolError(error, `smart-tools.${input.toolId}`, 'save')
+            this.lastDiagnostic = event
+            saveError = description
         }
 
         const attached = this.appendSingleStepIfAligned({
@@ -870,6 +888,7 @@ class SmartToolsRuntime {
 
         this.busyToolId = toolId
         this.busyLabel = `${def.name} 실행 중…`
+        this.lastDiagnostic = null
         this.emit()
 
         try {
@@ -1370,9 +1389,15 @@ class SmartToolsRuntime {
             })
         } catch (error) {
             if (error instanceof SmartToolCostCancelledError) return
+            const { event, description } = reportSmartToolError(
+                error,
+                toolId === 'style' ? 'smart-tools.style' : `nai.smart-tools.${toolId}`,
+                'execute',
+            )
+            this.lastDiagnostic = event
             this.notify({
                 title: `${def.name} 실패`,
-                description: classifyToolError(error),
+                description,
                 variant: 'destructive',
             })
         } finally {
@@ -1500,12 +1525,26 @@ class SmartToolsRuntime {
                 variant: 'success',
             })
         } catch (error) {
+            const { event, description } = reportSmartToolError(error, 'smart-tools.save', 'write')
+            this.lastDiagnostic = event
+            this.emit()
             this.notify({
                 title: '이미지를 저장하지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
+                description,
                 variant: 'destructive',
             })
         }
+    }
+
+    clearLastDiagnostic(): void {
+        if (!this.lastDiagnostic) return
+        this.lastDiagnostic = null
+        this.emit()
+    }
+
+    setLastDiagnostic(event: DiagnosticEvent | null): void {
+        this.lastDiagnostic = event
+        this.emit()
     }
 
     /** Compute live canvas expansion preview layout for the active step. */
@@ -1530,6 +1569,7 @@ class SmartToolsRuntime {
         this.maskUndoStack = []
         this.pendingStrokeBase = null
         this.pendingConsent = null
+        this.lastDiagnostic = null
         this.emit()
     }
 }

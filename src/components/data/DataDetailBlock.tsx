@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ClipboardCopy, RotateCcw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ErrorGuidanceCard } from '@/components/diagnostics/ErrorGuidanceCard'
 import { PageSide, ZoneHead, useFocusZone } from '@/components/workbench/PageFrame'
 import type { DiagnosticEvent } from '@/domain/diagnostics/types'
 import type { DataSectionId } from '@/domain/workbench/section-routes'
@@ -285,43 +286,10 @@ export function DataDetailBlock({
             {section === 'logs' && (
                 selectedLog ? (
                     <div className="space-y-4" data-testid="data-detail-logs">
-                        <div className="nb-ds-side-name">
-                            <b>{selectedLog.userSummary}</b>
-                            <small className="font-mono">
-                                {selectedLog.code} · {new Date(selectedLog.occurredAt).toLocaleString('ko-KR')}
-                            </small>
-                        </div>
-
-                        <dl className="nb-ds-kv">
-                            <KvRow label="분류" value={selectedLog.category} />
-                            <KvRow label="단계" value={`${selectedLog.operation} / ${selectedLog.stage}`} mono />
-                            <KvRow label="권장 행동" value={selectedLog.recommendedAction} />
-                            <KvRow label="HTTP 상태" value={selectedLog.httpStatus} mono />
-                            <KvRow label="상관 ID" value={selectedLog.correlationId} mono />
-                        </dl>
-
-                        {selectedLog.redactedDeveloperMessage && (
-                            <div className="space-y-1">
-                                <div className="text-xs font-semibold text-muted-foreground">상세 원인 (민감정보 제거됨)</div>
-                                <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-control bg-muted p-2.5 font-mono text-[11px]">
-                                    {selectedLog.redactedDeveloperMessage}
-                                </pre>
-                            </div>
-                        )}
-
-                        {selectedLog.recentBreadcrumbs.length > 0 && (
-                            <div className="space-y-1">
-                                <div className="text-xs font-semibold text-muted-foreground">지나온 순서</div>
-                                <ol className="nb-ds-steps">
-                                    {selectedLog.recentBreadcrumbs.slice(-8).map((crumb, idx) => (
-                                        <li key={`${crumb.occurredAt}-${idx}`}>
-                                            {crumb.operation}/{crumb.stage}
-                                            {crumb.message ? ` · ${crumb.message}` : ''}
-                                        </li>
-                                    ))}
-                                </ol>
-                            </div>
-                        )}
+                        <ErrorGuidanceCard
+                            event={selectedLog}
+                            testId="data-detail-guidance-card"
+                        />
 
                         <div className="flex flex-wrap gap-2">
                             <Button
@@ -346,7 +314,7 @@ export function DataDetailBlock({
                     </div>
                 ) : (
                     <p className="nb-ds-note py-6 text-center">
-                        {t('dataHub.logs.emptyDetail', '진단 기록을 고르면 원인과 지나온 순서가 여기에 보여요.')}
+                        {t('dataHub.logs.emptyDetail', '진단 기록을 고르면 원인과 해결 방법이 여기에 보여요.')}
                     </p>
                 )
             )}

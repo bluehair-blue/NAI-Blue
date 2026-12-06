@@ -16,6 +16,7 @@ import {
     type FullAutoBackupEntry,
 } from '@/lib/auto-backup'
 import { executeGuardedRestore } from '@/services/backup/backup-restore-coordinator'
+import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 
 interface RestoreDialogProps {
     open: boolean
@@ -43,9 +44,10 @@ export function RestoreDialog({ open, onOpenChange }: RestoreDialogProps) {
             setSelectedRelPath((current) => current || nextEntries[0]?.relPath || '')
         } catch (error) {
             console.error('[AutoBackup] Failed to list disk snapshots:', error)
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.list-snapshots', category: 'persistence' })
             toast({
                 title: t('settingsPage.backup.snapshotListFailed'),
-                description: String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         } finally {
@@ -99,9 +101,10 @@ export function RestoreDialog({ open, onOpenChange }: RestoreDialogProps) {
             })
         } catch (error) {
             console.error('[AutoBackup] Disk snapshot restore failed:', error)
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.restore-snapshot', category: 'persistence' })
             toast({
                 title: t('settingsPage.backup.importFailed'),
-                description: String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         } finally {
@@ -142,9 +145,10 @@ export function RestoreDialog({ open, onOpenChange }: RestoreDialogProps) {
             await restartAfterRestore()
         } catch (error) {
             console.error('[AutoBackup] Disk snapshot restore failed:', error)
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.restore-snapshot', category: 'persistence' })
             toast({
                 title: t('settingsPage.backup.importFailed'),
-                description: String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         } finally {

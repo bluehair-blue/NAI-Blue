@@ -28,6 +28,7 @@ import {
     applyMetadataPreview,
     createMetadataApplyPreview,
 } from '@/services/output/metadata-apply'
+import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 
 interface MetadataDialogProps {
     open: boolean
@@ -193,9 +194,10 @@ export function MetadataDialog({ open, onOpenChange, initialImage }: MetadataDia
             })
             onOpenChange(false)
         } catch (error) {
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'metadata.apply', category: 'image_processing' })
             toast({
                 title: t('metadata.applyFailed', '메타데이터 적용 실패'),
-                description: error instanceof Error ? error.message : String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         } finally {

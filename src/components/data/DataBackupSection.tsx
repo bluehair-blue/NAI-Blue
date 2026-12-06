@@ -33,6 +33,7 @@ import {
     subscribeActiveBlockingWork,
 } from '@/services/backup/backup-restore-coordinator'
 import { getRuntimeImageIndex } from '@/services/image-index/runtime'
+import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 
 const STORE_LABELS: Readonly<Record<string, string>> = {
     'nai-blue-workbench-data': '폴더 · 씬 · 프리셋 · 캐릭터',
@@ -208,9 +209,10 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                     variant: 'success',
                 })
             } catch (error) {
+                const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.export', category: 'local_io' })
                 toast({
                     title: t('settingsPage.backup.exportFailed', '백업을 내보내지 못했어요'),
-                    description: error instanceof Error ? error.message : String(error),
+                    description: guidance.cause,
                     variant: 'destructive',
                 })
             } finally {
@@ -246,9 +248,10 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                 const content = await readNativeTextFile(filePath)
                 prepareImportedBackup(content)
             } catch (error) {
+                const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.import-read', category: 'local_io' })
                 toast({
                     title: t('settingsPage.backup.importFailed', '백업 파일을 읽지 못했어요'),
-                    description: error instanceof Error ? error.message : String(error),
+                    description: guidance.cause,
                     variant: 'destructive',
                 })
             }
@@ -266,9 +269,10 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
             try {
                 prepareImportedBackup(await file.text())
             } catch (error) {
+                const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.import-mobile', category: 'local_io' })
                 toast({
                     title: t('settingsPage.backup.importFailed', '백업 파일을 읽지 못했어요'),
-                    description: error instanceof Error ? error.message : String(error),
+                    description: guidance.cause,
                     variant: 'destructive',
                 })
             }
@@ -345,9 +349,10 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                 })
                 await relaunchApplication()
             } catch (error) {
+                const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.restore', category: 'persistence' })
                 toast({
                     title: t('settingsPage.backup.restoreFailed', '백업을 복원하지 못했어요'),
-                    description: error instanceof Error ? error.message : String(error),
+                    description: guidance.cause,
                     variant: 'destructive',
                 })
             } finally {
@@ -381,9 +386,10 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                     })
                 }
             } catch (error) {
+                const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.auto-snapshot', category: 'persistence' })
                 toast({
                     title: t('settingsPage.backup.snapshotFailed', '스냅샷을 만들지 못했어요'),
-                    description: error instanceof Error ? error.message : String(error),
+                    description: guidance.cause,
                     variant: 'destructive',
                 })
             } finally {
@@ -412,9 +418,10 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                     variant: 'success',
                 })
             } catch (error) {
+                const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.clear-thumbnail-cache', category: 'local_io' })
                 toast({
                     title: t('settingsPage.backup.thumbCacheClearFailed', '썸네일 캐시를 비우지 못했어요'),
-                    description: error instanceof Error ? error.message : String(error),
+                    description: guidance.cause,
                     variant: 'destructive',
                 })
             } finally {

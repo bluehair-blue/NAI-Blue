@@ -8,6 +8,11 @@ import {
     type DiagnosticSeverity,
 } from '@/domain/diagnostics/types'
 import {
+    resolveErrorGuidance,
+    sanitizeCorrelationId,
+    type ErrorGuidance,
+} from '@/domain/diagnostics/error-guidance'
+import {
     PersistenceFault,
     type PersistenceCriticality,
 } from '@/domain/persistence/fault'
@@ -20,12 +25,17 @@ import {
 } from './redactor'
 import { persistDiagnosticEvent } from './exporter'
 
+export type { DiagnosticCategory, DiagnosticContext, DiagnosticEvent, DiagnosticSeverity }
+
 const BREADCRUMB_LIMIT = 20
 const breadcrumbs: DiagnosticBreadcrumb[] = []
+const reportedErrorObjects = new WeakMap<object, DiagnosticEvent>()
 
 type ErrorShape = Error & {
     status?: unknown
+    httpStatus?: unknown
     responseBody?: unknown
+    correlationId?: unknown
     phase?: unknown
     retryable?: unknown
 }
@@ -58,8 +68,26 @@ function asIso(value: Date | string | undefined): string | undefined {
 
 function httpStatus(error: unknown, context: DiagnosticContext): number | undefined {
     if (context.httpStatus !== undefined) return context.httpStatus
-    const status = (error as ErrorShape | null)?.status
+    const shape = error as ErrorShape | null
+    const status = shape?.status ?? shape?.httpStatus
     return typeof status === 'number' && Number.isFinite(status) ? status : undefined
+}
+
+function extractCorrelationId(
+    error: unknown,
+    context: DiagnosticContext,
+    status: number | undefined,
+): string | undefined {
+    const fromError = sanitizeCorrelationId((error as ErrorShape | null)?.correlationId as string | null | undefined)
+    if (fromError) return fromError
+    if (context.correlationId === undefined) return undefined
+    // Apply strict x-correlation-id header sanitization when HTTP status is present;
+    // preserve non-HTTP app-internal correlation IDs via redaction instead of dropping them.
+    if (status !== undefined) {
+        return sanitizeCorrelationId(context.correlationId) ?? undefined
+    }
+    const trimmed = context.correlationId.trim()
+    return trimmed.length > 0 ? trimmed : undefined
 }
 
 function errorName(error: unknown): string {
@@ -74,52 +102,103 @@ function hasOperation(context: DiagnosticContext, value: string): boolean {
     return context.operation.toLowerCase().includes(value)
 }
 
+const DISK_FULL_RE = /(?:enospc|disk\s*full|no\s+space\s+left|os\s+error\s+112\b|공간이\s*부족|용량이\s*부족)/i
+const PERMISSION_DENIED_RE = /(?:eacces|eperm|permission\s+denied|access\s+is\s+denied|os\s+error\s+5\b|액세스가\s*거부|쓰기\s*권한)/i
+const FOLDER_MISSING_RE = /(?:enoent|os\s+error\s+2\b|os\s+error\s+3\b|no\s+such\s+file|directory\s+not\s+found|folder\s+missing|지정된\s*(?:경로|파일)를\s*찾을\s*수\s*없|폴더를\s*찾을\s*수\s*없)/i
+const LOCAL_IO_GENERIC_RE = /(?:write\s+failed|read\s+failed|output\s+writer|fs\s+error|io\s+error)/i
+
 function classifyCategory(error: unknown, context: DiagnosticContext, status: number | undefined): DiagnosticCategory {
     if (context.category !== undefined) return context.category
-    if (hasOperation(context, 'migration') || hasOperation(context, 'persistence') || /(?:indexeddb|localstorage|database)/i.test(errorMessage(error))) return 'persistence'
-    if (context.cancelled || errorName(error) === 'AbortError' || /(?:request aborted|operation aborted|cancelled|취소)/i.test(errorMessage(error))) return 'cancelled'
-    if (context.timeout || /(?:deadline exceeded|timed?\s*out)/i.test(errorMessage(error))) return 'timeout'
-    if (context.stalled || /(?:stalled|no progress heartbeat)/i.test(errorMessage(error))) return 'stalled'
+    const msg = errorMessage(error)
+    if (hasOperation(context, 'migration') || hasOperation(context, 'persistence') || /(?:indexeddb|localstorage|database)/i.test(msg)) return 'persistence'
+    if (context.cancelled || errorName(error) === 'AbortError' || /(?:request aborted|operation aborted|cancelled|취소)/i.test(msg)) return 'cancelled'
+    if (context.timeout || /(?:deadline exceeded|timed?\s*out)/i.test(msg)) return 'timeout'
+    if (context.stalled || /(?:stalled|no progress heartbeat)/i.test(msg)) return 'stalled'
 
     if (hasOperation(context, 'r2')) {
-        if (status === 401 || status === 403 || /(?:credential|auth|access denied|forbidden)/i.test(errorMessage(error))) return 'r2_auth'
-        if (status === 409 || /(?:conflict|already exists)/i.test(errorMessage(error))) return 'r2_conflict'
+        if (status === 401 || status === 403 || /(?:credential|auth|access denied|forbidden)/i.test(msg)) return 'r2_auth'
+        if (status === 409 || /(?:conflict|already exists)/i.test(msg)) return 'r2_conflict'
         return 'r2_upload'
     }
     if (hasOperation(context, 'sync')) return 'sync'
-    if (errorName(error) === 'OutputWriterError' || hasOperation(context, 'output') || /(?:enospc|disk full|eacces|permission denied|write failed)/i.test(errorMessage(error))) return 'local_io'
-    if (/(?:invalid zip|zip file|archive|decode response|msgpack)/i.test(errorMessage(error))) return 'response_decode'
-    if (/(?:canvas|thumbnail|image decode|image processing)/i.test(errorMessage(error))) return 'image_processing'
+    if (errorName(error) === 'OutputWriterError') return 'local_io'
+
+    // Evaluate explicit HTTP response statuses before generic message regexes so a 403/404/5xx
+    // provider body containing phrases like "access denied" or "no such file" never misclassifies as local_io.
     if (status === 400) return 'invalid_request'
     if (status === 401 || status === 403) return 'auth'
     if (status === 402) return 'insufficient_anlas'
     if (status === 409) return 'concurrent_generation'
     if (status === 429) return 'rate_limit'
     if (status !== undefined && status >= 500) return 'novelai_api'
-    if (/(?:enotfound|eai_again|dns|network|fetch failed|connection reset|socket)/i.test(errorMessage(error))) return 'network'
+
+    if (
+        DISK_FULL_RE.test(msg)
+        || PERMISSION_DENIED_RE.test(msg)
+        || FOLDER_MISSING_RE.test(msg)
+        || hasOperation(context, 'output')
+        || hasOperation(context, 'folder.scan')
+        || LOCAL_IO_GENERIC_RE.test(msg)
+    ) {
+        return 'local_io'
+    }
+    if (/(?:invalid zip|zip file|archive|decode response|msgpack)/i.test(msg)) return 'response_decode'
+    if (hasOperation(context, 'metadata') || /(?:canvas|thumbnail|image decode|image processing|png chunk|stealth metadata|invalid png)/i.test(msg)) {
+        return 'image_processing'
+    }
+    if (/(?:api\s*token.*(?:missing|required|invalid|not\s+configured|not\s+set)|토큰이\s*(?:없|등록되지)|인증\s*토큰)/i.test(msg)) return 'auth'
+    if (/(?:enotfound|eai_again|dns|network|fetch failed|connection reset|socket|offline)/i.test(msg)) return 'network'
     return 'unknown'
 }
 
-const categoryMetadata: Record<DiagnosticCategory, { code: string, severity: DiagnosticSeverity, summary: string, action: string, recoverable: boolean }> = {
-    auth: { code: 'AUTH_UNAUTHORIZED', severity: 'error', summary: '인증 정보를 확인한 뒤 다시 시도하세요.', action: 'API 토큰을 다시 확인하세요.', recoverable: true },
-    network: { code: 'NETWORK_UNAVAILABLE', severity: 'warning', summary: '네트워크 연결을 확인한 뒤 다시 시도하세요.', action: '연결과 DNS 상태를 확인하세요.', recoverable: true },
-    rate_limit: { code: 'RATE_LIMITED', severity: 'warning', summary: '요청 한도에 도달했습니다.', action: '잠시 기다린 뒤 다시 시도하세요.', recoverable: true },
-    invalid_request: { code: 'NOVELAI_INVALID_REQUEST', severity: 'error', summary: '요청 설정이나 입력값이 NovelAI 형식과 맞지 않습니다.', action: '모델·해상도·프롬프트 설정을 확인한 뒤 다시 시도하세요.', recoverable: true },
-    insufficient_anlas: { code: 'NOVELAI_INSUFFICIENT_ANLAS', severity: 'error', summary: 'Anlas 잔액이 부족해 생성을 진행할 수 없습니다.', action: 'Anlas 잔액을 확인하거나 Opus 무료 조건으로 설정을 바꾼 뒤 다시 시도하세요.', recoverable: true },
-    concurrent_generation: { code: 'NOVELAI_CONCURRENT_GENERATION', severity: 'warning', summary: '같은 계정에서 다른 생성 요청이 이미 진행 중입니다.', action: '공식 웹이나 다른 기기의 생성이 끝날 때까지 기다린 뒤 대기열을 재개하세요.', recoverable: true },
-    novelai_api: { code: 'NOVELAI_API_FAILURE', severity: 'error', summary: '이미지 생성 서비스가 요청을 완료하지 못했습니다.', action: '잠시 후 다시 시도하세요.', recoverable: true },
-    response_decode: { code: 'RESPONSE_DECODE_FAILED', severity: 'error', summary: '생성 응답을 해석하지 못했습니다.', action: '같은 요청을 다시 시도하세요.', recoverable: true },
-    image_processing: { code: 'IMAGE_PROCESSING_FAILED', severity: 'error', summary: '이미지 처리 작업을 완료하지 못했습니다.', action: '입력 이미지를 확인한 뒤 다시 시도하세요.', recoverable: true },
-    local_io: { code: 'LOCAL_IO_FAILED', severity: 'error', summary: '로컬 파일 작업을 완료하지 못했습니다.', action: '저장 공간과 권한을 확인하세요.', recoverable: true },
-    persistence: { code: 'PERSISTENCE_FAILED', severity: 'fatal', summary: '앱 데이터를 안전하게 확인하지 못했습니다.', action: '복구 화면의 안내에 따라 백업을 확인하세요.', recoverable: false },
-    r2_auth: { code: 'R2_AUTH_FAILED', severity: 'error', summary: 'R2 인증을 확인하지 못했습니다.', action: 'Wrangler 로그인 또는 보안 설정을 확인하세요.', recoverable: true },
-    r2_upload: { code: 'R2_UPLOAD_FAILED', severity: 'error', summary: 'R2 작업을 완료하지 못했습니다.', action: '연결과 배포 설정을 확인하세요.', recoverable: true },
-    r2_conflict: { code: 'R2_CONFLICT', severity: 'warning', summary: 'R2 원격 객체 충돌이 발생했습니다.', action: '범위를 다시 확인한 뒤 재시도하세요.', recoverable: true },
-    sync: { code: 'SYNC_FAILED', severity: 'warning', summary: '동기화 작업을 완료하지 못했습니다.', action: '파일 상태를 확인한 뒤 다시 시도하세요.', recoverable: true },
-    cancelled: { code: 'OPERATION_CANCELLED', severity: 'info', summary: '작업이 취소되었습니다.', action: '필요하면 새 작업을 시작하세요.', recoverable: true },
-    timeout: { code: 'OPERATION_TIMEOUT', severity: 'error', summary: '작업 시간이 제한을 초과했습니다.', action: '연결을 확인한 뒤 다시 시도하세요.', recoverable: true },
-    stalled: { code: 'OPERATION_STALLED', severity: 'warning', summary: '작업 진행 상황이 멈춘 것으로 보입니다.', action: '잠시 기다리거나 다시 시도하세요.', recoverable: true },
-    unknown: { code: 'UNKNOWN_FAILURE', severity: 'error', summary: '작업을 완료하지 못했습니다.', action: '다시 시도하고 계속되면 진단 로그를 확인하세요.', recoverable: true },
+const categoryDefaults: Record<DiagnosticCategory, { code: string, severity: DiagnosticSeverity, recoverable: boolean }> = {
+    auth: { code: 'AUTH_UNAUTHORIZED', severity: 'error', recoverable: true },
+    network: { code: 'NETWORK_UNAVAILABLE', severity: 'warning', recoverable: true },
+    rate_limit: { code: 'RATE_LIMITED', severity: 'warning', recoverable: true },
+    invalid_request: { code: 'NOVELAI_INVALID_REQUEST', severity: 'error', recoverable: true },
+    insufficient_anlas: { code: 'NOVELAI_INSUFFICIENT_ANLAS', severity: 'error', recoverable: true },
+    concurrent_generation: { code: 'NOVELAI_CONCURRENT_GENERATION', severity: 'warning', recoverable: true },
+    novelai_api: { code: 'NOVELAI_API_FAILURE', severity: 'error', recoverable: true },
+    response_decode: { code: 'RESPONSE_DECODE_FAILED', severity: 'error', recoverable: true },
+    image_processing: { code: 'IMAGE_PROCESSING_FAILED', severity: 'error', recoverable: true },
+    local_io: { code: 'LOCAL_IO_FAILED', severity: 'error', recoverable: true },
+    persistence: { code: 'PERSISTENCE_FAILED', severity: 'fatal', recoverable: false },
+    r2_auth: { code: 'R2_AUTH_FAILED', severity: 'error', recoverable: true },
+    r2_upload: { code: 'R2_UPLOAD_FAILED', severity: 'error', recoverable: true },
+    r2_conflict: { code: 'R2_CONFLICT', severity: 'warning', recoverable: true },
+    sync: { code: 'SYNC_FAILED', severity: 'warning', recoverable: true },
+    cancelled: { code: 'OPERATION_CANCELLED', severity: 'info', recoverable: true },
+    timeout: { code: 'OPERATION_TIMEOUT', severity: 'error', recoverable: true },
+    stalled: { code: 'OPERATION_STALLED', severity: 'warning', recoverable: true },
+    unknown: { code: 'UNKNOWN_FAILURE', severity: 'error', recoverable: true },
+}
+
+/**
+ * Deterministic sub-code refinement (priority: disk full > permission denied >
+ * missing folder > metadata parse > suggest-tags > migration > category default).
+ */
+function resolveRefinedCode(
+    error: unknown,
+    context: DiagnosticContext,
+    category: DiagnosticCategory,
+): string {
+    if (context.code) return context.code
+    const msg = errorMessage(error)
+    if (category === 'local_io') {
+        if (DISK_FULL_RE.test(msg)) return 'LOCAL_IO_DISK_FULL'
+        if (PERMISSION_DENIED_RE.test(msg)) return 'LOCAL_IO_PERMISSION_DENIED'
+        if (FOLDER_MISSING_RE.test(msg)) return 'LOCAL_IO_FOLDER_MISSING'
+    }
+    if (category === 'image_processing' && hasOperation(context, 'metadata')) {
+        return 'METADATA_PARSE_FAILED'
+    }
+    if (hasOperation(context, 'suggest-tags') && category !== 'auth') {
+        return 'SUGGEST_TAGS_UNAVAILABLE'
+    }
+    if (category === 'persistence' && hasOperation(context, 'migration')) {
+        return 'MIGRATION_FAILED'
+    }
+    return categoryDefaults[category].code
 }
 
 export function addDiagnosticBreadcrumb(
@@ -147,6 +226,9 @@ export function createDiagnosticEvent(input: DiagnosticEventInput): DiagnosticEv
     const derivedElapsed = startedMs === undefined ? undefined : Math.max(0, new Date(occurredAt).getTime() - startedMs)
     const runtime = runtimePlatform()
     const cause = redactedCauseChain(input.cause)
+    const sanitizedCorrelationId = input.httpStatus !== undefined
+        ? sanitizeCorrelationId(input.correlationId)
+        : (input.correlationId?.trim() || null)
 
     return {
         schemaVersion: DIAGNOSTIC_SCHEMA_VERSION,
@@ -160,7 +242,7 @@ export function createDiagnosticEvent(input: DiagnosticEventInput): DiagnosticEv
         category: input.category,
         operation: redactDiagnosticText(input.operation),
         stage: redactDiagnosticText(input.stage ?? 'unknown'),
-        ...(input.correlationId === undefined ? {} : { correlationId: redactDiagnosticText(input.correlationId) }),
+        ...(sanitizedCorrelationId === null ? {} : { correlationId: redactDiagnosticText(sanitizedCorrelationId) }),
         ...(input.userActionId === undefined ? {} : { userActionId: redactDiagnosticText(input.userActionId) }),
         ...(input.jobId === undefined ? {} : { jobId: redactDiagnosticText(input.jobId) }),
         ...(input.sceneId === undefined ? {} : { sceneId: redactDiagnosticText(input.sceneId) }),
@@ -177,7 +259,7 @@ export function createDiagnosticEvent(input: DiagnosticEventInput): DiagnosticEv
         stalled: input.stalled ?? false,
         recoverable: input.recoverable ?? true,
         userSummary: redactDiagnosticText(input.userSummary),
-        recommendedAction: redactDiagnosticText(input.recommendedAction ?? '다시 시도하세요.'),
+        recommendedAction: redactDiagnosticText(input.recommendedAction ?? '잠시 후 다시 시도해 주세요.'),
         ...(input.prompt === undefined ? {} : { prompt: summarizePrompt(input.prompt) }),
         redactedDeveloperMessage: redactDiagnosticText(input.developerMessage ?? 'No developer message provided.'),
         redactedCauseChain: cause,
@@ -188,7 +270,10 @@ export function createDiagnosticEvent(input: DiagnosticEventInput): DiagnosticEv
 export function diagnoseError(error: unknown, context: DiagnosticContext): DiagnosticEvent {
     const status = httpStatus(error, context)
     const category = classifyCategory(error, context, status)
-    const metadata = categoryMetadata[category]
+    const defaults = categoryDefaults[category]
+    const code = resolveRefinedCode(error, context, category)
+    const guidance = resolveErrorGuidance({ category, code, operation: context.operation })
+    const correlationId = extractCorrelationId(error, context, status)
     const shape = error as ErrorShape
     const providerBody = typeof shape?.responseBody === 'string'
         ? redactProviderResponseBody(shape.responseBody)
@@ -201,36 +286,61 @@ export function diagnoseError(error: unknown, context: DiagnosticContext): Diagn
     return createDiagnosticEvent({
         ...context,
         category,
-        code: context.code ?? metadata.code,
-        severity: context.severity ?? (context.fatal ? 'fatal' : metadata.severity),
-        userSummary: metadata.summary,
-        recommendedAction: metadata.action,
+        code,
+        severity: context.severity ?? (context.fatal ? 'fatal' : defaults.severity),
+        userSummary: guidance.title,
+        recommendedAction: guidance.steps[0]?.text ?? guidance.cause,
         developerMessage,
         cause: error,
+        ...(correlationId === undefined ? {} : { correlationId }),
         ...(status === undefined ? {} : { httpStatus: status }),
         ...(phase === undefined ? {} : { stage: phase }),
         cancelled: context.cancelled ?? category === 'cancelled',
         timeout: context.timeout ?? category === 'timeout',
         stalled: context.stalled ?? category === 'stalled',
-        recoverable: context.recoverable ?? metadata.recoverable,
+        recoverable: context.recoverable ?? defaults.recoverable,
     })
+}
+
+/**
+ * Pure read-only helper for UI catch blocks: returns structured Korean guidance
+ * without double-recording to the diagnostic store or triggering a duplicate toast.
+ */
+export function getSafeErrorGuidance(
+    error: unknown,
+    context: DiagnosticContext,
+): { readonly event: DiagnosticEvent; readonly guidance: ErrorGuidance } {
+    const event = diagnoseError(error, context)
+    return { event, guidance: resolveErrorGuidance(event) }
 }
 
 /** Records only the already-redacted event in memory and production diagnostics logging. */
 export function reportDiagnostic(error: unknown, context: DiagnosticContext): DiagnosticEvent {
+    if (error && typeof error === 'object') {
+        const existing = reportedErrorObjects.get(error)
+        // Reuse prior event unless caller is upgrading severity to fatal.
+        if (existing && !(context.fatal === true && existing.severity !== 'fatal')) {
+            return existing
+        }
+    }
     // Preserve the typed persistence code when a startup/background boundary
     // catches and re-reports a DB fault. Generic PERSISTENCE_FAILED hides the
     // affected operation/key and makes one timeout look like a new failure.
     if (error instanceof PersistenceFault && (context.category === undefined || context.category === 'persistence')) {
-        return reportPersistenceFault(error, {
+        const persistedEvent = reportPersistenceFault(error, {
             operation: context.operation,
             stage: context.stage,
             criticality: error.criticality,
             fatal: context.fatal,
         })
+        reportedErrorObjects.set(error, persistedEvent)
+        return persistedEvent
     }
-    const event = diagnoseError(error, context)
-    return recordDiagnosticEvent(event)
+    const recorded = recordDiagnosticEvent(diagnoseError(error, context))
+    if (error && typeof error === 'object') {
+        reportedErrorObjects.set(error, recorded)
+    }
+    return recorded
 }
 
 export interface PersistenceDiagnosticContext {

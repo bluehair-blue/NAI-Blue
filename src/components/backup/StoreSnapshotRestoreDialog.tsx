@@ -16,6 +16,7 @@ import {
     type StoreSnapshotGroup,
 } from '@/lib/store-snapshots'
 import { executeGuardedRestore } from '@/services/backup/backup-restore-coordinator'
+import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 
 interface StoreSnapshotRestoreDialogProps {
     open: boolean
@@ -52,9 +53,10 @@ export function StoreSnapshotRestoreDialog({ open, onOpenChange }: StoreSnapshot
             setSelectedRelPath(nextGroup?.entries[0]?.relPath ?? '')
         } catch (error) {
             console.error('[StoreSnapshot] Failed to list store snapshots:', error)
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.list-store-snapshots', category: 'persistence' })
             toast({
                 title: t('settingsPage.backup.snapshotListFailed'),
-                description: String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         } finally {
@@ -114,9 +116,10 @@ export function StoreSnapshotRestoreDialog({ open, onOpenChange }: StoreSnapshot
             })
         } catch (error) {
             console.error('[StoreSnapshot] Store snapshot restore failed:', error)
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.restore-store-snapshot', category: 'persistence' })
             toast({
                 title: t('settingsPage.backup.importFailed'),
-                description: String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         } finally {
@@ -156,9 +159,10 @@ export function StoreSnapshotRestoreDialog({ open, onOpenChange }: StoreSnapshot
             await restartAfterRestore()
         } catch (error) {
             console.error('[StoreSnapshot] Store snapshot restore failed:', error)
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'backup.restore-store-snapshot', category: 'persistence' })
             toast({
                 title: t('settingsPage.backup.importFailed'),
-                description: String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         } finally {

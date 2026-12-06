@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 
 import { NAI_ENDPOINTS } from '@/services/nai/endpoints'
+import { sanitizeCorrelationId } from '@/services/novelai-types'
 import {
     recordJsNaiAuditEvent,
     type NaiAuditRequestKind,
@@ -412,7 +413,7 @@ export function createFetchNaiTransport(
 export type NaiNativeTransportEvent =
     | { type: 'dns-connect' }
     | { type: 'request-sent' }
-    | { type: 'response-headers', status: number, contentType?: string | null, retryAfter?: string | null }
+    | { type: 'response-headers', status: number, contentType?: string | null, retryAfter?: string | null, correlationId?: string | null }
     | { type: 'body-chunk', bytesBase64: string }
     | { type: 'end' }
     | { type: 'cancelled' }
@@ -513,6 +514,8 @@ export function createRustNaiTransport(
                         const headers: Record<string, string> = {}
                         if (event.contentType) headers['content-type'] = event.contentType
                         if (event.retryAfter) headers['retry-after'] = event.retryAfter
+                        const correlationId = sanitizeCorrelationId(event.correlationId)
+                        if (correlationId) headers['x-correlation-id'] = correlationId
                         const response = new Response(body, {
                             status: event.status,
                             headers,

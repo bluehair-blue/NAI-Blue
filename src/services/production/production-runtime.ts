@@ -16,6 +16,7 @@ import { characterPresetToWorkbench } from '@/domain/workbench/character-adapter
 import { normalizeDiskPath } from '@/domain/workbench/folder-tree'
 import { createDefaultWorkbenchState, type WorkbenchCharacterRecord } from '@/domain/workbench/types'
 import type { ProductionErrorKind } from '@/domain/production/types'
+import { resolveGuidanceForProductionError } from '@/domain/diagnostics/error-guidance'
 import { getRuntimeImageIndex } from '@/services/image-index/runtime'
 import { getRuntimeQueueRepository } from '@/services/queue/indexeddb-queue-repository'
 import { getRuntimeDurableQueueCoordinator } from '@/services/queue/runtime'
@@ -28,6 +29,7 @@ import {
 } from '@/services/workbench/workbench-scene-generation'
 import { selectActiveCredentialsAreOpus, selectV5OpusAllowanceAvailable, useAuthStore } from '@/stores/auth-store'
 import { useCharacterPromptStore } from '@/stores/character-prompt-store'
+import { useDiagnosticsStore } from '@/stores/diagnostics-store'
 import { useSceneStore } from '@/stores/scene-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { useWorkbenchDataStore } from '@/stores/workbench-data-store'
@@ -242,6 +244,46 @@ function readMockLiveContext(): ProductionLiveContext {
     }
 }
 
+function isProductionRelatedOperation(operation: string): boolean {
+    const op = operation.toLowerCase()
+    return op.startsWith('nai.generate')
+        || op.startsWith('queue.')
+        || op.startsWith('output.')
+        || op.startsWith('scene.')
+}
+
+function findRecentDiagnosticProjection(errorKind: ProductionErrorKind): {
+    readonly diagnosticEventId: string | null
+    readonly diagnosticCode: string | null
+    readonly httpStatus: number | null
+    readonly correlationId: string | null
+} {
+    const events = useDiagnosticsStore.getState().events
+    const cutoffMs = Date.now() - 120_000
+    const recent = events.find(event => {
+        const ts = Date.parse(event.occurredAt)
+        if (!Number.isFinite(ts) || ts < cutoffMs) return false
+        if (!isProductionRelatedOperation(event.operation)) return false
+        if (errorKind === 'authentication') return event.category === 'auth'
+        if (errorKind === 'insufficient-anlas') return event.category === 'insufficient_anlas'
+        if (errorKind === 'concurrent-generation') return event.category === 'concurrent_generation'
+        if (errorKind === 'rate-limited') return event.category === 'rate_limit'
+        if (errorKind === 'local-io') return event.category === 'local_io'
+        if (errorKind === 'compatibility') return event.category === 'invalid_request'
+        if (errorKind === 'timeout') return event.category === 'timeout' || event.category === 'stalled'
+        if (errorKind === 'network') return event.category === 'network'
+        if (errorKind === 'decode') return event.category === 'response_decode'
+        if (errorKind === 'transient') return event.category === 'novelai_api' || event.category === 'network'
+        return false
+    })
+    return {
+        diagnosticEventId: recent?.eventId ?? null,
+        diagnosticCode: recent?.code ?? null,
+        httpStatus: recent?.httpStatus ?? null,
+        correlationId: recent?.correlationId ?? null,
+    }
+}
+
 function mapQueueJobFailure(
     job: GenerationJob,
     billingConfirmed: boolean,
@@ -340,26 +382,32 @@ function createRealSlotExecutor(): ProductionSlotExecutorPort {
                         }
                     }
                     const reason = batch.pauseReason
-                    if (reason === 'authentication') {
-                        return { kind: 'failed', errorKind: 'authentication', message: 'NovelAI 인증에 실패했어요', billingConfirmed }
-                    }
-                    if (reason === 'insufficient-anlas') {
-                        return { kind: 'failed', errorKind: 'insufficient-anlas', message: 'Anlas가 부족해요', billingConfirmed }
-                    }
-                    if (reason === 'concurrent-generation') {
-                        return { kind: 'failed', errorKind: 'concurrent-generation', message: '동시 생성 충돌(409)로 일시정지되었어요', billingConfirmed }
-                    }
+                    const resolvedPausedKind: ProductionErrorKind = reason === 'authentication'
+                        ? 'authentication'
+                        : reason === 'insufficient-anlas'
+                            ? 'insufficient-anlas'
+                            : reason === 'concurrent-generation'
+                                ? 'concurrent-generation'
+                                : reason === 'local-io'
+                                    ? 'local-io'
+                                    : reason === 'compatibility'
+                                        ? 'compatibility'
+                                        : 'fatal'
+                    const diag = findRecentDiagnosticProjection(resolvedPausedKind)
+                    const guidance = resolveGuidanceForProductionError(resolvedPausedKind, diag.diagnosticCode)
                     return {
                         kind: 'failed',
-                        errorKind: reason === 'local-io' ? 'local-io' : reason === 'compatibility' ? 'compatibility' : 'fatal',
-                        message: `배치가 일시정지되었어요 (${reason ?? 'paused'})`,
+                        errorKind: resolvedPausedKind,
+                        message: guidance.title,
                         billingConfirmed,
+                        ...diag,
                     }
                 }
 
                 if (job.state === 'blocked') {
                     const mapped = mapQueueJobFailure(job, billingConfirmed)
-                    return { kind: 'failed', ...mapped }
+                    const diag = findRecentDiagnosticProjection(mapped.errorKind)
+                    return { kind: 'failed', ...mapped, ...diag }
                 }
 
                 if (job.state === 'failed' || job.state === 'cancelled' || job.state === 'skipped') {
@@ -384,11 +432,14 @@ function createRealSlotExecutor(): ProductionSlotExecutorPort {
                                                     : failKind === 'transient'
                                                         ? 'transient'
                                                         : mapped.errorKind
+                    const diag = findRecentDiagnosticProjection(resolvedKind)
+                    const guidance = resolveGuidanceForProductionError(resolvedKind, diag.diagnosticCode)
                     return {
                         kind: 'failed',
                         errorKind: resolvedKind,
-                        message: failKind ? `생성에 실패했어요 (${failKind})` : mapped.message,
+                        message: failKind ? guidance.title : mapped.message,
                         billingConfirmed,
+                        ...diag,
                     }
                 }
 
@@ -529,29 +580,33 @@ function createRealSlotExecutor(): ProductionSlotExecutorPort {
             }
             const mapped = mapQueueJobFailure(job, billingConfirmed)
             const failKind = latestAttempt?.failureKind ?? null
+            const resolvedInspectKind: ProductionErrorKind = failKind === 'authentication'
+                ? 'authentication'
+                : failKind === 'insufficient-anlas'
+                    ? 'insufficient-anlas'
+                    : failKind === 'rate-limited'
+                        ? 'rate-limited'
+                        : failKind === 'concurrent-generation'
+                            ? 'concurrent-generation'
+                            : failKind === 'timeout'
+                                ? 'timeout'
+                                : failKind === 'decode'
+                                    ? 'decode'
+                                    : failKind === 'local-io'
+                                        ? 'local-io'
+                                        : failKind === 'compatibility'
+                                            ? 'compatibility'
+                                            : failKind === 'transient'
+                                                ? 'transient'
+                                                : mapped.errorKind
+            const diag = findRecentDiagnosticProjection(resolvedInspectKind)
+            const guidance = resolveGuidanceForProductionError(resolvedInspectKind, diag.diagnosticCode)
             return {
                 state: 'failed',
-                errorKind: failKind === 'authentication'
-                    ? 'authentication'
-                    : failKind === 'insufficient-anlas'
-                        ? 'insufficient-anlas'
-                        : failKind === 'rate-limited'
-                            ? 'rate-limited'
-                            : failKind === 'concurrent-generation'
-                                ? 'concurrent-generation'
-                                : failKind === 'timeout'
-                                    ? 'timeout'
-                                    : failKind === 'decode'
-                                        ? 'decode'
-                                        : failKind === 'local-io'
-                                            ? 'local-io'
-                                            : failKind === 'compatibility'
-                                                ? 'compatibility'
-                                                : failKind === 'transient'
-                                                    ? 'transient'
-                                                    : mapped.errorKind,
-                message: failKind ? `생성에 실패했어요 (${failKind})` : mapped.message,
+                errorKind: resolvedInspectKind,
+                message: failKind ? guidance.title : mapped.message,
                 billingConfirmed,
+                ...diag,
             }
         },
 

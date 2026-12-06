@@ -258,12 +258,14 @@ export default function ToolsMode() {
                 imageHeight={snapshot.activeStep?.height ?? null}
                 busyLabel={snapshot.busyLabel}
                 styleTags={snapshot.styleTags}
+                lastDiagnostic={snapshot.lastDiagnostic}
                 remoteConsentAccepted={remoteConsentAccepted}
                 onRemoteConsentChange={accepted => setRemoteConsentVersion(
                     accepted ? REMOTE_IMAGE_PROCESSING_POLICY_VERSION : 0,
                 )}
                 onPatchOptions={handlePatchOptions}
                 onRun={() => void runtime.requestRun(isMock)}
+                onClearDiagnostic={() => runtime.clearLastDiagnostic()}
             />
 
             <ToolTrailBlock

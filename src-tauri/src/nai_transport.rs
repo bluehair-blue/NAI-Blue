@@ -223,6 +223,8 @@ pub enum NaiTransportEvent {
         content_type: Option<String>,
         #[serde(rename = "retryAfter")]
         retry_after: Option<String>,
+        #[serde(rename = "correlationId")]
+        correlation_id: Option<String>,
     },
     BodyChunk {
         #[serde(rename = "bytesBase64")]
@@ -411,6 +413,20 @@ fn send_event(
         .map_err(|_| "Native transport event channel is unavailable".to_string())
 }
 
+/// Keeps only a bounded printable-ASCII correlation ID (1..=120 chars, no whitespace).
+/// Oversized or malformed headers are dropped rather than truncated so a wrong ID is never reported.
+fn sanitize_correlation_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 120 {
+        return None;
+    }
+    if trimmed.bytes().all(|b| (0x21..=0x7E).contains(&b)) {
+        Some(trimmed.to_owned())
+    } else {
+        None
+    }
+}
+
 fn send_reqwest_failure(
     channel: &Channel<NaiTransportEvent>,
     error: &reqwest::Error,
@@ -565,12 +581,18 @@ async fn execute_http_exchange(
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    let correlation_id = response
+        .headers()
+        .get("x-correlation-id")
+        .and_then(|value| value.to_str().ok())
+        .and_then(sanitize_correlation_id);
     send_event(
         on_event,
         NaiTransportEvent::ResponseHeaders {
             status: status_code,
             content_type,
             retry_after,
+            correlation_id,
         },
     )?;
 
@@ -932,6 +954,95 @@ mod tests {
         assert_eq!(lines[1]["status"], "ok");
         assert_eq!(lines[1]["httpStatus"], 200);
         let _ = fs::remove_dir_all(&audit_dir);
+    }
+
+    #[test]
+    fn sanitize_correlation_id_enforces_printable_ascii_and_length_bounds() {
+        assert_eq!(sanitize_correlation_id(""), None);
+        assert_eq!(sanitize_correlation_id("   "), None);
+        assert_eq!(
+            sanitize_correlation_id("corr-500-abc-123"),
+            Some("corr-500-abc-123".to_string())
+        );
+        assert_eq!(
+            sanitize_correlation_id("  uuid-1234  "),
+            Some("uuid-1234".to_string())
+        );
+        assert_eq!(sanitize_correlation_id("has space"), None);
+        assert_eq!(sanitize_correlation_id("line\nbreak"), None);
+        assert_eq!(sanitize_correlation_id("한글-id"), None);
+        let exact_120 = "a".repeat(120);
+        assert_eq!(sanitize_correlation_id(&exact_120), Some(exact_120));
+        assert_eq!(sanitize_correlation_id(&"a".repeat(121)), None);
+    }
+
+    #[tokio::test]
+    async fn reqwest_path_forwards_500_correlation_id_in_response_headers() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("mock listener should bind");
+        let address = listener
+            .local_addr()
+            .expect("mock listener should have an address");
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("mock request should connect");
+            let mut request = vec![0_u8; 4096];
+            let _ = socket.read(&mut request).await;
+            socket
+                .write_all(
+                    b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nX-Correlation-Id: corr-500-test-9876\r\nContent-Length: 25\r\n\r\n{\"error\":\"server_failed\"}",
+                )
+                .await
+                .expect("500 response should write");
+        });
+
+        let captured_status = Arc::new(Mutex::new(None::<u64>));
+        let captured_status_clone = Arc::clone(&captured_status);
+        let captured_corr = Arc::new(Mutex::new(None::<String>));
+        let captured_corr_clone = Arc::clone(&captured_corr);
+        let event_channel = Channel::new(move |message| {
+            if let InvokeResponseBody::Json(json) = message {
+                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) {
+                    if value.get("type").and_then(|v| v.as_str()) == Some("response-headers") {
+                        if let Ok(mut guard) = captured_status_clone.lock() {
+                            *guard = value.get("status").and_then(|v| v.as_u64());
+                        }
+                        let cid = value
+                            .get("correlationId")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_owned);
+                        if let Ok(mut guard) = captured_corr_clone.lock() {
+                            *guard = cid;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        });
+
+        let (_cancel_sender, cancel_receiver) = oneshot::channel();
+        run_request(
+            "req-corr-500".to_string(),
+            NaiGenerationEndpoint::Standard,
+            format!("http://{address}"),
+            "synthetic-token".to_string(),
+            "{}".to_string(),
+            None,
+            1_000,
+            cancel_receiver,
+            event_channel,
+            None,
+            None,
+        )
+        .await
+        .expect("500 request should finish cleanly");
+
+        server.await.expect("server task should complete");
+        assert_eq!(*captured_status.lock().unwrap(), Some(500));
+        assert_eq!(
+            captured_corr.lock().unwrap().as_deref(),
+            Some("corr-500-test-9876")
+        );
     }
 
     #[tokio::test]

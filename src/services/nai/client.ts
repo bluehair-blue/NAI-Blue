@@ -29,6 +29,7 @@ import { recordDiagnosticEvent, reportDiagnostic } from '@/services/diagnostics/
 import { OperationMonitor } from '@/services/diagnostics/operation-monitor'
 import {
     NovelAIHttpError,
+    sanitizeCorrelationId,
     type GenerateImageResult,
     type GenerationParams,
     type NovelAIUserInfo,
@@ -281,7 +282,7 @@ export async function generateImage(
 
                     if (!response.ok) {
                         const errorText = await response.text()
-                        throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
+                        throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'), response.headers.get('x-correlation-id'))
                     }
 
                     const sentPayloadSummary = makeSentPayloadSummary(sentPayload)
@@ -364,7 +365,7 @@ export async function generateImageStream(
 
                     if (!response.ok) {
                         const errorText = await response.text()
-                        throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
+                        throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'), response.headers.get('x-correlation-id'))
                     }
                     if (!response.body) {
                         return {
@@ -473,7 +474,7 @@ async function augmentViaGate(
 
             if (!response.ok) {
                 const errorText = await response.text()
-                throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
+                throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'), response.headers.get('x-correlation-id'))
             }
             const buffer = await response.arrayBuffer()
             const images = reqType === 'bg-removal'
@@ -574,7 +575,7 @@ export async function upscaleImage(
 
                 if (!response.ok) {
                     const errorText = await response.text()
-                    throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'))
+                    throw new NovelAIHttpError(response.status, errorText, response.headers.get('Retry-After'), response.headers.get('x-correlation-id'))
                 }
 
                 return {
@@ -611,10 +612,61 @@ export interface RemoteSuggestedTagItem {
 const SUGGEST_TAGS_TIMEOUT_MS = 3_000
 const SUGGEST_TAGS_BACKOFF_MS = 30_000
 let suggestTagsBackoffUntil = 0
+let suggestTagsDegraded = false
+let suggestTagsUnavailableReported = false
+let suggestTagsAuthReported = false
+const suggestTagsListeners = new Set<() => void>()
 
-/** Resets remote suggest-tags backoff (intended for tests). */
+function emitSuggestTagsStatus(): void {
+    for (const listener of suggestTagsListeners) {
+        try { listener() } catch { /* isolate */ }
+    }
+}
+
+export function isSuggestTagsDegraded(): boolean {
+    return suggestTagsDegraded
+}
+
+export function subscribeSuggestTagsStatus(listener: () => void): () => void {
+    suggestTagsListeners.add(listener)
+    return () => { suggestTagsListeners.delete(listener) }
+}
+
+/** Resets remote suggest-tags backoff & degraded state (intended for tests). */
 export function resetSuggestTagsBackoff(): void {
     suggestTagsBackoffUntil = 0
+    suggestTagsDegraded = false
+    suggestTagsUnavailableReported = false
+    suggestTagsAuthReported = false
+    emitSuggestTagsStatus()
+}
+
+function reportSuggestTagsFailureOnce(error: unknown, httpStatus?: number, correlationId?: string | null): void {
+    const isAuth = httpStatus === 401 || httpStatus === 403
+    if (isAuth) {
+        if (suggestTagsAuthReported) return
+        suggestTagsAuthReported = true
+    } else {
+        if (!suggestTagsDegraded) {
+            suggestTagsDegraded = true
+            emitSuggestTagsStatus()
+        }
+        if (suggestTagsUnavailableReported) return
+        suggestTagsUnavailableReported = true
+    }
+    try {
+        reportDiagnostic(error, {
+            operation: 'nai.suggest-tags',
+            stage: 'fetch',
+            category: isAuth ? 'auth' : 'network',
+            code: isAuth ? 'AUTH_UNAUTHORIZED' : 'SUGGEST_TAGS_UNAVAILABLE',
+            severity: 'warning',
+            ...(httpStatus === undefined ? {} : { httpStatus }),
+            ...(correlationId ? { correlationId } : {}),
+        })
+    } catch {
+        // Diagnostic recording must never cause live prompt autocomplete to throw.
+    }
 }
 
 /**
@@ -639,7 +691,11 @@ export async function fetchSuggestedTags(options: {
     url.searchParams.set('lang', options.lang ?? 'en')
 
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), SUGGEST_TAGS_TIMEOUT_MS)
+    let timedOut = false
+    const timer = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+    }, SUGGEST_TAGS_TIMEOUT_MS)
     const onExternalAbort = () => controller.abort()
     options.signal?.addEventListener('abort', onExternalAbort, { once: true })
 
@@ -657,13 +713,35 @@ export async function fetchSuggestedTags(options: {
             headers,
             signal: controller.signal,
         })
-        if (response.status === 429 || response.status >= 500) {
+        const correlationId = sanitizeCorrelationId(response.headers.get('x-correlation-id'))
+        if (response.status === 401 || response.status === 403) {
             suggestTagsBackoffUntil = Date.now() + SUGGEST_TAGS_BACKOFF_MS
+            reportSuggestTagsFailureOnce(
+                new NovelAIHttpError(response.status, '', response.headers.get('Retry-After'), correlationId),
+                response.status,
+                correlationId,
+            )
             return []
         }
+        if (response.status === 429 || response.status >= 500) {
+            suggestTagsBackoffUntil = Date.now() + SUGGEST_TAGS_BACKOFF_MS
+            reportSuggestTagsFailureOnce(
+                new NovelAIHttpError(response.status, '', response.headers.get('Retry-After'), correlationId),
+                response.status,
+                correlationId,
+            )
+            return []
+        }
+        // Prompt-specific 4xx (e.g. 400/404) should NOT mark remote autocomplete globally degraded.
         if (!response.ok) return []
         const data = (await response.json()) as {
             readonly tags?: ReadonlyArray<{ readonly tag?: unknown; readonly count?: unknown; readonly confidence?: unknown }>
+        }
+        if (suggestTagsDegraded || suggestTagsUnavailableReported || suggestTagsAuthReported) {
+            suggestTagsDegraded = false
+            suggestTagsUnavailableReported = false
+            suggestTagsAuthReported = false
+            emitSuggestTagsStatus()
         }
         if (!Array.isArray(data?.tags)) return []
         const out: RemoteSuggestedTagItem[] = []
@@ -678,7 +756,13 @@ export async function fetchSuggestedTags(options: {
             })
         }
         return out
-    } catch {
+    } catch (error) {
+        // External abort from typing/unmount is normal cancellation, never an error.
+        if (options.signal?.aborted && !timedOut) return []
+        suggestTagsBackoffUntil = Date.now() + SUGGEST_TAGS_BACKOFF_MS
+        reportSuggestTagsFailureOnce(
+            timedOut ? new Error('suggest-tags request timed out') : error,
+        )
         return []
     } finally {
         clearTimeout(timer)

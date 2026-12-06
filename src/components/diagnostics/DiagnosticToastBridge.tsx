@@ -1,10 +1,13 @@
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from '@/components/ui/use-toast'
+import { resolveErrorGuidance } from '@/domain/diagnostics/error-guidance'
 import { useDiagnosticsStore } from '@/stores/diagnostics-store'
 
 const shownEventIds = new Set<string>()
 
 export function DiagnosticToastBridge() {
+    const { t } = useTranslation()
     const latestEvent = useDiagnosticsStore(state => state.events[0])
 
     useEffect(() => {
@@ -12,14 +15,19 @@ export function DiagnosticToastBridge() {
             || latestEvent.severity === 'info'
             || latestEvent.operation === 'startup'
             || latestEvent.operation.startsWith('startup.')
+            || latestEvent.operation.startsWith('smart-tools.')
+            || latestEvent.operation.startsWith('nai.smart-tools.')
             || shownEventIds.has(latestEvent.eventId)) return
         shownEventIds.add(latestEvent.eventId)
+        const guidance = resolveErrorGuidance(latestEvent)
+        const causeText = t(guidance.causeKey, guidance.cause)
+        const actionText = latestEvent.recommendedAction
         toast({
-            title: latestEvent.userSummary,
-            description: `${latestEvent.code} · ${latestEvent.stage}${latestEvent.elapsedMs === undefined ? '' : ` · ${Math.round(latestEvent.elapsedMs / 1000)}s`} · ${latestEvent.recommendedAction}`,
+            title: t(guidance.titleKey, guidance.title),
+            description: actionText ? `${causeText} ${actionText}` : causeText,
             variant: latestEvent.severity === 'warning' ? 'default' : 'destructive',
         })
-    }, [latestEvent])
+    }, [latestEvent, t])
 
     return null
 }

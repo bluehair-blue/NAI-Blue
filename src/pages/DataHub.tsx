@@ -49,6 +49,7 @@ import {
     subscribeAgentWorkspaceBridge,
 } from '@/services/agent/agent-workspace-runtime'
 import { copyDiagnosticEvent, downloadDiagnosticsExport } from '@/services/diagnostics/exporter'
+import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 import { getRuntimeImageIndex } from '@/services/image-index/runtime'
 import {
     MAX_METADATA_BATCH_FILES,
@@ -254,9 +255,10 @@ export default function DataHub() {
     const persistAssetProfile = useCallback((nextProfile: AssetProfile) => {
         replaceProfileDraft(nextProfile)
         void saveProfileToDisk(nextProfile).catch(error => {
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'asset-profile.save', category: 'persistence' })
             toast({
                 title: t('toast.saveFailed', '저장 실패'),
-                description: error instanceof Error ? error.message : String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         })
@@ -400,9 +402,10 @@ export default function DataHub() {
                 variant: 'success',
             })
         } catch (error) {
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'metadata.parse', category: 'image_processing', code: 'METADATA_PARSE_FAILED' })
             toast({
                 title: t('dataHub.metadata.failed', '이미지 정보를 읽지 못했어요'),
-                description: error instanceof Error ? error.message : String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         } finally {
@@ -485,9 +488,10 @@ export default function DataHub() {
                     : t('dataHub.info.noRecent', '읽을 생성 이미지가 아직 없어요'),
             })
         } catch (error) {
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'metadata.load-recent', category: 'persistence' })
             toast({
                 title: t('dataHub.metadata.failed', '최근 이미지 정보를 읽지 못했어요'),
-                description: error instanceof Error ? error.message : String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         } finally {
@@ -517,9 +521,10 @@ export default function DataHub() {
             })
             toast({ title: t('dataHub.info.exported', '읽은 정보를 JSON 파일로 내보냈어요'), variant: 'success' })
         } catch (error) {
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'metadata.export', category: 'local_io' })
             toast({
                 title: t('dataHub.metadata.exportFailed', '내보내지 못했어요'),
-                description: error instanceof Error ? error.message : String(error),
+                description: guidance.cause,
                 variant: 'destructive',
             })
         }
@@ -1261,7 +1266,9 @@ export default function DataHub() {
                                                 onClick={() => setLogCursorId(ev.eventId)}
                                                 onKeyDown={e => { if (e.key === 'Enter') setLogCursorId(ev.eventId) }}
                                             >
-                                                <span className="font-mono text-xs text-muted-foreground">{ev.code}</span>
+                                                <span className="text-xs font-semibold text-muted-foreground">
+                                                    {ev.severity === 'warning' ? '주의' : ev.severity === 'info' ? '안내' : '오류'}
+                                                </span>
                                                 <div className="nb-ds-item-main">
                                                     <span className="nb-ds-item-title">{ev.userSummary}</span>
                                                     <span className="nb-ds-item-sub">{ev.recommendedAction}</span>

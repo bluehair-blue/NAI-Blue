@@ -28,6 +28,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { createR2ProfileV2, DEFAULT_R2_PROFILE_ID, hashR2ProfileV2, type R2ConflictPolicy, type R2ProfileHash, type R2ProfileV2, type R2PublicMode, type R2Transport } from '@/domain/r2/types'
 import { runtimeCapabilities } from '@/platform/capabilities'
+import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 import {
     scanNativeR2Artifacts,
     filterNativeR2ArtifactsForProfile,
@@ -250,8 +251,9 @@ export function NativeR2SetupPanel({
             })
             setFeedback(t('r2Setup.feedback.saved', '설정을 저장했습니다. 다음 실행에서도 같은 R2 설정을 사용할 수 있습니다.'), 'success')
         } catch (error) {
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'r2.save-profile', category: 'r2_upload' })
             setFeedback(t('r2Setup.feedback.saveFailed', '설정을 저장하지 못했습니다. {{reason}}', {
-                reason: error instanceof Error ? error.message : t('r2Setup.feedback.retryLater', '잠시 후 다시 시도해 주세요.'),
+                reason: guidance.cause,
             }), 'error')
         } finally {
             setBusy(null)
@@ -269,8 +271,9 @@ export function NativeR2SetupPanel({
             setWriteVerified(false)
             setFeedback(t('r2Setup.feedback.credentialSaved', 'API 키를 이 기기의 보안 저장소에 안전하게 저장했습니다.'), 'success')
         } catch (error) {
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'r2.save-credential', category: 'r2_auth' })
             setFeedback(t('r2Setup.feedback.credentialFailed', 'API 키를 저장하지 못했습니다. {{reason}}', {
-                reason: error instanceof Error ? error.message : t('r2Setup.feedback.checkInput', '입력값을 확인해 주세요.'),
+                reason: guidance.cause,
             }), 'error')
         } finally {
             setBusy(null)
@@ -285,8 +288,9 @@ export function NativeR2SetupPanel({
             setFeedback(t('r2Setup.feedback.connectionOk', '연결에 성공했습니다. 계정과 버킷 정보를 정상적으로 확인했습니다.'), 'success')
         } catch (error) {
             setConnectionVerified(false)
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'r2.test-connection' })
             setFeedback(t('r2Setup.feedback.connectionFailed', '연결을 확인하지 못했습니다. {{reason}}', {
-                reason: error instanceof Error ? error.message : t('r2Setup.feedback.checkConnectionInputs', '계정, 버킷, API 키를 확인해 주세요.'),
+                reason: guidance.cause,
             }), 'error')
         } finally {
             setBusy(null)
@@ -307,8 +311,9 @@ export function NativeR2SetupPanel({
             )
         } catch (error) {
             setWriteVerified(false)
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'r2.test-write' })
             setFeedback(t('r2Setup.feedback.writeFailed', '업로드 권한을 확인하지 못했습니다. {{reason}}', {
-                reason: error instanceof Error ? error.message : t('r2Setup.feedback.checkKeyPermission', 'API 키 권한을 확인해 주세요.'),
+                reason: guidance.cause,
             }), 'error')
         } finally {
             setBusy(null)
@@ -354,8 +359,9 @@ export function NativeR2SetupPanel({
                 }), 'success')
             }
         } catch (error) {
+            const { guidance } = getSafeErrorGuidance(error, { operation: 'r2.upload', category: 'r2_upload' })
             setFeedback(t('r2Setup.feedback.uploadFailed', '업로드를 완료하지 못했습니다. {{reason}}', {
-                reason: error instanceof Error ? error.message : t('r2Setup.feedback.checkSettingsRetry', '설정을 확인한 뒤 다시 시도해 주세요.'),
+                reason: guidance.cause,
             }), 'error')
         } finally {
             setBusy(null)

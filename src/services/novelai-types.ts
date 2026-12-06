@@ -5,13 +5,22 @@ import type { CompositionPlanHash } from '@/domain/composition/canonical-seriali
 import type { PortablePathRef, RandomTraceEntry } from '@/domain/composition/types'
 import type { NaiBlueOutputPolicySummary } from '@/lib/nai-blue-metadata'
 
+import { sanitizeCorrelationId } from '@/domain/diagnostics/error-guidance'
+export { sanitizeCorrelationId }
+
 export class NovelAIHttpError extends Error {
     readonly status: number
     readonly responseBody: string
     readonly retryable: boolean
     readonly retryAfter: string | null
+    readonly correlationId: string | null
 
-    constructor(status: number, responseBody: string, retryAfter: string | null = null) {
+    constructor(
+        status: number,
+        responseBody: string,
+        retryAfter: string | null = null,
+        correlationId: string | null = null,
+    ) {
         // The raw provider body stays available only for the diagnostic
         // redactor. Error.message is safe for existing retry/UI callers.
         super(`NovelAI request failed (${status})`)
@@ -20,6 +29,7 @@ export class NovelAIHttpError extends Error {
         this.responseBody = responseBody
         this.retryable = status === 429 || (status >= 500 && status < 600)
         this.retryAfter = retryAfter
+        this.correlationId = sanitizeCorrelationId(correlationId)
     }
 }
 

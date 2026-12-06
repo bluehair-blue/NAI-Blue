@@ -17,6 +17,7 @@ import { useStyleLabWorkbenchRuntime } from '@/hooks/useStyleLabWorkbenchRuntime
 import { DEFAULT_STYLE_LAB_ARTISTS, formatWeightedPromptTags, type WeightedPromptTag } from '@/lib/style-lab'
 import { createSampleSettingsSnapshotFromWorkbench } from '@/lib/style-lab/sample-settings-snapshot'
 import { toast } from '@/lib/toast'
+import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 import { captureCurrentStyleEvaluationContext } from '@/services/style-lab/capture-evaluation-context'
 import { extractArtistsFromImageFiles } from '@/services/style-lab/extract-artists-from-files'
 import { saveStyleCombinationAsPreset } from '@/services/style-lab/save-style-preset'
@@ -332,9 +333,10 @@ export default function StyleLab() {
                 })
             })
             .catch(err => {
+                const { guidance } = getSafeErrorGuidance(err, { operation: 'style-lab.save-preset', category: 'persistence' })
                 toast({
                     title: '프리셋 저장에 실패했어요',
-                    description: err instanceof Error ? err.message : String(err),
+                    description: guidance.cause,
                     variant: 'destructive',
                 })
             })

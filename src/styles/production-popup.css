@@ -968,13 +968,15 @@
 .nb-prod-err {
   flex: none;
   display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 6px 6px 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
   border-radius: var(--radius-control);
   background: oklch(var(--card) / 0.58);
   font-size: var(--text-label);
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .nb-prod-err + .nb-prod-err {

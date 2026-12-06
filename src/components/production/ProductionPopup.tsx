@@ -43,12 +43,18 @@ import {
     type WorkbenchCharacterRecord,
 } from '@/domain/workbench/types'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
+import { ErrorGuidanceCard } from '@/components/diagnostics/ErrorGuidanceCard'
 import { Pager, paginateList } from '@/components/workbench/Pager'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
+import {
+    isNovelAiCorrelationEvent,
+    resolveGuidanceForProductionError,
+} from '@/domain/diagnostics/error-guidance'
 import { useProductionRuntime } from '@/hooks/useProductionRuntime'
 import { toast } from '@/lib/toast'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
+import { useDiagnosticsStore } from '@/stores/diagnostics-store'
 import { PairOverrideDialog } from './PairOverrideDialog'
 
 const SAME_CHIP_KEY = 'same'
@@ -390,6 +396,7 @@ function ProductionPopupContent({
 
     const { scheduler, snapshot } = useProductionRuntime()
     const { plan, running, stopping, stats, view, jobsByPairKey, unfinishedBySceneId } = snapshot
+    const diagnosticEvents = useDiagnosticsStore(state => state.events)
 
     const [pickedSceneIds, setPickedSceneIds] = useState<ReadonlySet<string>>(() => new Set())
     const [sceneAnchorId, setSceneAnchorId] = useState<string>('')
@@ -1725,52 +1732,92 @@ function ProductionPopupContent({
                                     )}
                                 </h4>
                                 <div className="nb-prod-list">
-                                    {failedJobs.length > 0 ? failedJobs.map(job => (
-                                        <div
-                                            key={job.id}
-                                            className="nb-prod-err"
-                                            data-cursor={runArea === 'errors' && cursorErrorJobId === job.id ? 'true' : undefined}
-                                            onClick={() => {
-                                                setRunArea('errors')
-                                                setCursorErrorJobId(job.id)
-                                            }}
-                                        >
-                                            <span className="nb-prod-err-text">
-                                                <b title={pairLabel(job.sceneId, job.characterId)}>
-                                                    {pairLabel(job.sceneId, job.characterId)}
-                                                </b>
-                                                <span className="nb-prod-err-why" title={job.error || '오류'}>
-                                                    {job.error || '오류'} · {job.done}/{job.count}장
-                                                </span>
-                                            </span>
-                                            <button
-                                                type="button"
-                                                tabIndex={-1}
-                                                className="nb-act min-h-7 px-1.5"
-                                                aria-label="이 씬 고치기"
-                                                title="이 씬 고치기 (Enter)"
-                                                onClick={(e) => {
-                                                    e.stopPropagation()
-                                                    onEditSceneFromProduction(job.sceneId)
+                                    {failedJobs.length > 0 ? failedJobs.map(job => {
+                                        const guidance = resolveGuidanceForProductionError(job.errorKind, job.diagnosticCode)
+                                        const matchedEvent = job.diagnosticEventId
+                                            ? diagnosticEvents.find(ev => ev.eventId === job.diagnosticEventId) ?? null
+                                            : null
+                                        const corrId = job.correlationId ?? matchedEvent?.correlationId ?? null
+                                        const showNaiCorr = Boolean(
+                                            corrId
+                                            && (
+                                                (matchedEvent && isNovelAiCorrelationEvent(matchedEvent))
+                                                || guidance.supportCorrelationHint === true
+                                            ),
+                                        )
+                                        return (
+                                            <div
+                                                key={job.id}
+                                                className="nb-prod-err flex-col items-stretch gap-2"
+                                                data-cursor={runArea === 'errors' && cursorErrorJobId === job.id ? 'true' : undefined}
+                                                onClick={() => {
+                                                    setRunArea('errors')
+                                                    setCursorErrorJobId(job.id)
                                                 }}
                                             >
-                                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                                            </button>
-                                            <button
-                                                type="button"
-                                                tabIndex={-1}
-                                                className="nb-act min-h-7 px-1.5"
-                                                aria-label="다시 시도"
-                                                title="다시 시도 (R)"
-                                                onClick={(e) => {
-                                                    e.stopPropagation()
-                                                    if (scheduler.retryJob(job.id)) void scheduler.start()
-                                                }}
-                                            >
-                                                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                                            </button>
-                                        </div>
-                                    )) : (
+                                                <div className="flex items-center gap-2">
+                                                    <span className="nb-prod-err-text">
+                                                        <b title={pairLabel(job.sceneId, job.characterId)}>
+                                                            {pairLabel(job.sceneId, job.characterId)}
+                                                        </b>
+                                                        <span className="nb-prod-err-why">
+                                                            {job.done}/{job.count}장
+                                                        </span>
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        tabIndex={-1}
+                                                        className="nb-act min-h-7 px-1.5"
+                                                        aria-label="이 씬 고치기"
+                                                        title="이 씬 고치기 (Enter)"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation()
+                                                            onEditSceneFromProduction(job.sceneId)
+                                                        }}
+                                                    >
+                                                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        tabIndex={-1}
+                                                        className="nb-act min-h-7 px-1.5"
+                                                        aria-label="다시 시도"
+                                                        title="다시 시도 (R)"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation()
+                                                            if (scheduler.retryJob(job.id)) void scheduler.start()
+                                                        }}
+                                                    >
+                                                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                                                    </button>
+                                                </div>
+                                                <div onClick={e => e.stopPropagation()}>
+                                                    <ErrorGuidanceCard
+                                                        variant="compact"
+                                                        event={matchedEvent}
+                                                        guidance={guidance}
+                                                        technicalDetails={{
+                                                            code: job.diagnosticCode ?? matchedEvent?.code,
+                                                            httpStatus: job.httpStatus ?? matchedEvent?.httpStatus,
+                                                            correlationId: corrId,
+                                                            isNovelAiCorrelation: showNaiCorr,
+                                                            occurredAt: matchedEvent?.occurredAt ?? job.updatedAt,
+                                                        }}
+                                                        onRetry={() => {
+                                                            if (scheduler.retryJob(job.id)) void scheduler.start()
+                                                        }}
+                                                        onAction={(target) => {
+                                                            if (target !== 'retry' && target !== 'resume-queue' && target !== 'production-popup') {
+                                                                onClose()
+                                                            }
+                                                            return false
+                                                        }}
+                                                        testId={`production-error-card-${job.id}`}
+                                                    />
+                                                </div>
+                                            </div>
+                                        )
+                                    }) : (
                                         <p className="text-xs text-muted-foreground">오류가 없어요</p>
                                     )}
                                 </div>

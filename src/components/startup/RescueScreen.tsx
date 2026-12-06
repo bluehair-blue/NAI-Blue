@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, Download, FolderOpen, Power, RefreshCw } from 'lucide-react'
 
 import type { DiagnosticEvent } from '@/domain/diagnostics/types'
+import { ErrorGuidanceCard } from '@/components/diagnostics/ErrorGuidanceCard'
 import { closeApplicationWithFlush } from '@/lib/indexed-db'
 import { exitNativeApplication } from '@/platform/native-app'
 import { runtimeCapabilities } from '@/platform/capabilities'
@@ -59,12 +60,12 @@ export function RescueScreen({ diagnostic, onRetry }: RescueScreenProps) {
                     </div>
                 </div>
 
-                <div className="rounded-control border border-destructive/40 bg-destructive/10 p-3 text-sm">
-                    <p className="font-medium">{diagnostic.userSummary}</p>
-                    <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-                        {diagnostic.code} · {diagnostic.eventId}
-                    </p>
-                </div>
+                <ErrorGuidanceCard
+                    event={diagnostic}
+                    standalone
+                    live
+                    testId="rescue-guidance-card"
+                />
 
                 <div className="flex gap-3 rounded-control border bg-muted/40 p-3">
                     <FolderOpen className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" />

@@ -90,6 +90,8 @@ export function formatDiagnosticSummary(event: DiagnosticEvent): string {
         safe.userSummary,
         `operation=${safe.operation}`,
         `stage=${safe.stage}`,
+        ...(safe.httpStatus === undefined ? [] : [`httpStatus=${safe.httpStatus}`]),
+        ...(safe.correlationId === undefined ? [] : [`correlationId=${safe.correlationId}`]),
         ...(safe.elapsedMs === undefined ? [] : [`elapsedMs=${safe.elapsedMs}`]),
         `action=${safe.recommendedAction}`,
     ].join('\n')
