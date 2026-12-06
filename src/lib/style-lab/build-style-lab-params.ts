@@ -20,6 +20,7 @@ import {
 } from '@/stores/character-store'
 import { useCharacterPromptStore } from '@/stores/character-prompt-store'
 import { useAssetModuleStore } from '@/stores/asset-module-store'
+import { createDefaultAssetProfile } from '@/types/asset-profile'
 import { useGenerationStore } from '@/stores/generation-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { useStyleLabStore, type StyleCombination } from '@/stores/style-lab-store'
@@ -27,6 +28,7 @@ import type { GenerationParams } from '@/services/novelai-api'
 import type { MainReferenceSnapshot } from '@/lib/composition/main-adapter'
 import type { StyleLabCompositionMode } from './composition-mode'
 import { materializeStyleLabPlanForNai } from './materialize-style-lab-plan'
+import type { StyleLabSampleSettingsSnapshot } from './sample-settings-snapshot'
 import { runtimeCapabilities } from '@/platform/capabilities'
 
 export interface BuildStyleLabGenerationOptions {
@@ -37,6 +39,8 @@ export interface BuildStyleLabGenerationOptions {
     requestId?: string
     /** Adapter test/recovery hook; production uses the injected Style Lab recipe. */
     selectedRecipeId?: string
+    /** Frozen Phase 10 workbench snapshot isolating Style Lab previews from retired generation-store fields. */
+    sampleSettings?: StyleLabSampleSettingsSnapshot
 }
 
 interface StyleLabGenerationBuildBase {
@@ -144,13 +148,14 @@ export async function buildStyleLabGenerationParams(
     combination: StyleCombination,
     options: BuildStyleLabGenerationOptions = {},
 ): Promise<StyleLabGenerationBuildResult> {
+    const sample = options.sampleSettings
     const generation = useGenerationStore.getState()
     const now = options.now ?? new Date()
     const seed = options.seed ?? selectedRuntimeSeed(generation.seed, generation.seedLocked)
-    const sourceImage = generation.sourceImage
-    const mask = generation.mask
-    let width = roundTo64(generation.selectedResolution.width)
-    let height = roundTo64(generation.selectedResolution.height)
+    const sourceImage = sample ? null : generation.sourceImage
+    const mask = sample ? null : generation.mask
+    let width = roundTo64(sample ? sample.width : generation.selectedResolution.width)
+    let height = roundTo64(sample ? sample.height : generation.selectedResolution.height)
     if (sourceImage) {
         try {
             const dimensions = await getImageDimensions(sourceImage)
@@ -167,56 +172,95 @@ export async function buildStyleLabGenerationParams(
     const profile = useAssetModuleStore.getState().profile
     const { usePresetStore } = await import('@/stores/preset-store')
     const presets = usePresetStore.getState()
-    const params: ResolvedGenerationParams = {
-        model: generation.model,
-        width: roundTo64(generation.selectedResolution.width),
-        height: roundTo64(generation.selectedResolution.height),
-        steps: generation.steps,
-        cfgScale: generation.cfgScale,
-        cfgRescale: generation.cfgRescale,
-        sampler: generation.sampler,
-        scheduler: generation.scheduler,
-        smea: generation.smea,
-        smeaDyn: generation.smeaDyn,
-        variety: generation.variety,
-        seed,
-        qualityToggle: generation.qualityToggle,
-        ucPreset: generation.ucPreset,
-        transparentBackground: false,
-        sourceMode: mask ? 'inpaint' : sourceImage ? 'image-to-image' : 'text-to-image',
-        strength: generation.strength,
-        noise: generation.noise,
-        characterPositionEnabled: characterPrompt.positionEnabled,
-    }
-    const prompt = {
-        base: generation.basePrompt,
-        inpainting: generation.i2iMode === 'inpaint' ? generation.inpaintingPrompt : '',
-        additional: generation.additionalPrompt,
-        detail: generation.detailPrompt,
-        negative: generation.negativePrompt,
-    }
-    const fragment = await createStoreFragmentResolverInput(collectStringValues({
-        prompt,
-        characters: characterPrompt.characters,
-        promptTemplate: styleLab.settings.promptTemplate,
-        combination: combination.tags,
-    }), {
-        mode: 'generate',
-        strictness: 'compatible',
-        maxRecursion: 10,
-    })
-    const resolution = resolveStyleLabComposition({
-        snapshot: {
-            profile,
-            selectedRecipeId: null,
+    const promptTemplate = sample ? sample.promptTemplate : styleLab.settings.promptTemplate
+    const params: ResolvedGenerationParams = sample
+        ? {
+            model: sample.model,
+            width,
+            height,
+            steps: sample.steps,
+            cfgScale: sample.cfgScale,
+            cfgRescale: sample.cfgRescale,
+            sampler: sample.sampler,
+            scheduler: sample.scheduler,
+            smea: false,
+            smeaDyn: false,
+            variety: sample.variety,
+            seed,
+            qualityToggle: sample.qualityToggle,
+            ucPreset: sample.ucPreset,
+            transparentBackground: false,
+            sourceMode: 'text-to-image',
+            strength: 0.7,
+            noise: 0,
+            characterPositionEnabled: false,
+        }
+        : {
+            model: generation.model,
+            width: roundTo64(generation.selectedResolution.width),
+            height: roundTo64(generation.selectedResolution.height),
+            steps: generation.steps,
+            cfgScale: generation.cfgScale,
+            cfgRescale: generation.cfgRescale,
+            sampler: generation.sampler,
+            scheduler: generation.scheduler,
+            smea: generation.smea,
+            smeaDyn: generation.smeaDyn,
+            variety: generation.variety,
+            seed,
+            qualityToggle: generation.qualityToggle,
+            ucPreset: generation.ucPreset,
+            transparentBackground: false,
+            sourceMode: mask ? 'inpaint' : sourceImage ? 'image-to-image' : 'text-to-image',
+            strength: generation.strength,
+            noise: generation.noise,
+            characterPositionEnabled: characterPrompt.positionEnabled,
+        }
+    const prompt = sample
+        ? {
+            base: sample.basePrompt,
+            inpainting: '',
+            additional: '',
+            detail: '',
+            negative: sample.negativePrompt,
+        }
+        : {
+            base: generation.basePrompt,
+            inpainting: generation.i2iMode === 'inpaint' ? generation.inpaintingPrompt : '',
+            additional: generation.additionalPrompt,
+            detail: generation.detailPrompt,
+            negative: generation.negativePrompt,
+        }
+    const fragment = sample
+        ? {
+            lookup: { getFragment: () => null },
+            sequenceSnapshot: { revision: 0, counters: {} },
+            mode: 'generate' as const,
+            strictness: 'compatible' as const,
+            maxRecursion: 10,
+        }
+        : await createStoreFragmentResolverInput(collectStringValues({
             prompt,
             characters: characterPrompt.characters,
-            characterPresets: characterPrompt.presets,
-            characterGroups: characterPrompt.groups,
-            positionEnabled: characterPrompt.positionEnabled,
-            references: referenceSnapshots(),
-            paramsPresets: presets.presets,
-            activeParamsPresetId: presets.activePresetId,
+            promptTemplate,
+            combination: combination.tags,
+        }), {
+            mode: 'generate',
+            strictness: 'compatible',
+            maxRecursion: 10,
+        })
+    const resolution = resolveStyleLabComposition({
+        snapshot: {
+            profile: sample ? createDefaultAssetProfile() : profile,
+            selectedRecipeId: null,
+            prompt,
+            characters: sample ? [] : characterPrompt.characters,
+            characterPresets: sample ? [] : characterPrompt.presets,
+            characterGroups: sample ? [] : characterPrompt.groups,
+            positionEnabled: sample ? false : characterPrompt.positionEnabled,
+            references: sample ? [] : referenceSnapshots(),
+            paramsPresets: sample ? [] : presets.presets,
+            activeParamsPresetId: sample ? undefined : presets.activePresetId,
             params,
             output: {
                 autoSave: settings.autoSave,
@@ -235,12 +279,12 @@ export async function buildStyleLabGenerationParams(
                 maskDigest: runtimeDigest(mask),
                 width,
                 height,
-                strength: generation.strength,
-                noise: generation.noise,
+                strength: sample ? 0.7 : generation.strength,
+                noise: sample ? 0 : generation.noise,
             },
         },
         combination: { id: combination.id, tags: combination.tags },
-        promptTemplate: styleLab.settings.promptTemplate,
+        promptTemplate,
         requestId: options.requestId ?? `style-lab:${combination.id}:${seed}`,
         now: now.toISOString(),
         seed,

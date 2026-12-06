@@ -9,6 +9,7 @@ import {
     type EvolutionLineage,
     type StyleEvaluationContext,
 } from '@/domain/style-lab'
+import type { DuelCombatantSnapshot } from '@/domain/style-lab/workbench-workflow'
 import {
     DEFAULT_STYLE_LAB_ARTISTS,
     STYLE_LAB_DEFAULT_TEMPLATE,
@@ -112,6 +113,8 @@ interface StyleLabState {
     generateRandomCombinations: (count?: number) => number
     addCombinationFromTags: (tags: WeightedPromptTag[], generation?: number) => string | null
     removeCombination: (id: string) => void
+    restoreCombinations: (entries: readonly { readonly combo: StyleCombination; readonly index: number }[]) => number
+    updateCombinationTagWeight: (id: string, tagIndex: number, weight: number) => 'ok' | 'locked' | 'busy' | 'duplicate' | 'missing'
     toggleFavorite: (id: string) => void
     toggleLock: (id: string) => void
     updateNote: (id: string, note: string) => void
@@ -121,11 +124,13 @@ interface StyleLabState {
     setBattleLeague: (league: StyleLabLeague) => void
     recordBattle: (winnerId: string, loserId: string) => void
     recordBattleTie: (leftId: string, rightId: string) => void
+    restoreBattleSnapshot: (entries: readonly DuelCombatantSnapshot[]) => void
     clearArenaRound: () => void
 
     evolve: () => string[]
     recordEvolutionResult: (input: Omit<EvolutionLogItem, 'id' | 'timestamp'>) => void
     cleanup: (minBattles: number, eloBelow: number) => number
+    cleanupRemovable: (minBattles: number, eloBelow: number) => { readonly combo: StyleCombination; readonly index: number }[]
 
     setPreviewQueueState: (running: boolean, total?: number, done?: number) => void
     updateCombinationPreview: (id: string, patch: Partial<Pick<StyleCombination, 'previewImage' | 'previewPath' | 'previewThumbnail' | 'previewSeed' | 'previewPrompt' | 'previewContextId' | 'previewProgress' | 'isPreviewing' | 'previewError'>>) => void
@@ -248,7 +253,7 @@ function sanitizeSettings(settings: Partial<StyleLabSettings>): StyleLabSettings
         minWeight,
         maxWeight,
         randomBatchCount: Math.max(1, Math.min(100, Math.floor(merged.randomBatchCount))),
-        previewDelayMs: Math.max(250, Math.min(10000, Math.floor(merged.previewDelayMs))),
+        previewDelayMs: Math.max(0, Math.min(30_000, Math.floor(merged.previewDelayMs))),
         autoPreviewBattlePair: Boolean(merged.autoPreviewBattlePair),
         evolutionParentCount: Math.max(2, Math.min(50, Math.floor(merged.evolutionParentCount))),
         evolutionChildrenCount: Math.max(1, Math.min(100, Math.floor(merged.evolutionChildrenCount))),
@@ -373,6 +378,63 @@ export const useStyleLabStore = create<StyleLabState>()(
                     : state.activeEvaluationContext,
             })),
 
+            restoreCombinations: (entries) => {
+                if (entries.length === 0) return 0
+                let restoredCount = 0
+                set(state => {
+                    const existingIds = new Set(state.combinations.map(c => c.id))
+                    const existingSigs = new Set(state.combinations.map(c => genomeSignature(c.tags)))
+                    const next = [...state.combinations]
+                    // Reinsert in ascending original index order while skipping id or genomeSignature collisions.
+                    const sorted = [...entries].sort((a, b) => a.index - b.index)
+                    for (const { combo, index } of sorted) {
+                        const sig = genomeSignature(combo.tags)
+                        if (existingIds.has(combo.id) || existingSigs.has(sig)) continue
+                        existingIds.add(combo.id)
+                        existingSigs.add(sig)
+                        const insertAt = Math.max(0, Math.min(next.length, index))
+                        next.splice(insertAt, 0, combo)
+                        restoredCount += 1
+                    }
+                    return restoredCount > 0 ? { combinations: next } : state
+                })
+                return restoredCount
+            },
+
+            updateCombinationTagWeight: (id, tagIndex, rawWeight) => {
+                const state = get()
+                const target = state.combinations.find(c => c.id === id)
+                if (!target || tagIndex < 0 || tagIndex >= target.tags.length) return 'missing'
+                if (target.locked) return 'locked'
+                if (target.isPreviewing) return 'busy'
+                const clamped = Math.round(Math.max(0.2, Math.min(2.0, rawWeight)) * 100) / 100
+                const nextTags = target.tags.map((t, idx) => (idx === tagIndex ? { ...t, weight: clamped } : t))
+                const nextSig = genomeSignature(nextTags)
+                if (state.combinations.some(c => c.id !== id && genomeSignature(c.tags) === nextSig)) {
+                    return 'duplicate'
+                }
+                const identity = styleCombinationIdentity(nextTags)
+                set(cur => ({
+                    combinations: cur.combinations.map(c => c.id === id
+                        ? {
+                            ...c,
+                            tags: nextTags,
+                            ...identity,
+                            // Weight change invalidates stale preview so edited combo re-samples accurately.
+                            lifecycle: c.lifecycle === 'archived' ? 'archived' : 'draft',
+                            previewImage: undefined,
+                            previewPath: undefined,
+                            previewThumbnail: undefined,
+                            previewContextId: undefined,
+                            previewSeed: undefined,
+                            previewPrompt: undefined,
+                            updatedAt: now(),
+                        }
+                        : c),
+                }))
+                return 'ok'
+            },
+
             toggleFavorite: (id) => set(state => ({
                 combinations: state.combinations.map(combo => combo.id === id
                     ? { ...combo, favorite: !combo.favorite, updatedAt: now() }
@@ -431,6 +493,28 @@ export const useStyleLabStore = create<StyleLabState>()(
                 }))
             },
 
+            restoreBattleSnapshot: (entries) => {
+                if (entries.length === 0) return
+                const byId = new Map(entries.map(e => [e.id, e]))
+                set(state => ({
+                    combinations: state.combinations.map(combo => {
+                        const snap = byId.get(combo.id)
+                        if (!snap) return combo
+                        return {
+                            ...combo,
+                            elo: snap.elo,
+                            legacyElo: snap.legacyElo,
+                            wins: snap.wins,
+                            losses: snap.losses,
+                            ties: snap.ties,
+                            battles: snap.battles,
+                            legacyBattles: snap.legacyBattles,
+                            updatedAt: snap.updatedAt,
+                        }
+                    }),
+                }))
+            },
+
             clearArenaRound: () => set({
                 activeBattlePair: null,
                 activeEvaluationContext: null,
@@ -486,15 +570,22 @@ export const useStyleLabStore = create<StyleLabState>()(
                 }, ...state.evolutionLogs].slice(0, 50),
             })),
 
-            cleanup: (minBattles, eloBelow) => {
+            cleanupRemovable: (minBattles, eloBelow) => {
                 const state = get()
-                const removable = state.combinations.filter(combo =>
-                    !combo.locked &&
-                    combo.battles >= minBattles &&
-                    combo.elo < eloBelow
-                )
-                if (removable.length === 0) return 0
-                const ids = new Set(removable.map(combo => combo.id))
+                const removed: { readonly combo: StyleCombination; readonly index: number }[] = []
+                state.combinations.forEach((combo, index) => {
+                    if (
+                        !combo.locked
+                        && !combo.favorite
+                        && !combo.isPreviewing
+                        && combo.battles >= minBattles
+                        && combo.elo < eloBelow
+                    ) {
+                        removed.push({ combo, index })
+                    }
+                })
+                if (removed.length === 0) return []
+                const ids = new Set(removed.map(entry => entry.combo.id))
                 set(current => ({
                     combinations: current.combinations.filter(combo => !ids.has(combo.id)),
                     activeBattlePair: current.activeBattlePair?.some(id => ids.has(id)) ? null : current.activeBattlePair,
@@ -502,8 +593,10 @@ export const useStyleLabStore = create<StyleLabState>()(
                         ? null
                         : current.activeEvaluationContext,
                 }))
-                return removable.length
+                return removed
             },
+
+            cleanup: (minBattles, eloBelow) => get().cleanupRemovable(minBattles, eloBelow).length,
 
             setPreviewQueueState: (running, total, done) => set(state => ({
                 isPreviewQueueRunning: running,

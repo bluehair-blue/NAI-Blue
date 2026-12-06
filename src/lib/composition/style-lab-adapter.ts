@@ -25,6 +25,7 @@ import {
 } from '@/lib/composition/main-adapter'
 import {
     STYLE_LAB_ARTIST_PLACEHOLDER,
+    STYLE_LAB_KO_ARTIST_PLACEHOLDER,
     STYLE_LAB_DEFAULT_TEMPLATE,
     formatWeightedPromptTags,
     normalizePromptTag,
@@ -35,6 +36,7 @@ export const STYLE_LAB_OUTPUT_FILENAME_TEMPLATE = 'NAI_Blue_STYLELAB_{seed}' as 
 
 const STYLE_LAB_TEMPLATE_PLACEHOLDERS = Object.freeze({
     [STYLE_LAB_ARTIST_PLACEHOLDER]: 'artist-tags',
+    [STYLE_LAB_KO_ARTIST_PLACEHOLDER]: 'artist-tags',
     '{{basePrompt}}': 'base',
     '{{inpaintingPrompt}}': 'inpainting',
     '{{additionalPrompt}}': 'additional',
@@ -146,7 +148,9 @@ function templateValue(
  */
 function templateSegments(input: BuildStyleLabCompositionInput, artistTags: string): TemplateSegment[] {
     const rawTemplate = input.promptTemplate.trim() || STYLE_LAB_DEFAULT_TEMPLATE
-    const template = rawTemplate.includes(STYLE_LAB_ARTIST_PLACEHOLDER)
+    const hasArtistPlaceholder = rawTemplate.includes(STYLE_LAB_ARTIST_PLACEHOLDER)
+        || rawTemplate.includes(STYLE_LAB_KO_ARTIST_PLACEHOLDER)
+    const template = hasArtistPlaceholder
         ? rawTemplate
         : `${rawTemplate}, ${STYLE_LAB_ARTIST_PLACEHOLDER}`
     const placeholders = Object.keys(STYLE_LAB_TEMPLATE_PLACEHOLDERS)

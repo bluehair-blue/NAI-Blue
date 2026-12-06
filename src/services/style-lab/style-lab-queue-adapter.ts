@@ -15,6 +15,7 @@ import {
 import type { StyleLabRepository } from '@/application/style-lab/style-lab-repository'
 import { calculateGenerationParamsAnlasCost, type GenerationParamsCostLike } from '@/lib/anlas-calculator'
 import { buildStyleLabGenerationParams, formatStyleLabCompositionErrors } from '@/lib/style-lab/build-style-lab-params'
+import type { StyleLabSampleSettingsSnapshot } from '@/lib/style-lab/sample-settings-snapshot'
 import type { GenerationParams } from '@/services/novelai-types'
 import { useSettingsStore } from '@/stores/settings-store'
 import { type StyleCombination, useStyleLabStore } from '@/stores/style-lab-store'
@@ -130,6 +131,7 @@ async function ensureBudget(
 export async function enqueueStyleLabPreviewJobs(input: {
     combinations: readonly StyleCombination[]
     context: StyleEvaluationContext
+    sampleSettings?: StyleLabSampleSettingsSnapshot
     budgetId?: string
     boardId?: string | null
     budgetLimit?: number
@@ -148,9 +150,18 @@ export async function enqueueStyleLabPreviewJobs(input: {
             const built = await buildStyleLabGenerationParams(combo, {
                 seed,
                 requestId: `style-lab-queue:${combo.id}:${input.context.id}:${seed}`,
+                ...(input.sampleSettings === undefined ? {} : { sampleSettings: input.sampleSettings }),
             })
             if (!built.success) throw new Error(formatStyleLabCompositionErrors(built.errors))
-            if (built.params.model !== input.context.model || built.params.sampler !== input.context.sampler) {
+            if (
+                built.params.model !== input.context.model
+                || built.params.sampler !== input.context.sampler
+                || (input.sampleSettings && (
+                    built.params.width !== input.sampleSettings.width
+                    || built.params.height !== input.sampleSettings.height
+                    || built.params.steps !== input.sampleSettings.steps
+                ))
+            ) {
                 throw new Error('Style-Lab Queue parameters no longer match the evaluation context')
             }
             planned.push({ combo, seed, built })

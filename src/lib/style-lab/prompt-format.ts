@@ -15,6 +15,7 @@ export interface StyleLabPromptParts {
 }
 
 export const STYLE_LAB_ARTIST_PLACEHOLDER = '{{artist_tags}}'
+export const STYLE_LAB_KO_ARTIST_PLACEHOLDER = '{조합}'
 export const STYLE_LAB_DEFAULT_TEMPLATE = '{{basePrompt}}, {{inpaintingPrompt}}, {{artist_tags}}, {{additionalPrompt}}, {{detailPrompt}}'
 
 export function clampNumber(value: number, min: number, max: number): number {
@@ -122,6 +123,7 @@ export function buildStyleLabPrompt(
     const source = template.trim() || STYLE_LAB_DEFAULT_TEMPLATE
     const replacements: Record<string, string> = {
         [STYLE_LAB_ARTIST_PLACEHOLDER]: artistTags,
+        [STYLE_LAB_KO_ARTIST_PLACEHOLDER]: artistTags,
         '{{basePrompt}}': parts.basePrompt,
         '{{additionalPrompt}}': parts.additionalPrompt,
         '{{detailPrompt}}': parts.detailPrompt,
@@ -133,7 +135,7 @@ export function buildStyleLabPrompt(
         rendered = rendered.split(key).join(value)
     }
 
-    if (!source.includes(STYLE_LAB_ARTIST_PLACEHOLDER)) {
+    if (!source.includes(STYLE_LAB_ARTIST_PLACEHOLDER) && !source.includes(STYLE_LAB_KO_ARTIST_PLACEHOLDER)) {
         rendered = rendered.trim() ? `${rendered}, ${artistTags}` : artistTags
     }
 
