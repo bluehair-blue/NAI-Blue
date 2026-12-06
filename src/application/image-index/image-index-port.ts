@@ -45,6 +45,8 @@ export interface ImageIndexPort {
         readonly favorite?: boolean
     }): Promise<number>
     maintainCache(protectKeys?: readonly string[]): Promise<CacheStats>
+    getCacheStats(): Promise<CacheStats>
+    clearThumbnailCache(): Promise<CacheStats>
     exportAnnotations(): Promise<readonly ImageAnnotationBackupRow[]>
     importAnnotations(rows: readonly ImageAnnotationBackupRow[]): Promise<number>
     getStatus(): Promise<ImageIndexStatus>

@@ -146,6 +146,42 @@ export interface SettingsState {
     setActiveGenerationFolder: (id: string) => void
 }
 
+const PROMPT_FONT_SIZE_MIRROR_KEY = 'nai-blue-prompt-font-size-v1'
+export const DEFAULT_PROMPT_FONT_SIZE = 16
+
+export function clampPromptFontSize(value: number): number {
+    if (!Number.isFinite(value)) return DEFAULT_PROMPT_FONT_SIZE
+    return Math.max(12, Math.min(24, Math.round(value)))
+}
+
+function readPromptFontSizeMirror(): number {
+    if (typeof window === 'undefined') return DEFAULT_PROMPT_FONT_SIZE
+    try {
+        const raw = window.localStorage.getItem(PROMPT_FONT_SIZE_MIRROR_KEY)
+        if (!raw) return DEFAULT_PROMPT_FONT_SIZE
+        return clampPromptFontSize(Number(raw))
+    } catch {
+        return DEFAULT_PROMPT_FONT_SIZE
+    }
+}
+
+export function applyPromptFontSizeToDocument(size: number): void {
+    const clamped = clampPromptFontSize(size)
+    if (typeof document !== 'undefined') {
+        document.documentElement.style.setProperty('--prompt-font-size', `${clamped}px`)
+    }
+    if (typeof window !== 'undefined') {
+        try {
+            window.localStorage.setItem(PROMPT_FONT_SIZE_MIRROR_KEY, String(clamped))
+        } catch {
+            // Ignore storage quota or sandbox restrictions.
+        }
+    }
+}
+
+const initialPromptFontSize = readPromptFontSizeMirror()
+applyPromptFontSizeToDocument(initialPromptFontSize)
+
 function createGenerationFolderId(): string {
     return `generation-folder-${crypto.randomUUID()}`
 }
@@ -289,9 +325,9 @@ export function normalizePersistedSettingsState(persistedState: unknown): Partia
         remoteTagAutocompleteEnabled: typeof persisted.remoteTagAutocompleteEnabled === 'boolean'
             ? persisted.remoteTagAutocompleteEnabled
             : true,
-        sceneSubfoldersEnabled: typeof persisted.sceneSubfoldersEnabled === 'boolean'
-            ? persisted.sceneSubfoldersEnabled
-            : true,
+        sceneSubfoldersEnabled: false,
+        geminiApiKey: '',
+        promptFontSize: clampPromptFontSize(persisted.promptFontSize ?? DEFAULT_PROMPT_FONT_SIZE),
     }
 }
 
@@ -302,9 +338,10 @@ export function partializePersistedSettingsState(state: SettingsState): Partial<
         generationFolderDocument: _generationFolderDocument,
         savePath: _savePath,
         useAbsolutePath: _useAbsolutePath,
+        geminiApiKey: _geminiApiKey,
         ...persisted
     } = state
-    return persisted
+    return { ...persisted, sceneSubfoldersEnabled: false }
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -314,14 +351,14 @@ export const useSettingsStore = create<SettingsState>()(
             useAbsolutePath: false,  // Default: relative to Pictures folder
             sceneSavePath: 'NAI_Blue_Scene',
             useAbsoluteScenePath: false,
-            sceneSubfoldersEnabled: true,
+            sceneSubfoldersEnabled: false,
             styleLabSavePath: 'nai-blue-style',
             useAbsoluteStyleLabPath: false,
             toolsSavePath: 'nai-blue-tools',
             useAbsoluteToolsPath: false,
             autoSave: true,
             customResolutions: [],
-            promptFontSize: 16, // Default text-base equivalent approximately
+            promptFontSize: initialPromptFontSize,
             basePromptCollapsed: false, // Default: expanded
             additionalPromptCollapsed: false, // Default: expanded
             detailPromptCollapsed: false, // Default: expanded
@@ -376,7 +413,11 @@ export const useSettingsStore = create<SettingsState>()(
             removeCustomResolution: (id) => set((state) => ({
                 customResolutions: state.customResolutions.filter(r => r.id !== id)
             })),
-            setPromptFontSize: (size) => set({ promptFontSize: size }),
+            setPromptFontSize: (size) => {
+                const clamped = clampPromptFontSize(size)
+                applyPromptFontSizeToDocument(clamped)
+                set({ promptFontSize: clamped })
+            },
             setBasePromptCollapsed: (collapsed) => set({ basePromptCollapsed: collapsed }),
             setAdditionalPromptCollapsed: (collapsed) => set({ additionalPromptCollapsed: collapsed }),
             setDetailPromptCollapsed: (collapsed) => set({ detailPromptCollapsed: collapsed }),
@@ -580,12 +621,19 @@ export const useSettingsStore = create<SettingsState>()(
                     return
                 }
                 if (state) {
+                    applyPromptFontSizeToDocument(state.promptFontSize)
                     console.log('[SettingsStore] Hydrated successfully')
                 }
             },
         }
     )
 )
+
+useSettingsStore.subscribe((state, prev) => {
+    if (state.promptFontSize !== prev.promptFontSize) {
+        applyPromptFontSizeToDocument(state.promptFontSize)
+    }
+})
 
 export async function initializeGenerationFolderAuthority(): Promise<GenerationFolderDocument | null> {
     if (folderAuthority === null) {

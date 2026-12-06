@@ -333,20 +333,10 @@ async fn get_anlas_balance(token: String) -> AnlasResult {
 #[cfg(not(mobile))]
 use std::collections::HashMap;
 #[cfg(not(mobile))]
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use tauri::AppHandle;
 #[cfg(not(mobile))]
-use tauri::{LogicalPosition, LogicalSize, Manager, RunEvent, Url};
-#[cfg(not(mobile))]
-use tauri_plugin_shell::{process::CommandChild, ShellExt};
-
-#[cfg(not(mobile))]
-#[derive(Clone)]
-pub struct TaggerState(pub Arc<Mutex<Option<CommandChild>>>);
-
-#[cfg(mobile)]
-#[derive(Clone)]
-pub struct TaggerState;
+use tauri::{LogicalPosition, LogicalSize, Manager, Url};
 
 #[cfg(not(mobile))]
 struct EmbeddedWebviews {
@@ -697,18 +687,6 @@ mod no_replace_output_tests {
     }
 }
 
-#[cfg(not(mobile))]
-#[tauri::command]
-async fn check_tagger_binary() -> bool {
-    true
-}
-
-#[cfg(mobile)]
-#[tauri::command]
-async fn check_tagger_binary() -> bool {
-    false
-}
-
 const DIAGNOSTIC_LOG_MAX_BYTES: usize = 16 * 1024;
 
 fn contains_unredacted_diagnostic_payload(value: &serde_json::Value) -> bool {
@@ -756,49 +734,8 @@ fn record_diagnostic_event(event: serde_json::Value) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(mobile))]
-fn spawn_tagger_sidecar(app: &AppHandle) -> Result<(), String> {
-    let state = app.state::<TaggerState>();
-    let mut child_guard = state.0.lock().map_err(|error| error.to_string())?;
-
-    if child_guard.is_some() {
-        return Ok(());
-    }
-
-    let command = app
-        .shell()
-        .sidecar("tagger-server")
-        .map_err(|error| format!("Sidecar config error: {}", error))?;
-    let port = app_identity::tagger_port()?;
-    let port_arg = port.to_string();
-    let command = command.args(["--port", &port_arg]);
-    let (_events, child) = command
-        .spawn()
-        .map_err(|error| format!("Failed to spawn sidecar: {}", error))?;
-
-    *child_guard = Some(child);
-    Ok(())
-}
-
-#[cfg(not(mobile))]
-#[tauri::command]
-async fn start_tagger(app: AppHandle) -> Result<(), String> {
-    spawn_tagger_sidecar(&app)
-}
-
-#[cfg(mobile)]
-#[tauri::command]
-async fn start_tagger(_app: AppHandle) -> Result<(), String> {
-    Err("Tagger sidecar is not available on mobile.".to_string())
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(not(mobile))]
-    let tagger_state = TaggerState(Arc::new(Mutex::new(None)));
-    #[cfg(mobile)]
-    let tagger_state = TaggerState;
-    let tagger_state_for_exit = tagger_state.clone();
     let mut builder = tauri::Builder::default();
 
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -819,7 +756,6 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
-        .manage(tagger_state)
         .manage(nai_transport::NaiTransportState::default())
         // Secure LAN transport state joins the explicit Tauri commands to the
         // live TLS listeners and nonsecret journal. Stronghold remains the only
@@ -888,8 +824,6 @@ pub fn run() {
             agent_commands::agent_commands_authenticate,
             verify_token,
             get_anlas_balance,
-            start_tagger,
-            check_tagger_binary,
             open_embedded_browser,
             close_embedded_browser,
             navigate_embedded_browser,
@@ -948,6 +882,8 @@ pub fn run() {
             image_index_commands::image_index_get_scene_artifact_summaries,
             image_index_commands::image_index_update_annotations,
             image_index_commands::image_index_maintain_cache,
+            image_index_commands::image_index_get_cache_stats,
+            image_index_commands::image_index_clear_thumbs,
             image_index_commands::image_index_export_annotations,
             image_index_commands::image_index_import_annotations,
             image_index_commands::image_index_get_status,
@@ -984,16 +920,5 @@ pub fn run() {
         })
         .build(context)
         .expect("error while building tauri application")
-        .run(move |_app_handle, event| {
-            #[cfg(not(mobile))]
-            if let RunEvent::Exit = event {
-                if let Ok(mut child) = tagger_state_for_exit.0.lock() {
-                    if let Some(child_process) = child.take() {
-                        let _ = child_process.kill();
-                    }
-                }
-            }
-            #[cfg(mobile)]
-            let _ = (&tagger_state_for_exit, event);
-        });
+        .run(|_app_handle, _event| {});
 }

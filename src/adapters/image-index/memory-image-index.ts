@@ -180,14 +180,22 @@ export class MemoryImageIndexAdapter implements ImageIndexPort {
         const items = imageIds
             .map(id => this.rows.get(id))
             .filter((r): r is MemoryRow => r !== undefined)
-            .map(r => ({
-                imageId: r.item.id,
-                thumbKey: r.item.thumbKey ?? `mem-${r.item.id}`,
-                thumbPath: r.item.thumbPath ?? r.item.filePath,
-                thumbUrl: r.item.thumbUrl ?? r.item.filePath,
-                thumbRev: r.item.thumbRev,
-                metaUpdated: false,
-            }))
+            .map(r => {
+                const thumbKey = r.item.thumbKey ?? `mem-${r.item.id}`
+                const thumbPath = r.item.thumbPath ?? r.item.filePath
+                const thumbUrl = r.item.thumbUrl ?? r.item.filePath
+                if (r.item.thumbKey !== thumbKey || r.item.thumbPath !== thumbPath || r.item.thumbUrl !== thumbUrl) {
+                    r.item = { ...r.item, thumbKey, thumbPath, thumbUrl }
+                }
+                return {
+                    imageId: r.item.id,
+                    thumbKey,
+                    thumbPath,
+                    thumbUrl,
+                    thumbRev: r.item.thumbRev,
+                    metaUpdated: false,
+                }
+            })
         return { generated: 0, cached: items.length, failed: 0, pausedByCap: false, items }
     }
 
@@ -319,7 +327,41 @@ export class MemoryImageIndexAdapter implements ImageIndexPort {
     }
 
     async maintainCache(): Promise<CacheStats> {
-        return { totalBytes: 0, capBytes: 512 * 1024 * 1024, itemCount: this.rows.size, evictedCount: 0, orphanDeletedCount: 0 }
+        return this.getCacheStats()
+    }
+
+    async getCacheStats(): Promise<CacheStats> {
+        const cachedRows = [...this.rows.values()].filter(row => row.item.thumbPath !== null)
+        return {
+            totalBytes: cachedRows.length * 48 * 1024,
+            capBytes: 512 * 1024 * 1024,
+            itemCount: cachedRows.length,
+            evictedCount: 0,
+            orphanDeletedCount: 0,
+        }
+    }
+
+    async clearThumbnailCache(): Promise<CacheStats> {
+        let cleared = 0
+        for (const row of this.rows.values()) {
+            if (row.item.thumbPath !== null || row.item.thumbKey !== null) {
+                cleared += 1
+                row.item = {
+                    ...row.item,
+                    thumbKey: null,
+                    thumbPath: null,
+                    thumbUrl: null,
+                    thumbRev: row.item.thumbRev + 1,
+                }
+            }
+        }
+        return {
+            totalBytes: 0,
+            capBytes: 512 * 1024 * 1024,
+            itemCount: 0,
+            evictedCount: cleared,
+            orphanDeletedCount: 0,
+        }
     }
 
     async exportAnnotations(): Promise<readonly ImageAnnotationBackupRow[]> {

@@ -15,6 +15,7 @@ import {
     restoreStoreSnapshot,
     type StoreSnapshotGroup,
 } from '@/lib/store-snapshots'
+import { executeGuardedRestore } from '@/services/backup/backup-restore-coordinator'
 
 interface StoreSnapshotRestoreDialogProps {
     open: boolean
@@ -127,13 +128,27 @@ export function StoreSnapshotRestoreDialog({ open, onOpenChange }: StoreSnapshot
         if (!pendingRestore) return
         setRestoring(true)
         try {
-            const result = await restoreStoreSnapshot(pendingRestore.storeKey, pendingRestore.relPath)
-            if (result.failed.length > 0) {
-                throw new Error(`Restore verification failed for: ${result.failed.join(', ')}`)
+            const guarded = await executeGuardedRestore(async () => {
+                const result = await restoreStoreSnapshot(pendingRestore.storeKey, pendingRestore.relPath)
+                if (result.failed.length > 0) {
+                    return { restored: result.success, failed: result.failed }
+                }
+                return { restored: result.success, failed: [] }
+            }, { scope: 'single-store', storeKey: pendingRestore.storeKey })
+            if (guarded.blockedReason) {
+                toast({
+                    title: t('settingsPage.backup.importFailed'),
+                    description: guarded.blockedReason,
+                    variant: 'destructive',
+                })
+                return
+            }
+            if (!guarded.result || (guarded.result.failed?.length ?? 0) > 0) {
+                throw new Error(`Restore verification failed for: ${guarded.result?.failed?.join(', ') ?? 'unknown'}`)
             }
             toast({
                 title: t('settingsPage.backup.imported'),
-                description: t('settingsPage.backup.importedDesc', { success: result.success.length }),
+                description: t('settingsPage.backup.importedDesc', { success: guarded.result.restored?.length ?? 0 }),
                 variant: 'success',
             })
             // Keep the dialog locked until restart so hydrated pre-restore

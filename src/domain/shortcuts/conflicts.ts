@@ -207,6 +207,121 @@ function setNormalizedOverride(
     }
 }
 
+export interface SwapEligibilityResult {
+    readonly canSwap: boolean
+    readonly reason: string | null
+    readonly targetActionId: ActionId | null
+    readonly displacedChord: KeyChord | null
+    readonly targetConflicts: readonly ShortcutConflict[]
+}
+
+/**
+ * Evaluates whether swapping `actionId` with a single conflicting action is
+ * valid without causing a hard conflict, modifier-required violation, or
+ * secondary action collision on the target action (order-independent).
+ */
+export function evaluateSwapEligibility(
+    overrides: ShortcutOverrides,
+    actionId: ActionId,
+    rawChord: KeyChord | null,
+): SwapEligibilityResult {
+    const chord = rawChord === null ? null : normalizeChordString(rawChord)
+    if (!chord) {
+        return {
+            canSwap: false,
+            reason: '지정할 키가 없어 맞바꿀 수 없어요.',
+            targetActionId: null,
+            displacedChord: null,
+            targetConflicts: [],
+        }
+    }
+
+    const conflicts = findKeymapConflicts(actionId, chord, overrides)
+    if (hasHardConflict(conflicts)) {
+        return {
+            canSwap: false,
+            reason: conflicts.find(c => c.kind !== 'warning')?.reason ?? '이 키는 지정할 수 없어요.',
+            targetActionId: null,
+            displacedChord: null,
+            targetConflicts: [],
+        }
+    }
+
+    const actionConflicts = conflicts.filter(
+        (c): c is ShortcutConflict & { targetActionId: ActionId } => c.kind === 'action' && Boolean(c.targetActionId),
+    )
+    if (actionConflicts.length === 0) {
+        return {
+            canSwap: false,
+            reason: null,
+            targetActionId: null,
+            displacedChord: null,
+            targetConflicts: [],
+        }
+    }
+    if (actionConflicts.length > 1) {
+        return {
+            canSwap: false,
+            reason: `${actionConflicts.length}개 동작과 동시에 겹쳐 맞바꿀 수 없어요.`,
+            targetActionId: null,
+            displacedChord: null,
+            targetConflicts: [],
+        }
+    }
+
+    const { bindings: currentBindings } = resolveKeymap(overrides)
+    const previousChord = currentBindings[actionId] ?? null
+    const targetId = actionConflicts[0].targetActionId
+    const targetAction = ACTION_BY_ID[targetId]
+
+    if (!targetAction?.customizable) {
+        return {
+            canSwap: false,
+            reason: '고정 단축키와는 맞바꿀 수 없어요.',
+            targetActionId: targetId,
+            displacedChord: previousChord,
+            targetConflicts: [],
+        }
+    }
+    if (previousChord === null) {
+        return {
+            canSwap: false,
+            reason: '현재 동작에 기존 키가 없어 맞바꿀 수 없어요.',
+            targetActionId: targetId,
+            displacedChord: null,
+            targetConflicts: [],
+        }
+    }
+
+    // Build an order-independent intermediate map where targetId is temporarily cleared
+    // and actionId holds the new chord so DEFAULT_ACTIONS ordering never masks or invents conflicts.
+    const intermediate: ShortcutOverrides = { ...overrides }
+    setNormalizedOverride(intermediate, targetId, null)
+    setNormalizedOverride(intermediate, actionId, chord)
+
+    const swapBackConflicts = findKeymapConflicts(targetId, previousChord, intermediate)
+    const blocker = swapBackConflicts.find(
+        c => c.kind === 'blocked' || c.kind === 'reserved' || c.kind === 'modifier-required' || c.kind === 'action',
+    )
+    if (blocker) {
+        return {
+            canSwap: false,
+            reason: `상대 동작(${targetAction.defaultLabel})에 '${previousChord}'를 넘길 수 없어요: ${blocker.reason}`,
+            targetActionId: targetId,
+            displacedChord: previousChord,
+            targetConflicts: swapBackConflicts,
+        }
+    }
+
+    return {
+        canSwap: true,
+        reason: null,
+        targetActionId: targetId,
+        displacedChord: previousChord,
+        targetConflicts: swapBackConflicts,
+    }
+}
+
 /**
  * Applies a user override with explicit 'replace' (unassign conflicting action)
  * or 'swap' (exchange chords between the two customizable actions) semantics.
@@ -235,25 +350,16 @@ export function applyKeymapOverride(
         return { ok: false, overrides, conflicts }
     }
 
-    const { bindings: currentBindings } = resolveKeymap(overrides)
-    const previousChord = currentBindings[actionId] ?? null
     const next: ShortcutOverrides = { ...overrides }
-
     const actionConflicts = conflicts.filter(
         (c): c is ShortcutConflict & { targetActionId: ActionId } => c.kind === 'action' && Boolean(c.targetActionId),
     )
 
-    if (resolution === 'swap' && actionConflicts.length === 1 && previousChord !== null) {
+    if (resolution === 'swap' && actionConflicts.length === 1) {
+        const swap = evaluateSwapEligibility(overrides, actionId, chord)
         const targetId = actionConflicts[0].targetActionId
-        const targetAction = ACTION_BY_ID[targetId]
+        setNormalizedOverride(next, targetId, swap.canSwap ? swap.displacedChord : null)
         setNormalizedOverride(next, actionId, chord)
-        // Re-validate the swapped chord against the target action's own scope to prevent silent duplicates.
-        const swapBackConflicts = findKeymapConflicts(targetId, previousChord, next)
-        const canSwapBack = targetAction.customizable
-            && !hasHardConflict(swapBackConflicts)
-            && !swapBackConflicts.some(c => c.kind === 'action')
-
-        setNormalizedOverride(next, targetId, canSwapBack ? previousChord : null)
         return { ok: true, overrides: next, conflicts }
     }
 

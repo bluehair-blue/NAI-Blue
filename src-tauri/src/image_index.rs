@@ -1995,6 +1995,99 @@ impl ImageIndexState {
         })
     }
 
+    /// Read-only cache statistics query (never evicts or mutates disk/SQLite).
+    pub fn get_cache_stats(&self) -> Result<CacheStats, String> {
+        let cap = self.cache_cap_bytes.load(Ordering::Relaxed);
+        let conn = self.conn.lock().unwrap();
+        let total_bytes: u64 = conn
+            .query_row("SELECT COALESCE(SUM(byte_size), 0) FROM thumb_cache", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap_or(0)
+            .max(0) as u64;
+        let item_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM thumb_cache", [], |r| r.get(0))
+            .unwrap_or(0);
+        Ok(CacheStats {
+            total_bytes,
+            cap_bytes: cap,
+            item_count,
+            evicted_count: 0,
+            orphan_deleted_count: 0,
+        })
+    }
+
+    /// Removes all cached thumbnail files and resets thumbnail cache rows while preserving originals and annotations.
+    /// Holds the SQLite connection lock across disk sweep so concurrent thumbnail writes cannot interleave,
+    /// checks `symlink_metadata` so symlinks are never traversed, and reports real remaining bytes if any file is locked.
+    pub fn clear_thumb_cache(&self) -> Result<CacheStats, String> {
+        let _ = self.thumbs.drain_lru_touches();
+        let cap = self.cache_cap_bytes.load(Ordering::Relaxed);
+
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Start clear thumb cache tx failed: {e}"))?;
+
+        let count: i64 = tx
+            .query_row("SELECT COUNT(*) FROM thumb_cache", [], |r| r.get(0))
+            .unwrap_or(0);
+
+        tx.execute("DELETE FROM thumb_cache", [])
+            .map_err(|e| format!("Clear thumb_cache table failed: {e}"))?;
+        tx.execute(
+            "UPDATE images SET thumb_key = NULL, thumb_ext = NULL, thumb_rev = thumb_rev + 1
+             WHERE thumb_key IS NOT NULL OR thumb_ext IS NOT NULL",
+            [],
+        )
+        .map_err(|e| format!("Reset image thumb refs failed: {e}"))?;
+
+        tx.commit()
+            .map_err(|e| format!("Commit clear thumb cache failed: {e}"))?;
+
+        let cleared_rows = count.max(0) as usize;
+        let mut deleted_files = 0usize;
+        let mut remaining_bytes = 0u64;
+        let mut remaining_items = 0i64;
+
+        let mut remove_or_count = |fp: &Path| {
+            let Ok(meta) = fs::symlink_metadata(fp) else { return };
+            if !meta.is_file() {
+                return;
+            }
+            if fs::remove_file(fp).is_ok() {
+                deleted_files += 1;
+            } else {
+                remaining_items += 1;
+                remaining_bytes = remaining_bytes.saturating_add(meta.len());
+            }
+        };
+
+        if let Ok(entries) = fs::read_dir(self.thumbs.cache_dir()) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let Ok(meta) = fs::symlink_metadata(&p) else { continue };
+                if meta.is_dir() {
+                    if let Ok(files) = fs::read_dir(&p) {
+                        for file in files.flatten() {
+                            remove_or_count(&file.path());
+                        }
+                    }
+                } else if meta.is_file() {
+                    remove_or_count(&p);
+                }
+            }
+        }
+
+        Ok(CacheStats {
+            total_bytes: remaining_bytes,
+            cap_bytes: cap,
+            item_count: remaining_items,
+            evicted_count: cleared_rows,
+            orphan_deleted_count: deleted_files.saturating_sub(cleared_rows),
+        })
+    }
+
     /// Re-applies exported annotations & scene links after DB corruption rebuild or new-format backup restore.
     /// Matches rows by `artifact_id` -> `content_sha256` -> `(folder_id, file_name)`.
     pub fn import_annotations(&self, rows: &[ImageAnnotationBackupRow]) -> Result<usize, String> {

@@ -1,15 +1,30 @@
-import { KeyRound } from 'lucide-react'
+import { CheckCircle2, KeyRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { runtimeCapabilities } from '@/platform/capabilities'
-import { useAuthStore } from '@/stores/auth-store'
+import { useAuthStore, type ApiSlot } from '@/stores/auth-store'
+
+function resolvePrimaryDisplaySlot(token1: string | null, token2: string | null): ApiSlot {
+    if (!token1 && token2) return 2
+    return 1
+}
 
 export function ApiTokenSettingsCard() {
     const { t } = useTranslation()
     const token = useAuthStore(state => state.token)
     const token2 = useAuthStore(state => state.token2)
+    const isVerified = useAuthStore(state => state.isVerified)
+    const isVerified2 = useAuthStore(state => state.isVerified2)
+    const tier = useAuthStore(state => state.tier)
+    const tier2 = useAuthStore(state => state.tier2)
     const requestTokenEntry = useAuthStore(state => state.requestTokenEntry)
+
+    // Hide Slot 2 UI cleanly while preserving legacy Slot-2-only accounts seamlessly.
+    const activeSlot = resolvePrimaryDisplaySlot(token, token2)
+    const activeToken = activeSlot === 2 ? token2 : token
+    const activeVerified = activeSlot === 2 ? isVerified2 : isVerified
+    const activeTier = activeSlot === 2 ? tier2 : tier
 
     return (
         <div className="space-y-4 rounded-panel border border-border bg-card p-4 sm:p-5">
@@ -27,15 +42,24 @@ export function ApiTokenSettingsCard() {
                 </div>
                 <Button onClick={requestTokenEntry}>{t('settingsPage.api.manage', '토큰 관리')}</Button>
             </div>
-            <div className="grid gap-2 text-sm sm:grid-cols-2">
-                {[token, token2].map((value, index) => (
-                    <div key={index} className="rounded-control bg-muted/30 p-3">
-                        <span className="font-medium">{t('settingsPage.api.slot', '토큰 {{slot}}', { slot: index + 1 })}</span>
-                        <span className="ml-2 text-muted-foreground">
-                            {value ? `•••• ${value.slice(-4)}` : t('settingsPage.api.notRegistered', '등록되지 않음')}
-                        </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-muted/30 p-3 text-sm">
+                <div className="flex items-center gap-2">
+                    <span className="font-medium">{t('settingsPage.api.primaryAccount', '연결된 계정')}</span>
+                    <span className="text-muted-foreground">
+                        {activeToken ? `•••• ${activeToken.slice(-4)}` : t('settingsPage.api.notRegistered', '등록되지 않음')}
+                    </span>
+                </div>
+                {activeToken && (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        {activeVerified && (
+                            <span className="inline-flex items-center gap-1 text-success">
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                {t('settingsPage.api.verified', '확인됨')}
+                            </span>
+                        )}
+                        {activeTier && <span>{activeTier}</span>}
                     </div>
-                ))}
+                )}
             </div>
         </div>
     )

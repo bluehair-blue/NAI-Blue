@@ -41,6 +41,10 @@ export function configureRuntimeQueueDependencies(dependencies: RuntimeQueueDepe
     runtimeDependencies = dependencies
 }
 
+export function peekDurableQueueActive(): boolean {
+    return runtimeCoordinator?.hasActiveExecutions() ?? false
+}
+
 export function getRuntimeDurableQueueCoordinator(): DurableQueueCoordinator {
     if (runtimeDependencies === null) {
         throw new Error('Queue runtime dependencies are not configured')

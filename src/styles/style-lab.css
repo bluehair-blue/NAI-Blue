@@ -277,7 +277,7 @@
   border-radius: var(--radius-control);
   background: oklch(var(--background));
   color: oklch(var(--foreground));
-  font-size: var(--text-body);
+  font-size: var(--prompt-font-size, var(--text-body));
   line-height: 1.5;
   resize: vertical;
 }

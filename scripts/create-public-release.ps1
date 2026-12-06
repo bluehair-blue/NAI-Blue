@@ -193,11 +193,6 @@ if (Test-Path -LiteralPath $releaseRoot) {
 New-Item -ItemType Directory -Force -Path $releaseRoot | Out-Null
 
 $buildRelease = Join-Path $BuildRoot 'src-tauri\target\release'
-$taggerServerExe = Join-Path $buildRelease 'tagger-server.exe'
-if (-not (Test-Path -LiteralPath $taggerServerExe)) {
-    throw "Required tagger sidecar is missing from release directory: $taggerServerExe"
-}
-
 # Tauri derives bundle filenames from the spaced productName, while the public
 # artifact contract keeps hyphenated destination names for stable download URLs.
 $bundleStem = "NAI Blue_$($version)_x64"

@@ -13,13 +13,9 @@ const AppShell = lazy(() => import('@/components/shell/AppShell').then(module =>
 const ImagesPage = lazy(() => import('@/pages/ImagesPage').then(module => ({ default: module.ImagesPage })))
 const PresetsPage = lazy(() => import('@/pages/LibraryWorkbenchPage').then(module => ({ default: module.PresetsPage })))
 const CharactersPage = lazy(() => import('@/pages/LibraryWorkbenchPage').then(module => ({ default: module.CharactersPage })))
-const WebView = lazy(() => import('@/pages/WebView'))
-const Library = lazy(() => import('@/pages/Library'))
 const Settings = lazy(() => import('@/pages/Settings'))
 const ToolsMode = lazy(() => import('@/pages/ToolsMode'))
 const StyleLab = lazy(() => import('@/pages/StyleLab'))
-const R2Upload = lazy(() => import('@/pages/R2Upload'))
-const Trash = lazy(() => import('@/pages/Trash'))
 const DataHub = lazy(() => import('@/pages/DataHub'))
 
 function RouteLoadingFallback() {
@@ -61,11 +57,11 @@ function AppContent() {
                     <Route path="/characters" element={<CharactersPage />} />
                     <Route path="/tools" element={<ToolsMode />} />
                     <Route path="/style-lab" element={<StyleLab />} />
-                    <Route path="/r2" element={<R2Upload />} />
-                    <Route path="/trash" element={<Trash />} />
+                    <Route path="/r2" element={<Navigate to="/data?section=r2" replace />} />
+                    <Route path="/trash" element={<Navigate to="/data?section=trash" replace />} />
                     <Route path="/data" element={<DataHub />} />
-                    <Route path="/web" element={<WebView />} />
-                    <Route path="/library" element={<Library />} />
+                    <Route path="/web" element={<Navigate to="/" replace />} />
+                    <Route path="/library" element={<Navigate to="/" replace />} />
                     <Route path="/settings" element={<Settings />} />
                     <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>

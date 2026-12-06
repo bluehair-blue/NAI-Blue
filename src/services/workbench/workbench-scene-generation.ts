@@ -24,6 +24,7 @@ import { normalizeDiskPath } from '@/domain/workbench/folder-tree'
 import { IndexedDbGenerationFolderRepository } from '@/adapters/folder/indexeddb-generation-folder-repository'
 import { DEFAULT_GENERATION_FOLDER_WORKSPACE_ID } from '@/lib/generation-folder-authority-runtime'
 import { useQueueStore } from '@/stores/queue-store'
+import { useSettingsStore } from '@/stores/settings-store'
 import { bindOutputReservationSnapshot } from '@/services/queue/job-snapshot'
 import {
     getRuntimeMainQueueDependencies,
@@ -708,7 +709,7 @@ export async function enqueueRealWorkbenchGeneration(input: {
                     claimPlan: {
                         fileName,
                         imageFormat: extension,
-                        metadataMode: 'embedded',
+                        metadataMode: useSettingsStore.getState().metadataMode,
                         preserveProviderOriginal: false,
                     },
                     collisionPolicy: 'fail',
@@ -807,7 +808,7 @@ export async function enqueueRealWorkbenchGeneration(input: {
                     },
                     outputContext: {
                         useAbsoluteScenePath: plan.useAbsolutePath,
-                        metadataMode: 'embedded',
+                        metadataMode: useSettingsStore.getState().metadataMode,
                         presetName: plan.presetId,
                         sceneName: plan.sceneName,
                         generationFolderId: plan.folderId,
@@ -816,7 +817,7 @@ export async function enqueueRealWorkbenchGeneration(input: {
                         sceneSubfoldersEnabled: false,
                         fileName: allocation.fileName,
                     },
-                    streaming: input.streaming ?? !plan.paramsTemplate.sourceImage,
+                    streaming: input.streaming ?? (useSettingsStore.getState().useStreaming && !plan.paramsTemplate.sourceImage),
                     sequenceCommitProposal: null,
                     planHash: compositionPlanHash,
                     sceneBinding,

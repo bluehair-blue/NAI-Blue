@@ -6,7 +6,7 @@ const source = (path: string) => readFile(resolve(process.cwd(), path), 'utf8')
 
 describe('Backup restore UI contract', () => {
     it.each([
-        'src/pages/Settings.tsx',
+        'src/components/data/DataBackupSection.tsx',
         'src/components/backup/RestoreDialog.tsx',
         'src/components/backup/StoreSnapshotRestoreDialog.tsx',
     ])('uses an in-app confirmation that is visible in Android WebView in %s', async (path) => {
@@ -44,7 +44,7 @@ describe('Backup restore UI contract', () => {
     })
 
     it('reads Android document-picker files through the WebView File API', async () => {
-        const settings = await source('src/pages/Settings.tsx')
+        const settings = await source('src/components/data/DataBackupSection.tsx')
 
         expect(settings).toContain('if (isMobileRuntime)')
         expect(settings).toContain('backupFileInputRef.current?.click()')

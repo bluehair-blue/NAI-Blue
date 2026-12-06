@@ -221,6 +221,26 @@ pub async fn image_index_maintain_cache(
 }
 
 #[tauri::command]
+pub async fn image_index_get_cache_stats(
+    state: State<'_, ManagedImageIndex>,
+) -> Result<CacheStats, String> {
+    let idx = Arc::clone(&state.0);
+    tokio::task::spawn_blocking(move || idx.get_cache_stats())
+        .await
+        .map_err(|e| format!("Join error: {e}"))?
+}
+
+#[tauri::command]
+pub async fn image_index_clear_thumbs(
+    state: State<'_, ManagedImageIndex>,
+) -> Result<CacheStats, String> {
+    let idx = Arc::clone(&state.0);
+    tokio::task::spawn_blocking(move || idx.clear_thumb_cache())
+        .await
+        .map_err(|e| format!("Join error: {e}"))?
+}
+
+#[tauri::command]
 pub async fn image_index_export_annotations(
     state: State<'_, ManagedImageIndex>,
 ) -> Result<Vec<ImageAnnotationBackupRow>, String> {
@@ -994,6 +1014,21 @@ mod tests {
         assert!(exported.iter().any(|r| r.favorite && r.file_name == "02_나하린.png"));
         let restored_count = state.import_annotations(&exported).unwrap();
         assert!(restored_count >= 1);
+
+        // 7. Read-only cache stats and clear_thumb_cache must delete thumb files while preserving originals & annotations.
+        let thumbs = state.ensure_thumbnails_batch(&[id_a.clone()], 480, 0).unwrap();
+        assert_eq!(thumbs.items.len(), 1);
+        let thumb_file = PathBuf::from(&thumbs.items[0].thumb_path);
+        assert!(thumb_file.is_file());
+        let stats_before = state.get_cache_stats().unwrap();
+        assert!(stats_before.item_count >= 1);
+        assert!(stats_before.total_bytes > 0);
+        let cleared = state.clear_thumb_cache().unwrap();
+        assert_eq!(cleared.item_count, 0);
+        assert_eq!(cleared.total_bytes, 0);
+        assert!(!thumb_file.exists(), "thumbnail file must be deleted on clear");
+        let after_clear = state.export_annotations().unwrap();
+        assert!(after_clear.iter().any(|r| r.favorite && r.file_name == "02_나하린.png"));
 
         let _ = fs::remove_dir_all(&ws);
         let _ = fs::remove_dir_all(&outside_dir);

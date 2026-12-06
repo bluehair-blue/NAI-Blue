@@ -12,6 +12,7 @@ import { useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { useWorkbenchBackend } from '@/composition-root/workbench-backend-provider'
 import { useProductionRuntime } from '@/hooks/useProductionRuntime'
 import { ACTION_BY_ID, PAGE_LABELS } from '@/domain/shortcuts/keymap'
+import { buildSettingsSectionUrl } from '@/domain/workbench/section-routes'
 import { formatKeyChordDisplay } from '@/domain/shortcuts/normalize'
 import type { WorkbenchPageId } from '@/domain/shortcuts/types'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
@@ -21,7 +22,6 @@ import { cn } from '@/lib/utils'
 import { sendSystemNotification } from '@/platform/notifications'
 import { isAndroidRuntime, isMobileRuntime, supportsKeyboardShortcuts } from '@/platform/runtime'
 import { useAuthStore } from '@/stores/auth-store'
-import { useDiagnosticsStore } from '@/stores/diagnostics-store'
 import { SHORTCUT_HINT_MODES, useShortcutStore } from '@/stores/shortcut-store'
 import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 import { CustomTitleBar } from './CustomTitleBar'
@@ -33,9 +33,7 @@ import {
 } from './navigation-items'
 
 const isMac = navigator.platform.toUpperCase().includes('MAC') || navigator.userAgent.toUpperCase().includes('MAC')
-const FULL_BLEED_LEGACY_ROUTES = ['/library', '/settings', '/data', '/trash']
-const WORKBENCH_NATIVE_ROUTES = ['/', '/presets', '/characters', '/tools', '/style-lab']
-const DATA_SUB_ROUTES = ['/data', '/trash', '/r2']
+const WORKBENCH_NATIVE_ROUTES = ['/', '/presets', '/characters', '/tools', '/style-lab', '/data', '/settings']
 
 const GATE_KIND_LABELS: Readonly<Record<string, string>> = {
     'generate': '이미지 생성',
@@ -663,9 +661,6 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     })
 
     const isWorkbenchNative = WORKBENCH_NATIVE_ROUTES.includes(pathname)
-    const isFullBleedLegacy = FULL_BLEED_LEGACY_ROUTES.includes(pathname)
-    const isDataSubRoute = DATA_SUB_ROUTES.includes(pathname)
-    const isLibraryRoute = pathname === '/library'
     const isImagesSheetOpen = pageId === 'images' && sheetOpen
 
     const navRef = useRef<HTMLElement | null>(null)
@@ -741,7 +736,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                     })}
                 </nav>
                 <Link
-                    to="/settings?section=api"
+                    to={buildSettingsSectionUrl('account', search)}
                     className="nb-nav-wallet"
                     data-testid="nav-wallet"
                     title={t('workbench.wallet.tooltip', 'NovelAI 계정 설정으로 이동')}
@@ -758,57 +753,10 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             </div>
 
             <div className="nb-stage">
-                {isDataSubRoute && (
-                    <div className="nb-sub-bar" aria-label={t('workbench.dataSubNav', '데이터 하위 화면')}>
-                        <Link
-                            to="/data"
-                            className="nb-act"
-                            data-current={pathname === '/data' ? 'true' : undefined}
-                        >
-                            {t('nav.dataHub', '데이터 허브')}
-                        </Link>
-                        <Link
-                            to="/trash"
-                            className="nb-act"
-                            data-current={pathname === '/trash' ? 'true' : undefined}
-                        >
-                            {t('nav.trash', '휴지통')}
-                        </Link>
-                        <Link
-                            to="/r2"
-                            className="nb-act"
-                            data-current={pathname === '/r2' ? 'true' : undefined}
-                        >
-                            {t('nav.r2Upload', 'R2 업로드')}
-                        </Link>
-                        <button
-                            type="button"
-                            className="nb-act ml-auto"
-                            onClick={() => useDiagnosticsStore.getState().openDrawer()}
-                        >
-                            {t('diagnosticDrawer.open', '진단 기록')}
-                        </button>
-                    </div>
-                )}
-
-                {isLibraryRoute && (
-                    <div className="nb-sub-bar">
-                        <Link to="/" className="nb-act">
-                            {t('workbench.backToImages', '이미지 화면으로 돌아가기')}
-                        </Link>
-                        <span className="text-muted-foreground">
-                            {t('workbench.libraryTempNotice', '라이브러리 화면은 6단계 갤러리 이미지 보기 통합 전까지 임시 연결되어 있어요.')}
-                        </span>
-                    </div>
-                )}
-
                 {isWorkbenchNative ? (
                     children
                 ) : (
-                    <main
-                        className="nb-stage-legacy"
-                        data-full-bleed={isFullBleedLegacy ? 'true' : undefined}
-                    >
+                    <main className="nb-stage-legacy">
                         {children}
                     </main>
                 )}

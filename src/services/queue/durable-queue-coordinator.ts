@@ -277,6 +277,10 @@ export class DurableQueueCoordinator {
         return this.drainPromise
     }
 
+    hasActiveExecutions(): boolean {
+        return this.active.size > 0
+    }
+
     start(pollIntervalMs = 750): void {
         if (this.polling) return
         this.stopped = false

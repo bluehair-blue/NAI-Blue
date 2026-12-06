@@ -810,6 +810,7 @@
   resize: none;
   overflow: hidden;
   min-height: var(--touch-target);
+  font-size: var(--prompt-font-size, var(--text-body));
 }
 
 .nb-field[data-more]::after {

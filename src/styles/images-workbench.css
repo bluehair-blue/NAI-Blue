@@ -1333,6 +1333,7 @@
   display: grid;
   width: 100%;
   min-width: 0;
+  font-size: var(--prompt-font-size, var(--text-body));
 }
 
 .nb-syntax-wrap > .nb-syntax-mirror,

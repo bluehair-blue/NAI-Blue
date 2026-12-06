@@ -742,6 +742,13 @@ export function getProductionScheduler(mode: WorkbenchBackendMode): ProductionSc
     return realScheduler
 }
 
+export function peekActiveProductionSnapshots() {
+    const out = []
+    if (realScheduler) out.push(realScheduler.getSnapshot())
+    if (mockScheduler) out.push(mockScheduler.getSnapshot())
+    return out
+}
+
 export function resetProductionSchedulersForTest(): void {
     realScheduler = null
     mockScheduler = null

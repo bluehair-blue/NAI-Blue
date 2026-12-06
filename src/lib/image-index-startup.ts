@@ -168,15 +168,34 @@ export async function runImageIndexCrashRecovery(): Promise<void> {
  * One-time persistent 4-source migration & corruption-recovery annotation restoration.
  * Skipped in non-persistent browser dev mode so ephemeral memory state never strips SceneDocuments.
  */
+export const PENDING_ANNOTATION_SYNC_STORE_KEY = 'nai-blue-pending-annotation-sync' as const
+
 export async function runImageIndexLegacyMigration(): Promise<void> {
     if (!isPersistentImageIndexRuntime()) return
     const index = getRuntimeImageIndex()
 
-    const [status, existingBackup, marker] = await Promise.all([
+    const [status, existingBackup, marker, pendingSync] = await Promise.all([
         index.getStatus().catch(() => ({ recoveredFromCorruption: false, recoveryCompleted: true })),
         readExistingAnnotationsBackup(),
         indexedDBStorage.getItem(IMAGE_INDEX_MIGRATION_MARKER_STORE_KEY),
+        indexedDBStorage.getItem(PENDING_ANNOTATION_SYNC_STORE_KEY),
     ])
+
+    // Complete deferred annotation restore idempotently if a prior restore restarted before SQLite finished.
+    if (pendingSync === '1') {
+        try {
+            if (existingBackup && existingBackup.rows.length > 0) {
+                const applied = await index.importAnnotations(existingBackup.rows)
+                if (applied >= existingBackup.rows.length) {
+                    await Promise.resolve(indexedDBStorage.removeItem(PENDING_ANNOTATION_SYNC_STORE_KEY))
+                }
+            } else {
+                await Promise.resolve(indexedDBStorage.removeItem(PENDING_ANNOTATION_SYNC_STORE_KEY))
+            }
+        } catch {
+            // Leave pending marker intact so pre-backup snapshots keep skipping overwrite until SQLite catches up.
+        }
+    }
 
     // If SQLite was rebuilt from corruption, restore persisted annotations backup once rows exist.
     if (status.recoveredFromCorruption && existingBackup && existingBackup.rows.length > 0) {

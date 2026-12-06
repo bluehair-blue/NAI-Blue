@@ -138,6 +138,14 @@ export class TauriImageIndexAdapter implements ImageIndexPort {
         })
     }
 
+    async getCacheStats(): Promise<CacheStats> {
+        return invoke<CacheStats>('image_index_get_cache_stats')
+    }
+
+    async clearThumbnailCache(): Promise<CacheStats> {
+        return invoke<CacheStats>('image_index_clear_thumbs')
+    }
+
     async exportAnnotations(): Promise<readonly ImageAnnotationBackupRow[]> {
         return invoke<ImageAnnotationBackupRow[]>('image_index_export_annotations')
     }

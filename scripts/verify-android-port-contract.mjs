@@ -192,16 +192,10 @@ for (const desktopWindowPermission of [
 }
 assert.ok(/cfg_attr\(mobile,\s*tauri::mobile_entry_point\)/.test(rust))
 assert.ok(
-    /#\[cfg\(not\(mobile\)\)]\s*use tauri::\{LogicalPosition,\s*LogicalSize,\s*Manager,\s*RunEvent,\s*Url\};/.test(
+    /#\[cfg\(not\(mobile\)\)]\s*use tauri::\{LogicalPosition,\s*LogicalSize,\s*Manager,\s*Url\};/.test(
         rust,
     ),
     'desktop-only embedded browser imports must stay out of mobile builds',
-)
-assert.ok(
-    /#\[cfg\(not\(mobile\)\)]\s*use tauri_plugin_shell::\{process::CommandChild,\s*ShellExt\};/.test(
-        rust,
-    ),
-    'desktop sidecar shell imports must stay out of mobile builds',
 )
 assert.ok(
     /#\[cfg\(not\(mobile\)\)][\s\S]*?async fn open_embedded_browser/.test(rust) &&
@@ -215,16 +209,8 @@ assert.ok(
     'is_browser_open mobile stub must return false',
 )
 assert.ok(
-    /#\[cfg\(mobile\)][\s\S]*?async fn check_tagger_binary\(\) -> bool\s*\{\s*false\s*\}/.test(
-        rust,
-    ),
-    'check_tagger_binary mobile stub must return false',
-)
-assert.ok(
-    /#\[cfg\(mobile\)][\s\S]*?async fn start_tagger[\s\S]*?Tagger sidecar is not available on mobile/.test(
-        rust,
-    ),
-    'tagger sidecar startup must have a mobile stub',
+    !rust.includes('spawn_tagger_sidecar') && !rust.includes('start_tagger'),
+    'retired Python tagger sidecar commands must stay removed from Rust',
 )
 assert.ok(
     /#\[cfg\(not\(mobile\)\)][\s\S]*?tauri_plugin_updater::Builder::new\(\)[\s\S]*?builder = builder\.plugin\(updater_builder\.build\(\)\);/m.test(
@@ -256,10 +242,8 @@ const browser = read('src/platform/browser.ts')
 const storage = read('src/platform/storage.ts')
 const capabilities = read('src/platform/capabilities.ts')
 const portableResources = read('src/platform/portable-resources.ts')
-const webView = read('src/pages/WebView.tsx')
 const shell = read('src/components/shell/AppShell.tsx')
 const sheet = read('src/components/ui/sheet.tsx')
-const localTagger = read('src/services/local-tagger-server.ts')
 const shortcuts = read('src/hooks/useShortcuts.ts')
 const settingsPage = read('src/pages/Settings.tsx')
 const autoBackup = read('src/lib/auto-backup.ts')
@@ -342,8 +326,7 @@ assert.ok(
 )
 assert.ok(
     settingsPage.includes("@/platform/runtime") &&
-        settingsPage.includes('{!isMobileRuntime && (') &&
-        settingsPage.includes('{!isMobileRuntime && pendingUpdate && appVersion && (() => {'),
+        /\{!isMobileRuntime && \([\s\S]*?handleCheckUpdate[\s\S]*?pendingUpdate/.test(settingsPage),
     'mobile settings must not render desktop updater actions',
 )
 
@@ -364,16 +347,11 @@ for (const command of [
     'is_browser_open',
 ]) {
     assert.ok(browser.includes(command), `browser adapter must own ${command}`)
-    assert.ok(!webView.includes(command), `WebView.tsx must not directly invoke ${command}`)
 }
-assert.ok(!webView.includes("@tauri-apps/api/core"), 'WebView.tsx must not import invoke directly')
-assert.ok(webView.includes("@/platform/browser"), 'WebView.tsx must use the browser adapter')
 
 assert.ok(
-    localTagger.includes('supportsLocalTaggerSidecar') &&
-        localTagger.includes('isLocalTaggerServerSupported') &&
-        localTagger.indexOf('supportsLocalTaggerSidecar') < localTagger.indexOf("invoke('start_tagger')"),
-    'local tagger service must gate sidecar startup before invoking start_tagger',
+    !existsSync(join(root, 'src/services/local-tagger-server.ts')),
+    'retired local tagger sidecar client must stay removed',
 )
 assert.ok(
     shortcuts.includes('supportsKeyboardShortcuts') &&

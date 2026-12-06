@@ -31,11 +31,6 @@ pub fn is_qa_build() -> Result<bool, String> {
     }
 }
 
-#[cfg(not(mobile))]
-pub fn tagger_port() -> Result<u16, String> {
-    Ok(if is_qa_build()? { 8012 } else { 8002 })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

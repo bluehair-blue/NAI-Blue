@@ -6,6 +6,7 @@ import {
 import type { CredentialRef } from '@/domain/credentials/types'
 
 export const AUTH_BACKUP_STORE_KEY = 'nai-blue-auth' as const
+export const SETTINGS_BACKUP_STORE_KEY = 'nai-blue-settings' as const
 const COMPOSITION_MIGRATION_BACKUP_STORE_KEY = 'nai-blue-composition-migration-backup'
 
 export type BackupProjectionPurpose =
@@ -141,11 +142,36 @@ function projectMigrationArchive(value: unknown): { payload: unknown; sanitized:
  * preflight. Auth data is rebuilt from an allowlist so unknown provider fields
  * cannot carry credentials, balances, errors, or reversible token encodings.
  */
+function projectSettingsPayload(value: unknown): { payload: unknown; sanitized: boolean } {
+    if (!isRecord(value)) return { payload: value, sanitized: false }
+    const container = Object.prototype.hasOwnProperty.call(value, 'state') && isRecord(value.state)
+        ? value.state
+        : value
+    const hasGeminiKey = typeof container.geminiApiKey === 'string' && container.geminiApiKey.length > 0
+    if (!hasGeminiKey && !Object.prototype.hasOwnProperty.call(container, 'geminiApiKey')) {
+        return { payload: value, sanitized: false }
+    }
+    const { geminiApiKey: _dropped, ...cleanState } = container
+    const nextPayload = Object.prototype.hasOwnProperty.call(value, 'state') && isRecord(value.state)
+        ? { ...value, state: { ...cleanState, geminiApiKey: '' } }
+        : { ...cleanState, geminiApiKey: '' }
+    return { payload: nextPayload, sanitized: hasGeminiKey }
+}
+
 export function projectStoreForBackup(
     storeKey: string,
     persistedPayload: unknown,
     purpose: BackupProjectionPurpose,
 ): BackupProjectionResult {
+    if (storeKey === SETTINGS_BACKUP_STORE_KEY) {
+        const projected = projectSettingsPayload(persistedPayload)
+        return {
+            payload: projected.payload,
+            purpose,
+            sanitized: projected.sanitized,
+            credentialReentryRequired: false,
+        }
+    }
     if (storeKey !== AUTH_BACKUP_STORE_KEY) {
         if (storeKey === COMPOSITION_MIGRATION_BACKUP_STORE_KEY) {
             const projected = projectMigrationArchive(persistedPayload)
