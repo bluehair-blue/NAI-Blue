@@ -349,11 +349,12 @@ export function HistoryBlock({
             <header className="nb-rec-head">
                 <ZoneHead title="기록" zoneId="history" slot="side" />
 
-                <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex min-w-0 items-center gap-2">
                     <button
                         type="button"
                         aria-label="이전 씬"
-                        className="nb-act min-h-7 px-1.5"
+                        data-icon-only="true"
+                        className="nb-act min-h-7"
                         onClick={() => onStepScene(-1)}
                     >
                         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -364,7 +365,8 @@ export function HistoryBlock({
                     <button
                         type="button"
                         aria-label="다음 씬"
-                        className="nb-act min-h-7 px-1.5"
+                        data-icon-only="true"
+                        className="nb-act min-h-7"
                         onClick={() => onStepScene(1)}
                     >
                         <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -374,7 +376,7 @@ export function HistoryBlock({
                     </span>
                 </div>
 
-                <div className="ml-auto flex items-center gap-2">
+                <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
                     {onHistoryScopeChange && (
                         <SwitchControl<HistoryScopeMode>
                             ariaLabel="기록 범위"
@@ -401,7 +403,7 @@ export function HistoryBlock({
                     />
                     <button
                         type="button"
-                        className="nb-act min-h-8 px-2.5 text-xs"
+                        className="nb-act text-xs"
                         onClick={onClose}
                     >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -464,11 +466,11 @@ export function HistoryBlock({
                                 </span>
                             )}
 
-                            <div className="ml-auto flex flex-wrap items-center gap-2">
+                            <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
                                 {historyScope === 'queue' && onToggleExcludeShot && (
                                     <button
                                         type="button"
-                                        className="nb-act min-h-8 px-2.5 text-xs"
+                                        className="nb-act text-xs"
                                         data-current={currentShot.excluded ? 'true' : undefined}
                                         onClick={() => onToggleExcludeShot(currentShot.id)}
                                     >
@@ -484,7 +486,7 @@ export function HistoryBlock({
 
                                 <button
                                     type="button"
-                                    className="nb-act min-h-8 px-2.5 text-xs"
+                                    className="nb-act text-xs"
                                     onClick={() => toggleZoomAtPoint()}
                                 >
                                     {actualSize ? (
@@ -499,7 +501,7 @@ export function HistoryBlock({
                                 {currentShot.seed !== null && (
                                     <button
                                         type="button"
-                                        className="nb-act min-h-8 px-2.5 text-xs"
+                                        className="nb-act text-xs"
                                         onClick={() => onApplySeed(currentShot.seed!)}
                                     >
                                         <span>이 시드 적용</span>
@@ -507,25 +509,25 @@ export function HistoryBlock({
                                     </button>
                                 )}
 
-                                <div className="inline-flex items-center gap-1 rounded-md bg-card px-1.5 py-0.5">
-                                    <span className="px-1 text-xs text-muted-foreground">레퍼런스로:</span>
+                                <div className="inline-flex items-center gap-1.5 rounded-md bg-card px-2 py-0.5">
+                                    <span className="px-0.5 text-xs text-muted-foreground">레퍼런스로:</span>
                                     <button
                                         type="button"
-                                        className="nb-act min-h-7 px-2 text-xs"
+                                        className="nb-act min-h-7 text-xs"
                                         onClick={() => onSendToReference(currentShot.id, 'precise')}
                                     >
                                         Precise
                                     </button>
                                     <button
                                         type="button"
-                                        className="nb-act min-h-7 px-2 text-xs"
+                                        className="nb-act min-h-7 text-xs"
                                         onClick={() => onSendToReference(currentShot.id, 'vibe')}
                                     >
                                         Vibe
                                     </button>
                                     <button
                                         type="button"
-                                        className="nb-act min-h-7 px-2 text-xs"
+                                        className="nb-act min-h-7 text-xs"
                                         onClick={() => onSendToReference(currentShot.id, 'i2i')}
                                     >
                                         i2i
@@ -535,7 +537,7 @@ export function HistoryBlock({
                                 {onOpenImageContextMenu && (
                                     <button
                                         type="button"
-                                        className="nb-act min-h-8 px-2.5 text-xs"
+                                        className="nb-act text-xs"
                                         onClick={(event) => {
                                             const rect = event.currentTarget.getBoundingClientRect()
                                             openMenuForShot(currentShot, { x: rect.left, y: rect.bottom + 4 })

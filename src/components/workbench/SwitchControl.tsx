@@ -74,7 +74,7 @@ export function SwitchControl<T extends string>({
                 </button>
             ))}
             {showSwapIcon && (
-                <ArrowLeftRight className="ml-1 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                <ArrowLeftRight className="mx-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             )}
             {actionId && <ShortcutBadge actionId={actionId} zoneOnly={zoneOnly} />}
         </div>

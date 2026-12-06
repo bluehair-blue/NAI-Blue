@@ -1495,7 +1495,7 @@ export function LabMainBlock({
                     <ShortcutBadge actionId="global.help" />
                 </button>
                 {headerMeta && <span className="nb-lab-main-head-meta">{headerMeta}</span>}
-                <div className="ml-auto flex flex-wrap items-center gap-2">
+                <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
                     {headerActions}
                 </div>
             </header>

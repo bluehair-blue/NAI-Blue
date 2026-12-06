@@ -112,7 +112,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap-inline);
 }
 
 .nb-ds-body {
@@ -255,8 +255,8 @@
 .nb-ds-choice {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 3px;
+  gap: 2px;
+  padding: 2px;
   border-radius: var(--radius-control);
   border: 1px solid oklch(var(--border));
   background: oklch(var(--muted) / 0.45);
@@ -266,9 +266,10 @@
 .nb-ds-choice-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 12px;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   background: transparent;

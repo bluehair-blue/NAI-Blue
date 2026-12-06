@@ -609,7 +609,7 @@ export function GalleryBlock({
                         : `${scenes.length.toLocaleString('ko-KR')}개 씬`}
                 </span>
 
-                <div className="ml-auto flex flex-wrap items-center gap-2">
+                <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
                     <SwitchControl
                         ariaLabel="갤러리 보기 대상"
                         value={galleryMode}
@@ -656,11 +656,10 @@ export function GalleryBlock({
                                 )}
                             </div>
 
-                            <label className="inline-flex items-center gap-1">
-                                <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                            <label className="nb-gallery-sort">
+                                <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                                 <select
                                     aria-label="이미지 정렬"
-                                    className="nb-act min-h-8 px-2 text-xs"
                                     value={imageSort}
                                     onChange={e => onImageSortChange?.(e.target.value as ImageSortKey)}
                                 >
@@ -674,7 +673,7 @@ export function GalleryBlock({
                             {onImportFilesPicked && (
                                 <button
                                     type="button"
-                                    className="nb-act min-h-8 px-2.5 text-xs"
+                                    className="nb-act text-xs"
                                     onClick={triggerImportFilePicker}
                                 >
                                     <Upload className="h-3.5 w-3.5" aria-hidden="true" />
@@ -686,7 +685,7 @@ export function GalleryBlock({
                         <>
                             <button
                                 type="button"
-                                className="nb-act min-h-8 px-2.5 text-sm"
+                                className="nb-act text-xs"
                                 data-current={sceneSelectMode ? 'true' : undefined}
                                 onClick={() => setSceneSelectMode(prev => !prev)}
                             >
@@ -696,7 +695,7 @@ export function GalleryBlock({
                             </button>
                             <button
                                 type="button"
-                                className="nb-act min-h-8 px-3 text-sm"
+                                className="nb-act text-xs"
                                 onClick={onNewScene}
                             >
                                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -713,7 +712,8 @@ export function GalleryBlock({
                             aria-checked={viewMode === 'grid'}
                             aria-label="카드 보기"
                             data-current={viewMode === 'grid' ? 'true' : undefined}
-                            className="nb-switch-opt px-2"
+                            data-icon-only="true"
+                            className="nb-switch-opt"
                             onClick={() => onViewModeChange('grid')}
                         >
                             <LayoutGrid className="h-4 w-4" aria-hidden="true" />
@@ -724,7 +724,8 @@ export function GalleryBlock({
                             aria-checked={viewMode === 'list'}
                             aria-label="목록 보기"
                             data-current={viewMode === 'list' ? 'true' : undefined}
-                            className="nb-switch-opt px-2"
+                            data-icon-only="true"
+                            className="nb-switch-opt"
                             onClick={() => onViewModeChange('list')}
                         >
                             <List className="h-4 w-4" aria-hidden="true" />
@@ -742,17 +743,17 @@ export function GalleryBlock({
                             ? `${queuedSceneIdsInFolder.length}개 씬 고름`
                             : '카드를 클릭해 대량 생산에 넣을 씬을 고르세요'}
                     </span>
-                    <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                    <div className="ml-auto flex flex-wrap items-center gap-2.5">
                         <button
                             type="button"
-                            className="nb-act min-h-7 px-2.5 text-xs"
+                            className="nb-act min-h-7 text-xs"
                             onClick={() => onToggleScenesQueued?.(scenes.map(s => s.id))}
                         >
                             모두 선택
                         </button>
                         <button
                             type="button"
-                            className="nb-act min-h-7 px-2.5 font-mono text-xs"
+                            className="nb-act min-h-7 font-mono text-xs"
                             disabled={queuedSceneIdsInFolder.length === 0}
                             onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, -1)}
                         >
@@ -760,7 +761,7 @@ export function GalleryBlock({
                         </button>
                         <button
                             type="button"
-                            className="nb-act min-h-7 px-2.5 font-mono text-xs"
+                            className="nb-act min-h-7 font-mono text-xs"
                             disabled={queuedSceneIdsInFolder.length === 0}
                             onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, 1)}
                         >
@@ -768,7 +769,7 @@ export function GalleryBlock({
                         </button>
                         <button
                             type="button"
-                            className="nb-act min-h-7 px-2.5 font-mono text-xs"
+                            className="nb-act min-h-7 font-mono text-xs"
                             disabled={queuedSceneIdsInFolder.length === 0}
                             onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, 5)}
                         >
@@ -776,7 +777,7 @@ export function GalleryBlock({
                         </button>
                         <button
                             type="button"
-                            className="nb-primary min-h-7 px-3 text-xs"
+                            className="nb-primary h-7 px-2.5 text-xs"
                             onClick={() => setSceneSelectMode(false)}
                         >
                             완료
@@ -791,10 +792,10 @@ export function GalleryBlock({
                         <CheckSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                         현재 페이지 {activeSelectedList.length}장 선택됨
                     </span>
-                    <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                    <div className="ml-auto flex flex-wrap items-center gap-2.5">
                         <button
                             type="button"
-                            className="nb-act min-h-7 px-2.5 text-xs"
+                            className="nb-act min-h-7 text-xs"
                             onClick={() => onBatchRenameImages?.(activeSelectedList)}
                         >
                             <Pencil className="h-3 w-3" aria-hidden="true" />
@@ -802,7 +803,7 @@ export function GalleryBlock({
                         </button>
                         <button
                             type="button"
-                            className="nb-act min-h-7 px-2.5 text-xs"
+                            className="nb-act min-h-7 text-xs"
                             onClick={() => onBatchMoveImages?.(activeSelectedList)}
                         >
                             <FolderInput className="h-3 w-3" aria-hidden="true" />
@@ -810,7 +811,7 @@ export function GalleryBlock({
                         </button>
                         <button
                             type="button"
-                            className="nb-act min-h-7 px-2.5 text-xs text-destructive"
+                            className="nb-act min-h-7 text-xs text-destructive"
                             onClick={() => onBatchTrashImages?.(activeSelectedList)}
                         >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -818,7 +819,7 @@ export function GalleryBlock({
                         </button>
                         <button
                             type="button"
-                            className="nb-act min-h-7 px-2 text-xs"
+                            className="nb-act min-h-7 text-xs"
                             onClick={() => onSelectedImageIdsChange?.(new Set())}
                         >
                             <X className="h-3 w-3" aria-hidden="true" />

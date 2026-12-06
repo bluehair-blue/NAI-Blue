@@ -353,7 +353,7 @@
   display: flex;
   justify-content: flex-end;
   flex: none;
-  gap: 10px;
+  gap: var(--gap-inline);
   min-width: 0;
   padding: 0 16px 0 12px;
 }
@@ -685,53 +685,127 @@
 }
 
 /* ---- Buttons, Switch, Fields, Stepper, Pager, Guide, Modal, Menu, FloatCard ---- */
-.nb-act {
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  padding: 0 10px;
-  min-height: 30px;
-  border: 1px solid oklch(var(--input));
-  border-radius: var(--radius-control);
-  font: 550 var(--text-label) / 1.35 var(--font-sans);
-  color: oklch(var(--foreground));
-  background: transparent;
-  white-space: nowrap;
-  cursor: pointer;
+/* Keep base workbench button/switch rules in @layer components so Tailwind utility overrides
+   (e.g. compact heights or padding in dialogs/toolbars) take effect predictably. */
+@layer components {
+  .nb-act {
+    display: inline-flex;
+    justify-content: center;
+    gap: 5px;
+    align-items: center;
+    padding: 0 8px;
+    min-height: 30px;
+    border: 1px solid oklch(var(--input));
+    border-radius: var(--radius-control);
+    font: 550 var(--text-label) / 1.35 var(--font-sans);
+    color: oklch(var(--foreground));
+    background: transparent;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .nb-act svg {
+    flex-shrink: 0;
+  }
+
+  .nb-act[data-icon-only="true"] {
+    min-width: 28px;
+    padding: 0 6px;
+  }
+
+  .nb-act:hover:not([aria-disabled="true"]):not(:disabled) {
+    background-image: linear-gradient(oklch(var(--foreground) / 0.07), oklch(var(--foreground) / 0.07));
+  }
+
+  .nb-act[data-current="true"] {
+    border-color: oklch(var(--primary));
+    background-color: oklch(var(--accent));
+  }
+
+  .nb-act[aria-disabled="true"],
+  .nb-act:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .nb-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 46px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: oklch(var(--primary));
+    color: oklch(var(--primary-foreground));
+    font: 650 var(--text-body) / 1 var(--font-sans);
+    cursor: pointer;
+  }
+
+  .nb-primary svg {
+    flex-shrink: 0;
+  }
+
+  .nb-switch {
+    display: inline-flex;
+    gap: 2px;
+    align-items: center;
+    padding: 2px;
+    border: 1px solid oklch(var(--input));
+    border-radius: var(--radius-control);
+    font: 600 var(--text-meta) / 1.35 var(--font-sans);
+    white-space: nowrap;
+  }
+
+  .nb-switch-opt {
+    display: grid;
+    place-items: center;
+    min-height: 24px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: oklch(var(--muted-foreground));
+    cursor: pointer;
+  }
+
+  .nb-switch-opt[data-icon-only="true"] {
+    min-width: 26px;
+    padding: 0 5px;
+  }
+
+  .nb-switch-opt[data-current="true"] {
+    background: oklch(var(--primary));
+    color: oklch(var(--primary-foreground));
+  }
+
+  .nb-pager-btn {
+    display: inline-flex;
+    justify-content: center;
+    gap: 5px;
+    align-items: center;
+    min-height: 28px;
+    padding: 0 8px;
+    border: 1px solid oklch(var(--input));
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: oklch(var(--foreground));
+    cursor: pointer;
+  }
+
+  .nb-pager-btn[aria-disabled="true"] {
+    color: oklch(var(--muted-foreground));
+    opacity: 0.5;
+    cursor: default;
+  }
 }
 
-.nb-act:hover:not([aria-disabled="true"]) {
-  background-image: linear-gradient(oklch(var(--foreground) / 0.07), oklch(var(--foreground) / 0.07));
-}
-
-.nb-act[data-current="true"] {
-  border-color: oklch(var(--primary));
-  background-color: oklch(var(--accent));
-}
-
-.nb-act[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: default;
-}
-
+/* Keep .nb-kbd overrides unlayered to match base .nb-kbd cascade priority. */
 .nb-act .nb-kbd {
-  padding: 2px 4px;
+  margin-left: 1px;
+  padding: 1px 4px;
   font-size: var(--text-meta);
-}
-
-.nb-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  height: 46px;
-  padding: 0 20px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: oklch(var(--primary));
-  color: oklch(var(--primary-foreground));
-  font: 650 var(--text-body) / 1 var(--font-sans);
-  cursor: pointer;
 }
 
 .nb-primary .nb-kbd {
@@ -739,32 +813,8 @@
   color: oklch(var(--primary-foreground));
 }
 
-.nb-switch {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  padding: 3px;
-  border: 1px solid oklch(var(--input));
-  border-radius: var(--radius-control);
-  font: 600 var(--text-meta) / 1.35 var(--font-sans);
-  white-space: nowrap;
-}
-
-.nb-switch-opt {
-  display: grid;
-  place-items: center;
-  min-height: 24px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: oklch(var(--muted-foreground));
-  cursor: pointer;
-}
-
-.nb-switch-opt[data-current="true"] {
-  background: oklch(var(--primary));
-  color: oklch(var(--primary-foreground));
+.nb-switch > .nb-kbd {
+  margin: 0 1px 0 2px;
 }
 
 .nb-field {
@@ -873,25 +923,6 @@
   gap: var(--gap-inline);
   align-items: center;
   font-size: var(--text-label);
-}
-
-.nb-pager-btn {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid oklch(var(--input));
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: oklch(var(--foreground));
-  cursor: pointer;
-}
-
-.nb-pager-btn[aria-disabled="true"] {
-  color: oklch(var(--muted-foreground));
-  opacity: 0.5;
-  cursor: default;
 }
 
 .nb-pager-at {
@@ -1081,7 +1112,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap-inline);
   padding: 8px 16px;
   background: oklch(var(--surface-view));
   border-bottom: 1px solid oklch(var(--border) / 0.6);

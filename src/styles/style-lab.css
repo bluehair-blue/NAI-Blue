@@ -31,7 +31,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--gap-inline);
   min-height: 52px;
   padding: 10px 16px;
   border-bottom: 1px solid oklch(var(--border));

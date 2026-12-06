@@ -481,7 +481,7 @@ export function ToolStageBlock({
                     </>
                 )}
 
-                <div className="ml-auto flex flex-wrap items-center gap-2">
+                <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
                     {variants.length > 1 && activeStep?.activeVariantId && (
                         <SwitchControl<string>
                             ariaLabel="배경 제거 결과 선택"
@@ -509,7 +509,7 @@ export function ToolStageBlock({
                     <button
                         type="button"
                         tabIndex={-1}
-                        className="nb-act min-h-8 px-2.5 text-xs"
+                        className="nb-act text-xs"
                         onClick={triggerFilePicker}
                     >
                         <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -520,7 +520,7 @@ export function ToolStageBlock({
                     <button
                         type="button"
                         tabIndex={-1}
-                        className="nb-act min-h-8 px-2.5 text-xs"
+                        className="nb-act text-xs"
                         disabled={!activeStep}
                         onClick={onSaveActive}
                     >

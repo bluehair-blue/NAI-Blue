@@ -1122,9 +1122,9 @@ export default function DataHub() {
                         visibleTrashRows.length > 0 ? (
                             <div data-testid="data-trash-list">
                                 {trashPickedIds.size > 0 && (
-                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-control border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
+                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-control border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
                                         <span>{trashPickedIds.size}개 선택됨</span>
-                                        <div className="flex gap-2">
+                                        <div className="flex flex-wrap items-center gap-2.5">
                                             <Button type="button" size="sm" onClick={() => void handleRestoreTrashRows()}>
                                                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                                                 선택 되살리기

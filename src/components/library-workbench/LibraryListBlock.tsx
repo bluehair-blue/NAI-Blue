@@ -367,7 +367,7 @@ export function LibraryListBlock({
                         />
                         <button
                             type="button"
-                            className="nb-act min-h-8 px-3 text-xs font-semibold"
+                            className="nb-act text-xs font-semibold"
                             onClick={onNewItem}
                         >
                             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -378,7 +378,7 @@ export function LibraryListBlock({
                             type="button"
                             aria-label="진행 순서 안내"
                             data-current={guideOpen ? 'true' : undefined}
-                            className="nb-act min-h-8 px-2 text-xs"
+                            className="nb-act text-xs"
                             onClick={() => setGuideOpen(prev => !prev)}
                         >
                             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -432,13 +432,13 @@ export function LibraryListBlock({
                     )}
                 </div>
 
-                <div className="ml-auto flex items-center gap-2">
+                <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="text-xs text-muted-foreground font-mono">
                         {activeFolder === 'ALL' ? '전체' : activeFolder} · {items.length}
                     </span>
                     <button
                         type="button"
-                        className="nb-act min-h-8 px-2.5 text-xs"
+                        className="nb-act text-xs"
                         title="JSON 가져오기"
                         onClick={() => importInputRef.current?.click()}
                     >
@@ -448,7 +448,7 @@ export function LibraryListBlock({
                     </button>
                     <button
                         type="button"
-                        className="nb-act min-h-8 px-2.5 text-xs"
+                        className="nb-act text-xs"
                         title="JSON 내보내기"
                         aria-disabled={items.length === 0 ? 'true' : undefined}
                         onClick={() => onExportJson(selectedIds.size > 0 ? Array.from(selectedIds) : undefined)}
@@ -465,7 +465,7 @@ export function LibraryListBlock({
                     <span className="font-semibold text-foreground">{selectedIds.size}개 선택됨</span>
                     <button
                         type="button"
-                        className="nb-act min-h-8 px-2.5 text-xs"
+                        className="nb-act text-xs"
                         onClick={() => onMoveItems(Array.from(selectedIds))}
                     >
                         <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
@@ -474,7 +474,7 @@ export function LibraryListBlock({
                     </button>
                     <button
                         type="button"
-                        className="nb-act min-h-8 px-2.5 text-xs"
+                        className="nb-act text-xs"
                         onClick={() => onDuplicateItems(Array.from(selectedIds))}
                     >
                         <Copy className="h-3.5 w-3.5" aria-hidden="true" />
@@ -483,7 +483,7 @@ export function LibraryListBlock({
                     </button>
                     <button
                         type="button"
-                        className="nb-act min-h-8 px-2.5 text-xs text-destructive"
+                        className="nb-act text-xs text-destructive"
                         onClick={() => onTrashItems(Array.from(selectedIds))}
                     >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -492,7 +492,7 @@ export function LibraryListBlock({
                     </button>
                     <button
                         type="button"
-                        className="nb-act ml-auto min-h-8 px-2.5 text-xs"
+                        className="nb-act ml-auto text-xs"
                         onClick={() => onSelectedIdsChange(new Set())}
                     >
                         선택 해제

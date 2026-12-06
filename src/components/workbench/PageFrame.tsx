@@ -105,7 +105,7 @@ export function ZoneHead({ title, zoneId, slot, actions, className }: ZoneHeadPr
         <div className={cn('nb-zone-head', className)}>
             <b>{title}</b>
             {zoneId && slot && <ZoneKeyBadge zoneId={zoneId} slot={slot} />}
-            {actions && <div className="ml-auto flex items-center gap-2.5">{actions}</div>}
+            {actions && <div className="ml-auto flex items-center gap-3">{actions}</div>}
         </div>
     )
 }
