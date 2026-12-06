@@ -4,16 +4,16 @@
 .nb-err-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   width: 100%;
-  padding: 14px 16px;
+  padding: 16px;
   border-radius: var(--radius-control);
   border: 1px solid oklch(var(--destructive) / 0.36);
   background: oklch(var(--destructive) / 0.08);
   color: oklch(var(--foreground));
   font-size: var(--text-label);
-  line-height: 1.5;
+  line-height: 1.55;
   white-space: normal;
   word-break: keep-all;
   overflow-wrap: break-word;
@@ -30,14 +30,14 @@
 }
 
 .nb-err-card[data-variant='compact'] {
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 12px 14px;
 }
 
 .nb-err-head {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 10px;
 }
 
 .nb-err-icon {
@@ -57,7 +57,7 @@
 .nb-err-head-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -66,24 +66,31 @@
   margin: 0;
   font-size: var(--text-label);
   font-weight: 650;
+  line-height: 1.45;
   color: oklch(var(--foreground));
 }
 
 .nb-err-cause {
   margin: 0;
   font-size: var(--text-meta);
+  line-height: 1.6;
   color: oklch(var(--muted-foreground));
 }
 
 .nb-err-steps {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 20px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 10px;
   font-size: var(--text-meta);
+  line-height: 1.6;
   color: oklch(var(--foreground));
   list-style: decimal;
+}
+
+.nb-err-card[data-variant='compact'] .nb-err-steps {
+  gap: 8px;
 }
 
 .nb-err-corr {
@@ -119,13 +126,14 @@
 
 .nb-err-details {
   border-top: 1px solid oklch(var(--border) / 0.7);
-  padding-top: 8px;
+  padding-top: 10px;
   font-size: var(--text-meta);
 }
 
 .nb-err-details > summary {
   cursor: pointer;
   font-weight: 600;
+  line-height: 1.5;
   color: oklch(var(--muted-foreground));
   user-select: none;
 }
@@ -178,10 +186,10 @@
 
 /* Autocomplete inline notice when remote suggest-tags is offline */
 .nb-ac-degraded {
-  padding: 6px 10px;
+  padding: 8px 12px;
   border-top: 1px solid oklch(var(--border));
   background: oklch(var(--warning) / 0.12);
   color: oklch(var(--warning-text));
   font-size: 11px;
-  line-height: 1.4;
+  line-height: 1.5;
 }

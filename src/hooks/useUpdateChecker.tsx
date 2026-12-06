@@ -79,7 +79,7 @@ export function useUpdateChecker() {
             // Show toast with install option
             toast({
                 title: t('update.downloadComplete', '다운로드 완료'),
-                description: t('update.readyToInstallDesc', '설치 전 데이터 백업을 권장합니다. 작업을 저장한 후 설치하세요.'),
+                description: t('update.readyToInstallDesc', '설치 전 데이터 백업을 권장합니다.\n작업을 저장한 후 설치하세요.'),
                 action: (
                     <Button
                         size="sm"
@@ -96,7 +96,7 @@ export function useUpdateChecker() {
                             }
                         }}
                     >
-                        <Sparkles className="h-4 w-4 mr-1" />
+                        <Sparkles className="h-4 w-4" />
                         {t('update.installNow', '지금 설치')}
                     </Button>
                 ),
@@ -156,7 +156,7 @@ export function useUpdateChecker() {
                                         }
                                     }}
                                 >
-                                    <Sparkles className="h-4 w-4 mr-1" />
+                                    <Sparkles className="h-4 w-4" />
                                     {t('update.installNow', '지금 설치')}
                                 </Button>
                             ),

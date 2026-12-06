@@ -57,7 +57,7 @@ export function CompositionAuthorityPanel() {
                     onClick={() => { void refresh() }}
                     disabled={loading}
                 >
-                    <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    <RefreshCw className="h-4 w-4" aria-hidden="true" />
                     Refresh
                 </Button>
             </div>

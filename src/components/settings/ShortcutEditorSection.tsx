@@ -463,7 +463,7 @@ export function ShortcutEditorSection() {
                                     count: upgradeConflicts.length,
                                 })}
                             </div>
-                            <p className="nb-ds-note mt-0.5">
+                            <p className="nb-ds-note mt-1">
                                 {t('settingsPage.shortcuts.upgradeConflictDesc', '이미 지정해 둔 사용자 단축키를 우선 유지했어요. 아래 목록에서 비어 있는 동작에 새 키를 지정할 수 있어요.')}
                             </p>
                         </div>

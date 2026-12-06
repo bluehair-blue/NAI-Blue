@@ -122,7 +122,7 @@
     "checkFailed": "업데이트 확인 실패",
     "downloadComplete": "다운로드 완료",
     "readyToInstall": "업데이트 설치 준비됨",
-    "readyToInstallDesc": "설치 전 데이터 백업을 권장합니다. 작업을 저장한 후 설치하세요.",
+    "readyToInstallDesc": "설치 전 데이터 백업을 권장합니다.\n작업을 저장한 후 설치하세요.",
     "installNow": "지금 설치",
     "restart": "재시작",
     "installing": "설치 중..."
@@ -279,7 +279,7 @@
       "resetSceneToRecipe": "장면을 사용 가능한 생성 구성으로 다시 연결해 주세요."
     },
     "outputCapabilityFallbackTitle": "이 플랫폼에 맞게 출력 위치를 변경했습니다",
-    "outputCapabilityFallbackDescription": "{{reason}} 대체 경로: {{alternative}}",
+    "outputCapabilityFallbackDescription": "{{reason}}\n대체 경로: {{alternative}}",
     "resourceRepairRequired": "생성 전에 출력 위치를 복구하세요",
     "invalidPlan": "구성 계획이 올바르지 않습니다",
     "sequenceConflict": "프롬프트 조각의 순서가 바뀌었습니다",

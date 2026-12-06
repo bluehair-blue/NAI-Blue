@@ -549,7 +549,7 @@ export function NativeR2SetupPanel({
                     </div>
                     <div className="flex min-w-0 flex-wrap items-center gap-3">
                         <Button className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-center" type="button" variant="outline" onClick={saveCredential} disabled={!nativeEnabled || !accessKeyId || !secretAccessKey || busy !== null}>
-                            {busy === 'credential' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
+                            {busy === 'credential' ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
                             {t('r2Setup.steps.credential.saveButton', 'API 키를 이 기기에 저장')}
                         </Button>
                         <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -569,7 +569,7 @@ export function NativeR2SetupPanel({
                     guide={<p>{t('r2Setup.steps.connection.guideBody', '이 확인은 버킷을 찾고 접근할 수 있는지만 검사합니다. 실패하면 Account ID, 버킷 이름, API 키를 다시 확인하세요.')}</p>}
                 >
                     <Button type="button" variant="outline" onClick={runConnectionTest} disabled={!connectionReady || busy !== null}>
-                        {busy === 'connection' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wifi className="mr-2 h-4 w-4" />}
+                        {busy === 'connection' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wifi className="h-4 w-4" />}
                         {t('r2Setup.steps.connection.button', 'R2 연결 확인')}
                     </Button>
                 </SetupStep>
@@ -582,7 +582,7 @@ export function NativeR2SetupPanel({
                     guide={<p>{t('r2Setup.steps.permission.guideBody', 'NAI Blue가 임시 파일 하나를 생성해 업로드·조회·삭제합니다. 연결 확인이 성공한 뒤 실행하세요.')}</p>}
                 >
                     <Button className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-center" type="button" variant="outline" onClick={runTemporaryObjectTest} disabled={!nativeEnabled || !connectionVerified || busy !== null}>
-                        {busy === 'temporary' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
+                        {busy === 'temporary' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
                         {t('r2Setup.steps.permission.button', '테스트 파일 업로드 후 삭제')}
                     </Button>
                 </SetupStep>
@@ -652,7 +652,7 @@ export function NativeR2SetupPanel({
                 >
                     <div className="min-w-0 space-y-3">
                         <Button className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-center" type="button" onClick={save} disabled={busy !== null}>
-                            {busy === 'save' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                            {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                             {t('r2Setup.steps.save.button', '이 설정 저장')}
                         </Button>
                         <div className="min-w-0 break-words text-xs text-muted-foreground" data-r2-readable-text data-testid="r2-save-summary">
@@ -696,7 +696,7 @@ export function NativeR2SetupPanel({
                             </div>
                         </div>
                         <Button className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-center" type="button" onClick={requestUpload} disabled={!uploadReady || busy !== null}>
-                            {busy === 'upload' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : mode === 'dry-run' ? <Play className="mr-2 h-4 w-4" /> : <UploadCloud className="mr-2 h-4 w-4" />}
+                            {busy === 'upload' ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === 'dry-run' ? <Play className="h-4 w-4" /> : <UploadCloud className="h-4 w-4" />}
                             {mode === 'dry-run' ? t('r2Setup.steps.upload.previewButton', '업로드 내용 미리보기') : t('r2Setup.steps.upload.startButton', '업로드 시작 / 이어하기')}
                         </Button>
                     </div>
@@ -706,10 +706,10 @@ export function NativeR2SetupPanel({
 
             <nav className="flex items-center justify-between gap-3 border-t border-border/70 py-4" aria-label={t('r2Setup.nav.ariaLabel', 'R2 설정 단계 이동')}>
                 <Button className="h-auto min-h-11 min-w-0 flex-1 whitespace-normal px-2 py-2 text-center leading-snug" type="button" variant="ghost" onClick={() => setSetupPage(page => Math.max(0, page - 1))} disabled={setupPage === 0}>
-                    <ChevronLeft className="mr-2 h-4 w-4" aria-hidden="true" />{t('r2Setup.nav.previous', '이전 두 단계')}
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />{t('r2Setup.nav.previous', '이전 두 단계')}
                 </Button>
                 <Button className="h-auto min-h-11 min-w-0 flex-1 whitespace-normal px-2 py-2 text-center leading-snug" type="button" onClick={() => setSetupPage(page => Math.min(4, page + 1))} disabled={setupPage === 4}>
-                    {t('r2Setup.nav.next', '다음 두 단계')}<ChevronRight className="ml-2 h-4 w-4" aria-hidden="true" />
+                    {t('r2Setup.nav.next', '다음 두 단계')}<ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </Button>
             </nav>
 

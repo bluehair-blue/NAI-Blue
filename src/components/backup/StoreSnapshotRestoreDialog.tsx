@@ -189,7 +189,7 @@ export function StoreSnapshotRestoreDialog({ open, onOpenChange }: StoreSnapshot
                                 : t('settingsPage.backup.storeSnapshotCount', { count: groups.length })}
                         </span>
                         <Button variant="ghost" size="sm" onClick={reload} disabled={loading || restoring}>
-                            <RefreshCw className={`h-3 w-3 mr-1 ${loading ? 'animate-spin' : ''}`} />
+                            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
                             {t('common.change', 'Refresh')}
                         </Button>
                     </div>
@@ -238,9 +238,9 @@ export function StoreSnapshotRestoreDialog({ open, onOpenChange }: StoreSnapshot
                         </div>
                     )}
 
-                    <div className="rounded-control border border-warning/30 bg-warning/5 p-3 text-xs text-warning">
-                        <AlertTriangle className="inline h-3 w-3 mr-1" />
-                        {t('settingsPage.backup.restoreWarning')}
+                    <div className="flex items-start gap-2 rounded-control border border-warning/30 bg-warning/5 p-3 text-xs leading-relaxed text-warning">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{t('settingsPage.backup.restoreWarning')}</span>
                     </div>
                 </div>
 
@@ -251,9 +251,9 @@ export function StoreSnapshotRestoreDialog({ open, onOpenChange }: StoreSnapshot
                         </Button>
                         <Button onClick={handleRestore} disabled={!selectedGroup || !selectedRelPath || restoring}>
                             {restoring ? (
-                                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                                <Loader2 className="h-4 w-4 animate-spin" />
                             ) : (
-                                <RotateCcw className="h-4 w-4 mr-2" />
+                                <RotateCcw className="h-4 w-4" />
                             )}
                             {t('settingsPage.backup.storeSnapshotRestore')}
                         </Button>

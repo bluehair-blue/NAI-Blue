@@ -22,7 +22,7 @@ export function Toaster() {
                     <Toast key={id} {...props}>
                         {/* Decision 24: always-visible left close button while keeping auto-dismiss. */}
                         <ToastClose />
-                        <div className="grid min-w-0 flex-1 gap-0.5">
+                        <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-0.5">
                             {title && <ToastTitle>{title}</ToastTitle>}
                             {description && (
                                 <ToastDescription>{description}</ToastDescription>

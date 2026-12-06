@@ -228,27 +228,27 @@
 .nb-ds-warn {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 12px 14px;
   border-radius: var(--radius-control);
   border: 1px solid oklch(var(--warning) / 0.45);
   background: oklch(var(--warning) / 0.10);
   color: oklch(var(--foreground));
   font-size: var(--text-label);
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 .nb-ds-danger-box {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 12px 14px;
   border-radius: var(--radius-control);
   border: 1px solid oklch(var(--destructive) / 0.45);
   background: oklch(var(--destructive) / 0.10);
   color: oklch(var(--foreground));
   font-size: var(--text-label);
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 /* ---- Segmented choice pills ---- */
@@ -294,7 +294,6 @@
   display: grid;
   grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
   gap: 8px 16px;
-  margin: 0;
   font-size: var(--text-label);
 }
 
@@ -456,12 +455,12 @@
 }
 
 .nb-ds-steps {
-  margin: 0;
-  padding-left: 18px;
+  padding-left: 20px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   font-size: var(--text-label);
+  line-height: 1.6;
   color: oklch(var(--foreground));
 }
 
@@ -668,7 +667,7 @@
 .nb-mobile-notice {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   padding: 14px 16px;
   border-radius: var(--radius-panel);
   border: 1px solid oklch(var(--border));
@@ -687,13 +686,13 @@
 .nb-mobile-notice-reason {
   font-size: var(--text-label);
   color: oklch(var(--muted-foreground));
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 .nb-mobile-notice-alt {
   font-size: var(--text-label);
   color: oklch(var(--foreground));
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 /* ---- Guide card for empty info view ---- */

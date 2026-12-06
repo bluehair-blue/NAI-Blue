@@ -152,12 +152,12 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
 
     const connected = snapshot.phase === 'connected' || snapshot.phase === 'syncing'
     const statusBadge = !capability.supported
-        ? <><WifiOff className="mr-1.5 h-3.5 w-3.5" />{t('dataHub.sync.unsupported', '지원 안 함')}</>
+        ? <><WifiOff className="h-3.5 w-3.5" />{t('dataHub.sync.unsupported', '지원 안 함')}</>
         : connected
-            ? <><Wifi className="mr-1.5 h-3.5 w-3.5" />{t('dataHub.sync.connected', '연결됨')}</>
+            ? <><Wifi className="h-3.5 w-3.5" />{t('dataHub.sync.connected', '연결됨')}</>
             : snapshot.phase === 'error'
-                ? <><CircleAlert className="mr-1.5 h-3.5 w-3.5" />{t('dataHub.sync.needsAttention', '확인 필요')}</>
-                : <><Link2 className="mr-1.5 h-3.5 w-3.5" />{t('dataHub.sync.ready', '연결 준비')}</>
+                ? <><CircleAlert className="h-3.5 w-3.5" />{t('dataHub.sync.needsAttention', '확인 필요')}</>
+                : <><Link2 className="h-3.5 w-3.5" />{t('dataHub.sync.ready', '연결 준비')}</>
 
     return (
         <div className="space-y-4" data-testid="device-connection-panel">
@@ -226,7 +226,7 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                                         </div>
                                     )}
                                     <Button className="mt-4 min-h-11" disabled={busy} onClick={() => void run(() => session.startHost())}>
-                                        {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Link2 className="mr-2 h-4 w-4" />}
+                                        {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
                                         {t('dataHub.sync.createCode', '연결 코드 만들기')}
                                     </Button>
                                 </div>
@@ -258,9 +258,9 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                                     {t('dataHub.sync.codeDescription', 'Android 화면에 이 6자리를 입력하세요. 코드는 QR과 분리되어 있으며 2분 뒤 만료됩니다.')}
                                 </p>
                                 <div className="mt-4 flex flex-wrap gap-2">
-                                    <Button variant="outline" onClick={() => void copyInvitation()}><ClipboardCopy className="mr-2 h-4 w-4" />{t('dataHub.sync.copyInstead', 'QR 대신 복사')}</Button>
-                                    <Button variant="ghost" disabled={busy} onClick={() => void run(() => session.refreshInvitation())}><RefreshCw className="mr-2 h-4 w-4" />{t('dataHub.sync.newCode', '새 코드')}</Button>
-                                    <Button variant="ghost" disabled={busy} onClick={() => void run(() => session.stop())}><Unplug className="mr-2 h-4 w-4" />{t('dataHub.sync.cancel', '취소')}</Button>
+                                    <Button variant="outline" onClick={() => void copyInvitation()}><ClipboardCopy className="h-4 w-4" />{t('dataHub.sync.copyInstead', 'QR 대신 복사')}</Button>
+                                    <Button variant="ghost" disabled={busy} onClick={() => void run(() => session.refreshInvitation())}><RefreshCw className="h-4 w-4" />{t('dataHub.sync.newCode', '새 코드')}</Button>
+                                    <Button variant="ghost" disabled={busy} onClick={() => void run(() => session.stop())}><Unplug className="h-4 w-4" />{t('dataHub.sync.cancel', '취소')}</Button>
                                 </div>
                             </div>
                         </div>
@@ -285,7 +285,7 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                                 }}
                             />
                             <Button className="min-h-12 w-full" disabled={busy} onClick={() => cameraInput.current?.click()}>
-                                {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Camera className="mr-2 h-4 w-4" />}
+                                {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
                                 {t('dataHub.sync.scanQr', 'QR 촬영 또는 사진 선택')}
                             </Button>
                             <details>
@@ -308,7 +308,7 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                                         () => session.connectClient({ invitation, confirmationCode }),
                                         t('dataHub.sync.syncComplete', '프리셋 동기화가 완료되었습니다'),
                                     )}>
-                                        {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Cable className="mr-2 h-4 w-4" />}
+                                        {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Cable className="h-4 w-4" />}
                                         {t('dataHub.sync.connectAndSync', '연결하고 동기화')}
                                     </Button>
                                 </div>
@@ -336,8 +336,8 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                                     <Button disabled={busy || snapshot.phase === 'syncing'} onClick={() => void run(
                                         () => session.synchronizeNow(),
                                         t('dataHub.sync.syncComplete', '프리셋 동기화가 완료되었습니다'),
-                                    )}><RefreshCw className={cn('mr-2 h-4 w-4', snapshot.phase === 'syncing' && 'animate-spin')} />{t('dataHub.sync.syncNow', '지금 동기화')}</Button>
-                                    <Button variant="outline" className="whitespace-nowrap" disabled={busy} onClick={() => void run(() => session.stop())}><Unplug className="mr-2 h-4 w-4" />{t('dataHub.sync.disconnect', '연결 종료')}</Button>
+                                    )}><RefreshCw className={cn('h-4 w-4', snapshot.phase === 'syncing' && 'animate-spin')} />{t('dataHub.sync.syncNow', '지금 동기화')}</Button>
+                                    <Button variant="outline" className="whitespace-nowrap" disabled={busy} onClick={() => void run(() => session.stop())}><Unplug className="h-4 w-4" />{t('dataHub.sync.disconnect', '연결 종료')}</Button>
                                 </div>
                             </div>
                         </div>
@@ -381,7 +381,7 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                             className="shrink-0"
                             onClick={onOpenBackup ?? (() => navigate(buildDataSectionUrl('backup', search)))}
                         >
-                            {t('dataHub.sync.openBackup', '백업 열기')}<ArrowRight className="ml-2 h-4 w-4" />
+                            {t('dataHub.sync.openBackup', '백업 열기')}<ArrowRight className="h-4 w-4" />
                         </Button>
                     </div>
 

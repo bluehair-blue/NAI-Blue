@@ -164,7 +164,7 @@
     "checkFailed": "アップデート確認失敗",
     "downloadComplete": "ダウンロード完了",
     "readyToInstall": "インストール準備完了",
-    "readyToInstallDesc": "インストール前にデータのバックアップを推奨します。作業を保存してから実行してください。",
+    "readyToInstallDesc": "インストール前にデータのバックアップを推奨します。\n作業を保存してから実行してください。",
     "installNow": "今すぐインストール",
     "restart": "再起動",
     "installing": "インストール中..."
@@ -279,7 +279,7 @@
       "resetSceneToRecipe": "シーンを利用可能な生成レシピに再接続してください。"
     },
     "outputCapabilityFallbackTitle": "このプラットフォーム向けに出力先を変更しました",
-    "outputCapabilityFallbackDescription": "{{reason}} 代替手段: {{alternative}}",
+    "outputCapabilityFallbackDescription": "{{reason}}\n代替手段: {{alternative}}",
     "resourceRepairRequired": "生成前に出力先を修復してください",
     "invalidPlan": "コンポジションプランが無効です",
     "sequenceConflict": "プロンプトフラグメントの順序が変更されました",

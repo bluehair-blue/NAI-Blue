@@ -414,7 +414,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                 setThumbCacheStats(nextStats)
                 toast({
                     title: t('settingsPage.backup.thumbCacheCleared', '썸네일 캐시를 비웠어요'),
-                    description: t('settingsPage.backup.thumbCacheClearedDesc', '원본 이미지와 즐겨찾기·제외 표시는 그대로예요. 목록을 열면 필요한 썸네일을 다시 만들어요.'),
+                    description: t('settingsPage.backup.thumbCacheClearedDesc', '원본 이미지와 즐겨찾기·제외 표시는 그대로예요.\n목록을 열면 필요한 썸네일을 다시 만들어요.'),
                     variant: 'success',
                 })
             } catch (error) {
@@ -450,7 +450,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                             <div className="font-medium">
                                 {t('settingsPage.backup.restoreBlockedBanner', '진행 중인 작업이 끝나면 복원할 수 있어요')}
                             </div>
-                            <p className="nb-ds-note mt-0.5">{blockingWork}</p>
+                            <p className="nb-ds-note mt-1">{blockingWork}</p>
                         </div>
                     </div>
                 )}
@@ -462,7 +462,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                             <div className="font-medium">
                                 {t('settingsPage.backup.missingPathsTitle', '이 PC에 없는 폴더 경로가 있어요')}
                             </div>
-                            <p className="nb-ds-note mt-0.5">{missingPathsWarning.join(', ')}</p>
+                            <p className="nb-ds-note mt-1">{missingPathsWarning.join(', ')}</p>
                         </div>
                     </div>
                 )}

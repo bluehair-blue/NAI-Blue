@@ -126,7 +126,7 @@ export function ResolutionSelector({ value, onChange, disabled }: ResolutionSele
                         className="w-full justify-between font-normal"
                     >
                         <span className="truncate">{displayText}</span>
-                        <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                        <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent 

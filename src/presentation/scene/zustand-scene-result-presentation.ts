@@ -83,16 +83,21 @@ export function createZustandSceneResultPresentation(): SceneResultPresentationP
             }
         },
         reportCapabilityFallback: (reason, alternative) => {
+            const trimmedReason = reason?.trim() ?? ''
+            const trimmedAlternative = alternative?.trim() ?? ''
+            const description = trimmedReason && trimmedAlternative
+                ? i18n.t(
+                    'composition.outputCapabilityFallbackDescription',
+                    '{{reason}}\nAlternative: {{alternative}}',
+                    { reason: trimmedReason, alternative: trimmedAlternative },
+                )
+                : trimmedReason || trimmedAlternative || undefined
             toast({
                 title: i18n.t(
                     'composition.outputCapabilityFallbackTitle',
                     'Output destination changed for this platform',
                 ),
-                description: i18n.t(
-                    'composition.outputCapabilityFallbackDescription',
-                    '{{reason}} Alternative: {{alternative}}',
-                    { reason: reason ?? '', alternative: alternative ?? '' },
-                ),
+                description,
             })
         },
         updateEncodedVibes: encodedVibes => {

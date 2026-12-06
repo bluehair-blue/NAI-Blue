@@ -643,12 +643,14 @@ export function useLibraryWorkbenchRuntime(
         }
 
         const movedCount = Object.keys(res.previousItemFolders).length
+        const movedNote = movedCount > 0 ? `항목 ${movedCount}개는 '${DEFAULT_LIBRARY_FOLDER_NAME}'로 옮겼어요.` : ''
         const retainedNote = res.retainedNonEmptyDiskPaths.length > 0
-            ? ' 디스크 폴더에 다른 파일이 남아 있어 파일은 지우지 않았어요.'
+            ? '디스크 폴더에 다른 파일이 남아 있어 파일은 지우지 않았어요.'
             : ''
+        const descriptionText = [movedNote, retainedNote].filter(Boolean).join('\n')
         toast({
             title: `'${folderName}' 폴더를 삭제했어요`,
-            description: (movedCount > 0 ? `항목 ${movedCount}개는 '${DEFAULT_LIBRARY_FOLDER_NAME}'로 옮겼어요.` : '') + retainedNote,
+            description: descriptionText || undefined,
             onUndo: () => {
                 // Surgical Undo: restore ONLY removed libFolders & previousItemFolders on CURRENT store state
                 // so any concurrent edits or new items created after deletion are never overwritten!

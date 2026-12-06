@@ -33,10 +33,10 @@ export function DiagnosticDrawer() {
             <button
                 {...getDiagnosticDrawerTriggerProps(open)}
                 aria-haspopup="dialog"
-                className="h-11 w-11 shrink-0 rounded-control border border-border text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-ring sm:w-auto sm:px-3"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-control border border-border text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-ring sm:w-auto sm:px-3"
                 aria-label={t('diagnosticDrawer.open')}
             >
-                <ListTree className="mr-1.5 inline h-4 w-4" aria-hidden="true" />
+                <ListTree className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">{t('diagnosticDrawer.shortLabel')}</span>
             </button>
             <Dialog open={drawerOpen} onOpenChange={openValue => (openValue ? open() : closeDrawer())}>
@@ -79,13 +79,13 @@ export function DiagnosticDrawer() {
                                 />
                                 <div className="flex flex-wrap gap-2">
                                     <Button variant="outline" size="sm" onClick={() => { void copyDiagnosticEvent(selectedEvent, 'summary') }}>
-                                        <ClipboardCopy className="mr-1.5 h-4 w-4" />{t('diagnosticDrawer.copySummary')}
+                                        <ClipboardCopy className="h-4 w-4" />{t('diagnosticDrawer.copySummary')}
                                     </Button>
                                     <Button variant="outline" size="sm" onClick={() => { void copyDiagnosticEvent(selectedEvent, 'full') }}>
-                                        <ClipboardCopy className="mr-1.5 h-4 w-4" />{t('diagnosticDrawer.copyRedactedLog')}
+                                        <ClipboardCopy className="h-4 w-4" />{t('diagnosticDrawer.copyRedactedLog')}
                                     </Button>
                                     <Button variant="outline" size="sm" onClick={() => downloadDiagnosticsExport(events)}>
-                                        <Download className="mr-1.5 h-4 w-4" />{t('diagnosticDrawer.exportJson')}
+                                        <Download className="h-4 w-4" />{t('diagnosticDrawer.exportJson')}
                                     </Button>
                                 </div>
                             </div>

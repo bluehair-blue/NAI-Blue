@@ -1090,8 +1090,8 @@ export const useGenerationStore = create<GenerationState>()(
                                         'Repair output destination before generation',
                                     ),
                                     description: portableAssessment.issues
-                                        .map(issue => `${issue.message} ${issue.repairAction.label}`)
-                                        .join(' '),
+                                        .map(issue => `${issue.message}\n${issue.repairAction.label}`)
+                                        .join('\n\n'),
                                     variant: 'destructive',
                                 })
                                 break
@@ -1375,19 +1375,24 @@ export const useGenerationStore = create<GenerationState>()(
                                         }
                                     }
                                     if (output.result.capabilityFallbackUsed) {
+                                        const fallbackReason = output.result.capabilityFallbackReason?.trim() ?? ''
+                                        const fallbackAlternative = output.result.capabilityFallbackAlternative?.trim() ?? ''
+                                        const fallbackDescription = fallbackReason && fallbackAlternative
+                                            ? i18n.t(
+                                                'composition.outputCapabilityFallbackDescription',
+                                                '{{reason}}\nAlternative: {{alternative}}',
+                                                {
+                                                    reason: fallbackReason,
+                                                    alternative: fallbackAlternative,
+                                                },
+                                            )
+                                            : fallbackReason || fallbackAlternative || undefined
                                         toast({
                                             title: i18n.t(
                                                 'composition.outputCapabilityFallbackTitle',
                                                 'Output destination changed for this platform',
                                             ),
-                                            description: i18n.t(
-                                                'composition.outputCapabilityFallbackDescription',
-                                                '{{reason}} Alternative: {{alternative}}',
-                                                {
-                                                    reason: output.result.capabilityFallbackReason ?? '',
-                                                    alternative: output.result.capabilityFallbackAlternative ?? '',
-                                                },
-                                            ),
+                                            description: fallbackDescription,
                                         })
                                     }
                                 } catch (outputError) {

@@ -103,7 +103,7 @@ export function DataDetailBlock({
 
             {section === 'info' && (
                 selectedInfo ? (
-                    <div className="space-y-4" data-testid="data-detail-info">
+                    <div className="flex flex-col gap-4" data-testid="data-detail-info">
                         <div className="nb-ds-side-name">
                             <b>{selectedInfo.fileName}</b>
                             <small>
@@ -156,7 +156,7 @@ export function DataDetailBlock({
 
             {section === 'trash' && (
                 selectedTrash ? (
-                    <div className="space-y-4" data-testid="data-detail-trash">
+                    <div className="flex flex-col gap-4" data-testid="data-detail-trash">
                         <div className="nb-ds-side-name">
                             <b>{selectedTrash.title}</b>
                             <small>{selectedTrash.kindLabel}</small>
@@ -207,7 +207,7 @@ export function DataDetailBlock({
             )}
 
             {section === 'r2' && (
-                <div className="space-y-4" data-testid="data-detail-r2">
+                <div className="flex flex-col gap-4" data-testid="data-detail-r2">
                     <div className="nb-ds-side-name">
                         <b>{t('dataHub.r2.detailTitle', '준비 상태')}</b>
                         <small>Cloudflare R2</small>
@@ -224,7 +224,7 @@ export function DataDetailBlock({
             )}
 
             {section === 'backup' && (
-                <div className="space-y-4" data-testid="data-detail-backup">
+                <div className="flex flex-col gap-4" data-testid="data-detail-backup">
                     <div className="nb-ds-side-name">
                         <b>{t('dataHub.backup.detailTitle', '백업 안내')}</b>
                         <small>IndexedDB · SQLite 주석 · 프로필</small>
@@ -250,7 +250,7 @@ export function DataDetailBlock({
             )}
 
             {section === 'sync' && (
-                <div className="space-y-4" data-testid="data-detail-sync">
+                <div className="flex flex-col gap-4" data-testid="data-detail-sync">
                     <div className="nb-ds-side-name">
                         <b>{t('dataHub.sync.detailTitle', '연결 상태')}</b>
                         <small>{syncPhaseLabel}</small>
@@ -263,7 +263,7 @@ export function DataDetailBlock({
             )}
 
             {section === 'agents' && (
-                <div className="space-y-4" data-testid="data-detail-agents">
+                <div className="flex flex-col gap-4" data-testid="data-detail-agents">
                     <div className="nb-ds-side-name">
                         <b>{t('dataHub.agents.detailTitle', 'AI 작업공간 상태')}</b>
                         <small>{agentBridgeStatus.running ? '감시 중' : '중지됨'}</small>
@@ -285,7 +285,7 @@ export function DataDetailBlock({
 
             {section === 'logs' && (
                 selectedLog ? (
-                    <div className="space-y-4" data-testid="data-detail-logs">
+                    <div className="flex flex-col gap-4" data-testid="data-detail-logs">
                         <ErrorGuidanceCard
                             event={selectedLog}
                             testId="data-detail-guidance-card"

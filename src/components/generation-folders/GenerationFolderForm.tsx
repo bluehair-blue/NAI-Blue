@@ -222,7 +222,7 @@ export function GenerationFolderForm({
                     <span>{t('generationFolders.manager.rootPath', '실제 저장 위치')}</span>
                     <div className="flex gap-2">
                         <Input value={rootDirectory} onChange={event => setRootDirectory(event.target.value)} placeholder="NAI_Blue_Output" />
-                        <Button type="button" variant="outline" className="min-h-11 shrink-0" onClick={() => void browse()}><FolderOpen className="mr-2 h-4 w-4" />{t('generationFolders.manager.browse', '찾아보기')}</Button>
+                        <Button type="button" variant="outline" className="min-h-11 shrink-0" onClick={() => void browse()}><FolderOpen className="h-4 w-4" />{t('generationFolders.manager.browse', '찾아보기')}</Button>
                     </div>
                     <span className="flex min-h-8 items-center gap-2 font-normal text-muted-foreground">
                         <Checkbox checked={absolute} onCheckedChange={checked => setAbsolute(checked === true)} />
@@ -285,7 +285,7 @@ export function GenerationFolderForm({
                 </label>
                 {!r2Ready && selectedProfileId !== null && (
                     <Button asChild type="button" variant="outline" size="sm" className="mt-3 opacity-100">
-                        <Link to="/r2"><CloudUpload className="mr-2 h-4 w-4" />{t('generationFolders.manager.setupR2', '인터넷에 올리기 설정')}</Link>
+                        <Link to="/r2"><CloudUpload className="h-4 w-4" />{t('generationFolders.manager.setupR2', '인터넷에 올리기 설정')}</Link>
                     </Button>
                 )}
             </div>
@@ -363,15 +363,15 @@ export function GenerationFolderForm({
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-background px-5 py-4">
                 {onRequestDelete && (
                     <Button type="button" variant="ghost" className="text-destructive" disabled={defaultFolder} onClick={onRequestDelete}>
-                        <Trash2 className="mr-2 h-4 w-4" />{t('generationFolders.manager.delete', '폴더 정의 삭제')}
+                        <Trash2 className="h-4 w-4" />{t('generationFolders.manager.delete', '폴더 정의 삭제')}
                     </Button>
                 )}
                 <div className="ml-auto flex gap-2">
-                    {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(current => current - 1)}><ArrowLeft className="mr-2 h-4 w-4" />{t('common.back', '이전')}</Button>}
+                    {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(current => current - 1)}><ArrowLeft className="h-4 w-4" />{t('common.back', '이전')}</Button>}
                     {step < 2 ? (
-                        <Button type="button" onClick={() => setStep(current => current + 1)}>{t('common.next', '다음')}<ArrowRight className="ml-2 h-4 w-4" /></Button>
+                        <Button type="button" onClick={() => setStep(current => current + 1)}>{t('common.next', '다음')}<ArrowRight className="h-4 w-4" /></Button>
                     ) : (
-                        <Button type="button" onClick={() => void save()}><Save className="mr-2 h-4 w-4" />{t('generationFolders.manager.save', '설정 저장')}</Button>
+                        <Button type="button" onClick={() => void save()}><Save className="h-4 w-4" />{t('generationFolders.manager.save', '설정 저장')}</Button>
                     )}
                 </div>
             </div>

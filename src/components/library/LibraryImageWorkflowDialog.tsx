@@ -261,7 +261,7 @@ export function LibraryImageWorkflowDialog({
                                 </label>
                                 {!r2Ready && requestedProfileId !== null && (
                                     <Button asChild type="button" variant="outline" size="sm" className="mt-3 opacity-100">
-                                        <Link to="/r2"><UploadCloud className="mr-2 h-4 w-4" />{t('library.workflow.setupR2', 'R2 업로드 설정하기')}</Link>
+                                        <Link to="/r2"><UploadCloud className="h-4 w-4" />{t('library.workflow.setupR2', 'R2 업로드 설정하기')}</Link>
                                     </Button>
                                 )}
                             </div>
@@ -275,7 +275,7 @@ export function LibraryImageWorkflowDialog({
 
                 <div className="flex items-center justify-between gap-3 border-t border-border/60 bg-background px-5 py-4">
                     <Button type="button" variant="ghost" disabled={busy || step === 0} onClick={() => setStep(current => Math.max(0, current - 1))}>
-                        <ArrowLeft className="mr-2 h-4 w-4" />{t('common.back', '이전')}
+                        <ArrowLeft className="h-4 w-4" />{t('common.back', '이전')}
                     </Button>
                     {busyProgress ? (
                         <div className="min-w-0 flex-1 text-right text-sm font-medium" role="status">
@@ -283,7 +283,7 @@ export function LibraryImageWorkflowDialog({
                         </div>
                     ) : step < 2 ? (
                         <Button type="button" disabled={folder === null} onClick={() => setStep(current => Math.min(2, current + 1))}>
-                            {t('common.next', '다음')}<ArrowRight className="ml-2 h-4 w-4" />
+                            {t('common.next', '다음')}<ArrowRight className="h-4 w-4" />
                         </Button>
                     ) : (
                         <Button
@@ -296,7 +296,7 @@ export function LibraryImageWorkflowDialog({
                                 autoUpload: r2Ready && autoUpload,
                             })}
                         >
-                            <Check className="mr-2 h-4 w-4" />{t('library.workflow.createCopies', '새 파일 만들기')}
+                            <Check className="h-4 w-4" />{t('library.workflow.createCopies', '새 파일 만들기')}
                         </Button>
                     )}
                 </div>

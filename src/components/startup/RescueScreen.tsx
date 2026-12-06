@@ -54,7 +54,7 @@ export function RescueScreen({ diagnostic, onRetry }: RescueScreenProps) {
                     <div className="min-w-0">
                         <h1 id="rescue-title" className="text-xl font-semibold">안전 복구 모드</h1>
                         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                            앱 데이터베이스를 열 수 없어 편집·생성·저장 기능을 시작하지 않았습니다.
+                            앱 데이터베이스를 열 수 없어 편집·생성·저장 기능을 시작하지 않았습니다.<br />
                             빈 초기 상태를 기존 데이터 위에 저장하지 않습니다.
                         </p>
                     </div>
@@ -85,30 +85,30 @@ export function RescueScreen({ diagnostic, onRetry }: RescueScreenProps) {
                 <div className="grid gap-3 sm:grid-cols-3">
                     <button
                         type="button"
-                        className="min-h-11 rounded-control bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45"
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45"
                         onClick={() => { void handleRetry() }}
                         disabled={retrying}
                         aria-label="데이터베이스 다시 시도"
                     >
-                        <RefreshCw className="mr-2 inline h-4 w-4" aria-hidden="true" />
+                        <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
                         {retrying ? '다시 확인 중' : '다시 시도'}
                     </button>
                     <button
                         type="button"
-                        className="min-h-11 rounded-control border border-input bg-background px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-input bg-background px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={handleExport}
                         aria-label="진단 파일 내보내기"
                     >
-                        <Download className="mr-2 inline h-4 w-4" aria-hidden="true" />
+                        <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
                         진단 내보내기
                     </button>
                     <button
                         type="button"
-                        className="min-h-11 rounded-control border border-input bg-background px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-input bg-background px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() => { void handleExit() }}
                         aria-label="앱 안전 종료"
                     >
-                        <Power className="mr-2 inline h-4 w-4" aria-hidden="true" />
+                        <Power className="h-4 w-4 shrink-0" aria-hidden="true" />
                         안전 종료
                     </button>
                 </div>

@@ -100,7 +100,7 @@ export function GenerationFolderManagerDialog({
                                 <p className="text-xs font-semibold">{t('generationFolders.manager.addTitle', '새 폴더 만들기')}</p>
                                 <Input className="mt-2" value={newName} onChange={event => setNewName(event.target.value)} placeholder={t('generationFolders.manager.newName', '예: 01 오프닝')} maxLength={96} />
                                 <Button type="button" size="sm" className="mt-2 w-full" disabled={!newName.trim()} onClick={() => void createFolder(false)}>
-                                    <FolderPlus className="mr-1.5 h-4 w-4" />{t('generationFolders.manager.createInside', '선택한 폴더 안에 만들기')}
+                                    <FolderPlus className="h-4 w-4" />{t('generationFolders.manager.createInside', '선택한 폴더 안에 만들기')}
                                 </Button>
                                 <Button type="button" variant="ghost" size="sm" className="mt-1 w-full" disabled={!newName.trim()} onClick={() => void createFolder(true)}>
                                     {t('generationFolders.manager.createSeparate', '별도 최상위 폴더로 만들기')}

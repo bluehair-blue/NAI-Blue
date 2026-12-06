@@ -986,9 +986,9 @@
 .nb-prod-err-text {
   flex: 1;
   display: grid;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
-  line-height: 1.35;
+  line-height: 1.45;
 }
 
 .nb-prod-err-text > * {

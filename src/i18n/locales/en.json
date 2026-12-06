@@ -122,7 +122,7 @@
     "checkFailed": "Update check failed",
     "downloadComplete": "Download Complete",
     "readyToInstall": "Ready to Install",
-    "readyToInstallDesc": "We recommend backing up your data before installing. Save your work first.",
+    "readyToInstallDesc": "We recommend backing up your data before installing.\nSave your work first.",
     "installNow": "Install Now",
     "restart": "Restart",
     "installing": "Installing..."
@@ -279,7 +279,7 @@
       "resetSceneToRecipe": "Reconnect the scene to an available generation recipe."
     },
     "outputCapabilityFallbackTitle": "Output destination changed for this platform",
-    "outputCapabilityFallbackDescription": "{{reason}} Alternative: {{alternative}}",
+    "outputCapabilityFallbackDescription": "{{reason}}\nAlternative: {{alternative}}",
     "resourceRepairRequired": "Repair output destination before generation",
     "invalidPlan": "Composition plan is invalid",
     "sequenceConflict": "Fragment sequence changed",

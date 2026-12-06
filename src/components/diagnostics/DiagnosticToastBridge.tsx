@@ -21,10 +21,16 @@ export function DiagnosticToastBridge() {
         shownEventIds.add(latestEvent.eventId)
         const guidance = resolveErrorGuidance(latestEvent)
         const causeText = t(guidance.causeKey, guidance.cause)
-        const actionText = latestEvent.recommendedAction
+        const actionText = latestEvent.recommendedAction?.trim() ?? ''
+        const hasDistinctAction = Boolean(actionText && actionText !== causeText.trim())
         toast({
             title: t(guidance.titleKey, guidance.title),
-            description: actionText ? `${causeText} ${actionText}` : causeText,
+            description: hasDistinctAction ? (
+                <span className="flex flex-col gap-1.5">
+                    <span>{causeText}</span>
+                    <span>{actionText}</span>
+                </span>
+            ) : causeText,
             variant: latestEvent.severity === 'warning' ? 'default' : 'destructive',
         })
     }, [latestEvent, t])
