@@ -169,6 +169,259 @@ pub struct CloudflarePairingStatus {
     pub configured: bool,
 }
 
+pub const MAX_GALLERY_EXPORT_BATCH: usize = 500;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
+pub struct GalleryExportItem {
+    /// Relative path inside Android `$APPDATA` (`Context.dataDir`), e.g. `NAI_Blue_Output/scene/shot.png`.
+    pub relative_path: String,
+    /// Optional album subfolder appended under `Pictures/NAI Blue/`.
+    pub album_subdir: Option<String>,
+    /// Target filename in gallery, e.g. `shot.png`.
+    pub display_name: String,
+    /// Allowed image MIME type (`image/png`, `image/webp`, `image/jpeg`).
+    pub mime_type: String,
+}
+
+impl GalleryExportItem {
+    pub fn validate(&self) -> Result<()> {
+        if !safe_appdata_relative_path(&self.relative_path, 512)
+            || !safe_gallery_filename(&self.display_name)
+            || !matches!(
+                self.mime_type.as_str(),
+                "image/png" | "image/webp" | "image/jpeg"
+            )
+        {
+            return Err(Error::invalid());
+        }
+        if let Some(subdir) = self.album_subdir.as_deref() {
+            if !subdir.is_empty() && !safe_album_subdir(subdir) {
+                return Err(Error::invalid());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
+pub struct GalleryExportRequest {
+    pub items: Vec<GalleryExportItem>,
+}
+
+impl GalleryExportRequest {
+    pub fn validate(&self) -> Result<()> {
+        if self.items.is_empty() || self.items.len() > MAX_GALLERY_EXPORT_BATCH {
+            return Err(Error::invalid());
+        }
+        for item in &self.items {
+            item.validate()?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryExportedItem {
+    pub relative_path: String,
+    pub original_display_name: String,
+    pub saved_display_name: String,
+    pub album_path: String,
+    pub media_uri: Option<String>,
+    pub was_duplicate: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryExportFailedItem {
+    pub relative_path: String,
+    pub display_name: String,
+    pub code: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryExportResult {
+    pub exported: Vec<GalleryExportedItem>,
+    pub failed: Vec<GalleryExportFailedItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
+pub struct GalleryRenameArgs {
+    pub media_uri: String,
+    pub new_display_name: String,
+}
+
+impl GalleryRenameArgs {
+    pub fn validate(&self) -> Result<()> {
+        if !safe_media_image_uri(&self.media_uri) || !safe_gallery_filename(&self.new_display_name)
+        {
+            return Err(Error::invalid());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryRenameResult {
+    pub media_uri: String,
+    pub saved_display_name: String,
+    pub renamed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
+pub struct KeepScreenOnArgs {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepScreenOnResult {
+    pub applied: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GenerationAlertKind {
+    BackgroundPaused,
+    ErrorPaused,
+    Completed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
+pub struct GenerationAlertArgs {
+    pub kind: GenerationAlertKind,
+    pub title: String,
+    pub body: String,
+    pub done_count: u32,
+    pub total_count: u32,
+}
+
+impl GenerationAlertArgs {
+    pub fn validate(&self) -> Result<()> {
+        if self.title.trim().is_empty()
+            || self.title.len() > 160
+            || self.body.trim().is_empty()
+            || self.body.len() > 360
+            || self.title.chars().any(|c| c.is_control())
+            || self.body.chars().any(|c| c.is_control() && c != '\n')
+        {
+            return Err(Error::invalid());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationAlertResult {
+    pub delivered: bool,
+    pub permission_required: bool,
+}
+
+const BLOCKED_APPDATA_ROOTS: &[&str] = &[
+    "shared_prefs",
+    "databases",
+    "cache",
+    "code_cache",
+    "app_webview",
+    "no_backup",
+    "lib",
+    "oat",
+    "backups",
+    "logs",
+    "spool",
+];
+
+fn has_allowed_image_extension(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    lower.ends_with(".png")
+        || lower.ends_with(".webp")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+}
+
+fn safe_appdata_relative_path(value: &str, max: usize) -> bool {
+    if value.is_empty()
+        || value.len() > max
+        || value.starts_with('/')
+        || value.starts_with('\\')
+        || value.contains('\\')
+        || value.contains("://")
+        || value.chars().any(|c| c.is_control())
+    {
+        return false;
+    }
+    if value.len() >= 2 && value.as_bytes()[0].is_ascii_alphabetic() && value.as_bytes()[1] == b':'
+    {
+        return false;
+    }
+    let segments: Vec<&str> = value.split('/').collect();
+    if segments.is_empty()
+        || segments
+            .iter()
+            .any(|seg| seg.is_empty() || *seg == "." || *seg == ".." || seg.starts_with('.'))
+    {
+        return false;
+    }
+    let first_lower = segments[0].to_ascii_lowercase();
+    if BLOCKED_APPDATA_ROOTS.contains(&first_lower.as_str()) {
+        return false;
+    }
+    let Some(leaf) = segments.last() else {
+        return false;
+    };
+    has_allowed_image_extension(leaf)
+}
+
+fn safe_album_subdir(value: &str) -> bool {
+    if value.len() > 120
+        || value.starts_with('/')
+        || value.ends_with('/')
+        || value.contains('\\')
+        || value.contains(':')
+        || value.chars().any(|c| c.is_control())
+    {
+        return false;
+    }
+    value
+        .split('/')
+        .all(|seg| !seg.is_empty() && seg != "." && seg != ".." && !seg.starts_with('.'))
+}
+
+fn safe_gallery_filename(value: &str) -> bool {
+    if value.is_empty()
+        || value.len() > 180
+        || value.starts_with('.')
+        || value.contains('/')
+        || value.contains('\\')
+        || value.contains("..")
+        || value.contains([':', '*', '?', '"', '<', '>', '|'])
+        || value.chars().any(|c| c.is_control())
+    {
+        return false;
+    }
+    has_allowed_image_extension(value)
+}
+
+fn safe_media_image_uri(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix("content://media/external/images/media/") else {
+        return false;
+    };
+    !rest.is_empty() && rest.len() <= 24 && rest.bytes().all(|b| b.is_ascii_digit())
+}
+
 pub(crate) fn validate_transfer_id(value: &str) -> Result<()> {
     if safe_identifier(value, 96) && !contains_forbidden_value(value) {
         Ok(())
@@ -274,5 +527,136 @@ mod tests {
             ticket.resource_ref = resource_ref.into();
             assert!(ticket.validate().is_err(), "accepted {resource_ref}");
         }
+    }
+
+    #[test]
+    fn gallery_export_validates_paths_subdirs_and_filenames() {
+        let valid = GalleryExportRequest {
+            items: vec![GalleryExportItem {
+                relative_path: "NAI_Blue_Output/봄 화보/shot_01.png".into(),
+                album_subdir: Some("봄 화보".into()),
+                display_name: "shot_01.png".into(),
+                mime_type: "image/png".into(),
+            }],
+        };
+        assert!(valid.validate().is_ok());
+
+        for bad_path in [
+            "/etc/passwd",
+            "../escape.png",
+            "NAI_Blue_Output/../secret.png",
+            "C:/Users/shot.png",
+            "file:///data/shot.png",
+            "folder\\shot.png",
+            "databases/image_index.db",
+            "shared_prefs/secret.png",
+            "app_webview/Cookies.png",
+            "NAI_Blue_Output/metadata.json",
+            "NAI_Blue_Output/.hidden/shot.png",
+        ] {
+            let req = GalleryExportRequest {
+                items: vec![GalleryExportItem {
+                    relative_path: bad_path.into(),
+                    album_subdir: None,
+                    display_name: "shot.png".into(),
+                    mime_type: "image/png".into(),
+                }],
+            };
+            assert!(req.validate().is_err(), "accepted bad relative_path {bad_path}");
+        }
+
+        for bad_subdir in ["../Pictures", "/root", "a/../b", ".hidden", "sub/"] {
+            let req = GalleryExportRequest {
+                items: vec![GalleryExportItem {
+                    relative_path: "NAI_Blue_Output/shot.png".into(),
+                    album_subdir: Some(bad_subdir.into()),
+                    display_name: "shot.png".into(),
+                    mime_type: "image/png".into(),
+                }],
+            };
+            assert!(req.validate().is_err(), "accepted bad album_subdir {bad_subdir}");
+        }
+
+        for bad_name in ["../a.png", "a/b.png", "note.txt", ".dot.png", "bad:name.png"] {
+            let req = GalleryExportRequest {
+                items: vec![GalleryExportItem {
+                    relative_path: "NAI_Blue_Output/shot.png".into(),
+                    album_subdir: None,
+                    display_name: bad_name.into(),
+                    mime_type: "image/png".into(),
+                }],
+            };
+            assert!(req.validate().is_err(), "accepted bad display_name {bad_name}");
+        }
+    }
+
+    #[test]
+    fn gallery_rename_and_alert_validation() {
+        assert!(GalleryRenameArgs {
+            media_uri: "content://media/external/images/media/12345".into(),
+            new_display_name: "봄_화보_01.png".into(),
+        }
+        .validate()
+        .is_ok());
+
+        for bad_uri in [
+            "content://media/external/file/12345",
+            "content://media/external/images/media/",
+            "content://media/external/images/media/12345?foo=bar",
+            "content://media/external/images/media/12345/",
+            "content://media/external/images/media/1234567890123456789012345",
+            "content://media/external/images/media/-1",
+        ] {
+            assert!(
+                GalleryRenameArgs {
+                    media_uri: bad_uri.into(),
+                    new_display_name: "shot.png".into(),
+                }
+                .validate()
+                .is_err(),
+                "accepted bad media_uri {bad_uri}"
+            );
+        }
+
+        assert!(GenerationAlertArgs {
+            kind: GenerationAlertKind::BackgroundPaused,
+            title: "생성이 일시정지됐어요".into(),
+            body: "3 / 10장 완료\n앱을 열어 이어서 생성할 수 있어요.".into(),
+            done_count: 3,
+            total_count: 10,
+        }
+        .validate()
+        .is_ok());
+
+        for (title, body) in [
+            ("   ".to_string(), "ok".to_string()),
+            ("ok".to_string(), "   ".to_string()),
+            ("a".repeat(161), "ok".to_string()),
+            ("ok".to_string(), "b".repeat(361)),
+            ("bad\ntitle".to_string(), "ok".to_string()),
+            ("ok".to_string(), "bad\rbody".to_string()),
+            ("ok".to_string(), "bad\x07body".to_string()),
+        ] {
+            assert!(
+                GenerationAlertArgs {
+                    kind: GenerationAlertKind::ErrorPaused,
+                    title,
+                    body,
+                    done_count: 0,
+                    total_count: 1,
+                }
+                .validate()
+                .is_err()
+            );
+        }
+
+        assert_eq!(
+            Error::from_mobile_code(Some("E_EXPORT_PERMISSION")).code,
+            "E_EXPORT_PERMISSION"
+        );
+        assert_eq!(
+            Error::from_mobile_code(Some("E_UNKNOWN_CUSTOM")).code,
+            "E_TRANSFER_NATIVE"
+        );
     }
 }

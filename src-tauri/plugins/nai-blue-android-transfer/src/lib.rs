@@ -2,7 +2,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use tauri::{plugin::TauriPlugin, Manager, Runtime};
 
 #[cfg(target_os = "android")]
-use tauri::plugin::PluginHandle;
+use tauri::plugin::{PluginHandle, PluginInvokeError};
 
 mod commands;
 mod error;
@@ -32,7 +32,12 @@ impl<R: Runtime> AndroidTransfer<R> {
         {
             self.mobile_plugin_handle
                 .run_mobile_plugin(command, payload)
-                .map_err(|_| Error::native())
+                .map_err(|err| match err {
+                    PluginInvokeError::InvokeRejected(rejected) => {
+                        Error::from_mobile_code(rejected.code.as_deref())
+                    }
+                    _ => Error::native(),
+                })
         }
         #[cfg(not(target_os = "android"))]
         {
@@ -80,6 +85,13 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::status,
             commands::recover,
             commands::configure_cloudflare,
+            commands::export_to_gallery,
+            commands::rename_gallery_export,
+            commands::set_keep_screen_on,
+            commands::notify_generation_paused,
+            commands::cancel_generation_alert,
+            commands::register_listener,
+            commands::remove_listener,
         ])
         .build()
 }

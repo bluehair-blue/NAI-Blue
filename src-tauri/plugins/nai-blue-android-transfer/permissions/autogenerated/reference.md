@@ -1,6 +1,6 @@
 ## Default Permission
 
-Allows the NAI Blue UI to control bounded Android R2 and paired-LAN transfers.
+Allows the NAI Blue UI to control bounded Android R2/LAN transfers, gallery export, keep-screen-on, generation alerts, and app lifecycle listeners.
 
 #### This default permission set includes the following:
 
@@ -13,6 +13,13 @@ Allows the NAI Blue UI to control bounded Android R2 and paired-LAN transfers.
 - `allow-status`
 - `allow-recover`
 - `allow-configure-cloudflare`
+- `allow-export-to-gallery`
+- `allow-rename-gallery-export`
+- `allow-set-keep-screen-on`
+- `allow-notify-generation-paused`
+- `allow-cancel-generation-alert`
+- `allow-register-listener`
+- `allow-remove-listener`
 
 ## Permission Table
 
@@ -45,6 +52,32 @@ Enables the cancel command without any pre-configured scope.
 <td>
 
 Denies the cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:allow-cancel-generation-alert`
+
+</td>
+<td>
+
+Enables the cancel_generation_alert command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:deny-cancel-generation-alert`
+
+</td>
+<td>
+
+Denies the cancel_generation_alert command without any pre-configured scope.
 
 </td>
 </tr>
@@ -104,6 +137,58 @@ Denies the configure_cloudflare command without any pre-configured scope.
 <tr>
 <td>
 
+`nai-blue-android-transfer:allow-export-to-gallery`
+
+</td>
+<td>
+
+Enables the export_to_gallery command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:deny-export-to-gallery`
+
+</td>
+<td>
+
+Denies the export_to_gallery command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:allow-notify-generation-paused`
+
+</td>
+<td>
+
+Enables the notify_generation_paused command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:deny-notify-generation-paused`
+
+</td>
+<td>
+
+Denies the notify_generation_paused command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `nai-blue-android-transfer:allow-pause`
 
 </td>
@@ -149,6 +234,84 @@ Enables the recover command without any pre-configured scope.
 <td>
 
 Denies the recover command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:allow-register-listener`
+
+</td>
+<td>
+
+Enables the register_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:deny-register-listener`
+
+</td>
+<td>
+
+Denies the register_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:allow-remove-listener`
+
+</td>
+<td>
+
+Enables the remove_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:deny-remove-listener`
+
+</td>
+<td>
+
+Denies the remove_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:allow-rename-gallery-export`
+
+</td>
+<td>
+
+Enables the rename_gallery_export command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:deny-rename-gallery-export`
+
+</td>
+<td>
+
+Denies the rename_gallery_export command without any pre-configured scope.
 
 </td>
 </tr>
@@ -227,6 +390,32 @@ Enables the schedule command without any pre-configured scope.
 <td>
 
 Denies the schedule command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:allow-set-keep-screen-on`
+
+</td>
+<td>
+
+Enables the set_keep_screen_on command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`nai-blue-android-transfer:deny-set-keep-screen-on`
+
+</td>
+<td>
+
+Denies the set_keep_screen_on command without any pre-configured scope.
 
 </td>
 </tr>

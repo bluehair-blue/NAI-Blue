@@ -8,6 +8,13 @@ const COMMANDS: &[&str] = &[
     "status",
     "recover",
     "configure_cloudflare",
+    "export_to_gallery",
+    "rename_gallery_export",
+    "set_keep_screen_on",
+    "notify_generation_paused",
+    "cancel_generation_alert",
+    "register_listener",
+    "remove_listener",
 ];
 
 fn main() {

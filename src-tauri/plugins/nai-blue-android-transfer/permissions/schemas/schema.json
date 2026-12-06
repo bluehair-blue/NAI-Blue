@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the cancel command without any pre-configured scope."
         },
         {
+          "description": "Enables the cancel_generation_alert command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-generation-alert",
+          "markdownDescription": "Enables the cancel_generation_alert command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_generation_alert command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-generation-alert",
+          "markdownDescription": "Denies the cancel_generation_alert command without any pre-configured scope."
+        },
+        {
           "description": "Enables the checkpoint command without any pre-configured scope.",
           "type": "string",
           "const": "allow-checkpoint",
@@ -331,6 +343,30 @@
           "markdownDescription": "Denies the configure_cloudflare command without any pre-configured scope."
         },
         {
+          "description": "Enables the export_to_gallery command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-export-to-gallery",
+          "markdownDescription": "Enables the export_to_gallery command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the export_to_gallery command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-export-to-gallery",
+          "markdownDescription": "Denies the export_to_gallery command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the notify_generation_paused command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-notify-generation-paused",
+          "markdownDescription": "Enables the notify_generation_paused command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the notify_generation_paused command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-notify-generation-paused",
+          "markdownDescription": "Denies the notify_generation_paused command without any pre-configured scope."
+        },
+        {
           "description": "Enables the pause command without any pre-configured scope.",
           "type": "string",
           "const": "allow-pause",
@@ -353,6 +389,42 @@
           "type": "string",
           "const": "deny-recover",
           "markdownDescription": "Denies the recover command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the register_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-register-listener",
+          "markdownDescription": "Enables the register_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the register_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-register-listener",
+          "markdownDescription": "Denies the register_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-listener",
+          "markdownDescription": "Enables the remove_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-listener",
+          "markdownDescription": "Denies the remove_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the rename_gallery_export command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-rename-gallery-export",
+          "markdownDescription": "Enables the rename_gallery_export command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the rename_gallery_export command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-rename-gallery-export",
+          "markdownDescription": "Denies the rename_gallery_export command without any pre-configured scope."
         },
         {
           "description": "Enables the resume command without any pre-configured scope.",
@@ -391,6 +463,18 @@
           "markdownDescription": "Denies the schedule command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_keep_screen_on command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-keep-screen-on",
+          "markdownDescription": "Enables the set_keep_screen_on command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_keep_screen_on command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-keep-screen-on",
+          "markdownDescription": "Denies the set_keep_screen_on command without any pre-configured scope."
+        },
+        {
           "description": "Enables the status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-status",
@@ -403,10 +487,10 @@
           "markdownDescription": "Denies the status command without any pre-configured scope."
         },
         {
-          "description": "Allows the NAI Blue UI to control bounded Android R2 and paired-LAN transfers.\n#### This default permission set includes:\n\n- `allow-schedule`\n- `allow-pause`\n- `allow-resume`\n- `allow-cancel`\n- `allow-retry`\n- `allow-checkpoint`\n- `allow-status`\n- `allow-recover`\n- `allow-configure-cloudflare`",
+          "description": "Allows the NAI Blue UI to control bounded Android R2/LAN transfers, gallery export, keep-screen-on, generation alerts, and app lifecycle listeners.\n#### This default permission set includes:\n\n- `allow-schedule`\n- `allow-pause`\n- `allow-resume`\n- `allow-cancel`\n- `allow-retry`\n- `allow-checkpoint`\n- `allow-status`\n- `allow-recover`\n- `allow-configure-cloudflare`\n- `allow-export-to-gallery`\n- `allow-rename-gallery-export`\n- `allow-set-keep-screen-on`\n- `allow-notify-generation-paused`\n- `allow-cancel-generation-alert`\n- `allow-register-listener`\n- `allow-remove-listener`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Allows the NAI Blue UI to control bounded Android R2 and paired-LAN transfers.\n#### This default permission set includes:\n\n- `allow-schedule`\n- `allow-pause`\n- `allow-resume`\n- `allow-cancel`\n- `allow-retry`\n- `allow-checkpoint`\n- `allow-status`\n- `allow-recover`\n- `allow-configure-cloudflare`"
+          "markdownDescription": "Allows the NAI Blue UI to control bounded Android R2/LAN transfers, gallery export, keep-screen-on, generation alerts, and app lifecycle listeners.\n#### This default permission set includes:\n\n- `allow-schedule`\n- `allow-pause`\n- `allow-resume`\n- `allow-cancel`\n- `allow-retry`\n- `allow-checkpoint`\n- `allow-status`\n- `allow-recover`\n- `allow-configure-cloudflare`\n- `allow-export-to-gallery`\n- `allow-rename-gallery-export`\n- `allow-set-keep-screen-on`\n- `allow-notify-generation-paused`\n- `allow-cancel-generation-alert`\n- `allow-register-listener`\n- `allow-remove-listener`"
         }
       ]
     }

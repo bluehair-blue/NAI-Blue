@@ -1,5 +1,5 @@
 [default]
-description = "Allows the NAI Blue UI to control bounded Android R2 and paired-LAN transfers."
+description = "Allows the NAI Blue UI to control bounded Android R2/LAN transfers, gallery export, keep-screen-on, generation alerts, and app lifecycle listeners."
 permissions = [
   "allow-schedule",
   "allow-pause",
@@ -10,4 +10,11 @@ permissions = [
   "allow-status",
   "allow-recover",
   "allow-configure-cloudflare",
+  "allow-export-to-gallery",
+  "allow-rename-gallery-export",
+  "allow-set-keep-screen-on",
+  "allow-notify-generation-paused",
+  "allow-cancel-generation-alert",
+  "allow-register-listener",
+  "allow-remove-listener",
 ]

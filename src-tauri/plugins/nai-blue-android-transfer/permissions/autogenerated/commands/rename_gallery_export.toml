@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-rename-gallery-export"
+description = "Enables the rename_gallery_export command without any pre-configured scope."
+commands.allow = ["rename_gallery_export"]
+
+[[permission]]
+identifier = "deny-rename-gallery-export"
+description = "Denies the rename_gallery_export command without any pre-configured scope."
+commands.deny = ["rename_gallery_export"]

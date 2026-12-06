@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-export-to-gallery"
+description = "Enables the export_to_gallery command without any pre-configured scope."
+commands.allow = ["export_to_gallery"]
+
+[[permission]]
+identifier = "deny-export-to-gallery"
+description = "Denies the export_to_gallery command without any pre-configured scope."
+commands.deny = ["export_to_gallery"]
