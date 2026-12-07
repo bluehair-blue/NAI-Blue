@@ -86,25 +86,25 @@ export function AnlasConsentDialog({
                 }
             }}
         >
-            <div className="nb-panel max-w-md">
-                <div className="flex items-start gap-3">
+            <div className="nb-panel w-full max-w-md min-w-0 overflow-x-hidden">
+                <div className="flex min-w-0 items-start gap-3">
                     <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-                    <div className="space-y-1">
-                        <p className="text-base font-semibold text-foreground">{title}</p>
-                        <p className="text-sm text-muted-foreground">{description}</p>
+                    <div className="min-w-0 flex-1 space-y-1">
+                        <p className="break-words [overflow-wrap:anywhere] text-base font-semibold text-foreground">{title}</p>
+                        <p className="break-words [overflow-wrap:anywhere] text-sm text-muted-foreground">{description}</p>
                     </div>
                 </div>
 
-                <div className="rounded-md bg-muted/50 p-3 text-sm space-y-1.5">
+                <div className="min-w-0 rounded-md bg-muted/50 p-3 text-sm space-y-1.5">
                     {lines.map((line, index) => (
-                        <div key={`${line.label}-${index}`} className="flex items-center justify-between gap-4">
-                            <span className="text-muted-foreground">{line.label}</span>
-                            <span className="font-mono font-semibold text-foreground">{line.value}</span>
+                        <div key={`${line.label}-${index}`} className="flex min-w-0 items-start justify-between gap-4">
+                            <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-muted-foreground">{line.label}</span>
+                            <span className="shrink-0 whitespace-nowrap font-mono font-semibold text-foreground">{line.value}</span>
                         </div>
                     ))}
-                    <div className="flex items-center justify-between gap-4 border-t border-input/50 pt-2">
+                    <div className="flex min-w-0 items-center justify-between gap-4 border-t border-input/50 pt-2">
                         <span className="font-semibold text-foreground">예상 Anlas 합계</span>
-                        <span className="font-mono text-base font-bold text-primary">{totalAnlas} Anlas</span>
+                        <span className="shrink-0 whitespace-nowrap font-mono text-base font-bold text-primary">{totalAnlas} Anlas</span>
                     </div>
                 </div>
 

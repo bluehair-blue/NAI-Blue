@@ -153,16 +153,20 @@ export async function dispatchAndSpool(
             throw error
         }
         if (error instanceof NovelAIHttpErrorClass && evidence.dispatchState === 'response-complete') {
-            if (error.status === 401) throw new QueueExecutionError('authentication', 'Provider authentication failed')
-            if (error.status === 402) throw new QueueExecutionError('insufficient-anlas', 'Provider Anlas balance is insufficient')
-            if (error.status === 409) throw new QueueExecutionError('concurrent-generation', 'Provider concurrent generation lock (409)')
+            const httpMeta = {
+                httpStatus: error.status,
+                correlationId: error.correlationId ?? undefined,
+            }
+            if (error.status === 401) throw new QueueExecutionError('authentication', 'Provider authentication failed', httpMeta)
+            if (error.status === 402) throw new QueueExecutionError('insufficient-anlas', 'Provider Anlas balance is insufficient', httpMeta)
+            if (error.status === 409) throw new QueueExecutionError('concurrent-generation', 'Provider concurrent generation lock (409)', httpMeta)
             const retryAfterMs = error.status === 429
                 ? retryAfterMilliseconds(error.retryAfter, Date.now())
                 : undefined
             if (error.status === 429 && retryAfterMs !== undefined) {
-                throw new QueueExecutionError('rate-limited', 'Provider rate limit reached', { retryAfterMs })
+                throw new QueueExecutionError('rate-limited', 'Provider rate limit reached', { ...httpMeta, retryAfterMs })
             }
-            throw new QueueExecutionError('fatal', `Provider HTTP ${error.status} is not automatically retryable`)
+            throw new QueueExecutionError('fatal', `Provider HTTP ${error.status} is not automatically retryable`, httpMeta)
         }
         if (evidence.dispatchState === 'response-complete' && evidence.providerOutcome === 'succeeded') {
             await context.recordProviderTransition(

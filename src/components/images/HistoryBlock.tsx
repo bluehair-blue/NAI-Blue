@@ -3,6 +3,7 @@ import { Ban, ChevronLeft, ChevronRight, Image as ImageIcon, Maximize2, Minimize
 import type { WorkbenchRefKind } from '@/domain/workbench/types'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { Pager, paginateList } from '@/components/workbench/Pager'
+import { SafeThumbImage } from '@/components/workbench/SafeThumbImage'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import {
@@ -110,6 +111,31 @@ export function HistoryBlock({
     useEffect(() => {
         setActualSize(false)
     }, [activeShotId])
+
+    // Auto-select newly arrived top shot while History is open on the same scene/scope.
+    const prevShotsHeadRef = useRef<{ readonly scopeKey: string; readonly firstId: string | null; readonly count: number }>({
+        scopeKey: `${historyScope}:${sceneName}`,
+        firstId: shots[0]?.id ?? null,
+        count: shots.length,
+    })
+    const onSelectShotRef = useRef(onSelectShot)
+    onSelectShotRef.current = onSelectShot
+    useEffect(() => {
+        const scopeKey = `${historyScope}:${sceneName}`
+        const firstId = shots[0]?.id ?? null
+        const prev = prevShotsHeadRef.current
+        if (
+            open
+            && prev.scopeKey === scopeKey
+            && firstId !== null
+            && firstId !== prev.firstId
+            && shots.length > prev.count
+        ) {
+            setPage(1)
+            onSelectShotRef.current(firstId)
+        }
+        prevShotsHeadRef.current = { scopeKey, firstId, count: shots.length }
+    }, [open, historyScope, sceneName, shots])
 
     const focusHistory = useCallback(() => {
         blockRef.current?.focus()
@@ -465,6 +491,7 @@ export function HistoryBlock({
                     <div
                         ref={stageRef}
                         className="nb-rec-stage"
+                        data-empty={!currentShot ? 'true' : undefined}
                         data-actual={actualSize ? 'true' : undefined}
                         data-panning={panning ? 'true' : undefined}
                         onMouseDown={handleStageMouseDown}
@@ -472,11 +499,13 @@ export function HistoryBlock({
                         onMouseUp={handleStageMouseUp}
                         onMouseLeave={handleStageMouseUp}
                     >
-                        {currentShot && (currentShot.fullUrl || currentShot.thumbUrl) ? (
-                            <img
-                                ref={imgRef}
-                                src={currentShot.fullUrl ?? currentShot.thumbUrl ?? ''}
+                        {currentShot ? (
+                            <SafeThumbImage
+                                imgRef={imgRef}
+                                src={currentShot.fullUrl ?? currentShot.thumbUrl}
                                 alt={currentShot.fileName}
+                                fallbackSize="stage"
+                                fallbackLabel="이미지 파일을 불러올 수 없어요"
                                 draggable={false}
                                 onClick={(event) => {
                                     if (Date.now() < suppressClickUntilRef.current) return
@@ -658,9 +687,12 @@ export function HistoryBlock({
                                 openMenuForShot(shot, { x: event.clientX, y: event.clientY })
                             }}
                         >
-                            {(shot.thumbUrl || shot.fullUrl) && (
-                                <img src={shot.thumbUrl ?? shot.fullUrl ?? ''} alt={shot.fileName} loading="lazy" />
-                            )}
+                            <SafeThumbImage
+                                src={shot.thumbUrl ?? shot.fullUrl}
+                                alt={shot.fileName}
+                                fallbackSize="compact"
+                                loading="lazy"
+                            />
                             {shot.excluded && (
                                 <span
                                     className="absolute top-1 left-1 rounded bg-destructive px-1.5 py-0.5 text-[10px] font-bold text-destructive-foreground"

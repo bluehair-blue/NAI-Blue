@@ -190,6 +190,9 @@ export default function StyleLab() {
     useEffect(() => {
         if (isMockMode) {
             seedMockStyleLabIfEmpty()
+        } else if (useStyleLabStore.getState().combinations.length === 0 && runtime.getSnapshot().step === 'duel') {
+            // Start first-time users at Step 1 (작가 모으기) instead of an empty Duel arena.
+            runtime.setStep('artists')
         }
         return () => {
             runtime.dismissPendingConsent()

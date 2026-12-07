@@ -37,6 +37,7 @@ import {
 import {
     buildWorkbenchFolderTree,
     filterWorkbenchFolderRows,
+    isPathUnder,
     normalizeDiskPath,
 } from '@/domain/workbench/folder-tree'
 import {
@@ -91,7 +92,10 @@ import {
 } from '@/application/workbench/workbench-commands'
 import { toast } from '@/lib/toast'
 import { toNativeAssetUrl } from '@/platform/asset-url'
+import { IS_QA_BUILD } from '@/platform/qa-runtime'
 import { isDesktopRuntime, isMobileRuntime } from '@/platform/runtime'
+import { resolveErrorGuidance } from '@/domain/diagnostics/error-guidance'
+import { useDiagnosticsStore } from '@/stores/diagnostics-store'
 import {
     selectActiveCredentialsAreOpus,
     selectV5OpusAllowanceAvailable,
@@ -572,6 +576,8 @@ export function useWorkbenchImagesRuntime() {
     const consentConfirmingRef = useRef(false)
     const anlasRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const anlasRefreshInFlightRef = useRef(false)
+    const watchedSingleJobsRef = useRef<Map<string, { readonly sceneName: string; readonly expiresAtMs: number }>>(new Map())
+    const singleJobPollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
     // Live streaming previews from durable queue / mock generator
     const livePreviews = useSyncExternalStore(
@@ -633,6 +639,11 @@ export function useWorkbenchImagesRuntime() {
 
     useEffect(() => () => {
         if (anlasRefreshTimerRef.current !== null) clearTimeout(anlasRefreshTimerRef.current)
+        if (singleJobPollTimerRef.current !== null) {
+            clearInterval(singleJobPollTimerRef.current)
+            singleJobPollTimerRef.current = null
+        }
+        watchedSingleJobsRef.current.clear()
     }, [])
 
     // Unified read view across mock vs real mode
@@ -822,34 +833,70 @@ export function useWorkbenchImagesRuntime() {
         )
     }, [activeSceneId, scenes, activeSceneMeta?.presetId, realActivePresetId])
 
-    // Query Phase 4 image index for visible scenes (covers + shot counts) and active scene history
+    // Fast single-IPC query for the active scene so History never flashes empty (`기록 0`) on tab return.
+    useEffect(() => {
+        if (!activeSceneId) return
+        let cancelled = false
+        const index = getRuntimeImageIndex()
+        void index.queryPage({
+            sceneId: activeSceneId,
+            sortBy: 'created_desc',
+            page: 1,
+            pageSize: 64,
+        }).then(res => {
+            if (cancelled) return
+            setSceneShotsMap(prev => ({ ...prev, [activeSceneId]: res.items }))
+            setSceneShotTotals(prev => ({ ...prev, [activeSceneId]: res.totalCount }))
+        }).catch(() => undefined)
+        return () => { cancelled = true }
+    }, [activeSceneId, indexRevision])
+
+    // Query cover thumbnails & shot counts for visible scenes in bounded chunks (never 3,000+ parallel IPCs at once).
     useEffect(() => {
         let cancelled = false
         const index = getRuntimeImageIndex()
-        const targetIds = new Set<string>(visibleSceneMetas.map(m => m.id))
-        if (activeSceneId) targetIds.add(activeSceneId)
+        const targetIds = visibleSceneMetas
+            .map(m => m.id)
+            .filter(id => id !== activeSceneId)
+            .slice(0, 144)
+        if (targetIds.length === 0) return
 
-        void Promise.all(
-            [...targetIds].map(async sceneId => {
-                const res = await index.queryPage({
-                    sceneId,
-                    sortBy: 'created_desc',
-                    page: 1,
-                    pageSize: 64,
-                }).catch(() => null)
-                return [sceneId, res?.items ?? [], res?.totalCount ?? 0] as const
-            }),
-        ).then(entries => {
-            if (cancelled) return
-            const next: Record<string, readonly ImageIndexItem[]> = {}
-            const nextTotals: Record<string, number> = {}
-            for (const [sid, items, total] of entries) {
-                next[sid] = items
-                nextTotals[sid] = total
+        void (async () => {
+            const CHUNK_SIZE = 16
+            for (let offset = 0; offset < targetIds.length; offset += CHUNK_SIZE) {
+                if (cancelled) return
+                const chunk = targetIds.slice(offset, offset + CHUNK_SIZE)
+                const entries = await Promise.all(
+                    chunk.map(async sceneId => {
+                        const res = await index.queryPage({
+                            sceneId,
+                            sortBy: 'created_desc',
+                            page: 1,
+                            pageSize: 1,
+                        }).catch(() => null)
+                        return [sceneId, res?.items ?? [], res?.totalCount ?? 0] as const
+                    }),
+                )
+                if (cancelled) return
+                setSceneShotsMap(prev => {
+                    const next = { ...prev }
+                    for (const [sid, items] of entries) {
+                        // Preserve full history list if already loaded for a scene.
+                        if (!next[sid] || next[sid].length <= 1) {
+                            next[sid] = items
+                        }
+                    }
+                    return next
+                })
+                setSceneShotTotals(prev => {
+                    const next = { ...prev }
+                    for (const [sid, , total] of entries) {
+                        next[sid] = total
+                    }
+                    return next
+                })
             }
-            setSceneShotsMap(next)
-            setSceneShotTotals(nextTotals)
-        })
+        })()
 
         return () => { cancelled = true }
     }, [visibleSceneMetas, activeSceneId, indexRevision])
@@ -1229,107 +1276,125 @@ export function useWorkbenchImagesRuntime() {
     }, [mutateWorkbench])
 
     const addFolderViaPicker = useCallback(async () => {
-        const picked = await backend.system.pickFolder({ title: '이미지 폴더 추가', defaultPath: activeFolderPath })
-        if (!picked) return
-        if (isMock) {
-            const leaf = normalizeDiskPath(picked).split('/').filter(Boolean).pop() ?? '새 폴더'
-            const newId = createId('folder')
-            setMockData(prev => {
-                if (!prev) return prev
-                const nextFolder: GenerationFolderV2 = {
-                    id: newId,
-                    displayName: leaf,
-                    pathSegment: leaf,
-                    parentId: null,
-                    rootDirectory: normalizeDiskPath(picked),
-                    useAbsolutePath: true,
-                    commonPrompt: '',
-                    autoUpload: false,
-                    r2ProfilePolicy: { mode: 'inherit' },
-                    r2BucketPolicy: { mode: 'inherit' },
-                    r2PrefixPolicy: { mode: 'inherit' },
-                }
-                return {
-                    ...prev,
-                    folders: { ...prev.folders, revision: prev.folders.revision + 1, folders: [...prev.folders.folders, nextFolder] },
-                    state: {
-                        ...prev.state,
-                        registeredFolderIds: [...new Set([...prev.state.registeredFolderIds, newId])],
-                        activeFolderId: newId,
-                    },
-                }
-            })
-            toast({ title: `폴더를 추가했어요 · ${leaf}` })
-            return
-        }
-
-        const disk = createTauriWorkbenchDiskPort({
-            customOutputPath: settingsSceneSavePath?.trim() || settingsSavePath?.trim(),
-        })
-        const { IndexedDbGenerationFolderRepository } = await import('@/adapters/folder/indexeddb-generation-folder-repository')
-        const { DEFAULT_GENERATION_FOLDER_WORKSPACE_ID } = await import('@/lib/generation-folder-authority-runtime')
-        const folderRepo = new IndexedDbGenerationFolderRepository()
-        let latestDoc: GenerationFolderDocument | null
         try {
-            latestDoc = await folderRepo.getDocument(DEFAULT_GENERATION_FOLDER_WORKSPACE_ID)
-            if (!latestDoc) {
-                latestDoc = await initializeGenerationFolderAuthority()
+            const disk = isMock
+                ? null
+                : createTauriWorkbenchDiskPort({
+                    customOutputPath: settingsSceneSavePath?.trim() || settingsSavePath?.trim(),
+                })
+            let defaultPickerPath = activeFolderPath
+            if (IS_QA_BUILD && disk) {
+                const roots = await disk.getStorageRoots().catch(() => null)
+                if (roots && !isPathUnder(activeFolderPath, roots.outputRoot)) {
+                    defaultPickerPath = roots.outputRoot
+                }
             }
+            const picked = await backend.system.pickFolder({ title: '이미지 폴더 추가', defaultPath: defaultPickerPath })
+            if (!picked) return
+            if (isMock) {
+                const leaf = normalizeDiskPath(picked).split('/').filter(Boolean).pop() ?? '새 폴더'
+                const newId = createId('folder')
+                setMockData(prev => {
+                    if (!prev) return prev
+                    const nextFolder: GenerationFolderV2 = {
+                        id: newId,
+                        displayName: leaf,
+                        pathSegment: leaf,
+                        parentId: null,
+                        rootDirectory: normalizeDiskPath(picked),
+                        useAbsolutePath: true,
+                        commonPrompt: '',
+                        autoUpload: false,
+                        r2ProfilePolicy: { mode: 'inherit' },
+                        r2BucketPolicy: { mode: 'inherit' },
+                        r2PrefixPolicy: { mode: 'inherit' },
+                    }
+                    return {
+                        ...prev,
+                        folders: { ...prev.folders, revision: prev.folders.revision + 1, folders: [...prev.folders.folders, nextFolder] },
+                        state: {
+                            ...prev.state,
+                            registeredFolderIds: [...new Set([...prev.state.registeredFolderIds, newId])],
+                            activeFolderId: newId,
+                        },
+                    }
+                })
+                toast({ title: `폴더를 추가했어요 · ${leaf}` })
+                return
+            }
+
+            if (!disk) return
+            const { IndexedDbGenerationFolderRepository } = await import('@/adapters/folder/indexeddb-generation-folder-repository')
+            const { DEFAULT_GENERATION_FOLDER_WORKSPACE_ID } = await import('@/lib/generation-folder-authority-runtime')
+            const folderRepo = new IndexedDbGenerationFolderRepository()
+            let latestDoc: GenerationFolderDocument | null
+            try {
+                latestDoc = await folderRepo.getDocument(DEFAULT_GENERATION_FOLDER_WORKSPACE_ID)
+                if (!latestDoc) {
+                    latestDoc = await initializeGenerationFolderAuthority()
+                }
+            } catch (error) {
+                toast({
+                    title: '폴더 권한 저장소를 읽지 못했어요',
+                    description: error instanceof Error ? error.message : String(error),
+                    variant: 'destructive',
+                })
+                return
+            }
+            if (!latestDoc) {
+                toast({ title: '폴더 권한 문서가 아직 준비되지 않았어요. 잠시 후 다시 시도해 주세요.', variant: 'destructive' })
+                return
+            }
+            const latestStore = useWorkbenchDataStore.getState()
+            const res = await registerExternalSceneFolderCommand({
+                disk,
+                dataset: {
+                    state: latestStore.state,
+                    scenes: latestStore.scenes,
+                    presets: latestStore.presets,
+                    characters,
+                    folders: latestDoc,
+                    sceneDocuments: [],
+                },
+                selectedPath: picked,
+                newFolderId: createId('folder'),
+            })
+            if (!res.ok) {
+                toast({ title: '폴더를 추가하지 못했어요', description: res.reason, variant: 'destructive' })
+                return
+            }
+            if (!res.alreadyRegistered) {
+                const committed = await folderRepo.commit(res.nextFolders, latestDoc.revision)
+                if (committed.status !== 'COMMITTED') {
+                    toast({ title: '폴더 목록 저장 충돌이 발생했어요. 다시 시도해 주세요.', variant: 'destructive' })
+                    return
+                }
+                setRealFolderDoc(committed.document)
+                applyGenerationFolderDocumentProjection(committed.document)
+            } else {
+                setRealFolderDoc(res.nextFolders)
+                applyGenerationFolderDocumentProjection(res.nextFolders)
+            }
+            await mutateWorkbench(cur => ({
+                state: {
+                    ...cur.state,
+                    registeredFolderIds: [...new Set([...cur.state.registeredFolderIds, res.folder.id])],
+                    activeFolderId: res.folder.id,
+                    updatedAt: new Date().toISOString(),
+                },
+            }))
+            void getRuntimeImageIndex().scanFolder(res.folder.id, res.diskPath).then(() => {
+                setIndexRevision(v => v + 1)
+            }).catch(() => undefined)
+            toast({ title: res.alreadyRegistered ? `이미 등록된 폴더예요 · ${res.folder.displayName}` : `폴더를 등록했어요 · ${res.folder.displayName}` })
         } catch (error) {
             toast({
-                title: '폴더 권한 저장소를 읽지 못했어요',
+                title: '폴더를 추가하지 못했어요',
                 description: error instanceof Error ? error.message : String(error),
                 variant: 'destructive',
             })
-            return
         }
-        if (!latestDoc) {
-            toast({ title: '폴더 권한 문서가 아직 준비되지 않았어요. 잠시 후 다시 시도해 주세요.', variant: 'destructive' })
-            return
-        }
-        const latestStore = useWorkbenchDataStore.getState()
-        const res = await registerExternalSceneFolderCommand({
-            disk,
-            dataset: {
-                state: latestStore.state,
-                scenes: latestStore.scenes,
-                presets: latestStore.presets,
-                characters,
-                folders: latestDoc,
-                sceneDocuments: [],
-            },
-            selectedPath: picked,
-            newFolderId: createId('folder'),
-        })
-        if (!res.ok) {
-            toast({ title: '폴더를 추가하지 못했어요', description: res.reason, variant: 'destructive' })
-            return
-        }
-        if (!res.alreadyRegistered) {
-            const committed = await folderRepo.commit(res.nextFolders, latestDoc.revision)
-            if (committed.status !== 'COMMITTED') {
-                toast({ title: '폴더 목록 저장 충돌이 발생했어요. 다시 시도해 주세요.', variant: 'destructive' })
-                return
-            }
-            setRealFolderDoc(committed.document)
-            applyGenerationFolderDocumentProjection(committed.document)
-        } else {
-            setRealFolderDoc(res.nextFolders)
-            applyGenerationFolderDocumentProjection(res.nextFolders)
-        }
-        await mutateWorkbench(cur => ({
-            state: {
-                ...cur.state,
-                registeredFolderIds: [...new Set([...cur.state.registeredFolderIds, res.folder.id])],
-                activeFolderId: res.folder.id,
-                updatedAt: new Date().toISOString(),
-            },
-        }))
-        void getRuntimeImageIndex().scanFolder(res.folder.id, res.diskPath).then(() => {
-            setIndexRevision(v => v + 1)
-        }).catch(() => undefined)
-        toast({ title: res.alreadyRegistered ? `이미 등록된 폴더예요 · ${res.folder.displayName}` : `폴더를 등록했어요 · ${res.folder.displayName}` })
-    }, [backend.system, activeFolderPath, isMock, settingsSceneSavePath, settingsSavePath, realFolderDoc, folderList, state, scenes, presets, characters, mutateWorkbench])
+    }, [backend.system, activeFolderPath, isMock, settingsSceneSavePath, settingsSavePath, characters, mutateWorkbench])
 
     const stepFolder = useCallback((delta: -1 | 1) => {
         if (folderRows.length === 0) return
@@ -1845,12 +1910,69 @@ export function useWorkbenchImagesRuntime() {
                 persistent: !isMock,
             })
             const key = refArrayKey(kind)
-            updateRefsAtomic(currentRefs => ({
-                ...currentRefs,
-                [refEnabledKey(kind)]: true,
-                [key]: kind === 'i2i' ? [item] : [...currentRefs[key], item],
-            }))
-            toast({ title: `기록 원본 이미지를 ${kind === 'precise' ? 'Precise Reference' : kind === 'vibe' ? 'Vibe Transfer' : 'Image2Image'}로 보냈어요` })
+            const appliedScope: { value: 'scene' | 'shared' } = { value: 'scene' }
+            await mutateWorkbench(cur => {
+                const sharedRefs = cur.state.shared.refs
+                const hasExistingSharedRefs = (
+                    (sharedRefs.precise && sharedRefs.preciseImages.length > 0)
+                    || (sharedRefs.vibe && sharedRefs.vibeImages.length > 0)
+                    || (sharedRefs.i2i && sharedRefs.i2iImages.length > 0)
+                )
+                const applyToShared = !activeSceneId || (cur.state.pins.includes('refs') && hasExistingSharedRefs)
+                if (applyToShared) {
+                    appliedScope.value = 'shared'
+                    return {
+                        state: {
+                            ...cur.state,
+                            shared: {
+                                ...cur.state.shared,
+                                refs: {
+                                    ...sharedRefs,
+                                    [refEnabledKey(kind)]: true,
+                                    [key]: kind === 'i2i' ? [item] : [...sharedRefs[key], item],
+                                },
+                            },
+                            updatedAt: new Date().toISOString(),
+                        },
+                    }
+                }
+                appliedScope.value = 'scene'
+                const rec = cur.scenes[activeSceneId]
+                    ?? createDefaultSceneWorkbenchRecord(activeSceneId, activeSceneMeta?.presetId ?? 'default')
+                const nextPins = cur.state.pins.includes('refs')
+                    ? cur.state.pins.filter(p => p !== 'refs')
+                    : cur.state.pins
+                const nowIso = new Date().toISOString()
+                return {
+                    ...(nextPins !== cur.state.pins
+                        ? { state: { ...cur.state, pins: nextPins, updatedAt: nowIso } }
+                        : {}),
+                    scenes: {
+                        ...cur.scenes,
+                        [activeSceneId]: {
+                            ...rec,
+                            own: {
+                                ...rec.own,
+                                refs: {
+                                    ...rec.own.refs,
+                                    [refEnabledKey(kind)]: true,
+                                    [key]: kind === 'i2i' ? [item] : [...rec.own.refs[key], item],
+                                },
+                            },
+                            updatedAt: nowIso,
+                        },
+                    },
+                }
+            })
+            const kindLabel = kind === 'precise' ? 'Precise Reference' : kind === 'vibe' ? 'Vibe Transfer' : 'Image2Image'
+            toast({
+                title: appliedScope.value === 'shared'
+                    ? `공통 ${kindLabel}로 보냈어요`
+                    : `이 씬의 ${kindLabel}로 보냈어요`,
+                description: appliedScope.value === 'shared'
+                    ? '공통 레퍼런스가 켜져 있어 다른 씬에도 함께 적용돼요.'
+                    : '이 씬에만 적용돼요 (다른 씬에는 영향 없음).',
+            })
         } catch (error) {
             toast({
                 title: '기록 이미지를 첨부하지 못했어요',
@@ -1858,7 +1980,7 @@ export function useWorkbenchImagesRuntime() {
                 variant: 'destructive',
             })
         }
-    }, [sceneShotsMap, isMock, updateRefsAtomic])
+    }, [imagesPageResult, queueShots, pinnedHistoryItem, sceneShotsMap, isMock, activeSceneId, activeSceneMeta?.presetId, mutateWorkbench])
 
     const updateRefItem = useCallback((kind: WorkbenchRefKind, itemId: string, patch: Partial<WorkbenchRefImageItem>) => {
         const key = refArrayKey(kind)
@@ -1994,8 +2116,66 @@ export function useWorkbenchImagesRuntime() {
                 await runMockWorkbenchGeneration(plan)
                 toast({ title: `${plan.sceneName} ${plan.count}장 생성을 마쳤어요` })
             } else {
-                await enqueueRealWorkbenchGeneration({ plan, approvedTotalAnlas, approvedAt })
+                const { jobIds } = await enqueueRealWorkbenchGeneration({ plan, approvedTotalAnlas, approvedAt })
                 toast({ title: `${plan.sceneName} ${plan.count}장을 대기열에 넣었어요` })
+                // Track enqueued single-shot jobs via one shared cancellable poller so terminal failures/blocks never vanish silently.
+                const expiresAtMs = Date.now() + Math.max(180_000, plan.count * 180_000)
+                for (const jobId of jobIds) {
+                    watchedSingleJobsRef.current.set(jobId, { sceneName: plan.sceneName, expiresAtMs })
+                }
+                if (singleJobPollTimerRef.current === null) {
+                    let pollBusy = false
+                    singleJobPollTimerRef.current = setInterval(() => {
+                        if (pollBusy) return
+                        const entries = [...watchedSingleJobsRef.current.entries()]
+                        if (entries.length === 0) {
+                            if (singleJobPollTimerRef.current !== null) {
+                                clearInterval(singleJobPollTimerRef.current)
+                                singleJobPollTimerRef.current = null
+                            }
+                            return
+                        }
+                        pollBusy = true
+                        const repo = getRuntimeQueueRepository()
+                        const nowMs = Date.now()
+                        void Promise.all(entries.map(async ([jobId, meta]) => {
+                            if (nowMs >= meta.expiresAtMs) {
+                                watchedSingleJobsRef.current.delete(jobId)
+                                return
+                            }
+                            const job = await repo.getJob(jobId).catch(() => null)
+                            if (!job || job.state === 'succeeded' || job.state === 'cancelled') {
+                                watchedSingleJobsRef.current.delete(jobId)
+                                return
+                            }
+                            if (job.state === 'failed' || job.state === 'blocked') {
+                                watchedSingleJobsRef.current.delete(jobId)
+                                const diagEvent = job.lastDiagnosticEventId
+                                    ? useDiagnosticsStore.getState().events.find(e => e.eventId === job.lastDiagnosticEventId)
+                                    : undefined
+                                const guidance = diagEvent ? resolveErrorGuidance(diagEvent) : null
+                                const title = job.state === 'blocked'
+                                    ? (job.blockReason === 'provider-outcome-unknown'
+                                        ? `${meta.sceneName} 생성 결과 확인이 필요해요`
+                                        : `${meta.sceneName} 대기열이 일시 중단됐어요`)
+                                    : `${meta.sceneName} 생성에 실패했어요`
+                                toast({
+                                    title,
+                                    description: guidance
+                                        ? `${guidance.cause}${guidance.steps[0]?.text ? ` ${guidance.steps[0].text}` : ''}`
+                                        : '데이터 > 진단 기록에서 상세 원인을 확인해 주세요.',
+                                    variant: 'destructive',
+                                })
+                            }
+                        })).finally(() => {
+                            pollBusy = false
+                            if (watchedSingleJobsRef.current.size === 0 && singleJobPollTimerRef.current !== null) {
+                                clearInterval(singleJobPollTimerRef.current)
+                                singleJobPollTimerRef.current = null
+                            }
+                        })
+                    }, 700)
+                }
             }
         } catch (error) {
             toast({
@@ -2062,7 +2242,7 @@ export function useWorkbenchImagesRuntime() {
 
             if (plan.cost.totalAnlas > 0) {
                 const lines: Array<{ readonly label: string; readonly value: string }> = [
-                    { label: `기본 생성 (${plan.count}장 · ${plan.cost.effectiveWidth}×${plan.cost.effectiveHeight})`, value: `${plan.cost.baseAnlas} Anlas` },
+                    { label: `기본 생성 (${plan.count}장 · ${plan.cost.effectiveWidth}×${plan.cost.effectiveHeight} · ${plan.normalizedSettings.steps}스텝)`, value: `${plan.cost.baseAnlas} Anlas` },
                 ]
                 if (plan.cost.vibeEncodeAnlas > 0) {
                     lines.push({ label: `Vibe 인코딩 (${plan.cost.unencodedVibeCount}장)`, value: `${plan.cost.vibeEncodeAnlas} Anlas` })

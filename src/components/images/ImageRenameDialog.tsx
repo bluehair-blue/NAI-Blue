@@ -7,6 +7,7 @@ import {
     type RenameCandidateItem,
 } from '@/domain/image-index/rename-template'
 import type { FileRenameSpec } from '@/domain/image-index/types'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 
 export interface ImageRenameDialogProps {
@@ -60,11 +61,29 @@ export function ImageRenameDialog({
             openerActionId: null,
             close: () => onCloseRef.current(),
         })
+        const releaseBack = mobileBackStack.push({
+            id: `image-rename-${overlayId}`,
+            kind: 'modal',
+            onClose: () => onCloseRef.current(),
+        })
+        const handleWindowKeyDown = (event: KeyboardEvent) => {
+            if (event.isComposing || event.keyCode === 229) return
+            if (event.key !== 'Escape') return
+            if (workbenchFocusRegistry.getTopOverlay()?.id !== overlayId) return
+            event.preventDefault()
+            event.stopPropagation()
+            onCloseRef.current()
+        }
+        window.addEventListener('keydown', handleWindowKeyDown, true)
         requestAnimationFrame(() => {
             inputRef.current?.focus()
             inputRef.current?.select()
         })
-        return release
+        return () => {
+            window.removeEventListener('keydown', handleWindowKeyDown, true)
+            releaseBack()
+            release()
+        }
     }, [open, overlayId])
 
     const plan = useMemo(() => buildRenamePlan({
@@ -79,7 +98,7 @@ export function ImageRenameDialog({
     if (!open || items.length === 0 || typeof document === 'undefined') return null
 
     const handleConfirm = async () => {
-        if (!plan.valid || busy) return
+        if (!plan.valid || plan.specs.length === 0 || busy) return
         setBusy(true)
         try {
             await onSubmit(plan.specs)
@@ -128,7 +147,7 @@ export function ImageRenameDialog({
                                     onChange={e => setSingleBase(e.target.value)}
                                     onKeyDown={(e) => {
                                         if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                                        if (e.key === 'Enter' && plan.valid) {
+                                        if (e.key === 'Enter' && plan.valid && plan.specs.length > 0) {
                                             e.preventDefault()
                                             void handleConfirm()
                                         }
@@ -218,11 +237,15 @@ export function ImageRenameDialog({
                     </button>
                     <button
                         type="button"
-                        disabled={!plan.valid || busy}
-                        className="nb-primary h-9 px-4 text-sm"
+                        disabled={!plan.valid || plan.specs.length === 0 || busy}
+                        className="nb-primary h-9 px-4 text-sm disabled:opacity-45 disabled:cursor-not-allowed"
                         onClick={() => void handleConfirm()}
                     >
-                        {busy ? '변경 중…' : `${plan.specs.length}개 이름 변경`}
+                        {busy
+                            ? '변경 중…'
+                            : plan.specs.length === 0
+                                ? '변경할 이름 없음'
+                                : `${plan.specs.length}개 이름 변경`}
                     </button>
                 </div>
             </div>

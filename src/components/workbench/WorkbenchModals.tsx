@@ -188,7 +188,7 @@ export function EditModal({
                 ))}
                 <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                     <span className="mr-auto inline-flex items-center gap-2">
-                        다음 칸 이동 · 마지막 칸에서 저장
+                        {fields.length > 1 ? '다음 칸 이동 · 마지막 칸에서 저장' : 'Enter로 저장'}
                         <kbd className="nb-kbd">Enter</kbd>
                     </span>
                     <button type="button" className="nb-act min-h-9 px-3.5" onClick={onClose}>

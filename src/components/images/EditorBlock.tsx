@@ -1489,17 +1489,21 @@ export function EditorBlock({
                             {livePreview.preview && <img src={livePreview.preview} alt="실시간 미리보기" />}
                         </div>
                         <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex items-center justify-between text-xs">
+                            <div className="flex items-center justify-between gap-2 text-xs">
                                 <span className="font-semibold text-foreground">생성 중…</span>
                                 <span className="font-mono text-muted-foreground">
-                                    {livePreview.progress.current} / {livePreview.progress.total}
+                                    {livePreview.progress.total > 0
+                                        ? `${livePreview.progress.current} / ${livePreview.progress.total}`
+                                        : '요청 중…'}
                                 </span>
                             </div>
                             <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                                 <div
-                                    className="h-full bg-primary transition-all duration-150"
+                                    className={`h-full bg-primary transition-all duration-150 ${livePreview.progress.total <= 0 ? 'animate-pulse' : ''}`}
                                     style={{
-                                        width: `${Math.min(100, Math.round((livePreview.progress.current / Math.max(1, livePreview.progress.total)) * 100))}%`,
+                                        width: livePreview.progress.total > 0
+                                            ? `${Math.min(100, Math.round((livePreview.progress.current / livePreview.progress.total) * 100))}%`
+                                            : '35%',
                                     }}
                                 />
                             </div>
@@ -1507,7 +1511,7 @@ export function EditorBlock({
                     </div>
                 )}
 
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
                     <button
                         type="button"
                         data-generate-btn="true"
@@ -1521,12 +1525,12 @@ export function EditorBlock({
                         <ShortcutBadge actionId="global.generate" />
                     </button>
 
-                    <div className="min-w-0 flex-1 text-xs text-muted-foreground">
-                        <p className="truncate">
+                    <div className="min-w-[140px] flex-1 text-xs leading-snug text-muted-foreground">
+                        <p className="whitespace-nowrap">
                             {cost.effectiveWidth}×{cost.effectiveHeight} · {state.count}장 · {normalizedSettings.steps}스텝
                         </p>
                         {caps.opusUsageLimitBar && opusUsagePercent !== null && (
-                            <p className="truncate font-mono text-[11px] text-primary">
+                            <p className="whitespace-nowrap font-mono text-[11px] text-primary">
                                 V5 Opus 무료 한도 {opusUsagePercent}% 남음
                             </p>
                         )}

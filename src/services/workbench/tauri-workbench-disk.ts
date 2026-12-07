@@ -44,7 +44,7 @@ export function createTauriWorkbenchDiskPort(
         if (!IS_QA_BUILD) return
         const qaRoot = await resolveMediaRoot()
         if (!isPathUnder(targetPath, qaRoot)) {
-            throw new Error(`QA isolation blocked ${operation} outside QA AppData: ${targetPath}`)
+            throw new Error(`QA 격리 모드에서는 QA 앱 데이터 폴더(${qaRoot}) 아래만 등록·수정할 수 있어요 (${operation}: ${targetPath})`)
         }
     }
 

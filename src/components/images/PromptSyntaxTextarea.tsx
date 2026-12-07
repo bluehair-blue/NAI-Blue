@@ -80,7 +80,12 @@ export function PromptSyntaxTextarea({
     const [suggestions, setSuggestions] = useState<readonly TagSuggestion[]>([])
     const [selectedIndex, setSelectedIndex] = useState(0)
     const [popupOpen, setPopupOpen] = useState(false)
-    const [popupPos, setPopupPos] = useState<{ readonly top: number; readonly left: number }>({ top: 0, left: 0 })
+    const [popupPos, setPopupPos] = useState<{
+        readonly top?: number
+        readonly bottom?: number
+        readonly left: number
+        readonly maxHeight?: number
+    }>({ top: 0, left: 0 })
     const [remoteEnabledUi, setRemoteEnabledUi] = useState<boolean>(() => autocompletePort?.isRemoteEnabled?.() ?? true)
     const remoteDegraded = useSyncExternalStore(
         subscribeSuggestTagsStatus,
@@ -155,15 +160,30 @@ export function PromptSyntaxTextarea({
     const positionPopupAtCaret = useCallback((el: HTMLTextAreaElement, caretPos: number) => {
         const rect = el.getBoundingClientRect()
         const caret = getCaretCoordinates(el, caretPos)
-        const rawTop = rect.top + caret.top - el.scrollTop + Math.max(22, caret.height + 4)
+        const caretLineTop = rect.top + caret.top - el.scrollTop
+        const caretLineBottom = caretLineTop + Math.max(22, caret.height + 4)
         const rawLeft = rect.left + caret.left - el.scrollLeft
         const popupW = 290
-        const popupH = 260
-        const clampedTop = rawTop + popupH > window.innerHeight - 12
-            ? Math.max(12, rect.top + caret.top - el.scrollTop - popupH)
-            : Math.max(12, rawTop)
+        // Reserve bottom margin (bottom queue bar / footer buttons) so popup never overlaps action bars.
+        const bottomSafeEdge = window.innerHeight - 68
+        const spaceBelow = bottomSafeEdge - caretLineBottom
+        const spaceAbove = caretLineTop - 60
         const clampedLeft = Math.min(Math.max(12, rawLeft), Math.max(12, window.innerWidth - popupW - 12))
-        setPopupPos({ top: clampedTop, left: clampedLeft })
+
+        if (spaceBelow >= 136 || spaceBelow >= spaceAbove) {
+            setPopupPos({
+                top: Math.max(12, caretLineBottom),
+                left: clampedLeft,
+                maxHeight: Math.max(120, Math.min(240, spaceBelow)),
+            })
+        } else {
+            // Anchor by `bottom` right above the active caret line so it never covers the text being typed.
+            setPopupPos({
+                bottom: Math.max(68, window.innerHeight - caretLineTop + 6),
+                left: clampedLeft,
+                maxHeight: Math.max(120, Math.min(220, spaceAbove)),
+            })
+        }
     }, [])
 
     const triggerAutocomplete = useCallback((nextText: string, el: HTMLTextAreaElement) => {
@@ -376,7 +396,12 @@ export function PromptSyntaxTextarea({
                     role="listbox"
                     aria-label="태그 자동완성 후보"
                     className="nb-ac-popup"
-                    style={{ top: popupPos.top, left: popupPos.left }}
+                    style={{
+                        ...(popupPos.top !== undefined ? { top: popupPos.top } : {}),
+                        ...(popupPos.bottom !== undefined ? { bottom: popupPos.bottom } : {}),
+                        left: popupPos.left,
+                        ...(popupPos.maxHeight !== undefined ? { maxHeight: popupPos.maxHeight } : {}),
+                    }}
                     onMouseDown={e => e.preventDefault()}
                 >
                     <div className="nb-ac-list">

@@ -378,11 +378,12 @@ export function ToolStageBlock({
         const figW = useExpandPreview ? expansionLayout.sendWidth : step.width
         const figH = useExpandPreview ? expansionLayout.sendHeight : step.height
         const ratio = figW / Math.max(1, figH)
+        const displayCaption = useExpandPreview && caption === '원본' ? '확장 미리보기' : caption
 
         return (
             <figure>
                 <figcaption>
-                    <b>{caption}</b>
+                    <b>{displayCaption}</b>
                     <span className="font-mono text-xs">
                         {figW}×{figH}
                         {useExpandPreview ? ` (원본 ${step.width}×${step.height})` : ''}

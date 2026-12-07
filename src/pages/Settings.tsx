@@ -48,6 +48,7 @@ import { useSettingsStore } from '@/stores/settings-store'
 import { SHORTCUT_HINT_MODES, useShortcutStore } from '@/stores/shortcut-store'
 import { useThemeStore, type ThemeMode } from '@/stores/theme-store'
 import { installPendingUpdate, setCurrentUpdateObject, useUpdateStore } from '@/stores/update-store'
+import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 
 const LANGUAGES = [
     { code: 'ko', name: '한국어' },
@@ -72,10 +73,15 @@ export default function Settings() {
     const { search } = useLocation()
     const [searchParams, setSearchParams] = useSearchParams()
 
+    const lastSettingsSection = useWorkbenchShellStore(state => state.lastSettingsSection)
+    const setLastSettingsSection = useWorkbenchShellStore(state => state.setLastSettingsSection)
+
     // Legacy deep-link redirect: `/settings?section=backup` moved to Data > 백업 · 복원.
     // Decision 26: on mobile, `?section=shortcuts` redirects to `general` while preserving desktop shortcut overrides.
     const rawSectionParam = searchParams.get('section')
-    const parsedSection: SettingsSectionId = parseSettingsSection(rawSectionParam)
+    const parsedSection: SettingsSectionId = rawSectionParam
+        ? parseSettingsSection(rawSectionParam)
+        : lastSettingsSection
     useEffect(() => {
         if (rawSectionParam?.trim().toLowerCase() === 'backup') {
             navigate(buildDataSectionUrl('backup', search), { replace: true })
@@ -85,23 +91,30 @@ export default function Settings() {
             const next = new URLSearchParams(searchParams)
             next.delete('section')
             setSearchParams(next, { replace: true })
+            setLastSettingsSection('general')
         }
-    }, [rawSectionParam, parsedSection, navigate, search, searchParams, setSearchParams])
+    }, [rawSectionParam, parsedSection, navigate, search, searchParams, setSearchParams, setLastSettingsSection])
 
-    // URL `?section=` is the single source of truth.
+    // URL `?section=` wins when explicit; otherwise remember the user's last visited Settings section across tab switches.
     const activeSection: SettingsSectionId = isMobileRuntime && parsedSection === 'shortcuts'
         ? 'general'
         : parsedSection
+
+    useEffect(() => {
+        setLastSettingsSection(activeSection)
+    }, [activeSection, setLastSettingsSection])
+
     const visibleSections = isMobileRuntime
         ? SETTINGS_SECTIONS.filter(item => item.id !== 'shortcuts')
         : SETTINGS_SECTIONS
 
     const selectSection = useCallback((nextSection: SettingsSectionId) => {
+        setLastSettingsSection(nextSection)
         const next = new URLSearchParams(searchParams)
         if (nextSection === 'general') next.delete('section')
         else next.set('section', nextSection)
         setSearchParams(next, { replace: true })
-    }, [searchParams, setSearchParams])
+    }, [searchParams, setSearchParams, setLastSettingsSection])
 
     const {
         theme,
@@ -405,7 +418,9 @@ export default function Settings() {
                 <header className="nb-ds-head">
                     <ZoneHead title={currentSectionMeta.label} zoneId="set-main" slot="main" />
                     <span className="nb-ds-head-meta">
-                        {t('settingsPage.instantSave', '바꾸면 바로 저장돼요')}
+                        {activeSection === 'storage'
+                            ? t('settingsPage.storageSaveHint', '경로 입력 후 저장 버튼으로 적용돼요')
+                            : t('settingsPage.instantSave', '바꾸면 바로 저장돼요')}
                     </span>
                 </header>
 

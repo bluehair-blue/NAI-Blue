@@ -1889,7 +1889,7 @@ export class ProductionScheduler {
 }
 
 export function classifyThrownDispatchError(message: string): ProductionErrorKind {
-    if (/anlas.*consent|pricing.*changed|승인된 anlas/i.test(message)) return 'consent-mismatch'
+    if (/pricing.*changed|consent.*(?:exceeded|expired|mismatch)|re-?consent|승인된 anlas|예상 비용.*승인|예상 anlas.*바뀌/i.test(message)) return 'consent-mismatch'
     if (/\b(?:http\s*)?402\b|insufficient.*anlas|anlas.*부족/i.test(message)) return 'insufficient-anlas'
     if (/\b(?:http\s*)?401\b|authentication failed|인증에 실패|토큰/i.test(message)) return 'authentication'
     if (/\b(?:http\s*)?429\b|rate.?limit/i.test(message)) return 'rate-limited'

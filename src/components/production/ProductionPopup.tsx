@@ -16,6 +16,7 @@ import {
     Pencil,
     Play,
     RotateCcw,
+    Search,
     Settings2,
     Square,
     X,
@@ -473,6 +474,8 @@ function ProductionPopupContent({
     const [cursorChipKey, setCursorChipKey] = useState<string>(SAME_CHIP_KEY)
     const [rulesOpen, setRulesOpen] = useState(false)
     const [scenePage, setScenePage] = useState(1)
+    const [sceneQuery, setSceneQuery] = useState('')
+    const [sceneFilterMode, setSceneFilterMode] = useState<'all' | 'picked'>('all')
     const [collapsedSceneFolders, setCollapsedSceneFolders] = useState<ReadonlySet<string>>(() => new Set())
     const [collapsedCharFolders, setCollapsedCharFolders] = useState<ReadonlySet<string>>(() => new Set())
     const [pairOverrideChipKey, setPairOverrideChipKey] = useState<string | null>(null)
@@ -531,13 +534,24 @@ function ProductionPopupContent({
                 : (queued[0] ?? activeSceneId ?? scenes[0]?.id ?? '')
             setCursorSceneId(initialCursor)
             setSceneAnchorId(initialCursor)
+            setSceneQuery('')
+            setSceneFilterMode('all')
+            const initialIdx = scenes.findIndex(s => s.id === initialCursor)
+            setScenePage(initialIdx >= 0 ? Math.floor(initialIdx / SCENES_PAGE_SIZE) + 1 : 1)
             setSide('scene')
             setRulesOpen(false)
             setFacePreview(null)
             if (plan.jobs.length === 0 && view === 'run') {
                 scheduler.setView('plan')
             }
-            requestAnimationFrame(() => popupRef.current?.focus())
+            requestAnimationFrame(() => {
+                popupRef.current?.focus()
+                if (initialCursor) {
+                    sceneListRef.current
+                        ?.querySelector<HTMLElement>(`[data-scene="${CSS.escape(initialCursor)}"]`)
+                        ?.scrollIntoView({ block: 'center' })
+                }
+            })
         }
         if (!open && wasOpenRef.current) {
             setFacePreview(null)
@@ -546,14 +560,43 @@ function ProductionPopupContent({
         wasOpenRef.current = open
     }, [open, scenes, unfinishedBySceneId, activeSceneId, plan.jobs.length, view, scheduler])
 
-    // Keep cursor valid if scenes/characters change while open.
+    const filteredScenes = useMemo(() => {
+        const needle = sceneQuery.trim().toLowerCase()
+        return scenes.filter(entry => {
+            if (sceneFilterMode === 'picked' && !pickedSceneIds.has(entry.id)) return false
+            if (!needle) return true
+            return entry.name.toLowerCase().includes(needle)
+                || entry.folderName.toLowerCase().includes(needle)
+                || entry.folderPath.toLowerCase().includes(needle)
+        })
+    }, [scenes, sceneQuery, sceneFilterMode, pickedSceneIds])
+
+    const sceneSlice = useMemo(
+        () => paginateList(filteredScenes, scenePage, SCENES_PAGE_SIZE),
+        [filteredScenes, scenePage],
+    )
+
+    const hiddenPickedCount = useMemo(() => {
+        if (pickedSceneIds.size === 0) return 0
+        const visibleFilteredIds = new Set(filteredScenes.map(s => s.id))
+        let hidden = 0
+        for (const id of pickedSceneIds) {
+            if (!visibleFilteredIds.has(id)) hidden += 1
+        }
+        return hidden
+    }, [pickedSceneIds, filteredScenes])
+
+    // Keep cursor within the currently visible filtered page so keyboard actions never hit hidden scenes.
     useEffect(() => {
         if (!open) return
-        if (scenes.length === 0) return
-        if (!sceneById.has(cursorSceneId)) {
-            setCursorSceneId(scenes[0].id)
+        if (sceneSlice.items.length === 0) {
+            if (cursorSceneId !== '') setCursorSceneId('')
+            return
         }
-    }, [open, scenes, sceneById, cursorSceneId])
+        if (!sceneSlice.items.some(s => s.id === cursorSceneId)) {
+            setCursorSceneId(sceneSlice.items[0].id)
+        }
+    }, [open, sceneSlice.items, cursorSceneId])
 
     const targetSceneIds = useMemo(() => {
         const picked = scenes.filter(s => pickedSceneIds.has(s.id)).map(s => s.id)
@@ -561,11 +604,6 @@ function ProductionPopupContent({
         if (cursorSceneId && sceneById.has(cursorSceneId)) return [cursorSceneId]
         return []
     }, [scenes, pickedSceneIds, cursorSceneId, sceneById])
-
-    const sceneSlice = useMemo(
-        () => paginateList(scenes, scenePage, SCENES_PAGE_SIZE),
-        [scenes, scenePage],
-    )
 
     const hideFace = useCallback(() => {
         if (faceTimerRef.current !== null) {
@@ -981,13 +1019,17 @@ function ProductionPopupContent({
                 const idx = visibleIds.indexOf(cursorSceneId)
                 if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                     event.preventDefault()
+                    if (visibleIds.length === 0) return
                     const dir = event.key === 'ArrowDown' ? 1 : -1
-                    const nextId = visibleIds[Math.max(0, Math.min(visibleIds.length - 1, (idx < 0 ? 0 : idx) + dir))]
+                    const nextIdx = idx < 0
+                        ? (dir > 0 ? 0 : visibleIds.length - 1)
+                        : Math.max(0, Math.min(visibleIds.length - 1, idx + dir))
+                    const nextId = visibleIds[nextIdx]
                     if (nextId) {
                         if (event.shiftKey) {
                             setPickedSceneIds(prev => {
                                 const next = new Set(prev)
-                                if (cursorSceneId) next.add(cursorSceneId)
+                                if (idx >= 0 && cursorSceneId) next.add(cursorSceneId)
                                 next.add(nextId)
                                 return next
                             })
@@ -1482,12 +1524,57 @@ function ProductionPopupContent({
                                         <span>씬</span>
                                         <em>
                                             {pickedSceneIds.size > 0
-                                                ? `${pickedSceneIds.size.toLocaleString('ko-KR')}개 고름`
+                                                ? `${pickedSceneIds.size.toLocaleString('ko-KR')}개 고름${hiddenPickedCount > 0 ? ` (검색 밖 ${hiddenPickedCount})` : ''}`
                                                 : '고른 씬 없음 · 커서의 씬에 적용'}
                                         </em>
                                     </h4>
+                                    <div className="nb-prod-scene-filter">
+                                        <label className="nb-prod-scene-search">
+                                            <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                            <input
+                                                type="text"
+                                                value={sceneQuery}
+                                                placeholder="씬·폴더 찾기"
+                                                aria-label="생산 씬 검색"
+                                                spellCheck={false}
+                                                onChange={(e) => {
+                                                    setSceneQuery(e.target.value)
+                                                    setScenePage(1)
+                                                }}
+                                            />
+                                            {sceneQuery && (
+                                                <button
+                                                    type="button"
+                                                    aria-label="검색 지우기"
+                                                    className="text-muted-foreground hover:text-foreground"
+                                                    onClick={() => {
+                                                        setSceneQuery('')
+                                                        setScenePage(1)
+                                                    }}
+                                                >
+                                                    <X className="h-3 w-3" aria-hidden="true" />
+                                                </button>
+                                            )}
+                                        </label>
+                                        <button
+                                            type="button"
+                                            className="nb-act min-h-7 shrink-0 px-2 text-xs"
+                                            data-current={sceneFilterMode === 'picked' ? 'true' : undefined}
+                                            disabled={pickedSceneIds.size === 0 && sceneFilterMode === 'all'}
+                                            onClick={() => {
+                                                setSceneFilterMode(prev => (prev === 'picked' ? 'all' : 'picked'))
+                                                setScenePage(1)
+                                            }}
+                                        >
+                                            고른 씬만
+                                        </button>
+                                    </div>
                                     <div ref={sceneListRef} className="nb-prod-list">
-                                        {(() => {
+                                        {sceneSlice.items.length === 0 ? (
+                                            <p className="py-6 text-center text-xs text-muted-foreground">
+                                                조건에 맞는 씬이 없어요.
+                                            </p>
+                                        ) : (() => {
                                             let lastFolder = ''
                                             return sceneSlice.items.map(entry => {
                                                 const showGroup = entry.folderPath !== lastFolder

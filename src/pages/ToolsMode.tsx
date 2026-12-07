@@ -357,6 +357,7 @@ export default function ToolsMode() {
 
             <ToolListBlock
                 selectedToolId={selectedToolId}
+                isOpus={isOpus}
                 onSelectTool={handleSelectTool}
             />
 

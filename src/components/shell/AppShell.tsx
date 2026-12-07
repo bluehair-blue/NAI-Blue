@@ -288,11 +288,6 @@ function BottomQueueBar() {
             </button>
         )
     } else if (stats.runnableLeft > 0) {
-        const nonProdGateNote = activeKindLabel
-            ? ` · ${activeKindLabel} 진행 중`
-            : cooldownSeconds > 0
-                ? ` · 관문 대기 ${cooldownSeconds}초`
-                : ''
         leftNode = (
             <button
                 type="button"
@@ -300,6 +295,13 @@ function BottomQueueBar() {
                 className="nb-tray-sum"
                 onClick={handleOpenProduction}
             >
+                {activeKindLabel && (
+                    <>
+                        <b className="text-primary">{activeKindLabel} 진행 중</b>
+                        {waiterSuffix}
+                        {' · '}
+                    </>
+                )}
                 {redoOnly ? (
                     <>
                         완료 {stats.done.toLocaleString('ko-KR')}장 ·{' '}
@@ -324,7 +326,7 @@ function BottomQueueBar() {
                         <em className="nb-tray-err">오류 {stats.errors.toLocaleString('ko-KR')}</em>
                     </>
                 )}
-                {nonProdGateNote}
+                {!activeKindLabel && cooldownSeconds > 0 && ` · 관문 대기 ${cooldownSeconds}초`}
             </button>
         )
         centerNode = (

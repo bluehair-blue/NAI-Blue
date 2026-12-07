@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { DataSectionId, SettingsSectionId } from '@/domain/workbench/section-routes'
 
 const SPLIT_STORAGE_KEY = 'nai-blue-workbench-splits-v1'
 
@@ -62,6 +63,11 @@ export interface WorkbenchShellState extends SavedSplits {
     /** Ref-counted mounted PageSide / PageLeft slots so AppShell aligns bottom chrome across all tabs. */
     sidePaneCount: number
     leftPaneCount: number
+    /** Last visited sections on Settings & Data tabs when navigated without explicit `?section=`. */
+    lastSettingsSection: SettingsSectionId
+    lastDataSection: DataSectionId
+    setLastSettingsSection: (section: SettingsSectionId) => void
+    setLastDataSection: (section: DataSectionId) => void
     openSheet: (kind?: 'scene' | 'character', fromProduction?: boolean) => void
     openCharacterSheet: (characterId: string, fromProduction?: boolean) => void
     closeSheet: () => void
@@ -93,6 +99,10 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
     pendingHistoryRequest: null,
     sidePaneCount: 0,
     leftPaneCount: 0,
+    lastSettingsSection: 'general',
+    lastDataSection: 'info',
+    setLastSettingsSection: (section) => set({ lastSettingsSection: section }),
+    setLastDataSection: (section) => set({ lastDataSection: section }),
 
     openSheet: (kind = 'scene', fromProduction = false) => set({
         sheetOpen: true,

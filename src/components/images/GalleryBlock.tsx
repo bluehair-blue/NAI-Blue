@@ -5,7 +5,6 @@ import {
     ChevronDown,
     Folder,
     FolderInput,
-    Image as ImageIcon,
     ImageDown,
     LayoutGrid,
     List,
@@ -25,6 +24,7 @@ import type {
 } from '@/domain/workbench/types'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { Pager, paginateList } from '@/components/workbench/Pager'
+import { SafeThumbImage } from '@/components/workbench/SafeThumbImage'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import {
@@ -1055,11 +1055,12 @@ export function GalleryBlock({
                                         }}
                                     >
                                         <div className="nb-scene-shot w-10">
-                                            {displayImg ? (
-                                                <img src={displayImg} alt={img.fileName} loading="lazy" />
-                                            ) : (
-                                                <ImageIcon className="h-4 w-4 text-muted-foreground/50" aria-hidden="true" />
-                                            )}
+                                            <SafeThumbImage
+                                                src={displayImg}
+                                                alt={img.fileName}
+                                                fallbackSize="compact"
+                                                loading="lazy"
+                                            />
                                         </div>
                                         <div className="min-w-0">
                                             <p className="truncate font-semibold text-foreground">{img.fileName}</p>
@@ -1118,11 +1119,12 @@ export function GalleryBlock({
                                         }}
                                     >
                                         <div className="nb-scene-shot">
-                                            {displayImg ? (
-                                                <img src={displayImg} alt={img.fileName} loading="lazy" />
-                                            ) : (
-                                                <ImageIcon className="h-8 w-8 text-muted-foreground/50" aria-hidden="true" />
-                                            )}
+                                            <SafeThumbImage
+                                                src={displayImg}
+                                                alt={img.fileName}
+                                                fallbackSize={effectiveCols >= 8 ? 'compact' : 'card'}
+                                                loading="lazy"
+                                            />
                                             <button
                                                 type="button"
                                                 tabIndex={-1}
@@ -1188,11 +1190,12 @@ export function GalleryBlock({
                                     onClick={() => onSelectScene(scene.id, true)}
                                 >
                                     <div className="nb-scene-shot w-10">
-                                        {displayImg ? (
-                                            <img src={displayImg} alt={scene.name} loading="lazy" />
-                                        ) : (
-                                            <ImageIcon className="h-4 w-4 text-muted-foreground/50" aria-hidden="true" />
-                                        )}
+                                        <SafeThumbImage
+                                            src={displayImg}
+                                            alt={scene.name}
+                                            fallbackSize="compact"
+                                            loading="lazy"
+                                        />
                                     </div>
                                     <div className="min-w-0">
                                         <p className="truncate font-semibold text-foreground">{scene.name}</p>
@@ -1260,11 +1263,12 @@ export function GalleryBlock({
                                     onClick={handleSceneCardClick}
                                 >
                                     <div className="nb-scene-shot">
-                                        {displayImg ? (
-                                            <img src={displayImg} alt={scene.name} loading="lazy" />
-                                        ) : (
-                                            <ImageIcon className="h-8 w-8 text-muted-foreground/50" aria-hidden="true" />
-                                        )}
+                                        <SafeThumbImage
+                                            src={displayImg}
+                                            alt={scene.name}
+                                            fallbackSize={effectiveCols >= 8 ? 'compact' : 'card'}
+                                            loading="lazy"
+                                        />
                                         <button
                                             type="button"
                                             tabIndex={-1}

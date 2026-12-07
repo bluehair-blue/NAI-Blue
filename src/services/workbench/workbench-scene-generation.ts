@@ -762,7 +762,9 @@ export async function enqueueRealWorkbenchGeneration(input: {
                 estimatedAnlas: perJobAnlas,
                 maxAnlas: perJobAnlas,
                 pricingBasis: plan.cost.pricingBasis,
-                estimatedAt: createdAt,
+                // User approval timestamp is captured before async output reservation & asset
+                // dehydration, so clamp estimatedAt <= approvedAt after verifying perJobAnlas.
+                estimatedAt: approvedAt < createdAt ? approvedAt : createdAt,
                 approvedAt,
             })
 

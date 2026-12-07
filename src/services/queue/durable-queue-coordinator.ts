@@ -61,13 +61,23 @@ export interface DurableQueueJobExecutor {
 }
 
 export class QueueExecutionError extends Error {
+    readonly httpStatus?: number
+    readonly correlationId?: string
+
     constructor(
         readonly kind: QueueFailureKind,
         message: string,
-        readonly options: { retryAfterMs?: number; diagnosticEventId?: string } = {},
+        readonly options: {
+            retryAfterMs?: number
+            diagnosticEventId?: string
+            httpStatus?: number
+            correlationId?: string
+        } = {},
     ) {
         super(message)
         this.name = 'QueueExecutionError'
+        this.httpStatus = options.httpStatus
+        this.correlationId = options.correlationId
     }
 }
 

@@ -466,6 +466,14 @@ class SmartToolsRuntime {
         const store = useToolsStore.getState()
         if (!store.activeImage || store.activeImageSeq === this.lastConsumedHandoffSeq) return
         this.lastConsumedHandoffSeq = store.activeImageSeq
+        // Clear previous image's outpaint padding and prompt drafts so they never bleed into a newly sent image.
+        store.patchToolOptions('inpaint', {
+            prompt: '',
+            negativePrompt: '',
+            expand: { top: 0, right: 0, bottom: 0, left: 0 },
+        })
+        store.patchToolOptions('i2i', { prompt: '', negativePrompt: '' })
+        store.patchToolOptions('enhance', { prompt: '', negativePrompt: '' })
         await this.openImageSource(store.activeImage, store.activeImageName ?? '전달된 이미지')
     }
 
@@ -1418,6 +1426,11 @@ class SmartToolsRuntime {
                     isMock: false,
                     warningPrefix: compositeWarning,
                 })
+                if (prepared.expansionLayout.hasExpansion) {
+                    useToolsStore.getState().patchToolOptions('inpaint', {
+                        expand: { top: 0, right: 0, bottom: 0, left: 0 },
+                    })
+                }
                 mobileOutcome = 'saved'
                 return
             }

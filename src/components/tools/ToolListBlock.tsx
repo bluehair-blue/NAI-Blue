@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { SMART_TOOL_GROUPS, SMART_TOOLS_CATALOG } from '@/domain/smart-tools/catalog'
 import type { SmartToolId } from '@/domain/smart-tools/types'
 import { ZoneHead, useFocusZone } from '@/components/workbench/PageFrame'
@@ -6,15 +6,36 @@ import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 
 export interface ToolListBlockProps {
     readonly selectedToolId: SmartToolId
+    readonly isOpus?: boolean
     readonly onSelectTool: (toolId: SmartToolId) => void
 }
 
 export function ToolListBlock({
     selectedToolId,
+    isOpus = false,
     onSelectTool,
 }: ToolListBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const bodyRef = useRef<HTMLDivElement | null>(null)
+    const [hasMoreBelow, setHasMoreBelow] = useState(false)
+
+    const updateScrollCue = useCallback(() => {
+        const el = bodyRef.current
+        if (!el) return
+        setHasMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 8)
+    }, [])
+
+    // Keep the active tool scrolled into view on tab return and keep scroll-cue accurate on resize.
+    useEffect(() => {
+        const el = bodyRef.current
+        if (!el) return
+        el.querySelector<HTMLElement>(`[data-tool-id="${selectedToolId}"]`)?.scrollIntoView({ block: 'nearest' })
+        updateScrollCue()
+        if (typeof ResizeObserver === 'undefined') return
+        const ro = new ResizeObserver(updateScrollCue)
+        ro.observe(el)
+        return () => ro.disconnect()
+    }, [selectedToolId, updateScrollCue])
 
     const focusList = useCallback(() => {
         bodyRef.current?.focus()
@@ -69,6 +90,7 @@ export function ToolListBlock({
         <aside
             ref={blockRef}
             data-block="tool-list"
+            data-more={hasMoreBelow ? 'true' : undefined}
             className="nb-tool-list"
             aria-label="스마트 툴 목록"
         >
@@ -79,6 +101,7 @@ export function ToolListBlock({
                 ref={bodyRef}
                 tabIndex={0}
                 className="nb-tool-list-body"
+                onScroll={updateScrollCue}
                 onKeyDown={handleKeyDown}
             >
                 {SMART_TOOL_GROUPS.map(group => {
@@ -88,6 +111,8 @@ export function ToolListBlock({
                             <div className="nb-tool-group-title">{group.label}</div>
                             {items.map(tool => {
                                 const current = tool.id === selectedToolId
+                                const badgeLabel = tool.id === 'i2i' && isOpus ? 'Opus 무료' : tool.badge
+                                const badgeKind = tool.id === 'i2i' && isOpus ? '무료' : tool.badge
                                 return (
                                     <button
                                         key={tool.id}
@@ -97,13 +122,14 @@ export function ToolListBlock({
                                         data-current={current ? 'true' : undefined}
                                         aria-current={current ? 'true' : undefined}
                                         className="nb-tool-row"
+                                        title={tool.id === 'i2i' && isOpus ? 'Opus 기본 해상도·스텝 구간 무료 (초과 시 Anlas)' : undefined}
                                         onClick={() => onSelectTool(tool.id)}
                                         onDoubleClick={() => workbenchFocusRegistry.goToZone('tool-options', false)}
                                     >
                                         <span className="nb-tool-row-name">{tool.name}</span>
-                                        {tool.badge && (
-                                            <span className="nb-tool-row-badge" data-kind={tool.badge}>
-                                                {tool.badge}
+                                        {badgeLabel && (
+                                            <span className="nb-tool-row-badge" data-kind={badgeKind}>
+                                                {badgeLabel}
                                             </span>
                                         )}
                                     </button>

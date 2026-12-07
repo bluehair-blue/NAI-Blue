@@ -22,6 +22,13 @@
   font-family: var(--font-sans);
   word-break: keep-all;
   overflow-wrap: break-word;
+  scrollbar-width: thin;
+  scrollbar-color: oklch(var(--border)) transparent;
+}
+
+.nb-app * {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(var(--border)) transparent;
 }
 
 .nb-app[data-page="images"],

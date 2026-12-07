@@ -17,6 +17,7 @@
 /* ---- Left: Tool List (Alt+A, --surface-view) ---- */
 .nb-tool-list {
   grid-area: list;
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -24,6 +25,18 @@
   background: oklch(var(--surface-view));
   border-right: 1px solid oklch(var(--border));
   outline: none;
+}
+
+.nb-tool-list[data-more='true']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36px;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(to bottom, oklch(var(--surface-view) / 0), oklch(var(--surface-view) / 0.96));
 }
 
 .nb-tool-list-head {

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { History, Pencil, X } from 'lucide-react'
+import { SafeThumbImage } from '@/components/workbench/SafeThumbImage'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SplitHandle } from '@/components/workbench/SplitHandle'
 
@@ -97,7 +98,7 @@ export function EditSheet({
                                     onClick={() => onSelectThumb(thumb.id)}
                                     onDoubleClick={() => onDoubleClickThumb(thumb.id)}
                                 >
-                                    {thumb.url && <img src={thumb.url} alt="" loading="lazy" />}
+                                    <SafeThumbImage src={thumb.url} alt="" fallbackSize="compact" loading="lazy" />
                                 </button>
                             ))}
                         </div>

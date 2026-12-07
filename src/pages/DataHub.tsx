@@ -71,6 +71,7 @@ import { useAssetModuleStore } from '@/stores/asset-module-store'
 import { useDiagnosticsStore } from '@/stores/diagnostics-store'
 import { useSceneStore } from '@/stores/scene-store'
 import { useTrashStore, type TrashItem } from '@/stores/trash-store'
+import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 import type { AssetProfile } from '@/types/asset-profile'
 
 const PAGE_SIZE = 50
@@ -203,21 +204,28 @@ function draftToUnifiedRow(draftEntry: TrashedWorkflowDraft): UnifiedTrashRow {
 export default function DataHub() {
     const { t } = useTranslation()
     const [searchParams, setSearchParams] = useSearchParams()
+    const lastDataSection = useWorkbenchShellStore(state => state.lastDataSection)
+    const setLastDataSection = useWorkbenchShellStore(state => state.setLastDataSection)
 
-    // URL `?section=` (with legacy `?tab=` fallback) is the single source of truth.
-    const activeSection: DataSectionId = parseDataSection(
-        searchParams.get('section') ?? searchParams.get('tab'),
-    )
+    // Explicit URL `?section=` (or legacy `?tab=`) wins; otherwise open the last visited section (default: first item 'info').
+    const rawDataSectionParam = searchParams.get('section') ?? searchParams.get('tab')
+    const activeSection: DataSectionId = rawDataSectionParam
+        ? parseDataSection(rawDataSectionParam)
+        : lastDataSection
+
+    useEffect(() => {
+        setLastDataSection(activeSection)
+    }, [activeSection, setLastDataSection])
 
     const selectSection = useCallback((nextSection: DataSectionId) => {
         setMobileDetailOpen(false)
+        setLastDataSection(nextSection)
         workbenchFocusRegistry.goToZone('data-main', false)
         const next = new URLSearchParams(searchParams)
         next.delete('tab')
-        if (nextSection === 'trash') next.delete('section')
-        else next.set('section', nextSection)
+        next.set('section', nextSection)
         setSearchParams(next, { replace: true })
-    }, [searchParams, setSearchParams])
+    }, [searchParams, setSearchParams, setLastDataSection])
 
     // ---- Shared refs & zones ----
     const mainBlockRef = useRef<HTMLElement | null>(null)

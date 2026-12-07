@@ -234,11 +234,13 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
             const used = getUsedIn('character', c.id)
             const assembled = assembleCharacterPrompts({ character: c, presetById })
             const activeRefCount = c.precise ? c.refImages.filter(r => r.enabled !== false).length : 0
+            // Prefer the character's own appearance prompt on the card so attached style presets do not hide who the character is.
+            const ownSummary = c.prompt.trim()
             return {
                 id: c.id,
                 name: c.name,
                 folder: c.folder,
-                summary: assembled.prompt || c.prompt,
+                summary: ownSummary || assembled.prompt,
                 cover: resolveCharacterCoverUrl(c.cover),
                 usedCount: used.scenes.length,
                 ...(activeRefCount > 0 ? { badgeText: `Ref ${activeRefCount}` } : {}),

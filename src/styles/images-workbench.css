@@ -27,6 +27,7 @@
   gap: 8px;
   align-items: center;
   height: 40px;
+  margin: 0 2px;
   padding: 0 10px;
   border: 1px solid oklch(var(--input));
   border-radius: var(--radius-control);
@@ -474,8 +475,8 @@
 
 .nb-sheet-title {
   flex: 0 1 auto;
-  min-width: min(8ch, 30%);
-  font-size: var(--text-head);
+  min-width: min(14ch, 46%);
+  font-size: var(--text-title);
   font-weight: 700;
   color: oklch(var(--foreground));
   white-space: nowrap;
@@ -1217,6 +1218,21 @@
   background: oklch(var(--scrim));
 }
 
+:root:not(.dark) .nb-rec-stage,
+.nb-rec-stage[data-empty="true"] {
+  background: oklch(var(--surface-view));
+}
+
+.nb-img-fallback {
+  background: linear-gradient(
+    145deg,
+    oklch(var(--surface-edit) / 0.9),
+    oklch(var(--muted) / 0.72)
+  );
+  border: 1px dashed oklch(var(--border) / 0.7);
+  border-radius: inherit;
+}
+
 .nb-rec-stage img {
   flex: none;
   margin: auto;
@@ -1623,13 +1639,13 @@
 }
 
 .nb-ctx-item[data-destructive="true"] {
-  color: oklch(var(--destructive));
+  color: oklch(var(--destructive-text));
 }
 
 .nb-ctx-item[data-destructive="true"][data-current="true"],
 .nb-ctx-item[data-destructive="true"]:hover:not(:disabled) {
-  background: oklch(var(--destructive) / 0.14);
-  color: oklch(var(--destructive));
+  background: oklch(var(--destructive) / 0.16);
+  color: oklch(var(--destructive-text));
 }
 
 .nb-ctx-item:disabled {

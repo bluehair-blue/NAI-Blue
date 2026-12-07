@@ -2,6 +2,8 @@ import { useEffect, useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Copy, FileImage, SlidersHorizontal, Wand2, X } from 'lucide-react'
 import type { ImageDetailRecord, ImageIndexItem } from '@/domain/image-index/types'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
+import { SafeThumbImage } from '@/components/workbench/SafeThumbImage'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { toast } from '@/lib/toast'
 
@@ -45,8 +47,26 @@ export function ImageInfoDialog({
             openerActionId: null,
             close: () => onCloseRef.current(),
         })
+        const releaseBack = mobileBackStack.push({
+            id: `image-info-${overlayId}`,
+            kind: 'modal',
+            onClose: () => onCloseRef.current(),
+        })
+        const handleWindowKeyDown = (event: KeyboardEvent) => {
+            if (event.isComposing || event.keyCode === 229) return
+            if (event.key !== 'Escape') return
+            if (workbenchFocusRegistry.getTopOverlay()?.id !== overlayId) return
+            event.preventDefault()
+            event.stopPropagation()
+            onCloseRef.current()
+        }
+        window.addEventListener('keydown', handleWindowKeyDown, true)
         requestAnimationFrame(() => closeBtnRef.current?.focus())
-        return release
+        return () => {
+            window.removeEventListener('keydown', handleWindowKeyDown, true)
+            releaseBack()
+            release()
+        }
     }, [open, overlayId])
 
     if (!open || !item || typeof document === 'undefined') return null
@@ -118,11 +138,12 @@ export function ImageInfoDialog({
                 <div className="grid max-h-[65vh] gap-4 overflow-y-auto md:grid-cols-[220px_minmax(0,1fr)]">
                     <div className="flex flex-col gap-2">
                         <div className="aspect-[3/4] overflow-hidden rounded-md bg-muted flex items-center justify-center">
-                            {previewUrl ? (
-                                <img src={previewUrl} alt={item.fileName} className="h-full w-full object-contain" />
-                            ) : (
-                                <FileImage className="h-10 w-10 text-muted-foreground/50" aria-hidden="true" />
-                            )}
+                            <SafeThumbImage
+                                src={previewUrl}
+                                alt={item.fileName}
+                                fallbackSize="card"
+                                className="h-full w-full object-contain"
+                            />
                         </div>
                         <div className="flex flex-col gap-1.5">
                             {hasMetadata && onLoadSettings && (
