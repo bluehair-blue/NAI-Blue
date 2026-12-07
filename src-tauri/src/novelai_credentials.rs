@@ -210,3 +210,23 @@ pub async fn novelai_delete_credential(
         Err(NativeNovelAiCredentialError::unsupported())
     }
 }
+
+
+#[cfg(all(test, any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+mod tests {
+    #[test]
+    fn concurrent_entry_new_succeeds_after_single_thread_preinit() {
+        keyring::Entry::new("blue.bluehair.naiblue.init", "init")
+            .expect("single-threaded keyring store preinit must succeed");
+        let handles: Vec<_> = (0..8)
+            .map(|idx| {
+                std::thread::spawn(move || {
+                    keyring::Entry::new("blue.bluehair.naiblue.test", &format!("slot-{idx}"))
+                })
+            })
+            .collect();
+        for handle in handles {
+            assert!(handle.join().expect("worker thread").is_ok());
+        }
+    }
+}

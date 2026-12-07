@@ -788,6 +788,16 @@ pub fn run() {
         .expect("unsupported NAI Blue application identifier");
     let is_qa_build = app_identity::is_qa_build().expect("application identity initialized");
 
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    {
+        // Workaround for keyring =4.1.4: v1::Entry::new uses an AtomicBool CAS without waiting
+        // for the winning thread to finish set_default_store(), causing transient NoDefaultStore
+        // when concurrent Tauri commands run at startup. Remove once keyring synchronizes store init.
+        if let Err(err) = keyring::Entry::new("blue.bluehair.naiblue.init", "init") {
+            log::warn!("failed to pre-initialize OS keyring default store: {err}");
+        }
+    }
+
     #[cfg(not(mobile))]
     if !is_qa_build {
         // The updater process consumes this argument after Tauri exits. NSIS

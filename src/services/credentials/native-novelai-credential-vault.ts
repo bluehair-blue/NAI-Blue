@@ -73,9 +73,12 @@ export class NativeNovelAiCredentialVault implements CredentialVault {
             return { available: true, exists: this.browserSecrets.size > 0 }
         }
         try {
-            const statuses = await Promise.all(SLOT_IDS.map(credentialRef => (
-                this.bindings.invoke<NativeCredentialStatus>('novelai_credential_status', { credentialRef })
-            )))
+            const statuses: NativeCredentialStatus[] = []
+            for (const credentialRef of SLOT_IDS) {
+                statuses.push(
+                    await this.bindings.invoke<NativeCredentialStatus>('novelai_credential_status', { credentialRef }),
+                )
+            }
             return { available: true, exists: statuses.some(status => status.available) }
         } catch (error) {
             throw safeVaultError(error)
