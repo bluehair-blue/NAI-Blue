@@ -1152,7 +1152,16 @@ export class ProductionScheduler {
         if (this.running && this.stopping) {
             if (this.foregroundGuard) {
                 const fg = this.foregroundGuard.getSnapshot()
-                if (fg.outcomeUnknownIntent !== null || !fg.isForeground) {
+                if (fg.outcomeUnknownIntent !== null) {
+                    this.emitEvent({
+                        type: 'notice',
+                        title: '직전 생성 결과 확인이 필요해요',
+                        description: '상단 안내 배너에서 확인한 뒤 다시 시작해 주세요.',
+                        variant: 'destructive',
+                    })
+                    return { started: false, needsConsent: false }
+                }
+                if (!fg.isForeground) {
                     return { started: false, needsConsent: false }
                 }
                 if (fg.pauseReason === 'background') {
@@ -1510,6 +1519,13 @@ export class ProductionScheduler {
                 })
                 if (!accepted) {
                     this.stopping = true
+                    if (this.foregroundGuard.getSnapshot().isForeground) {
+                        this.emitEvent({
+                            type: 'notice',
+                            title: '다른 생성 작업이 진행 중이어서 생산을 잠시 멈췄어요',
+                            description: '진행 중인 1장이 완료된 뒤 다시 이어서 생성해 주세요.',
+                        })
+                    }
                     this.emit()
                     return
                 }

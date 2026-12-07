@@ -821,9 +821,19 @@ class StyleLabWorkbenchRuntime {
     }
 
     private async resumeBackgroundPausedSampling(): Promise<void> {
+        if (this.sampling && this.stopping) {
+            const fg = mobileForegroundCoordinator.getSnapshot()
+            if (fg.outcomeUnknownIntent !== null || !fg.isForeground) return
+            this.stopping = false
+            this.emit()
+            mobileForegroundCoordinator.refreshKeepScreenOn()
+            return
+        }
         const saved = this.pausedSamplingResume
-        this.pausedSamplingResume = null
         if (!saved || saved.comboIds.length === 0 || this.sampling) return
+        const fg = mobileForegroundCoordinator.getSnapshot()
+        if (fg.outcomeUnknownIntent !== null || !fg.isForeground) return
+        this.pausedSamplingResume = null
         await this.runSequentialSampling(saved)
     }
 
@@ -1104,6 +1114,12 @@ class StyleLabWorkbenchRuntime {
                                 spentAnlas += livePerImage
                                 this.samplingDone += 1
                                 mobileOutcome = 'saved'
+                            } else if (drainError !== null) {
+                                this.samplingFailed += 1
+                                useStyleLabStore.getState().updateCombinationPreview(comboId, {
+                                    isPreviewing: false,
+                                    previewError: `대기열 실행 오류: ${drainError}`,
+                                })
                             } else if (terminal === 'timeout' || finalJob?.blockReason === 'provider-outcome-unknown') {
                                 this.samplingFailed += 1
                                 mobileOutcome = 'outcome_unknown'
@@ -1112,15 +1128,13 @@ class StyleLabWorkbenchRuntime {
                                     isPreviewing: false,
                                     previewError: '서버 응답 결과를 확인할 수 없어 중단되었어요.',
                                 })
-                            } else if (terminal === 'failed' || terminal === 'skipped' || drainError !== null) {
+                            } else if (terminal === 'failed' || terminal === 'skipped') {
                                 this.samplingFailed += 1
                                 useStyleLabStore.getState().updateCombinationPreview(comboId, {
                                     isPreviewing: false,
-                                    previewError: drainError
-                                        ? `대기열 실행 오류: ${drainError}`
-                                        : terminal === 'skipped'
-                                            ? '견본 생성을 건너뛰었어요.'
-                                            : '견본 생성에 실패했어요.',
+                                    previewError: terminal === 'skipped'
+                                        ? '견본 생성을 건너뛰었어요.'
+                                        : '견본 생성에 실패했어요.',
                                 })
                             } else {
                                 if (terminal === 'cancelled') {
@@ -1190,7 +1204,16 @@ class StyleLabWorkbenchRuntime {
                 }
             }
 
-            if (this.stopping) {
+            if (this.samplingDone >= this.samplingTotal && this.samplingTotal > 0 && this.samplingFailed === 0) {
+                if (isMobileRuntime) {
+                    if (this.stopping) mobileForegroundCoordinator.dismissBanner()
+                    mobileForegroundCoordinator.notifyGenerationCompleted(this.samplingDone, this.samplingTotal)
+                }
+                this.notify({
+                    title: `견본 ${this.samplingDone}장을 모두 뽑았어요 · 겨루기로 이어가요`,
+                    variant: 'success',
+                })
+            } else if (this.stopping) {
                 this.notify({
                     title: `견본 뽑기를 멈췄어요 (${this.samplingDone}장 완료)`,
                 })

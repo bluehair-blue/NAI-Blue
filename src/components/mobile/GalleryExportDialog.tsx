@@ -114,24 +114,33 @@ export function GalleryExportDialog({
         cancelRef.current = false
     }, [open, defaultAlbumSubdir])
 
+    const onOpenChangeRef = useRef(onOpenChange)
+    onOpenChangeRef.current = onOpenChange
+
     useEffect(() => {
         if (!open) return
         const layerId = `gallery-export-dialog-${reactId}`
-        const pushGuard = () => mobileBackStack.push({
-            id: layerId,
-            kind: 'modal',
-            onClose: () => {
-                if (exporting) {
-                    cancelRef.current = true
-                    // Keep guard on top until the active chunk finishes and unlocks closing.
-                    pushGuard()
-                } else {
-                    onOpenChange(false)
-                }
-            },
-        })
-        return pushGuard()
-    }, [open, exporting, onOpenChange, reactId])
+        let unregister: (() => void) | null = null
+        const pushGuard = () => {
+            unregister = mobileBackStack.push({
+                id: layerId,
+                kind: 'modal',
+                onClose: () => {
+                    if (exporting) {
+                        cancelRef.current = true
+                        // Keep guard on top until the active chunk finishes and unlocks closing.
+                        pushGuard()
+                    } else {
+                        onOpenChangeRef.current(false)
+                    }
+                },
+            })
+        }
+        pushGuard()
+        return () => {
+            unregister?.()
+        }
+    }, [open, exporting, reactId])
 
     const handleStartExport = async () => {
         if (exporting || items.length === 0) return

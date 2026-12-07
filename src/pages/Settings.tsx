@@ -492,24 +492,26 @@ export default function Settings() {
                                     />
                                 </div>
 
-                                <div className="nb-ds-row" data-testid="settings-mobile-keep-screen-on">
-                                    <div>
-                                        <div className="nb-ds-field-label">
-                                            {t('settingsPage.generation.mobileKeepScreenOn', '생성 중 화면 켜짐 유지')}
+                                {isMobileRuntime && (
+                                    <div className="nb-ds-row" data-testid="settings-mobile-keep-screen-on">
+                                        <div>
+                                            <div className="nb-ds-field-label">
+                                                {t('settingsPage.generation.mobileKeepScreenOn', '생성 중 화면 켜짐 유지')}
+                                            </div>
+                                            <p className="nb-ds-note">
+                                                {t(
+                                                    'settingsPage.generation.mobileKeepScreenOnDesc',
+                                                    '모바일·Android에서 이미지를 생성하는 동안에만 화면이 저절로 꺼지지 않도록 유지해요. 완료·정지·전환 시 바로 해제돼요.',
+                                                )}
+                                            </p>
                                         </div>
-                                        <p className="nb-ds-note">
-                                            {t(
-                                                'settingsPage.generation.mobileKeepScreenOnDesc',
-                                                '모바일·Android에서 이미지를 생성하는 동안에만 화면이 저절로 꺼지지 않도록 유지해요. 완료·정지·전환 시 바로 해제돼요.',
-                                            )}
-                                        </p>
+                                        <Switch
+                                            checked={mobileKeepScreenOn}
+                                            onChange={event => setMobileKeepScreenOn(event.target.checked)}
+                                            aria-label={t('settingsPage.generation.mobileKeepScreenOn', '생성 중 화면 켜짐 유지')}
+                                        />
                                     </div>
-                                    <Switch
-                                        checked={mobileKeepScreenOn}
-                                        onChange={event => setMobileKeepScreenOn(event.target.checked)}
-                                        aria-label={t('settingsPage.generation.mobileKeepScreenOn', '생성 중 화면 켜짐 유지')}
-                                    />
-                                </div>
+                                )}
                             </section>
 
                             <section className="nb-ds-sect">

@@ -913,7 +913,7 @@ class SmartToolsRuntime {
         const maskSnapshot = target.maskSnapshot
         const def = getSmartToolDef(toolId)
 
-        const needsMobileGuard = isMobileRuntime && (def.usesNovelAi || toolId === 'style')
+        const needsMobileGuard = isMobileRuntime && def.usesNovelAi
         let mobileRequestId: string | null = null
         if (needsMobileGuard) {
             const fg = mobileForegroundCoordinator.getSnapshot()
@@ -946,7 +946,7 @@ class SmartToolsRuntime {
             }
         }
 
-        let mobileOutcome: 'saved' | 'failed' | 'outcome_unknown' = 'saved'
+        let mobileOutcome: 'saved' | 'failed' | 'outcome_unknown' | 'cancelled' = 'failed'
         let mobileErrored = false
 
         this.busyToolId = toolId
@@ -1087,6 +1087,7 @@ class SmartToolsRuntime {
                         : undefined,
                     variant: 'success',
                 })
+                mobileOutcome = 'saved'
                 return
             }
 
@@ -1194,6 +1195,7 @@ class SmartToolsRuntime {
                     description: variants.map(v => v.label).join(' · '),
                     variant: failedSaveCount > 0 ? 'destructive' : 'success',
                 })
+                mobileOutcome = 'saved'
                 return
             }
 
@@ -1211,6 +1213,7 @@ class SmartToolsRuntime {
                     isMock: false,
                     successTitle: (w, h) => `업스케일 완료 (${w}×${h})`,
                 })
+                mobileOutcome = 'saved'
                 return
             }
 
@@ -1265,6 +1268,7 @@ class SmartToolsRuntime {
                     isMock: false,
                     successTitle: (w, h) => `Enhance MAX 완료 (${w}×${h})`,
                 })
+                mobileOutcome = 'saved'
                 return
             }
 
@@ -1318,6 +1322,7 @@ class SmartToolsRuntime {
                     isMock: false,
                     successTitle: () => 'Image to Image 완료',
                 })
+                mobileOutcome = 'saved'
                 return
             }
 
@@ -1413,6 +1418,7 @@ class SmartToolsRuntime {
                     isMock: false,
                     warningPrefix: compositeWarning,
                 })
+                mobileOutcome = 'saved'
                 return
             }
 
@@ -1453,9 +1459,10 @@ class SmartToolsRuntime {
                 },
                 isMock: false,
             })
+            mobileOutcome = 'saved'
         } catch (error) {
             if (error instanceof SmartToolCostCancelledError) {
-                mobileOutcome = 'failed'
+                mobileOutcome = 'cancelled'
                 return
             }
             mobileOutcome = classifySmartToolMobileOutcome(error)

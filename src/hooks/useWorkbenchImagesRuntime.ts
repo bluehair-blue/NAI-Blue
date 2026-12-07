@@ -221,12 +221,24 @@ const mobileSingleRunState: {
 
 async function waitForMobileSingleJobTerminal(
     jobId: string,
+    hasDrainError: () => boolean,
 ): Promise<'saved' | 'failed' | 'outcome_unknown'> {
     const repo = getRuntimeQueueRepository()
     const deadline = Date.now() + MOBILE_SINGLE_JOB_TIMEOUT_MS
+    let consecutiveReadErrors = 0
     while (Date.now() < deadline) {
-        const job = await repo.getJob(jobId).catch(() => null)
-        if (!job) return 'failed'
+        if (hasDrainError()) return 'failed'
+        let job: Awaited<ReturnType<typeof repo.getJob>> | undefined
+        try {
+            job = await repo.getJob(jobId)
+            consecutiveReadErrors = 0
+        } catch {
+            consecutiveReadErrors += 1
+            if (consecutiveReadErrors >= 5) return 'outcome_unknown'
+            await new Promise(resolve => setTimeout(resolve, 250))
+            continue
+        }
+        if (!job) return 'outcome_unknown'
         if (job.state === 'succeeded') return 'saved'
         if (job.state === 'blocked') {
             return job.blockReason === 'provider-outcome-unknown' ? 'outcome_unknown' : 'failed'
@@ -253,9 +265,13 @@ function ensureMobileSingleRunnerRegistered(): void {
             mobileSingleRunState.stopping = true
         },
         resume: () => {
+            if (mobileSingleRunState.running && mobileSingleRunState.stopping) {
+                mobileSingleRunState.stopping = false
+                mobileForegroundCoordinator.refreshKeepScreenOn()
+                return
+            }
             const pending = mobileSingleRunState.resumeContext
             if (pending && !mobileSingleRunState.running) {
-                mobileSingleRunState.resumeContext = null
                 void runMobileSingleGeneration(pending)
             }
         },
@@ -350,12 +366,19 @@ async function runMobileSingleGeneration(ctx: MobileSingleResumeContext): Promis
                         approvedTotalAnlas: approvedRemainingAnlas,
                         approvedAt: ctx.approvedAt,
                     })
+                    let drainError: string | null = null
                     try {
-                        void getRuntimeDurableQueueCoordinator().drain()
-                    } catch {
-                        // Ignore in isolated test env
+                        const coordinator = getRuntimeDurableQueueCoordinator()
+                        coordinator.start()
+                        void coordinator.drain().catch(err => {
+                            drainError = err instanceof Error ? err.message : String(err)
+                        })
+                    } catch (err) {
+                        drainError = err instanceof Error ? err.message : String(err)
                     }
-                    outcome = jobIds[0] ? await waitForMobileSingleJobTerminal(jobIds[0]) : 'failed'
+                    outcome = jobIds[0]
+                        ? await waitForMobileSingleJobTerminal(jobIds[0], () => drainError !== null)
+                        : 'failed'
                 }
             } catch (error) {
                 outcome = 'failed'

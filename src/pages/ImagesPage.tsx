@@ -290,6 +290,9 @@ export function ImagesPage() {
         return map
     }, [rt.moveFolderOptions])
 
+    const mobileFoldersOpenRef = useRef(mobileFoldersOpen)
+    mobileFoldersOpenRef.current = mobileFoldersOpen
+
     const closeMobileFolders = useCallback(() => {
         setMobileFoldersOpen(false)
         workbenchFocusRegistry.goToZone('gallery', false)
@@ -299,7 +302,7 @@ export function ImagesPage() {
         if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
         const mql = window.matchMedia('(max-width: 900px)')
         const onChange = (event: MediaQueryListEvent) => {
-            if (!event.matches) closeMobileFolders()
+            if (!event.matches && mobileFoldersOpenRef.current) closeMobileFolders()
         }
         mql.addEventListener('change', onChange)
         return () => mql.removeEventListener('change', onChange)
@@ -408,8 +411,6 @@ export function ImagesPage() {
     handleCloseHistoryRef.current = handleCloseHistory
     const setBoardOpenRef = useRef(rt.setBoardOpen)
     setBoardOpenRef.current = rt.setBoardOpen
-    const cancelConsentRef = useRef(rt.cancelPendingConsent)
-    cancelConsentRef.current = rt.cancelPendingConsent
 
     useEffect(() => {
         if (!mobileFoldersOpen) return
@@ -497,45 +498,6 @@ export function ImagesPage() {
         })
     }, [isDropImportOpen])
 
-    const isRenameSceneOpen = renameSceneId !== null
-    useEffect(() => {
-        if (!isRenameSceneOpen) return
-        return mobileBackStack.push({
-            id: 'images-rename-scene-modal',
-            kind: 'modal',
-            onClose: () => setRenameSceneId(null),
-        })
-    }, [isRenameSceneOpen])
-
-    const isRenameFolderOpen = renameFolderId !== null
-    useEffect(() => {
-        if (!isRenameFolderOpen) return
-        return mobileBackStack.push({
-            id: 'images-rename-folder-modal',
-            kind: 'modal',
-            onClose: () => setRenameFolderId(null),
-        })
-    }, [isRenameFolderOpen])
-
-    useEffect(() => {
-        if (!savePresetOpen) return
-        return mobileBackStack.push({
-            id: 'images-save-preset-modal',
-            kind: 'modal',
-            onClose: () => setSavePresetOpen(false),
-        })
-    }, [savePresetOpen])
-
-    const isConsentOpen = rt.pendingConsent !== null
-    useEffect(() => {
-        if (!isConsentOpen) return
-        return mobileBackStack.push({
-            id: 'images-consent-dialog',
-            kind: 'modal',
-            onClose: () => cancelConsentRef.current(),
-        })
-    }, [isConsentOpen])
-
     const handleImageContextAction = useCallback((action: ImageContextActionId, target: ImageContextMenuTarget) => {
         const anchorId = target.anchorImageId
         const batchIds = target.selectedImageIds.length > 0 ? target.selectedImageIds : [anchorId]
@@ -567,7 +529,7 @@ export function ImagesPage() {
                 setMoveImageIds(batchIds)
                 break
             case 'exportToGallery':
-                openGalleryExportForImageIds(batchIds)
+                void openGalleryExportForImageIds(batchIds)
                 break
             case 'openFolder':
                 void rt.openImageFolder(anchorId)

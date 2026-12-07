@@ -228,6 +228,9 @@ export default function DataHub() {
     const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
     const [hasMoreTabsRight, setHasMoreTabsRight] = useState(false)
 
+    const mobileDetailOpenRef = useRef(mobileDetailOpen)
+    mobileDetailOpenRef.current = mobileDetailOpen
+
     const closeMobileDetail = useCallback(() => {
         setMobileDetailOpen(false)
         workbenchFocusRegistry.goToZone('data-main', false)
@@ -237,7 +240,7 @@ export default function DataHub() {
         if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
         const mql = window.matchMedia('(max-width: 900px)')
         const onChange = (event: MediaQueryListEvent) => {
-            if (!event.matches) {
+            if (!event.matches && mobileDetailOpenRef.current) {
                 setMobileDetailOpen(false)
                 workbenchFocusRegistry.goToZone('data-main', false)
             }

@@ -704,16 +704,6 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         mobileForegroundCoordinator.setKeepScreenOnPreference(mobileKeepScreenOn)
     }, [mobileKeepScreenOn])
 
-    // Register production consent modal on mobile LIFO back stack while open.
-    useEffect(() => {
-        if (!isMobileRuntime || !productionSnap.pendingConsent) return
-        return mobileBackStack.push({
-            id: 'shell-production-consent',
-            kind: 'modal',
-            onClose: () => scheduler.dismissPendingConsent(),
-        })
-    }, [productionSnap.pendingConsent, scheduler])
-
     // Android hardware/gesture Back handler wired to LIFO back stack (Decision 31).
     const pathnameRef = useRef(pathname)
     pathnameRef.current = pathname
