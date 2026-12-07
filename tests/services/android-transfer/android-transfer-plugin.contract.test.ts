@@ -98,7 +98,11 @@ describe('Phase 12 Android transfer scheduling plugin contract', () => {
         expect(rustTypes).toContain('LanBlob')
         expect(kotlinModel).toContain('R2_UPLOAD')
         expect(kotlinModel).toContain('LAN_BLOB')
-        expect(`${rustTypes}\n${kotlinModel}`).not.toMatch(/generation/i)
+        expect(kotlinModel).not.toMatch(/generation/i)
+        // Transfer ticket/schedule types must never carry NovelAI generation work;
+        // Phase 13A GenerationAlert* structs only emit foreground-pause notifications.
+        const rustTransferTypesOnly = rustTypes.replace(/GenerationAlert(?:Kind|Args|Result)/g, '')
+        expect(rustTransferTypesOnly).not.toMatch(/generation/i)
 
         for (const forbidden of [
             'authorization',

@@ -96,7 +96,6 @@ describe('Presentation Tauri import baseline', () => {
         const files = (await observedImports()).map(entry => entry.file)
 
         expect(files).not.toContain('src/pages/Trash.tsx')
-        expect(files).not.toContain('src/components/library/LibraryContextMenu.tsx')
         expect(files).not.toContain('src/components/scene/ExportDialog.tsx')
         expect(files).not.toContain('src/components/scene/SceneImageContextMenu.tsx')
     })

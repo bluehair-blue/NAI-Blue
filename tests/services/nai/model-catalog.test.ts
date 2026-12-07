@@ -42,12 +42,12 @@ describe('NovelAI model catalog', () => {
         })
         expect(getNovelAiModelProfile('nai-diffusion-5-curated')?.capabilities.preciseReferenceRules)
             .toBe(NAI_IMAGE_MODELS[0].capabilities.preciseReferenceRules)
-        // Phase 0 official web capture (2026-12-01): V5 Full Medium enables Precise Reference;
-        // V4 Full/Curated do not expose Precise Reference; all 6 models expose Anime/Furry mode.
+        // Phase 14 live NovelAI verification (2026-12-07): V5 Full Medium returns HTTP 400
+        // ("V5 Full Medium does not support character references"); V4 Full/Curated also omit it.
         expect(getNovelAiModelProfile('nai-diffusion-5-full-medium')?.capabilities)
             .toMatchObject({
-                preciseReference: true,
-                preciseReferenceRules: NAI_IMAGE_MODELS[0].capabilities.preciseReferenceRules,
+                preciseReference: false,
+                preciseReferenceRules: null,
             })
         expect(getNovelAiModelProfile('nai-diffusion-4-full')?.capabilities)
             .toMatchObject({ preciseReference: false, preciseReferenceRules: null, animeFurryMode: true })

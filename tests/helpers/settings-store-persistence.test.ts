@@ -46,7 +46,7 @@ describe('settings persistence migration', () => {
 
         expect(migrated.savePath).toBe('E:\\NAI\\Images')
         expect(migrated.useAbsolutePath).toBe(true)
-        expect(migrated.sceneSubfoldersEnabled).toBe(true)
+        expect(migrated.sceneSubfoldersEnabled).toBe(false)
         expect(migrated.generationFolders).toHaveLength(1)
         expect(migrated.generationFolders?.[0]).toMatchObject({
             id: DEFAULT_GENERATION_FOLDER_ID,

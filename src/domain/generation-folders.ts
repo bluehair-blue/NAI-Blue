@@ -218,7 +218,7 @@ export function isGenerationFolderDocument(value: unknown): value is GenerationF
             if (!byId.has(folder.parentId) || folder.rootDirectory !== null || folder.useAbsolutePath) return false
         }
         const siblingKey = folder.parentId === null && folder.useAbsolutePath && folder.rootDirectory !== null
-            ? `<abs-root>\u0000${folder.rootDirectory.replace(/\\/g, '/').replace(/\/+$/, '').toLocaleLowerCase('en-US')}`
+            ? `<abs-root>\u0000${folder.rootDirectory.replace(/\\/g, '/').replace(/\/+$/, '').toLocaleLowerCase('en-US')}\u0000${folder.pathSegment.toLocaleLowerCase('en-US')}`
             : `${folder.parentId ?? '<root>'}\u0000${folder.pathSegment.toLocaleLowerCase('en-US')}`
         if (siblings.has(siblingKey)) return false
         siblings.add(siblingKey)

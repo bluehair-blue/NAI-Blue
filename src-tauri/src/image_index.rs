@@ -349,6 +349,7 @@ impl ActiveFolderLocks {
         }
     }
 
+    #[cfg(test)]
     pub fn is_locked(&self, folder_id: &str) -> bool {
         self.locked.lock().unwrap().contains(folder_id)
     }

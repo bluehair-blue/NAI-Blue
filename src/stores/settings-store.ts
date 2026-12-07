@@ -170,7 +170,7 @@ function readPromptFontSizeMirror(): number {
 export function applyPromptFontSizeToDocument(size: number): void {
     const clamped = clampPromptFontSize(size)
     if (typeof document !== 'undefined') {
-        document.documentElement.style.setProperty('--prompt-font-size', `${clamped}px`)
+        document.documentElement?.style?.setProperty('--prompt-font-size', `${clamped}px`)
     }
     if (typeof window !== 'undefined') {
         try {
