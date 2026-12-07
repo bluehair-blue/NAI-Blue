@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { indexedDBStorage } from '@/lib/indexed-db'
+import { getNaiModelCapabilityEntry } from '@/domain/generation/model-capability-table'
 import { createDefaultSmartToolOptions } from '@/domain/smart-tools/catalog'
 import { normalizeCanvasExpand } from '@/domain/smart-tools/inpaint-geometry'
 import type {
@@ -49,7 +50,14 @@ function mergeOptions(raw: Partial<SmartToolOptionsById> | undefined): SmartTool
         i2i: { ...DEFAULT_OPTIONS.i2i, ...(raw.i2i ?? {}) },
         mosaic: { ...DEFAULT_OPTIONS.mosaic, ...(raw.mosaic ?? {}) },
         upscale: {},
-        enhance: { ...DEFAULT_OPTIONS.enhance, ...(raw.enhance ?? {}) },
+        enhance: (() => {
+            const merged = { ...DEFAULT_OPTIONS.enhance, ...(raw.enhance ?? {}) }
+            const entry = getNaiModelCapabilityEntry(merged.model)
+            return {
+                ...merged,
+                model: entry?.capabilities.enhanceMax ? merged.model : DEFAULT_OPTIONS.enhance.model,
+            }
+        })(),
         lineart: {},
         sketch: {},
         colorize: { ...DEFAULT_OPTIONS.colorize, ...(raw.colorize ?? {}) },

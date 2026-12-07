@@ -542,8 +542,8 @@
 
 /* Character folders & chips */
 .nb-prod-chips {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin: 6px 0 0 18px;
 }
@@ -603,6 +603,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  max-width: 260px;
   height: 34px;
   padding: 0 58px 0 4px;
   border: 1.5px solid oklch(var(--input));

@@ -55,7 +55,11 @@ export function estimateSmartToolQuote(input: EstimateSmartToolInput): SmartTool
             sendHeight: 0,
             eligible: false,
             blockedReason: '이미지를 먼저 열어 주세요.',
-            badgeText: def.usesNovelAi ? '이미지 필요' : '로컬 처리',
+            badgeText: def.remoteExternal
+                ? '외부 · 이미지 필요'
+                : def.usesNovelAi
+                    ? '이미지 필요'
+                    : '로컬 · 이미지 필요',
         }
     }
 

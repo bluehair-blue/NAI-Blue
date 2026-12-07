@@ -480,6 +480,17 @@ export function ToolOptionsBlock({
                     </div>
                 )}
 
+                {/* ---- Upscale (4x pixel area = 2x linear) ---- */}
+                {tool.id === 'upscale' && (
+                    <div className="nb-tool-sect">
+                        <p className="nb-tool-note">
+                            {imageWidth !== null && imageHeight !== null
+                                ? `예상 출력 해상도: ${imageWidth * 2}×${imageHeight * 2} (가로·세로 2배 · 면적 4배)`
+                                : '이미지를 열면 예상 출력 해상도를 보여 드려요.'}
+                        </p>
+                    </div>
+                )}
+
                 {/* ---- Enhance MAX ---- */}
                 {tool.id === 'enhance' && (
                     <div className="nb-tool-sect">

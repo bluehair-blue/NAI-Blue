@@ -120,7 +120,7 @@ export function AnlasConsentDialog({
                     </button>
                     <button
                         type="button"
-                        className="nb-primary h-9 px-4 text-sm"
+                        className="nb-primary min-h-9 h-auto py-1.5 px-4 text-sm whitespace-nowrap"
                         onClick={onConfirm}
                     >
                         <span>{confirmLabel} ({totalAnlas} Anlas)</span>

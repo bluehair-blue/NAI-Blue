@@ -4,6 +4,7 @@ import {
     Eraser,
     FolderOpen,
     HelpCircle,
+    Images,
     Paintbrush,
     Trash2,
     Undo2,
@@ -142,8 +143,13 @@ export function ToolStageBlock({
     const lastGridCellRef = useRef<{ readonly gx: number; readonly gy: number } | null>(null)
     const [recentCursor, setRecentCursor] = useState(0)
     const [dragOver, setDragOver] = useState(false)
+    const [recentDrawerOpen, setRecentDrawerOpen] = useState(false)
 
     const isEmpty = !activeStep
+
+    useEffect(() => {
+        if (!activeStep) setRecentDrawerOpen(false)
+    }, [activeStep])
     const isPainting = tool.paintable && Boolean(activeStep) && stageView !== 'source'
     const showOutpaintPreview = tool.id === 'inpaint'
         && Boolean(activeStep)
@@ -507,6 +513,20 @@ export function ToolStageBlock({
                         />
                     )}
 
+                    {activeStep && recentImages.length > 0 && (
+                        <button
+                            type="button"
+                            tabIndex={-1}
+                            className="nb-act text-xs"
+                            data-current={recentDrawerOpen ? 'true' : undefined}
+                            aria-expanded={recentDrawerOpen}
+                            onClick={() => setRecentDrawerOpen(prev => !prev)}
+                        >
+                            <Images className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>최근</span>
+                        </button>
+                    )}
+
                     <button
                         type="button"
                         tabIndex={-1}
@@ -531,6 +551,25 @@ export function ToolStageBlock({
                     </button>
                 </div>
             </header>
+
+            {activeStep && recentDrawerOpen && recentImages.length > 0 && (
+                <div className="nb-tool-recent-bar" aria-label="최근 이미지 빠른 전환">
+                    {recentImages.map(item => (
+                        <button
+                            key={item.id}
+                            type="button"
+                            className="nb-tool-recent-chip"
+                            title={`${item.name} 열기`}
+                            onClick={() => {
+                                setRecentDrawerOpen(false)
+                                onOpenRecent(item)
+                            }}
+                        >
+                            <img src={item.thumbUrl} alt={item.name} loading="lazy" />
+                        </button>
+                    ))}
+                </div>
+            )}
 
             <div
                 ref={bodyRef}

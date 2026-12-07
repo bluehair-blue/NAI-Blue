@@ -13,6 +13,7 @@ import type { DuelCombatantSnapshot } from '@/domain/style-lab/workbench-workflo
 import {
     DEFAULT_STYLE_LAB_ARTISTS,
     STYLE_LAB_DEFAULT_TEMPLATE,
+    STYLE_LAB_LEGACY_DEFAULT_TEMPLATE,
     WeightedPromptTag,
     applyArenaBattleResult,
     applyArenaTieResult,
@@ -670,7 +671,11 @@ export const useStyleLabStore = create<StyleLabState>()(
                 state.schemaVersion = STYLE_LAB_STORE_SCHEMA_VERSION
                 state.randomState = migrated.randomState as StyleLabRandomState
                 state.artists = normalizeArtistList(state.artists?.length ? state.artists : DEFAULT_STYLE_LAB_ARTISTS)
-                state.settings = sanitizeSettings(state.settings || defaultSettings)
+                const rehydratedSettings = sanitizeSettings(state.settings || defaultSettings)
+                // One-time hydration migration for persisted untouched legacy 5-placeholder default template.
+                state.settings = rehydratedSettings.promptTemplate.trim() === STYLE_LAB_LEGACY_DEFAULT_TEMPLATE
+                    ? { ...rehydratedSettings, promptTemplate: STYLE_LAB_DEFAULT_TEMPLATE }
+                    : rehydratedSettings
                 state.combinations = (state.combinations || []).map(combo => ({
                     ...combo,
                     tags: normalizeCombinationTags(combo.tags || []),

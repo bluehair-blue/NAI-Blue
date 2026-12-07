@@ -122,7 +122,14 @@ function makeSentPayloadSummary(sentPayload: string): string {
 }
 
 const naiOperationMonitor = new OperationMonitor({
-    onObservation: recordDiagnosticEvent,
+    slowThresholdMs: 45_000,
+    stalledThresholdMs: 90_000,
+    hardTimeoutMs: 180_000,
+    onObservation: (event) => {
+        // Advisory slow ticks during normal NovelAI renders must not spam diagnostics or fake-abort toasts.
+        if (event.code === 'OPERATION_SLOW') return
+        recordDiagnosticEvent(event)
+    },
     autoCheck: true,
     pollIntervalMs: 1_000,
 })

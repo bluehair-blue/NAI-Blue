@@ -323,6 +323,22 @@ async function lookupLatestImageForProductionJob(
     }
 }
 
+async function waitForIndexedProductionImage(
+    runId: string,
+    jobKey: string,
+    sourceJobId: string,
+): Promise<ImageIndexItem | null> {
+    // `commitDurable` marks the queue job `succeeded` right before `afterSave` finishes
+    // SQLite indexing + thumbnail generation; poll strictly by `sourceJobId` so multi-shot
+    // pairs never bind an earlier shot's imageId/thumbnail to a newer slot.
+    for (let attempt = 0; attempt < 15; attempt++) {
+        const found = await lookupLatestImageForProductionJob(runId, jobKey, sourceJobId)
+        if (found) return found
+        await new Promise(resolve => setTimeout(resolve, 120))
+    }
+    return null
+}
+
 const MAX_DURABLE_WAIT_MS = 10 * 60 * 1_000
 
 function createRealSlotExecutor(): ProductionSlotExecutorPort {
@@ -362,7 +378,7 @@ function createRealSlotExecutor(): ProductionSlotExecutorPort {
 
                 if (job.state === 'succeeded') {
                     const indexed = meta
-                        ? await lookupLatestImageForProductionJob(meta.runId, meta.jobKey, queueJobId)
+                        ? await waitForIndexedProductionImage(meta.runId, meta.jobKey, queueJobId)
                         : null
                     return {
                         kind: 'succeeded',

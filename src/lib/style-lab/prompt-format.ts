@@ -16,7 +16,8 @@ export interface StyleLabPromptParts {
 
 export const STYLE_LAB_ARTIST_PLACEHOLDER = '{{artist_tags}}'
 export const STYLE_LAB_KO_ARTIST_PLACEHOLDER = '{조합}'
-export const STYLE_LAB_DEFAULT_TEMPLATE = '{{basePrompt}}, {{inpaintingPrompt}}, {{artist_tags}}, {{additionalPrompt}}, {{detailPrompt}}'
+export const STYLE_LAB_LEGACY_DEFAULT_TEMPLATE = '{{basePrompt}}, {{inpaintingPrompt}}, {{artist_tags}}, {{additionalPrompt}}, {{detailPrompt}}'
+export const STYLE_LAB_DEFAULT_TEMPLATE = '{조합}, 1girl, upper body, looking at viewer, simple background'
 
 export function clampNumber(value: number, min: number, max: number): number {
     return Math.min(max, Math.max(min, value))

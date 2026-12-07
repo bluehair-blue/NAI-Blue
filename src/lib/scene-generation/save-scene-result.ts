@@ -469,7 +469,13 @@ export async function saveSceneResult(
 
     try {
         if (encodedVibes && encodedVibes.length > 0) {
-            presentation.updateEncodedVibes(encodedVibes)
+            presentation.updateEncodedVibes(encodedVibes, {
+                sceneId: scene.id,
+                modelId: params.model,
+                vibeAssetIds: params.vibeAssetIds,
+                vibeInfo: params.vibeInfo,
+                preEncodedVibes: params.preEncodedVibes,
+            })
         }
     } catch (error) {
         console.warn('[SceneGeneration] Result was saved but encoded-vibe cache update failed.', error)

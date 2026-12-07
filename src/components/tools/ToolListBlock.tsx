@@ -10,6 +10,16 @@ export interface ToolListBlockProps {
     readonly onSelectTool: (toolId: SmartToolId) => void
 }
 
+const OPUS_FREE_SMART_TOOLS: ReadonlySet<SmartToolId> = new Set([
+    'i2i',
+    'inpaint',
+    'lineart',
+    'sketch',
+    'colorize',
+    'emotion',
+    'declutter',
+])
+
 export function ToolListBlock({
     selectedToolId,
     isOpus = false,
@@ -22,7 +32,7 @@ export function ToolListBlock({
     const updateScrollCue = useCallback(() => {
         const el = bodyRef.current
         if (!el) return
-        setHasMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 8)
+        setHasMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 2)
     }, [])
 
     // Keep the active tool scrolled into view on tab return and keep scroll-cue accurate on resize.
@@ -65,6 +75,9 @@ export function ToolListBlock({
             const nextIdx = (currentIdx + (event.key === 'ArrowDown' ? 1 : -1) + SMART_TOOLS_CATALOG.length) % SMART_TOOLS_CATALOG.length
             const nextTool = SMART_TOOLS_CATALOG[nextIdx]
             onSelectTool(nextTool.id)
+            if (document.activeElement && document.activeElement !== bodyRef.current) {
+                bodyRef.current?.focus({ preventScroll: true })
+            }
             bodyRef.current?.querySelector<HTMLElement>(`[data-tool-id="${nextTool.id}"]`)?.scrollIntoView({ block: 'nearest' })
             return
         }
@@ -111,8 +124,9 @@ export function ToolListBlock({
                             <div className="nb-tool-group-title">{group.label}</div>
                             {items.map(tool => {
                                 const current = tool.id === selectedToolId
-                                const badgeLabel = tool.id === 'i2i' && isOpus ? 'Opus 무료' : tool.badge
-                                const badgeKind = tool.id === 'i2i' && isOpus ? '무료' : tool.badge
+                                const isOpusFreeEligible = isOpus && OPUS_FREE_SMART_TOOLS.has(tool.id)
+                                const badgeLabel = isOpusFreeEligible ? 'Opus 무료' : tool.badge
+                                const badgeKind = isOpusFreeEligible ? '무료' : tool.badge
                                 return (
                                     <button
                                         key={tool.id}
@@ -122,7 +136,7 @@ export function ToolListBlock({
                                         data-current={current ? 'true' : undefined}
                                         aria-current={current ? 'true' : undefined}
                                         className="nb-tool-row"
-                                        title={tool.id === 'i2i' && isOpus ? 'Opus 기본 해상도·스텝 구간 무료 (초과 시 Anlas)' : undefined}
+                                        title={isOpusFreeEligible ? 'Opus 기본 해상도·스텝 구간 무료 (초과 시 Anlas)' : undefined}
                                         onClick={() => onSelectTool(tool.id)}
                                         onDoubleClick={() => workbenchFocusRegistry.goToZone('tool-options', false)}
                                     >

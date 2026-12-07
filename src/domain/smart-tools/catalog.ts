@@ -238,7 +238,7 @@ export function createDefaultSmartToolOptions(defaultModel = 'nai-diffusion-4-5-
         enhance: {
             prompt: '',
             negativePrompt: '',
-            model: defaultModel,
+            model: 'nai-diffusion-5-full',
             steps: 23,
             strength: 0.4,
             noise: 0,

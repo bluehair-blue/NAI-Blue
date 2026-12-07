@@ -136,15 +136,21 @@ export function calculateAnlasCost(input: BaseGenerationAnlasInput): number {
         + STEP_COST_PER_PIXEL * billablePixels * effectiveSteps
     // Phase 5 live NovelAI calibration (2026-12-05): V4/V4.5 paid img2img scales base cost by
     // strength (V4.5 Full 832x1216 29 steps strength=0.7 billed 14 Anlas vs 20 full base).
-    // Keep V5 i2i conservative (1.0) until live V5 i2i samples are collected in Phase 9.
-    const i2iStrengthMultiplier = pricingProfile !== 'v5-standard'
-        && pricingProfile !== 'v5-medium'
-        && input.isImageToImage === true
-        && input.isInpaint !== true
-        && input.isEnhance !== true
+    // Phase 14 live calibration (2026-12-07): V5 Full Enhance MAX (832x1216 -> 3MP, 23 steps,
+    // strength=0.40) billed 30 Anlas vs 77 full 3MP base (conservative estimate: 32 Anlas).
+    // Apply a 0.25 floor for Enhance MAX until ultra-low strength billing is calibrated live.
+    const applyStrengthMultiplier = (
+        (input.isEnhance === true)
+        || (pricingProfile !== 'v5-standard'
+            && pricingProfile !== 'v5-medium'
+            && input.isImageToImage === true
+            && input.isInpaint !== true)
+    )
         && typeof input.strength === 'number'
         && Number.isFinite(input.strength)
-        ? Math.max(0.01, Math.min(1, input.strength))
+    const minStrengthFloor = input.isEnhance === true ? 0.25 : 0.01
+    const i2iStrengthMultiplier = applyStrengthMultiplier
+        ? Math.max(minStrengthFloor, Math.min(1, input.strength!))
         : 1
     const v4PaidUnit = Math.max(2, Math.ceil(floatingBaseEstimate * i2iStrengthMultiplier))
     const paidUnit = pricingProfile === 'v5-medium'

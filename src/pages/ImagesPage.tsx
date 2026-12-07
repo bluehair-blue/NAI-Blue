@@ -256,7 +256,7 @@ export function ImagesPage() {
     const handleOpenShotInQueueHistory = useCallback((imageId: string) => {
         rt.closeProduction()
         rt.setHistoryScope('queue')
-        rt.setActiveHistoryShotId(imageId)
+        if (imageId) rt.setActiveHistoryShotId(imageId)
         rt.openHistory()
         requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
     }, [rt])
@@ -867,6 +867,9 @@ export function ImagesPage() {
                 onLoadSettings={shotId => void rt.loadHistorySettingsToEditor(shotId)}
                 onApplySeed={rt.applyHistorySeed}
                 onSendToReference={(shotId, kind) => void rt.attachRefFromHistory(kind, shotId)}
+                supportsPreciseRef={rt.activeModelCaps.preciseReference}
+                supportsVibeRef={rt.activeModelCaps.vibeTransfer}
+                activeModelName={rt.activeModelName}
                 onToggleExcludeShot={
                     rt.historyScope === 'queue' && rt.queueHistoryIsProductionRun
                         ? (shotId => void rt.toggleHistoryShotExcluded(shotId))
@@ -903,7 +906,7 @@ export function ImagesPage() {
                 fromProduction={rt.sheetFromProduction}
                 recentThumbs={rt.recentSheetThumbs}
                 activeHistoryImageId={rt.activeHistoryShotId}
-                totalShotCount={rt.historyShotViews.length}
+                totalShotCount={rt.activeSceneShotTotal}
                 onWidthCommit={size => rt.setSplitSize('sheetWidth', size)}
                 onRename={() => {
                     if (isCharacterSheet) {

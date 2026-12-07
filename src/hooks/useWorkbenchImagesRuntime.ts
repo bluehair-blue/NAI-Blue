@@ -13,6 +13,10 @@ import {
     type GenerationFolderV2,
 } from '@/domain/generation-folders'
 import {
+    getNaiModelCapabilityEntry,
+    NAI_MODEL_CAPABILITY_TABLE,
+} from '@/domain/generation/model-capability-table'
+import {
     THUMB_TIER_LG,
     THUMB_TIER_SM,
     type FileRenameSpec,
@@ -1894,6 +1898,24 @@ export function useWorkbenchImagesRuntime() {
     }, [isMock, state, activeSceneId, updateRefsAtomic])
 
     const attachRefFromHistory = useCallback(async (kind: WorkbenchRefKind, imageId: string) => {
+        const effectiveModel = state.pins.includes('settings')
+            ? state.shared.settings.model
+            : (activeSceneRecord?.own.settings.model ?? state.shared.settings.model)
+        const modelEntry = getNaiModelCapabilityEntry(effectiveModel) ?? NAI_MODEL_CAPABILITY_TABLE[0]
+        if (kind === 'precise' && !modelEntry.capabilities.preciseReference) {
+            toast({
+                title: `${modelEntry.name}에서는 Precise Reference를 지원하지 않아요`,
+                variant: 'destructive',
+            })
+            return
+        }
+        if (kind === 'vibe' && !modelEntry.capabilities.vibeTransfer) {
+            toast({
+                title: `${modelEntry.name}에서는 Vibe Transfer를 지원하지 않아요`,
+                variant: 'destructive',
+            })
+            return
+        }
         const shot = imagesPageResult?.items.find(s => s.id === imageId)
             ?? queueShots.find(s => s.id === imageId)
             ?? (pinnedHistoryItem?.id === imageId ? pinnedHistoryItem : undefined)
@@ -1980,7 +2002,7 @@ export function useWorkbenchImagesRuntime() {
                 variant: 'destructive',
             })
         }
-    }, [imagesPageResult, queueShots, pinnedHistoryItem, sceneShotsMap, isMock, activeSceneId, activeSceneMeta?.presetId, mutateWorkbench])
+    }, [imagesPageResult, queueShots, pinnedHistoryItem, sceneShotsMap, isMock, activeSceneId, activeSceneMeta?.presetId, activeSceneRecord?.own.settings.model, state.pins, state.shared.settings.model, mutateWorkbench])
 
     const updateRefItem = useCallback((kind: WorkbenchRefKind, itemId: string, patch: Partial<WorkbenchRefImageItem>) => {
         const key = refArrayKey(kind)
@@ -3038,11 +3060,20 @@ export function useWorkbenchImagesRuntime() {
         return { sceneCount: res.sceneIds.length, charCount: res.characterIds.length }
     }, [scenes, characters])
 
+    const activeModelEntry = useMemo(() => {
+        const modelId = state.pins.includes('settings')
+            ? state.shared.settings.model
+            : (activeSceneRecord?.own.settings.model ?? state.shared.settings.model)
+        return getNaiModelCapabilityEntry(modelId) ?? NAI_MODEL_CAPABILITY_TABLE[0]
+    }, [state.pins, state.shared.settings.model, activeSceneRecord?.own.settings.model])
+
     return {
         isMock,
         state,
         presets,
         characters,
+        activeModelCaps: activeModelEntry.capabilities,
+        activeModelName: activeModelEntry.name,
         folderRows,
         activeFolderPath,
         activeFolderName: activeFolder?.displayName ?? '기본 출력',
@@ -3061,6 +3092,9 @@ export function useWorkbenchImagesRuntime() {
         activeLivePreview,
         isActiveSceneGenerating: Boolean(activeSceneId && (activeLivePreview || generatingSceneIds.has(activeSceneId))),
         recentSheetThumbs,
+        activeSceneShotTotal: activeSceneId
+            ? (sceneShotTotals[activeSceneId] ?? activeSceneShots.length)
+            : activeSceneShots.length,
         historyShotViews,
         activeHistoryShotId,
         setActiveHistoryShotId,

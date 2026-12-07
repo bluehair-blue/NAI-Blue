@@ -35,6 +35,14 @@ export interface SceneResultRollbackProjection {
     readonly historyId: string | null
 }
 
+export interface SceneEncodedVibeUpdateContext {
+    readonly sceneId: string
+    readonly modelId: string
+    readonly vibeAssetIds?: readonly string[]
+    readonly vibeInfo?: readonly number[]
+    readonly preEncodedVibes?: readonly (string | null)[]
+}
+
 /**
  * Scene output reports read-model facts through this port. The output
  * transaction stays independent of Zustand and UI notifications while the
@@ -45,6 +53,6 @@ export interface SceneResultPresentationPort {
     commitResult(result: SceneResultProjection): void
     rollbackResult(result: SceneResultRollbackProjection): void
     reportCapabilityFallback(reason?: string, alternative?: string): void
-    updateEncodedVibes(encodedVibes: readonly string[]): void
+    updateEncodedVibes(encodedVibes: readonly string[], context?: SceneEncodedVibeUpdateContext): void
     refreshAnlas?(slot: 1 | 2): void
 }

@@ -288,6 +288,40 @@
   padding: 4px 4px var(--gap-group);
 }
 
+.nb-tool-recent-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 8px 18px;
+  overflow-x: auto;
+  border-bottom: 1px solid oklch(var(--border));
+  background: oklch(var(--surface-edit));
+  flex: none;
+}
+
+.nb-tool-recent-chip {
+  flex: none;
+  width: 48px;
+  height: 60px;
+  padding: 0;
+  border: 1px solid oklch(var(--border));
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  background: oklch(var(--canvas));
+  cursor: pointer;
+}
+
+.nb-tool-recent-chip:hover {
+  border-color: oklch(var(--primary));
+}
+
+.nb-tool-recent-chip img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .nb-tool-recent h3 {
   margin: 0 0 12px;
   font-size: var(--text-body);

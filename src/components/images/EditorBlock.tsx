@@ -1333,6 +1333,7 @@ export function EditorBlock({
                                                         min={1}
                                                         max={50}
                                                         value={state.count}
+                                                        onWheel={e => e.currentTarget.blur()}
                                                         onChange={e => onSetCount(Math.max(1, Math.min(50, Math.round(Number(e.target.value) || 1))))}
                                                     />
                                                     <button
@@ -1366,6 +1367,7 @@ export function EditorBlock({
                                                                 max={caps.steps.max}
                                                                 step={1}
                                                                 value={normalizedSettings.steps}
+                                                                onWheel={e => e.currentTarget.blur()}
                                                                 onChange={e => onPatchSettings({ steps: Math.max(caps.steps.min, Math.min(caps.steps.max, Math.round(Number(e.target.value) || 1))) })}
                                                                 className="nb-field-input font-mono"
                                                             />
@@ -1380,6 +1382,7 @@ export function EditorBlock({
                                                             max={caps.cfgScale.max}
                                                             step={0.1}
                                                             value={normalizedSettings.guidance}
+                                                            onWheel={e => e.currentTarget.blur()}
                                                             onChange={e => onPatchSettings({ guidance: Number(Math.max(caps.cfgScale.min, Math.min(caps.cfgScale.max, Number(e.target.value) || 1)).toFixed(1)) })}
                                                             className="nb-field-input font-mono"
                                                         />
@@ -1428,6 +1431,7 @@ export function EditorBlock({
                                                                 max={1}
                                                                 step={0.02}
                                                                 value={normalizedSettings.rescale}
+                                                                onWheel={e => e.currentTarget.blur()}
                                                                 onChange={e => onPatchSettings({ rescale: Number(Math.max(0, Math.min(1, Number(e.target.value) || 0)).toFixed(2)) })}
                                                                 className="nb-field-input font-mono"
                                                             />

@@ -1418,6 +1418,14 @@ function ProductionPopupContent({
                             <span>멈추는 중 · 이어서</span>
                             <ShortcutBadge actionId="global.generate" />
                         </button>
+                    ) : stats.runnableLeft === 0 && stats.done > 0 ? (
+                        <button
+                            type="button"
+                            className="nb-act nb-prod-go-btn"
+                            onClick={() => onOpenShotInQueueHistory(plan.recentShots[0]?.imageId ?? '')}
+                        >
+                            <span>결과 보기 ({stats.done.toLocaleString('ko-KR')}장)</span>
+                        </button>
                     ) : (
                         <button
                             type="button"
@@ -1425,7 +1433,7 @@ function ProductionPopupContent({
                             onClick={() => void scheduler.start()}
                         >
                             <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{stats.hasPartialProgress ? '이어서 시작' : '시작'}</span>
+                            <span>{stats.hasPartialProgress && stats.runnableLeft > 0 ? '이어서 시작' : '시작'}</span>
                             <ShortcutBadge actionId="global.generate" />
                         </button>
                     )}

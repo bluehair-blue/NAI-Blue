@@ -42,6 +42,9 @@ export interface HistoryBlockProps {
     readonly onLoadSettings: (shotId: string) => void
     readonly onApplySeed: (seed: number) => void
     readonly onSendToReference: (shotId: string, kind: WorkbenchRefKind) => void
+    readonly supportsPreciseRef?: boolean
+    readonly supportsVibeRef?: boolean
+    readonly activeModelName?: string
     readonly onToggleExcludeShot?: (shotId: string) => void
     readonly onOpenImageContextMenu?: (target: ImageContextMenuTarget) => void
     readonly onStepScene: (delta: -1 | 1) => void
@@ -66,6 +69,9 @@ export function HistoryBlock({
     onLoadSettings,
     onApplySeed,
     onSendToReference,
+    supportsPreciseRef = true,
+    supportsVibeRef = true,
+    activeModelName,
     onToggleExcludeShot,
     onOpenImageContextMenu,
     onStepScene,
@@ -596,6 +602,8 @@ export function HistoryBlock({
                                     <button
                                         type="button"
                                         className="nb-act min-h-7 text-xs"
+                                        disabled={!supportsPreciseRef}
+                                        title={!supportsPreciseRef ? `${activeModelName ?? '현재 모델'}에서는 Precise Reference를 지원하지 않아요` : undefined}
                                         onClick={() => onSendToReference(currentShot.id, 'precise')}
                                     >
                                         Precise
@@ -603,6 +611,8 @@ export function HistoryBlock({
                                     <button
                                         type="button"
                                         className="nb-act min-h-7 text-xs"
+                                        disabled={!supportsVibeRef}
+                                        title={!supportsVibeRef ? `${activeModelName ?? '현재 모델'}에서는 Vibe Transfer를 지원하지 않아요` : undefined}
                                         onClick={() => onSendToReference(currentShot.id, 'vibe')}
                                     >
                                         Vibe

@@ -77,6 +77,7 @@ export interface GenerationParams {
     charCacheKeys?: (string | null)[]
     charInfo?: number[]
     vibeImages?: string[]
+    vibeAssetIds?: string[]
     vibeInfo?: number[]
     vibeStrength?: number[]
     preEncodedVibes?: (string | null)[]

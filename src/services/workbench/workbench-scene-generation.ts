@@ -416,6 +416,7 @@ export async function buildWorkbenchGenerationPlan(input: {
 
     // Hydrate Vibe Transfer + model-keyed cache lookup
     const vibeImages: string[] = []
+    const vibeAssetIds: string[] = []
     const vibeInfo: number[] = []
     const vibeStrength: number[] = []
     const preEncodedVibes: (string | null)[] = []
@@ -444,6 +445,7 @@ export async function buildWorkbenchGenerationPlan(input: {
             cachedVibeAssetSet.add(`${ref.item.assetId}:${normalizedSettings.model}:${ref.informationExtracted.toFixed(2)}`)
         }
         vibeImages.push(asset?.dataUrl ?? ref.item.thumbnail ?? '')
+        vibeAssetIds.push(ref.item.assetId)
         vibeInfo.push(ref.informationExtracted)
         vibeStrength.push(ref.strength)
         preEncodedVibes.push(cachedEncoding)
@@ -508,6 +510,7 @@ export async function buildWorkbenchGenerationPlan(input: {
         ...(vibeImages.length > 0
             ? {
                 vibeImages,
+                vibeAssetIds,
                 vibeInfo,
                 vibeStrength,
                 preEncodedVibes,
