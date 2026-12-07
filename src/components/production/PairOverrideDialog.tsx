@@ -129,9 +129,9 @@ export function PairOverrideDialog({
                 aria-modal="true"
                 aria-label="이 조합에만 쓰는 값"
             >
-                <div className="flex items-baseline gap-2.5 whitespace-nowrap">
-                    <b className="min-w-0 truncate text-sm font-semibold">{title}</b>
-                    <span className="text-xs text-muted-foreground">이 조합에만</span>
+                <div className="flex min-w-0 items-baseline gap-2.5 whitespace-nowrap">
+                    <b className="min-w-0 truncate text-sm font-semibold" title={title}>{title}</b>
+                    <span className="shrink-0 text-xs text-muted-foreground">이 조합에만</span>
                 </div>
 
                 <label className="nb-prod-mini-field">
@@ -173,7 +173,7 @@ export function PairOverrideDialog({
                     {hasExistingJob ? '' : ' · 저장하면 이 조합이 연결돼요'}
                 </p>
 
-                <div className="flex items-center justify-end gap-2 pt-1">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                     <button type="button" className="nb-act min-h-8 px-3 text-xs" onClick={onClose}>
                         취소 <kbd className="nb-kbd">Esc</kbd>
                     </button>

@@ -1965,7 +1965,7 @@ function ProductionPopupContent({
                                                     setCursorErrorJobId(job.id)
                                                 }}
                                             >
-                                                <div className="flex items-center gap-2">
+                                                <div className="flex min-w-0 items-center gap-2">
                                                     <span className="nb-prod-err-text">
                                                         <b title={pairLabel(job.sceneId, job.characterId)}>
                                                             {pairLabel(job.sceneId, job.characterId)}
@@ -1977,7 +1977,7 @@ function ProductionPopupContent({
                                                     <button
                                                         type="button"
                                                         tabIndex={-1}
-                                                        className="nb-act min-h-7 px-1.5"
+                                                        className="nb-act min-h-7 shrink-0 px-1.5"
                                                         aria-label="이 씬 고치기"
                                                         title="이 씬 고치기 (Enter)"
                                                         onClick={(e) => {
@@ -1990,7 +1990,7 @@ function ProductionPopupContent({
                                                     <button
                                                         type="button"
                                                         tabIndex={-1}
-                                                        className="nb-act min-h-7 px-1.5"
+                                                        className="nb-act min-h-7 shrink-0 px-1.5"
                                                         aria-label="다시 시도"
                                                         title="다시 시도 (R)"
                                                         onClick={(e) => {

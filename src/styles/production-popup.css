@@ -756,6 +756,7 @@
   right: 0;
   z-index: 4;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gap-pair);
   padding: 14px 20px 18px;
   background: oklch(var(--surface-edit));
@@ -827,6 +828,9 @@
 .nb-prod-face-card > span {
   font-size: var(--text-meta);
   color: oklch(var(--muted-foreground));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Run View: heatmap matrix + errors */
@@ -986,14 +990,17 @@
 .nb-prod-err-text {
   flex: 1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
   line-height: 1.45;
 }
 
 .nb-prod-err-text > * {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nb-prod-err-text > b {
@@ -1013,13 +1020,22 @@
   z-index: 45;
   display: grid;
   place-items: center;
+  padding:
+    calc(12px + env(safe-area-inset-top, 0px))
+    calc(12px + env(safe-area-inset-right, 0px))
+    calc(12px + env(safe-area-inset-bottom, 0px))
+    calc(12px + env(safe-area-inset-left, 0px));
   background: oklch(var(--scrim) / 0.52);
 }
 
 .nb-prod-mini {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gap-pair);
-  width: min(440px, calc(100vw - 24px));
+  width: min(440px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  min-width: 0;
   padding: 18px 20px;
   border: 1px solid oklch(var(--primary));
   border-radius: 10px;
@@ -1034,10 +1050,13 @@
   grid-template-columns: 96px minmax(0, 1fr);
   align-items: center;
   gap: var(--gap-pair);
+  min-width: 0;
   color: oklch(var(--muted-foreground));
 }
 
 .nb-prod-mini-field input {
+  width: 100%;
+  min-width: 0;
   height: 36px;
   padding: 4px 10px;
   border: 1px solid oklch(var(--input));

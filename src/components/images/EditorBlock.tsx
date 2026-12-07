@@ -1688,12 +1688,15 @@ function CharacterPositionPopup({
                     }
                 }}
             >
-                <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span><b className="text-foreground">{charName}</b> 위치</span>
+                <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span className="flex min-w-0 items-baseline gap-1">
+                        <b className="min-w-0 truncate text-foreground" title={charName}>{charName}</b>
+                        <span className="shrink-0">위치</span>
+                    </span>
                     <button
                         type="button"
                         data-current={value === 'auto' ? 'true' : undefined}
-                        className="nb-act min-h-6 px-2 text-xs"
+                        className="nb-act min-h-6 shrink-0 px-2 text-xs"
                         onClick={() => onPick('auto')}
                     >
                         자동

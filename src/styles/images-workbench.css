@@ -307,6 +307,7 @@
 
 .nb-scene-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 10px 10px 12px;
   border-radius: var(--radius-control);
@@ -1106,8 +1107,10 @@
   position: fixed;
   z-index: 60;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   width: 256px;
+  min-width: 0;
   padding: 12px;
   border-radius: 8px;
   background: oklch(var(--card));
