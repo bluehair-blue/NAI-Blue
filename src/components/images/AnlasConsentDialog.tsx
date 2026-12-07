@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertCircle } from 'lucide-react'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 
 export interface AnlasConsentDialogProps {
@@ -42,11 +43,19 @@ export function AnlasConsentDialog({
             openerActionId: null,
             close: () => onCancelRef.current(),
         })
+        const releaseBack = mobileBackStack.push({
+            id: `anlas-consent-${overlayId}`,
+            kind: 'modal',
+            onClose: () => onCancelRef.current(),
+        })
         requestAnimationFrame(() => {
             // Focus Cancel first so accidental Enter cannot immediately authorize paid Anlas.
             cancelBtnRef.current?.focus()
         })
-        return release
+        return () => {
+            releaseBack()
+            release()
+        }
     }, [open, overlayId])
 
     if (!open || typeof document === 'undefined') return null

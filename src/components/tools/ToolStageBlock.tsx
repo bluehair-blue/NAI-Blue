@@ -481,7 +481,7 @@ export function ToolStageBlock({
                     </>
                 )}
 
-                <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+                <div className="nb-tool-stage-head-actions ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
                     {variants.length > 1 && activeStep?.activeVariantId && (
                         <SwitchControl<string>
                             ariaLabel="배경 제거 결과 선택"
@@ -617,6 +617,26 @@ export function ToolStageBlock({
                                         그림 위에 붓으로 칠해요 · 크기 {brushSize}px
                                         {maskPaintedCount > 0 ? ` · 칠한 칸 ${maskPaintedCount}개` : ''}
                                     </span>
+                                    <div className="inline-flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            tabIndex={-1}
+                                            className="nb-act min-h-7 px-2 text-xs font-mono"
+                                            aria-label="붓 크기 줄이기"
+                                            onClick={() => onAdjustBrush(-8)}
+                                        >
+                                            −
+                                        </button>
+                                        <button
+                                            type="button"
+                                            tabIndex={-1}
+                                            className="nb-act min-h-7 px-2 text-xs font-mono"
+                                            aria-label="붓 크기 늘리기"
+                                            onClick={() => onAdjustBrush(8)}
+                                        >
+                                            ＋
+                                        </button>
+                                    </div>
                                     <ShortcutBadge actionId="tools.brushSmaller" zoneOnly="tool-stage" />
                                     <ShortcutBadge actionId="tools.brushLarger" zoneOnly="tool-stage" />
                                     {tool.id === 'inpaint' && (

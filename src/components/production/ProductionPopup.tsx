@@ -12,6 +12,7 @@ import {
     ChevronRight,
     Folder,
     List as ListIcon,
+    MoreHorizontal,
     Pencil,
     Play,
     RotateCcw,
@@ -19,6 +20,9 @@ import {
     Square,
     X,
 } from 'lucide-react'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
+import { MobileStartForegroundNotice } from '@/components/mobile/MobileForegroundBanner'
+import { isMobileRuntime } from '@/platform/runtime'
 import {
     folderPairStateFromSet,
     getJobRemainingCount,
@@ -59,6 +63,8 @@ import { PairOverrideDialog } from './PairOverrideDialog'
 
 const SAME_CHIP_KEY = 'same'
 const FACE_HOVER_DELAY_MS = 200
+const CHIP_LONG_PRESS_MS = 500
+const CHIP_LONG_PRESS_MOVE_LIMIT_PX = 10
 const SCENES_PAGE_SIZE = 48
 const RECENT_SHOTS_LIMIT = 8
 
@@ -247,6 +253,7 @@ interface CharacterChipProps {
     readonly onToggle: (chipKey: string) => void
     readonly onEdit: (chipKey: string) => void
     readonly onOpenPairOverride: (chipKey: string) => void
+    readonly onOpenTouchMenu: (chipKey: string) => void
     readonly onHoverStart: (chipKey: string, el: HTMLElement) => void
     readonly onHoverEnd: () => void
 }
@@ -263,9 +270,26 @@ const MemoCharacterChip = memo(function MemoCharacterChip({
     onToggle,
     onEdit,
     onOpenPairOverride,
+    onOpenTouchMenu,
     onHoverStart,
     onHoverEnd,
 }: CharacterChipProps) {
+    const longPressRef = useRef<{ timer: number | null; startX: number; startY: number }>({
+        timer: null,
+        startX: 0,
+        startY: 0,
+    })
+    const suppressClickUntilRef = useRef(0)
+
+    const cancelLongPress = useCallback(() => {
+        if (longPressRef.current.timer !== null) {
+            window.clearTimeout(longPressRef.current.timer)
+            longPressRef.current.timer = null
+        }
+    }, [])
+
+    useEffect(() => () => cancelLongPress(), [cancelLongPress])
+
     return (
         <div
             role="button"
@@ -277,8 +301,39 @@ const MemoCharacterChip = memo(function MemoCharacterChip({
             data-cursor={cursor ? 'true' : undefined}
             aria-pressed={state === 'all' ? 'true' : state === 'some' ? 'mixed' : 'false'}
             title={name}
-            onClick={() => onToggle(chipKey)}
+            onClick={() => {
+                if (Date.now() < suppressClickUntilRef.current) return
+                onToggle(chipKey)
+            }}
             onDoubleClick={() => onEdit(chipKey)}
+            onTouchStart={(event) => {
+                if (event.touches.length !== 1) return
+                const touch = event.touches[0]
+                cancelLongPress()
+                longPressRef.current = {
+                    startX: touch.clientX,
+                    startY: touch.clientY,
+                    timer: window.setTimeout(() => {
+                        longPressRef.current.timer = null
+                        suppressClickUntilRef.current = Date.now() + 450
+                        onOpenTouchMenu(chipKey)
+                    }, CHIP_LONG_PRESS_MS),
+                }
+            }}
+            onTouchMove={(event) => {
+                if (longPressRef.current.timer === null || event.touches.length !== 1) return
+                const touch = event.touches[0]
+                if (Math.hypot(touch.clientX - longPressRef.current.startX, touch.clientY - longPressRef.current.startY) > CHIP_LONG_PRESS_MOVE_LIMIT_PX) {
+                    cancelLongPress()
+                }
+            }}
+            onTouchEnd={cancelLongPress}
+            onTouchCancel={cancelLongPress}
+            onContextMenu={(event) => {
+                event.preventDefault()
+                if (Date.now() < suppressClickUntilRef.current) return
+                onOpenTouchMenu(chipKey)
+            }}
             onMouseEnter={e => { if (!isSame) onHoverStart(chipKey, e.currentTarget) }}
             onMouseLeave={() => { if (!isSame) onHoverEnd() }}
         >
@@ -298,6 +353,19 @@ const MemoCharacterChip = memo(function MemoCharacterChip({
                 </span>
             )}
             <i className="nb-prod-own" aria-label="이 조합에만 다른 값" />
+            <button
+                type="button"
+                tabIndex={-1}
+                className="nb-prod-touch-more"
+                aria-label={`${name} 미리보기 및 조합 옵션`}
+                onTouchStart={e => e.stopPropagation()}
+                onClick={(e) => {
+                    e.stopPropagation()
+                    onOpenTouchMenu(chipKey)
+                }}
+            >
+                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </button>
             <span className="nb-prod-tools">
                 <button
                     type="button"
@@ -408,6 +476,8 @@ function ProductionPopupContent({
     const [collapsedSceneFolders, setCollapsedSceneFolders] = useState<ReadonlySet<string>>(() => new Set())
     const [collapsedCharFolders, setCollapsedCharFolders] = useState<ReadonlySet<string>>(() => new Set())
     const [pairOverrideChipKey, setPairOverrideChipKey] = useState<string | null>(null)
+    const [mobilePlanPane, setMobilePlanPane] = useState<'scenes' | 'chars'>('scenes')
+    const [touchChipKey, setTouchChipKey] = useState<string | null>(null)
 
     // Run view cursor state
     const [runArea, setRunArea] = useState<'cells' | 'errors' | 'shots'>('cells')
@@ -616,9 +686,51 @@ function ProductionPopupContent({
     const handleClose = useCallback(() => {
         hideFace()
         setRulesOpen(false)
+        setTouchChipKey(null)
         onClose()
         return true
     }, [hideFace, onClose])
+
+    const handleCloseRef = useRef(handleClose)
+    handleCloseRef.current = handleClose
+
+    // Register ProductionPopup itself in Android LIFO back stack while mounted/open.
+    useEffect(() => {
+        return mobileBackStack.push({
+            id: 'production-popup',
+            kind: 'popup',
+            onClose: () => {
+                handleCloseRef.current()
+            },
+        })
+    }, [])
+
+    // Clear plan-only sub-overlays whenever switching away from the 'plan' view.
+    useEffect(() => {
+        if (view !== 'plan') {
+            setRulesOpen(false)
+            setTouchChipKey(null)
+        }
+    }, [view])
+
+    useEffect(() => {
+        if (!rulesOpen || view !== 'plan') return
+        return mobileBackStack.push({
+            id: 'production-rules-overlay',
+            kind: 'overlay',
+            onClose: () => setRulesOpen(false),
+        })
+    }, [rulesOpen, view])
+
+    const isTouchChipSheetOpen = touchChipKey !== null && view === 'plan'
+    useEffect(() => {
+        if (!isTouchChipSheetOpen) return
+        return mobileBackStack.push({
+            id: 'production-chip-touch-sheet',
+            kind: 'menu',
+            onClose: () => setTouchChipKey(null),
+        })
+    }, [isTouchChipSheetOpen])
 
     useFocusZone({
         id: 'production',
@@ -1145,10 +1257,31 @@ function ProductionPopupContent({
         setCursorCellKey(cellKey)
     }, [])
 
+    const handleOpenTouchMenu = useCallback((chipKey: string) => {
+        if (chipKey.startsWith('folder:')) return
+        hideFace()
+        setSide('char')
+        setCursorChipKey(chipKey)
+        setTouchChipKey(chipKey)
+    }, [hideFace])
+
     const handleClosePairOverride = useCallback(() => {
         setPairOverrideChipKey(null)
         requestAnimationFrame(() => popupRef.current?.focus())
     }, [])
+
+    const handleClosePairOverrideRef = useRef(handleClosePairOverride)
+    handleClosePairOverrideRef.current = handleClosePairOverride
+
+    const isPairOverrideOpen = pairOverrideChipKey !== null
+    useEffect(() => {
+        if (!isPairOverrideOpen) return
+        return mobileBackStack.push({
+            id: 'production-pair-override',
+            kind: 'modal',
+            onClose: () => handleClosePairOverrideRef.current(),
+        })
+    }, [isPairOverrideOpen])
 
     // Pair override dialog initial values
     const pairOverrideMeta = useMemo(() => {
@@ -1172,6 +1305,13 @@ function ProductionPopupContent({
     }, [pairOverrideChipKey, characterById, targetSceneIds, sceneById, jobsByPairKey, plan.rules.defaultCount])
 
     const previewCharacter = facePreview ? (characterById.get(facePreview.characterId) ?? null) : null
+    const touchMenuCharacter = touchChipKey && touchChipKey !== SAME_CHIP_KEY
+        ? (characterById.get(touchChipKey) ?? null)
+        : null
+    const touchMenuChipState = touchChipKey
+        ? (touchChipKey === SAME_CHIP_KEY ? sameState : pairStateFromSet(unfinishedPairKeys, targetSceneIds, touchChipKey))
+        : ''
+    const activeMobileTab: 'scenes' | 'chars' | 'run' = view === 'run' ? 'run' : mobilePlanPane
     const progressPercent = stats.total > 0 ? Math.min(100, (stats.done / stats.total) * 100) : 0
 
     return (
@@ -1187,6 +1327,13 @@ function ProductionPopupContent({
                 aria-label="대량 생산 팝업"
                 onKeyDown={handleKeyDown}
             >
+                <div
+                    className="nb-prod-fg-slot"
+                    data-mobile-runtime={isMobileRuntime ? 'true' : undefined}
+                >
+                    <MobileStartForegroundNotice />
+                </div>
+
                 <header className="nb-prod-head">
                     <ZoneHead title="생산" zoneId="production" slot="bottom" />
                     <p className="nb-prod-formula">{formulaNode}</p>
@@ -1196,17 +1343,19 @@ function ProductionPopupContent({
                         </span>
                     )}
                     <span className="nb-prod-grow" />
-                    <SwitchControl<'plan' | 'run'>
-                        ariaLabel="생산 보기"
-                        value={view}
-                        onChange={next => scheduler.setView(next)}
-                        actionId="production.toggleView"
-                        zoneOnly="production"
-                        options={[
-                            { value: 'plan', label: '세팅' },
-                            { value: 'run', label: '진행' },
-                        ]}
-                    />
+                    <span className="nb-prod-desktop-view-switch">
+                        <SwitchControl<'plan' | 'run'>
+                            ariaLabel="생산 보기"
+                            value={view}
+                            onChange={next => scheduler.setView(next)}
+                            actionId="production.toggleView"
+                            zoneOnly="production"
+                            options={[
+                                { value: 'plan', label: '세팅' },
+                                { value: 'run', label: '진행' },
+                            ]}
+                        />
+                    </span>
                     {running && !stopping ? (
                         <button
                             type="button"
@@ -1249,6 +1398,61 @@ function ProductionPopupContent({
                     </button>
                 </header>
 
+                <div
+                    role="tablist"
+                    aria-label="생산 단계 전환"
+                    className="nb-prod-mobile-tabs"
+                    data-testid="production-mobile-tabs"
+                >
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeMobileTab === 'scenes'}
+                        data-active={activeMobileTab === 'scenes' ? 'true' : undefined}
+                        className="nb-prod-mobile-tab"
+                        onClick={() => {
+                            setMobilePlanPane('scenes')
+                            if (view !== 'plan') scheduler.setView('plan')
+                        }}
+                    >
+                        <span>씬 고르기</span>
+                        {pickedSceneIds.size > 0 && (
+                            <em className="nb-prod-mobile-tab-badge">{pickedSceneIds.size}</em>
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeMobileTab === 'chars'}
+                        data-active={activeMobileTab === 'chars' ? 'true' : undefined}
+                        className="nb-prod-mobile-tab"
+                        onClick={() => {
+                            setMobilePlanPane('chars')
+                            if (view !== 'plan') scheduler.setView('plan')
+                        }}
+                    >
+                        <span>캐릭터 연결</span>
+                        {linkedCharCount > 0 && (
+                            <em className="nb-prod-mobile-tab-badge">{linkedCharCount}</em>
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeMobileTab === 'run'}
+                        data-active={activeMobileTab === 'run' ? 'true' : undefined}
+                        className="nb-prod-mobile-tab"
+                        onClick={() => {
+                            if (view !== 'run') scheduler.setView('run')
+                        }}
+                    >
+                        <span>진행</span>
+                        {stats.errors > 0 && (
+                            <em className="nb-prod-mobile-tab-badge" data-tone="error">{stats.errors}</em>
+                        )}
+                    </button>
+                </div>
+
                 {view === 'plan' ? (
                     <>
                         <div className="nb-prod-rule">
@@ -1268,8 +1472,12 @@ function ProductionPopupContent({
                         </div>
 
                         <div className="nb-prod-body">
-                            <div ref={colsRef} className="nb-prod-cols">
-                                <section className="nb-prod-col">
+                            <div
+                                ref={colsRef}
+                                className="nb-prod-cols"
+                                data-mobile-pane={mobilePlanPane}
+                            >
+                                <section className="nb-prod-col nb-prod-col-scenes">
                                     <h4 className="nb-prod-col-head">
                                         <span>씬</span>
                                         <em>
@@ -1346,7 +1554,7 @@ function ProductionPopupContent({
                                     )}
                                 </section>
 
-                                <section className="nb-prod-col">
+                                <section className="nb-prod-col nb-prod-col-chars">
                                     <h4 className="nb-prod-col-head">
                                         <span>바꿔 넣을 캐릭터</span>
                                         <em>{linkedCharCount.toLocaleString('ko-KR')}명 · 캐릭터마다 따로 생성</em>
@@ -1365,6 +1573,7 @@ function ProductionPopupContent({
                                                 onToggle={handleToggleChip}
                                                 onEdit={handleEditChip}
                                                 onOpenPairOverride={handleOpenPairOverride}
+                                                onOpenTouchMenu={handleOpenTouchMenu}
                                                 onHoverStart={scheduleFaceHover}
                                                 onHoverEnd={hideFace}
                                             />
@@ -1434,6 +1643,7 @@ function ProductionPopupContent({
                                                                         onToggle={handleToggleChip}
                                                                         onEdit={handleEditChip}
                                                                         onOpenPairOverride={handleOpenPairOverride}
+                                                                        onOpenTouchMenu={handleOpenTouchMenu}
                                                                         onHoverStart={scheduleFaceHover}
                                                                         onHoverEnd={hideFace}
                                                                     />
@@ -1847,6 +2057,97 @@ function ProductionPopupContent({
                             ? ` · 프리셋 ${charPresetCountById.get(previewCharacter.id)}`
                             : ''}
                     </span>
+                </div>
+            )}
+
+            {open && view === 'plan' && touchChipKey && (
+                <div
+                    className="nb-prod-chip-sheet-backdrop"
+                    data-testid="production-chip-touch-sheet"
+                    onClick={(event) => {
+                        if (event.target === event.currentTarget) setTouchChipKey(null)
+                    }}
+                >
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={touchChipKey === SAME_CHIP_KEY ? '씬 그대로 옵션' : `${touchMenuCharacter?.name ?? '캐릭터'} 옵션`}
+                        className="nb-prod-chip-sheet"
+                    >
+                        <div className="nb-prod-chip-sheet-head">
+                            {touchChipKey !== SAME_CHIP_KEY && (
+                                touchMenuCharacter?.cover ? (
+                                    <img
+                                        src={touchMenuCharacter.cover}
+                                        alt={touchMenuCharacter.name}
+                                        className="nb-prod-chip-sheet-cover"
+                                    />
+                                ) : (
+                                    <div className="nb-prod-chip-sheet-cover nb-prod-chip-sheet-cover-empty" aria-hidden="true">
+                                        {Array.from(touchMenuCharacter?.name ?? '?')[0] ?? '?'}
+                                    </div>
+                                )
+                            )}
+                            <div className="min-w-0 flex-1 space-y-1">
+                                <b className="block truncate text-sm font-bold text-foreground">
+                                    {touchChipKey === SAME_CHIP_KEY ? '씬 그대로' : (touchMenuCharacter?.name ?? '캐릭터')}
+                                </b>
+                                <p className="text-xs text-muted-foreground">
+                                    {touchChipKey === SAME_CHIP_KEY
+                                        ? '고른 씬의 기본 구성을 그대로 생성해요.'
+                                        : `${touchMenuCharacter?.folder || DEFAULT_LIBRARY_FOLDER_NAME}${(charPresetCountById.get(touchChipKey) ?? 0) > 0 ? ` · 프리셋 ${charPresetCountById.get(touchChipKey)}개` : ''}`}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                className="nb-prod-chip-sheet-close"
+                                aria-label="옵션 닫기"
+                                onClick={() => setTouchChipKey(null)}
+                            >
+                                <X className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                        </div>
+
+                        <div className="nb-prod-chip-sheet-actions">
+                            <button
+                                type="button"
+                                className="nb-act nb-prod-chip-sheet-btn"
+                                onClick={() => {
+                                    const key = touchChipKey
+                                    setTouchChipKey(null)
+                                    handleOpenPairOverride(key)
+                                }}
+                            >
+                                <Settings2 className="h-4 w-4" aria-hidden="true" />
+                                <span>이 조합에만 쓰는 값</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="nb-act nb-prod-chip-sheet-btn"
+                                onClick={() => {
+                                    const key = touchChipKey
+                                    setTouchChipKey(null)
+                                    handleEditChip(key)
+                                }}
+                            >
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                                <span>{touchChipKey === SAME_CHIP_KEY ? '씬 편집' : '캐릭터 편집'}</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="nb-act nb-prod-chip-sheet-btn"
+                                data-current={touchMenuChipState === 'all' ? 'true' : undefined}
+                                onClick={() => {
+                                    const key = touchChipKey
+                                    setTouchChipKey(null)
+                                    handleToggleChip(key)
+                                }}
+                            >
+                                <Check className="h-4 w-4" aria-hidden="true" />
+                                <span>{touchMenuChipState === 'all' ? '선택한 씬에서 빼기' : '선택한 씬에 연결하기'}</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
 

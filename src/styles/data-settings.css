@@ -729,33 +729,120 @@
   color: oklch(var(--muted-foreground));
 }
 
-/* ---- Mobile / Narrow responsive fallback ---- */
-.nb-ds-mobile-tabs {
+/* ---- Mobile / Narrow responsive layout (DataHub 3-col & Settings 2-col) ---- */
+.nb-ds-mobile-tabs-bar,
+.nb-ds-mobile-tabs,
+.nb-ds-mobile-only {
   display: none;
 }
 
+@media (min-width: 901px) {
+  .nb-ds-frame .nb-m-remote-wrap {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
+  .nb-ds-mobile-only {
+    display: inline-flex;
+    min-height: var(--touch-target, 44px);
+    padding: 0 10px;
+  }
+
   .nb-ds-head {
-    padding: 10px 14px;
+    padding: 10px 12px;
+    gap: 8px 10px;
+  }
+
+  .nb-ds-head > .nb-zone-head {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .nb-ds-head-right {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
   }
 
   .nb-ds-body {
-    padding: 14px 14px 28px;
+    padding: 12px 12px 88px;
+  }
+
+  .nb-ds-form,
+  .nb-ds-form-wide {
+    min-width: 0;
+    max-width: 100%;
+    gap: 20px;
+  }
+
+  .nb-ds-row {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .nb-ds-row > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .nb-ds-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nb-ds-choice {
+    max-width: 100%;
+  }
+
+  .nb-ds-choice-btn {
+    min-height: var(--touch-target, 44px);
+    padding: 0 12px;
+  }
+
+  .nb-ds-mobile-tabs-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 10px;
+    border-bottom: 1px solid oklch(var(--border));
+    background: oklch(var(--surface-view));
+    flex: none;
+    min-width: 0;
   }
 
   .nb-ds-mobile-tabs {
     display: flex;
+    align-items: center;
     gap: 6px;
     overflow-x: auto;
-    padding: 8px 12px;
+    scrollbar-width: none;
+    padding: 6px 10px;
     border-bottom: 1px solid oklch(var(--border));
     background: oklch(var(--surface-view));
     flex: none;
+    min-width: 0;
+  }
+
+  .nb-ds-mobile-tabs-bar > .nb-ds-mobile-tabs {
+    flex: 1 1 0;
+    padding: 0;
+    border-bottom: 0;
+    background: transparent;
+  }
+
+  .nb-ds-mobile-tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .nb-ds-mobile-tab {
     flex: none;
-    padding: 6px 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--touch-target, 44px);
+    padding: 0 12px;
     border-radius: var(--radius-control);
     border: 1px solid oklch(var(--border));
     background: transparent;
@@ -771,5 +858,79 @@
     background: oklch(var(--primary) / 0.16);
     color: oklch(var(--primary));
     font-weight: 650;
+  }
+
+  .nb-ds-mobile-tab-meta {
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+  }
+
+  .nb-ds-mobile-scroll-cue {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    min-width: 32px;
+    min-height: var(--touch-target, 44px);
+    padding: 0 4px;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: oklch(var(--surface-view));
+    color: oklch(var(--muted-foreground));
+    cursor: pointer;
+  }
+
+  .nb-ds-item {
+    min-height: var(--touch-target, 44px);
+    padding: 10px;
+    gap: 8px 10px;
+  }
+
+  .nb-ds-item-check {
+    width: 28px;
+    height: 28px;
+  }
+
+  .nb-ds-pager {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .nb-ds-guide {
+    padding: 14px;
+  }
+
+  .nb-ds-guide-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .nb-ds-kv {
+    grid-template-columns: minmax(84px, 108px) minmax(0, 1fr);
+    gap: 6px 12px;
+  }
+
+  .nb-ds-frame.nb-ds-mobile-detail-open > .nb-pg-side {
+    display: flex;
+    position: fixed;
+    inset: var(--chrome-top, var(--nav)) 0 calc(var(--bar, 52px) + env(safe-area-inset-bottom, 0px)) 0;
+    z-index: 20;
+    border-left: 0;
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .nb-ds-frame.nb-ds-mobile-detail-open > .nb-pg-side .nb-pg-side-scroll {
+    padding: 12px 12px calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .nb-ds-side-head {
+    justify-content: space-between;
+  }
+
+  .nb-ds-side-head > .nb-zone-head {
+    width: 100%;
+  }
+
+  .nb-keys-btn {
+    min-height: var(--touch-target, 44px);
   }
 }

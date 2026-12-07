@@ -1,13 +1,34 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import {
+    CheckSquare,
+    Folder,
+    History,
+    ImageDown,
+    Layers,
+    LayoutGrid,
+    SlidersHorizontal,
+} from 'lucide-react'
 import '@/styles/images-workbench.css'
 import { SplitHandle } from '@/components/workbench/SplitHandle'
 import { EditModal } from '@/components/workbench/WorkbenchModals'
 import { useWorkbenchAction } from '@/components/workbench/PageFrame'
+import { DEFAULT_GENERATION_FOLDER_ID } from '@/domain/generation-folders'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
+import {
+    inferGalleryMimeType,
+    sanitizeAlbumSubdir,
+    type GalleryExportItemSpec,
+} from '@/domain/mobile/gallery-export'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { toast } from '@/lib/toast'
+import { isMobileRuntime } from '@/platform/runtime'
+import { getMediaStorageRoot } from '@/platform/storage'
 import { defaultTagAutocompleteService } from '@/services/autocomplete/tag-autocomplete-service'
+import { getRuntimeImageIndex } from '@/services/image-index/runtime'
 import { useWorkbenchImagesRuntime } from '@/hooks/useWorkbenchImagesRuntime'
+import { GalleryExportDialog } from '@/components/mobile/GalleryExportDialog'
+import { MobileFloatingRemote, type MobileRemoteAction } from '@/components/mobile/MobileFloatingRemote'
 import { AnlasConsentDialog } from '@/components/images/AnlasConsentDialog'
 import { BoardBlock } from '@/components/images/BoardBlock'
 import { EditorBlock } from '@/components/images/EditorBlock'
@@ -32,6 +53,59 @@ function isImageFile(file: File): boolean {
     return /\.(?:png|webp|jpe?g)$/i.test(file.name)
 }
 
+function normalizeSlashes(value: string): string {
+    return value.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+function toAppDataRelativePath(
+    filePath: string,
+    fileName: string,
+    appDataRoot: string | null,
+    albumSubdir: string | null,
+): string {
+    const cleanPath = filePath.replace(/\\/g, '/')
+    if (appDataRoot) {
+        const cleanRoot = normalizeSlashes(appDataRoot)
+        if (cleanPath.startsWith(`${cleanRoot}/`)) {
+            return cleanPath.slice(cleanRoot.length + 1)
+        }
+        const userPrefix = '/data/user/0/'
+        const legacyPrefix = '/data/data/'
+        if (cleanRoot.startsWith(userPrefix) && cleanPath.startsWith(legacyPrefix)) {
+            const altRoot = `${legacyPrefix}${cleanRoot.slice(userPrefix.length)}`
+            if (cleanPath.startsWith(`${altRoot}/`)) {
+                return cleanPath.slice(altRoot.length + 1)
+            }
+        } else if (cleanRoot.startsWith(legacyPrefix) && cleanPath.startsWith(userPrefix)) {
+            const altRoot = `${userPrefix}${cleanRoot.slice(legacyPrefix.length)}`
+            if (cleanPath.startsWith(`${altRoot}/`)) {
+                return cleanPath.slice(altRoot.length + 1)
+            }
+        }
+    }
+    if (
+        cleanPath
+        && !cleanPath.startsWith('/')
+        && !cleanPath.includes('://')
+        && !cleanPath.startsWith('memory:')
+        && !/^[A-Za-z]:\//.test(cleanPath)
+    ) {
+        return cleanPath
+    }
+    const outputMarkerIdx = cleanPath.indexOf('NAI_Blue_Output/')
+    if (outputMarkerIdx >= 0) {
+        return cleanPath.slice(outputMarkerIdx)
+    }
+    const cleanSub = albumSubdir ? `${albumSubdir}/` : ''
+    return `NAI_Blue_Output/${cleanSub}${fileName}`
+}
+
+function formatDefaultAlbumSubdir(folderName: string | null | undefined): string {
+    const trimmed = folderName?.trim() ?? ''
+    if (!trimmed || trimmed === '기본 출력') return ''
+    return sanitizeAlbumSubdir(trimmed) ?? ''
+}
+
 export function ImagesPage() {
     const navigate = useNavigate()
     const location = useLocation()
@@ -48,6 +122,24 @@ export function ImagesPage() {
     const [moveFolderId, setMoveFolderId] = useState<string | null>(null)
     const [dropImportFiles, setDropImportFiles] = useState<readonly File[] | null>(null)
     const [globalDragOver, setGlobalDragOver] = useState(false)
+    // Phase 13 mobile overlays & gallery export states
+    const [mobileFoldersOpen, setMobileFoldersOpen] = useState(false)
+    const [sceneSelectMode, setSceneSelectMode] = useState(false)
+    const [galleryExportState, setGalleryExportState] = useState<{
+        readonly items: readonly GalleryExportItemSpec[]
+        readonly defaultAlbumSubdir: string
+    } | null>(null)
+    const appDataRootRef = useRef<string | null>(null)
+
+    useEffect(() => {
+        let active = true
+        void getMediaStorageRoot()
+            .then(root => {
+                if (active && root) appDataRootRef.current = root
+            })
+            .catch(() => undefined)
+        return () => { active = false }
+    }, [])
 
     const isCharacterSheet = rt.sheetOpen && rt.sheetKind === 'character' && Boolean(rt.activeCharacterId)
     const openSceneById = rt.openSceneById
@@ -190,6 +282,260 @@ export function ImagesPage() {
         requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
     }, [rt])
 
+    const folderNameById = useMemo(() => {
+        const map = new Map<string, string>()
+        for (const opt of rt.moveFolderOptions) {
+            map.set(opt.folderId, opt.name)
+        }
+        return map
+    }, [rt.moveFolderOptions])
+
+    const closeMobileFolders = useCallback(() => {
+        setMobileFoldersOpen(false)
+        workbenchFocusRegistry.goToZone('gallery', false)
+    }, [])
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+        const mql = window.matchMedia('(max-width: 900px)')
+        const onChange = (event: MediaQueryListEvent) => {
+            if (!event.matches) closeMobileFolders()
+        }
+        mql.addEventListener('change', onChange)
+        return () => mql.removeEventListener('change', onChange)
+    }, [closeMobileFolders])
+
+    const ensureAppDataRoot = useCallback(async (): Promise<string | null> => {
+        if (appDataRootRef.current) return appDataRootRef.current
+        try {
+            const root = await getMediaStorageRoot()
+            appDataRootRef.current = root
+            return root
+        } catch {
+            return null
+        }
+    }, [])
+
+    const buildGalleryExportItem = useCallback((
+        entry: { readonly filePath: string; readonly fileName: string; readonly folderId?: string },
+        explicitAlbumSubdir: string | null,
+        resolvedAppDataRoot: string | null,
+    ): GalleryExportItemSpec => {
+        const resolvedFolderName = entry.folderId ? folderNameById.get(entry.folderId) : undefined
+        const subdir = explicitAlbumSubdir ?? (resolvedFolderName ? formatDefaultAlbumSubdir(resolvedFolderName) || null : null)
+        return {
+            relativePath: toAppDataRelativePath(entry.filePath, entry.fileName, resolvedAppDataRoot, subdir),
+            albumSubdir: subdir,
+            displayName: entry.fileName,
+            mimeType: inferGalleryMimeType(entry.fileName),
+        }
+    }, [folderNameById])
+
+    const openGalleryExportForImageIds = useCallback(async (imageIds: readonly string[]) => {
+        const resolvedRoot = await ensureAppDataRoot()
+        const defaultSubdir = formatDefaultAlbumSubdir(rt.activeFolderName)
+        const specs: GalleryExportItemSpec[] = []
+        for (const id of imageIds) {
+            const item = rt.findImageItemById(id)
+            if (item) {
+                specs.push(buildGalleryExportItem(item, defaultSubdir || null, resolvedRoot))
+            }
+        }
+        if (specs.length === 0) {
+            toast({
+                title: '내보낼 이미지를 찾지 못했어요',
+                description: '현재 폴더나 기록에서 이미지를 다시 골라 주세요.',
+                variant: 'destructive',
+            })
+            return
+        }
+        setGalleryExportState({
+            items: specs,
+            defaultAlbumSubdir: defaultSubdir,
+        })
+    }, [rt, buildGalleryExportItem, ensureAppDataRoot])
+
+    const openGalleryExportForFolder = useCallback(async (folderId: string | null, folderName: string) => {
+        const resolvedRoot = await ensureAppDataRoot()
+        const defaultSubdir = formatDefaultAlbumSubdir(folderName)
+        const collected: GalleryExportItemSpec[] = []
+        const queryFolderId = folderId === DEFAULT_GENERATION_FOLDER_ID ? null : folderId
+        try {
+            const index = getRuntimeImageIndex()
+            let page = 1
+            let totalPages = 1
+            const maxPages = 50
+            while (page <= totalPages && page <= maxPages) {
+                const res = await index.queryPage({
+                    folderId: queryFolderId,
+                    page,
+                    pageSize: 200,
+                    sortBy: 'created_desc',
+                    excludeHidden: true,
+                })
+                for (const item of res.items) {
+                    collected.push(buildGalleryExportItem(item, defaultSubdir || null, resolvedRoot))
+                }
+                totalPages = Math.max(1, res.totalPages)
+                if (res.items.length === 0) break
+                page += 1
+            }
+        } catch {
+            // Fall back to loaded gallery images if index query fails.
+        }
+        if (collected.length === 0 && (!folderId || folderId === rt.activeFolderId)) {
+            for (const img of rt.galleryImages) {
+                collected.push(buildGalleryExportItem(img, defaultSubdir || null, resolvedRoot))
+            }
+        }
+        if (collected.length === 0) {
+            toast({
+                title: '이 폴더에 내보낼 이미지가 없어요',
+                description: '이미지가 저장된 폴더를 골라 다시 시도해 주세요.',
+            })
+            return
+        }
+        setGalleryExportState({
+            items: collected,
+            defaultAlbumSubdir: defaultSubdir,
+        })
+    }, [rt.activeFolderId, rt.galleryImages, buildGalleryExportItem, ensureAppDataRoot])
+
+    // ---- Android LIFO back stack registrations (boolean open flags preserve true opening order) ----
+    const handleCloseSheetRef = useRef(handleCloseSheet)
+    handleCloseSheetRef.current = handleCloseSheet
+    const handleCloseHistoryRef = useRef(handleCloseHistory)
+    handleCloseHistoryRef.current = handleCloseHistory
+    const setBoardOpenRef = useRef(rt.setBoardOpen)
+    setBoardOpenRef.current = rt.setBoardOpen
+    const cancelConsentRef = useRef(rt.cancelPendingConsent)
+    cancelConsentRef.current = rt.cancelPendingConsent
+
+    useEffect(() => {
+        if (!mobileFoldersOpen) return
+        return mobileBackStack.push({
+            id: 'images-folders-overlay',
+            kind: 'overlay',
+            onClose: () => closeMobileFolders(),
+        })
+    }, [mobileFoldersOpen, closeMobileFolders])
+
+    useEffect(() => {
+        if (!rt.sheetOpen) return
+        return mobileBackStack.push({
+            id: 'images-edit-sheet',
+            kind: 'sheet',
+            onClose: () => handleCloseSheetRef.current(),
+        })
+    }, [rt.sheetOpen])
+
+    useEffect(() => {
+        if (!rt.boardOpen) return
+        return mobileBackStack.push({
+            id: 'images-board-overlay',
+            kind: 'overlay',
+            onClose: () => setBoardOpenRef.current(false),
+        })
+    }, [rt.boardOpen])
+
+    useEffect(() => {
+        if (!rt.historyOpen) return
+        return mobileBackStack.push({
+            id: 'images-history-overlay',
+            kind: 'overlay',
+            onClose: () => handleCloseHistoryRef.current(),
+        })
+    }, [rt.historyOpen])
+
+    const isInfoOpen = infoImageId !== null
+    useEffect(() => {
+        if (!isInfoOpen) return
+        return mobileBackStack.push({
+            id: 'images-info-dialog',
+            kind: 'modal',
+            onClose: () => setInfoImageId(null),
+        })
+    }, [isInfoOpen])
+
+    const isRenameImagesOpen = renameImageIds !== null
+    useEffect(() => {
+        if (!isRenameImagesOpen) return
+        return mobileBackStack.push({
+            id: 'images-rename-dialog',
+            kind: 'modal',
+            onClose: () => setRenameImageIds(null),
+        })
+    }, [isRenameImagesOpen])
+
+    const isMoveImagesOpen = moveImageIds !== null
+    useEffect(() => {
+        if (!isMoveImagesOpen) return
+        return mobileBackStack.push({
+            id: 'images-move-dialog',
+            kind: 'modal',
+            onClose: () => setMoveImageIds(null),
+        })
+    }, [isMoveImagesOpen])
+
+    const isMoveFolderOpen = moveFolderId !== null
+    useEffect(() => {
+        if (!isMoveFolderOpen) return
+        return mobileBackStack.push({
+            id: 'images-move-folder-dialog',
+            kind: 'modal',
+            onClose: () => setMoveFolderId(null),
+        })
+    }, [isMoveFolderOpen])
+
+    const isDropImportOpen = dropImportFiles !== null
+    useEffect(() => {
+        if (!isDropImportOpen) return
+        return mobileBackStack.push({
+            id: 'images-drop-import-dialog',
+            kind: 'modal',
+            onClose: () => setDropImportFiles(null),
+        })
+    }, [isDropImportOpen])
+
+    const isRenameSceneOpen = renameSceneId !== null
+    useEffect(() => {
+        if (!isRenameSceneOpen) return
+        return mobileBackStack.push({
+            id: 'images-rename-scene-modal',
+            kind: 'modal',
+            onClose: () => setRenameSceneId(null),
+        })
+    }, [isRenameSceneOpen])
+
+    const isRenameFolderOpen = renameFolderId !== null
+    useEffect(() => {
+        if (!isRenameFolderOpen) return
+        return mobileBackStack.push({
+            id: 'images-rename-folder-modal',
+            kind: 'modal',
+            onClose: () => setRenameFolderId(null),
+        })
+    }, [isRenameFolderOpen])
+
+    useEffect(() => {
+        if (!savePresetOpen) return
+        return mobileBackStack.push({
+            id: 'images-save-preset-modal',
+            kind: 'modal',
+            onClose: () => setSavePresetOpen(false),
+        })
+    }, [savePresetOpen])
+
+    const isConsentOpen = rt.pendingConsent !== null
+    useEffect(() => {
+        if (!isConsentOpen) return
+        return mobileBackStack.push({
+            id: 'images-consent-dialog',
+            kind: 'modal',
+            onClose: () => cancelConsentRef.current(),
+        })
+    }, [isConsentOpen])
+
     const handleImageContextAction = useCallback((action: ImageContextActionId, target: ImageContextMenuTarget) => {
         const anchorId = target.anchorImageId
         const batchIds = target.selectedImageIds.length > 0 ? target.selectedImageIds : [anchorId]
@@ -220,6 +566,9 @@ export function ImagesPage() {
             case 'move':
                 setMoveImageIds(batchIds)
                 break
+            case 'exportToGallery':
+                openGalleryExportForImageIds(batchIds)
+                break
             case 'openFolder':
                 void rt.openImageFolder(anchorId)
                 break
@@ -231,7 +580,7 @@ export function ImagesPage() {
                 void rt.trashImages(batchIds)
                 break
         }
-    }, [rt, navigate])
+    }, [rt, navigate, openGalleryExportForImageIds])
 
     const handleRootDragOver = (event: React.DragEvent<HTMLDivElement>) => {
         // Ignore internal app drags (chips, reorder) and drops targeting Step 4 Reference zones.
@@ -309,6 +658,119 @@ export function ImagesPage() {
         [rt.galleryImages],
     )
 
+    const mobileRemoteBlocks = useMemo<readonly MobileRemoteAction[]>(() => [
+        {
+            id: 'folders',
+            label: '폴더',
+            icon: <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: mobileFoldersOpen,
+            onTrigger: () => {
+                if (mobileFoldersOpen) closeMobileFolders()
+                else setMobileFoldersOpen(true)
+            },
+        },
+        {
+            id: 'gallery',
+            label: '갤러리',
+            icon: <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: !mobileFoldersOpen && !rt.sheetOpen && !rt.historyOpen && !rt.productionOpen,
+            onTrigger: () => {
+                setMobileFoldersOpen(false)
+                if (rt.productionOpen) rt.closeProduction()
+                if (rt.historyOpen) rt.closeHistory()
+                if (rt.sheetOpen) {
+                    rt.setBoardOpen(false)
+                    rt.closeSheet()
+                }
+                requestAnimationFrame(() => workbenchFocusRegistry.goToZone('gallery', false))
+            },
+        },
+        {
+            id: 'editor',
+            label: '편집',
+            icon: <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: rt.sheetOpen,
+            disabled: !rt.activeSceneRecord && !isCharacterSheet,
+            onTrigger: () => {
+                setMobileFoldersOpen(false)
+                if (rt.historyOpen) rt.closeHistory()
+                if (rt.sheetOpen) {
+                    handleCloseSheet()
+                } else {
+                    rt.openSheet('scene', false)
+                    requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
+                }
+            },
+        },
+        {
+            id: 'history',
+            label: '기록',
+            icon: <History className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: rt.historyOpen,
+            onTrigger: () => {
+                setMobileFoldersOpen(false)
+                handleToggleHistory()
+            },
+        },
+    ], [mobileFoldersOpen, rt, isCharacterSheet, handleCloseSheet, handleToggleHistory])
+
+    const mobileRemoteActions = useMemo<readonly MobileRemoteAction[]>(() => [
+        {
+            id: 'production',
+            label: '생산',
+            icon: <Layers className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: rt.productionOpen,
+            onTrigger: () => {
+                setMobileFoldersOpen(false)
+                if (rt.productionOpen) {
+                    handleCloseProduction()
+                } else {
+                    rt.openProduction()
+                    requestAnimationFrame(() => workbenchFocusRegistry.goToZone('production', false))
+                }
+            },
+        },
+        {
+            id: 'scene-select',
+            label: '씬 선택',
+            icon: <CheckSquare className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: rt.state.galleryMode === 'scenes' && sceneSelectMode,
+            onTrigger: () => {
+                setMobileFoldersOpen(false)
+                if (rt.sheetOpen) handleCloseSheet()
+                if (rt.historyOpen) handleCloseHistory()
+                if (rt.productionOpen) handleCloseProduction()
+                if (rt.state.galleryMode !== 'scenes') {
+                    rt.setGalleryMode('scenes')
+                    setSceneSelectMode(true)
+                } else {
+                    setSceneSelectMode(prev => !prev)
+                }
+            },
+        },
+        {
+            id: 'gallery-export',
+            label: '보관함 내보내기',
+            icon: <ImageDown className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            onTrigger: () => {
+                closeMobileFolders()
+                if (rt.state.galleryMode === 'images' && rt.selectedImageIds.size > 0) {
+                    void openGalleryExportForImageIds([...rt.selectedImageIds])
+                } else {
+                    void openGalleryExportForFolder(rt.activeFolderId, rt.activeFolderName)
+                }
+            },
+        },
+    ], [
+        rt,
+        sceneSelectMode,
+        handleCloseProduction,
+        handleCloseSheet,
+        handleCloseHistory,
+        openGalleryExportForImageIds,
+        openGalleryExportForFolder,
+    ])
+
     return (
         <div
             className="nb-images-grid relative"
@@ -337,12 +799,18 @@ export function ImagesPage() {
                 onRootModeChange={rt.setRootMode}
                 onSelectFolder={(row, moveFocus) => {
                     rt.selectFolder(row)
-                    if (moveFocus) workbenchFocusRegistry.goToZone('gallery', false)
+                    if (moveFocus || mobileFoldersOpen) {
+                        setMobileFoldersOpen(false)
+                        workbenchFocusRegistry.goToZone('gallery', false)
+                    }
                 }}
                 onToggleCollapsed={rt.toggleFolderCollapsed}
                 onAddFolder={() => void rt.addFolderViaPicker()}
                 onRenameFolder={fid => setRenameFolderId(fid)}
                 onMoveFolder={fid => setMoveFolderId(fid)}
+                onExportFolderToGallery={isMobileRuntime ? ((fid, name) => void openGalleryExportForFolder(fid, name)) : undefined}
+                mobileOpen={mobileFoldersOpen}
+                onCloseMobile={closeMobileFolders}
             />
 
             <SplitHandle
@@ -402,6 +870,10 @@ export function ImagesPage() {
                 onBatchRenameImages={ids => setRenameImageIds(ids)}
                 onBatchMoveImages={ids => setMoveImageIds(ids)}
                 onBatchTrashImages={ids => void rt.trashImages(ids)}
+                onBatchExportImages={isMobileRuntime ? (ids => void openGalleryExportForImageIds(ids)) : undefined}
+                onExportFolderImages={isMobileRuntime ? (() => void openGalleryExportForFolder(rt.activeFolderId, rt.activeFolderName)) : undefined}
+                sceneSelectMode={sceneSelectMode}
+                onSceneSelectModeChange={setSceneSelectMode}
                 onToggleSceneQueued={sceneId => rt.productionScheduler.togglePairs([sceneId], null)}
                 onToggleScenesQueued={sceneIds => rt.productionScheduler.togglePairs(sceneIds, null)}
                 onSetSceneQueueCount={(sceneId, count) => rt.productionScheduler.setSceneSameCount(sceneId, count)}
@@ -409,6 +881,11 @@ export function ImagesPage() {
                 onOpenFreshHistory={(sceneId) => {
                     void rt.markSceneFreshSeen(sceneId)
                     handleOpenHistoryForScene(sceneId)
+                }}
+                foldersOverlayOpen={mobileFoldersOpen}
+                onOpenFoldersOverlay={() => {
+                    if (mobileFoldersOpen) closeMobileFolders()
+                    else setMobileFoldersOpen(true)
                 }}
             />
 
@@ -700,6 +1177,24 @@ export function ImagesPage() {
                     onCancel={rt.cancelPendingConsent}
                 />
             )}
+
+            <GalleryExportDialog
+                open={galleryExportState !== null}
+                onOpenChange={(next) => {
+                    if (!next) setGalleryExportState(null)
+                }}
+                items={galleryExportState?.items ?? []}
+                defaultAlbumSubdir={galleryExportState?.defaultAlbumSubdir ?? ''}
+            />
+
+            <div className="nb-images-mobile-remote">
+                <MobileFloatingRemote
+                    title="이미지"
+                    blocks={mobileRemoteBlocks}
+                    actions={mobileRemoteActions}
+                    testId="images-mobile-remote"
+                />
+            </div>
         </div>
     )
 }

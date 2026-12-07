@@ -9,7 +9,8 @@ import {
     type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { CornerDownLeft, Pencil, Plus, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CornerDownLeft, Pencil, Plus, X } from 'lucide-react'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
 import type {
     FlowChannel,
     FlowEntry,
@@ -18,6 +19,7 @@ import type {
 import { getFlowSlots, type FlowContext } from '@/domain/workbench/prompt-flow'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
+import { isMobileRuntime } from '@/platform/runtime'
 import type { TagAutocompletePort } from '@/application/autocomplete/tag-autocomplete-port'
 import { PromptSyntaxTextarea } from './PromptSyntaxTextarea'
 
@@ -121,11 +123,27 @@ export function PromptFlowEditor({
     const boxRef = useRef<HTMLDivElement | null>(null)
     const [mode, setMode] = useState<FlowMode>('write')
     const [orderCursor, setOrderCursor] = useState(0)
+    const [orderChipSelected, setOrderChipSelected] = useState(false)
     const [dragFrom, setDragFrom] = useState<number | null>(null)
     const [dropHint, setDropHint] = useState<{ readonly index: number; readonly side: 'before' | 'after' } | null>(null)
     const [editCard, setEditCard] = useState<ActiveEditCard | null>(null)
     const [presetPickerOpen, setPresetPickerOpen] = useState(false)
     const [presetSearch, setPresetSearch] = useState('')
+
+    useEffect(() => {
+        if (!presetPickerOpen) return
+        return mobileBackStack.push({
+            id: `prompt-preset-picker-${id}`,
+            kind: 'menu',
+            onClose: () => setPresetPickerOpen(false),
+        })
+    }, [presetPickerOpen, id])
+
+    useEffect(() => {
+        if (mode !== 'order' || entries.length === 0) {
+            setOrderChipSelected(false)
+        }
+    }, [mode, entries.length])
 
     const presetById = useMemo(() => {
         const map = new Map<string, PromptPresetRecord>()
@@ -583,6 +601,7 @@ export function PromptFlowEditor({
                             'data-drop': dropSide,
                             onClick: () => {
                                 setOrderCursor(idx)
+                                setOrderChipSelected(true)
                                 boxRef.current?.focus()
                             },
                             onDoubleClick: (event: React.MouseEvent<HTMLElement>) => {
@@ -683,6 +702,105 @@ export function PromptFlowEditor({
                 )}
             </div>
 
+            {mode === 'order' && orderChipSelected && entries[orderCursor] && (() => {
+                const selectedEntry = entries[orderCursor]
+                const selectedLabel = selectedEntry.kind === 'base' || selectedEntry.kind === 'globalUc'
+                    ? globalWord
+                    : selectedEntry.kind === 'preset'
+                        ? (presetById.get(selectedEntry.presetId)?.name ?? '프리셋')
+                        : selectedEntry.kind === 'break'
+                            ? '줄바꿈'
+                            : cutText(selectedEntry.text, 20)
+                const canEditSelected = selectedEntry.kind !== 'break'
+                const canDropSelected = selectedEntry.kind !== 'base'
+                    && selectedEntry.kind !== 'globalUc'
+                    && selectedEntry.kind !== 'tag'
+                return (
+                    <div
+                        role="toolbar"
+                        aria-label="선택한 칩 이동 및 편집"
+                        className="nb-fp-order-bar"
+                        data-mobile-runtime={isMobileRuntime ? 'true' : undefined}
+                        data-testid={`flow-order-bar-${id}`}
+                    >
+                        <span className="nb-fp-order-bar-label" title={selectedLabel}>
+                            {selectedLabel}
+                        </span>
+                        <div className="nb-fp-order-bar-acts">
+                            <button
+                                type="button"
+                                className="nb-fp-order-btn"
+                                aria-label="선택한 칩 왼쪽으로 이동"
+                                disabled={orderCursor <= 0}
+                                onClick={() => {
+                                    const to = Math.max(0, orderCursor - 1)
+                                    if (to !== orderCursor) {
+                                        onMoveItem(orderCursor, to)
+                                        setOrderCursor(to)
+                                    }
+                                }}
+                            >
+                                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                className="nb-fp-order-btn"
+                                aria-label="선택한 칩 오른쪽으로 이동"
+                                disabled={orderCursor >= entries.length - 1}
+                                onClick={() => {
+                                    const to = Math.min(entries.length - 1, orderCursor + 1)
+                                    if (to !== orderCursor) {
+                                        onMoveItem(orderCursor, to)
+                                        setOrderCursor(to)
+                                    }
+                                }}
+                            >
+                                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                className="nb-fp-order-btn"
+                                aria-label="선택한 칩 제자리 편집"
+                                disabled={!canEditSelected}
+                                onClick={() => {
+                                    const chip = boxRef.current?.querySelector<HTMLElement>(`[data-order-idx="${orderCursor}"]`) ?? null
+                                    if (selectedEntry.kind === 'preset') {
+                                        openEditCardForElement('preset', chip, selectedEntry.presetId)
+                                    } else if (selectedEntry.kind === 'base' || selectedEntry.kind === 'globalUc') {
+                                        openEditCardForElement('global', chip)
+                                    } else if (selectedEntry.kind === 'tag') {
+                                        setMode('write')
+                                    }
+                                }}
+                            >
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                className="nb-fp-order-btn"
+                                aria-label="선택한 칩 뒤에 줄바꿈 넣기"
+                                onClick={() => onToggleBreak(orderCursor)}
+                            >
+                                <CornerDownLeft className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                className="nb-fp-order-btn"
+                                data-destructive="true"
+                                aria-label="선택한 칩 제거"
+                                disabled={!canDropSelected}
+                                onClick={() => {
+                                    if (!canDropSelected) return
+                                    onDropItem(orderCursor)
+                                }}
+                            >
+                                <X className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                        </div>
+                    </div>
+                )
+            })()}
+
             {footerContent}
 
             {editCard && (
@@ -779,17 +897,25 @@ function InPlaceEditCard({
     onCloseRef.current = onClose
 
     useEffect(() => {
-        const release = workbenchFocusRegistry.pushOverlay({
+        const releaseFocus = workbenchFocusRegistry.pushOverlay({
             id: overlayId,
             openerActionId: null,
             close: () => onCloseRef.current(),
+        })
+        const releaseBack = mobileBackStack.push({
+            id: `prompt-edit-card-${overlayId}`,
+            kind: 'modal',
+            onClose: () => onCloseRef.current(),
         })
         requestAnimationFrame(() => {
             const first = card.kind === 'preset' && isUc ? ucRef.current : promptRef.current
             first?.focus()
             if (first) first.setSelectionRange(first.value.length, first.value.length)
         })
-        return release
+        return () => {
+            releaseBack()
+            releaseFocus()
+        }
     }, [overlayId, card.kind, isUc])
 
     if (typeof document === 'undefined') return null

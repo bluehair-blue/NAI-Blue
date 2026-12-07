@@ -3,9 +3,11 @@ import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import {
     Check,
+    ChevronRight,
     ClipboardCopy,
     Download,
     FolderOpen,
+    Info,
     Loader2,
     RotateCcw,
     ScanSearch,
@@ -18,6 +20,7 @@ import { DataBackupSection, type DataBackupSectionHandle } from '@/components/da
 import { DataDetailBlock, type DataInfoRow } from '@/components/data/DataDetailBlock'
 import { DataMenuBlock } from '@/components/data/DataMenuBlock'
 import { DeviceConnectionPanel } from '@/components/data/DeviceConnectionPanel'
+import { MobileFloatingRemote, type MobileRemoteAction } from '@/components/mobile/MobileFloatingRemote'
 import { NativeR2SetupPanel } from '@/components/r2/NativeR2SetupPanel'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -25,6 +28,7 @@ import { toast } from '@/components/ui/use-toast'
 import { MobileUnsupportedNotice } from '@/components/workbench/MobileUnsupportedNotice'
 import { PageFrame, PageMain, ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { DATA_SECTIONS, parseDataSection, type DataSectionId } from '@/domain/workbench/section-routes'
 import {
     computeFolderDepth,
@@ -36,6 +40,7 @@ import {
     type TrashFilterKind,
     type UnifiedTrashRow,
 } from '@/domain/workbench/trash-ordering'
+import { cn } from '@/lib/utils'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { toNativeAssetUrl } from '@/platform/asset-url'
 import { runtimeCapabilities } from '@/platform/capabilities'
@@ -69,6 +74,14 @@ import { useTrashStore, type TrashItem } from '@/stores/trash-store'
 import type { AssetProfile } from '@/types/asset-profile'
 
 const PAGE_SIZE = 50
+
+function isNarrowViewport(): boolean {
+    if (typeof window === 'undefined') return false
+    if (typeof window.matchMedia === 'function') {
+        return window.matchMedia('(max-width: 900px)').matches
+    }
+    return window.innerWidth <= 900
+}
 
 function formatTrashItemPreview(item: TrashItem): string | null {
     const raw = item.kind === 'image'
@@ -197,6 +210,8 @@ export default function DataHub() {
     )
 
     const selectSection = useCallback((nextSection: DataSectionId) => {
+        setMobileDetailOpen(false)
+        workbenchFocusRegistry.goToZone('data-main', false)
         const next = new URLSearchParams(searchParams)
         next.delete('tab')
         if (nextSection === 'trash') next.delete('section')
@@ -209,6 +224,55 @@ export default function DataHub() {
     const mainBodyRef = useRef<HTMLDivElement | null>(null)
     const infoFileInputRef = useRef<HTMLInputElement>(null)
     const backupRef = useRef<DataBackupSectionHandle>(null)
+    const mobileTabsRef = useRef<HTMLDivElement | null>(null)
+    const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
+    const [hasMoreTabsRight, setHasMoreTabsRight] = useState(false)
+
+    const closeMobileDetail = useCallback(() => {
+        setMobileDetailOpen(false)
+        workbenchFocusRegistry.goToZone('data-main', false)
+    }, [])
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+        const mql = window.matchMedia('(max-width: 900px)')
+        const onChange = (event: MediaQueryListEvent) => {
+            if (!event.matches) {
+                setMobileDetailOpen(false)
+                workbenchFocusRegistry.goToZone('data-main', false)
+            }
+        }
+        mql.addEventListener('change', onChange)
+        return () => mql.removeEventListener('change', onChange)
+    }, [])
+
+    // Register mobile detail slideover/sheet with Android Back LIFO stack.
+    useEffect(() => {
+        if (!mobileDetailOpen) return
+        return mobileBackStack.push({
+            id: 'data-hub-detail-sheet',
+            kind: 'sheet',
+            onClose: () => {
+                setMobileDetailOpen(false)
+                workbenchFocusRegistry.goToZone('data-main', false)
+            },
+        })
+    }, [mobileDetailOpen])
+
+    useEffect(() => {
+        const el = mobileTabsRef.current
+        if (!el) return
+        const updateCue = () => {
+            setHasMoreTabsRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 8)
+        }
+        updateCue()
+        el.addEventListener('scroll', updateCue, { passive: true })
+        window.addEventListener('resize', updateCue)
+        return () => {
+            el.removeEventListener('scroll', updateCue)
+            window.removeEventListener('resize', updateCue)
+        }
+    }, [activeSection])
 
     const currentSectionMeta = DATA_SECTIONS.find(s => s.id === activeSection) ?? DATA_SECTIONS[1]
 
@@ -866,8 +930,81 @@ export default function DataHub() {
             ? visibleTrashRows
             : getSelectedTrashTargets()
 
+    const remoteBlocks = useMemo<readonly MobileRemoteAction[]>(() => DATA_SECTIONS.map(item => ({
+        id: item.id,
+        label: item.label,
+        active: !mobileDetailOpen && item.id === activeSection,
+        onTrigger: () => selectSection(item.id),
+    })), [mobileDetailOpen, activeSection, selectSection])
+
+    const remoteActions = useMemo<readonly MobileRemoteAction[]>(() => {
+        const list: MobileRemoteAction[] = [
+            {
+                id: 'detail',
+                label: '상세 보기',
+                icon: <Info className="h-4 w-4 shrink-0" aria-hidden="true" />,
+                active: mobileDetailOpen,
+                onTrigger: () => {
+                    if (mobileDetailOpen) closeMobileDetail()
+                    else setMobileDetailOpen(true)
+                },
+            },
+        ]
+        if (activeSection === 'info') {
+            list.push({
+                id: 'pick-info',
+                label: '이미지 고르기',
+                icon: <FolderOpen className="h-4 w-4 shrink-0" aria-hidden="true" />,
+                disabled: infoLoading,
+                onTrigger: () => infoFileInputRef.current?.click(),
+            })
+        } else if (activeSection === 'trash') {
+            list.push({
+                id: 'restore-trash',
+                label: '되살리기',
+                icon: <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />,
+                disabled: visibleTrashRows.length === 0 || trashBusy,
+                onTrigger: () => { void handleRestoreTrashRows() },
+            })
+        } else if (activeSection === 'backup') {
+            list.push({
+                id: 'export-backup',
+                label: '백업 내보내기',
+                icon: <Download className="h-4 w-4 shrink-0" aria-hidden="true" />,
+                onTrigger: () => { void backupRef.current?.exportBackup() },
+            })
+        } else if (activeSection === 'logs') {
+            list.push({
+                id: 'copy-log',
+                label: '요약 복사',
+                icon: <ClipboardCopy className="h-4 w-4 shrink-0" aria-hidden="true" />,
+                disabled: !selectedLogEvent,
+                onTrigger: () => {
+                    if (!selectedLogEvent) return
+                    void copyDiagnosticEvent(selectedLogEvent, 'summary')
+                    toast({ title: '요약을 복사했어요' })
+                },
+            })
+        }
+        return list
+    }, [
+        mobileDetailOpen,
+        activeSection,
+        infoLoading,
+        visibleTrashRows.length,
+        trashBusy,
+        handleRestoreTrashRows,
+        selectedLogEvent,
+    ])
+
     return (
-        <PageFrame columns={3}>
+        <PageFrame
+            columns={3}
+            className={cn(
+                'nb-ds-frame',
+                mobileDetailOpen && 'nb-ds-mobile-detail-open',
+            )}
+        >
             <DataMenuBlock
                 section={activeSection}
                 meta={menuMeta}
@@ -887,24 +1024,64 @@ export default function DataHub() {
                     }}
                 />
 
-                <div className="nb-ds-mobile-tabs" role="tablist" aria-label={t('dataHub.menuAria', '데이터 항목')}>
-                    {DATA_SECTIONS.map(item => (
+                <div className="nb-ds-mobile-tabs-bar">
+                    <div
+                        ref={mobileTabsRef}
+                        className="nb-ds-mobile-tabs"
+                        role="tablist"
+                        aria-label={t('dataHub.menuAria', '데이터 항목')}
+                    >
+                        {DATA_SECTIONS.map(item => (
+                            <button
+                                key={item.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={item.id === activeSection}
+                                data-current={item.id === activeSection ? 'true' : undefined}
+                                className="nb-ds-mobile-tab"
+                                onClick={() => selectSection(item.id)}
+                            >
+                                <span>{item.label}</span>
+                                {menuMeta[item.id] && (
+                                    <span className="nb-ds-mobile-tab-meta">{menuMeta[item.id]}</span>
+                                )}
+                            </button>
+                        ))}
+                    </div>
+                    {hasMoreTabsRight && (
                         <button
-                            key={item.id}
                             type="button"
-                            role="tab"
-                            aria-selected={item.id === activeSection}
-                            data-current={item.id === activeSection ? 'true' : undefined}
-                            className="nb-ds-mobile-tab"
-                            onClick={() => selectSection(item.id)}
+                            className="nb-ds-mobile-scroll-cue"
+                            aria-label="오른쪽 섹션 더 보기"
+                            onClick={() => mobileTabsRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}
                         >
-                            {item.label}
+                            <ChevronRight className="h-4 w-4" aria-hidden="true" />
                         </button>
-                    ))}
+                    )}
                 </div>
 
                 <header className="nb-ds-head">
-                    <ZoneHead title={currentSectionMeta.label} zoneId="data-main" slot="main" />
+                    <ZoneHead
+                        title={currentSectionMeta.label}
+                        zoneId="data-main"
+                        slot="main"
+                        actions={
+                            <button
+                                type="button"
+                                className="nb-act nb-ds-mobile-only text-xs"
+                                aria-expanded={mobileDetailOpen}
+                                data-current={mobileDetailOpen ? 'true' : undefined}
+                                data-testid="data-mobile-detail-trigger"
+                                onClick={() => {
+                                    if (mobileDetailOpen) closeMobileDetail()
+                                    else setMobileDetailOpen(true)
+                                }}
+                            >
+                                <Info className="h-4 w-4" aria-hidden="true" />
+                                <span>상세</span>
+                            </button>
+                        }
+                    />
 
                     {activeSection === 'info' && (
                         <>
@@ -1066,8 +1243,16 @@ export default function DataHub() {
                                                 tabIndex={0}
                                                 className="nb-ds-item"
                                                 data-current={current ? 'true' : undefined}
-                                                onClick={() => setInfoCursorId(item.id)}
-                                                onKeyDown={e => { if (e.key === 'Enter') setInfoCursorId(item.id) }}
+                                                onClick={() => {
+                                                    setInfoCursorId(item.id)
+                                                    if (isNarrowViewport()) setMobileDetailOpen(true)
+                                                }}
+                                                onKeyDown={e => {
+                                                    if (e.key === 'Enter') {
+                                                        setInfoCursorId(item.id)
+                                                        if (isNarrowViewport()) setMobileDetailOpen(true)
+                                                    }
+                                                }}
                                             >
                                                 {item.previewUrl ? (
                                                     <img src={item.previewUrl} alt="" className="nb-ds-item-thumb" />
@@ -1151,8 +1336,16 @@ export default function DataHub() {
                                                 className="nb-ds-item"
                                                 data-current={current ? 'true' : undefined}
                                                 data-picked={picked ? 'true' : undefined}
-                                                onClick={() => setTrashCursorId(row.id)}
-                                                onKeyDown={e => { if (e.key === 'Enter') setTrashCursorId(row.id) }}
+                                                onClick={() => {
+                                                    setTrashCursorId(row.id)
+                                                    if (isNarrowViewport()) setMobileDetailOpen(true)
+                                                }}
+                                                onKeyDown={e => {
+                                                    if (e.key === 'Enter') {
+                                                        setTrashCursorId(row.id)
+                                                        if (isNarrowViewport()) setMobileDetailOpen(true)
+                                                    }
+                                                }}
                                             >
                                                 <button
                                                     type="button"
@@ -1263,8 +1456,16 @@ export default function DataHub() {
                                                 tabIndex={0}
                                                 className="nb-ds-item"
                                                 data-current={current ? 'true' : undefined}
-                                                onClick={() => setLogCursorId(ev.eventId)}
-                                                onKeyDown={e => { if (e.key === 'Enter') setLogCursorId(ev.eventId) }}
+                                                onClick={() => {
+                                                    setLogCursorId(ev.eventId)
+                                                    if (isNarrowViewport()) setMobileDetailOpen(true)
+                                                }}
+                                                onKeyDown={e => {
+                                                    if (e.key === 'Enter') {
+                                                        setLogCursorId(ev.eventId)
+                                                        if (isNarrowViewport()) setMobileDetailOpen(true)
+                                                    }
+                                                }}
                                             >
                                                 <span className="text-xs font-semibold text-muted-foreground">
                                                     {ev.severity === 'warning' ? '주의' : ev.severity === 'info' ? '안내' : '오류'}
@@ -1311,6 +1512,14 @@ export default function DataHub() {
                 syncPhaseLabel={syncPhaseLabel}
                 agentBridgeStatus={agentBridgeStatus}
                 selectedLog={selectedLogEvent}
+                onCloseMobileDetail={closeMobileDetail}
+            />
+
+            <MobileFloatingRemote
+                title="데이터"
+                blocks={remoteBlocks}
+                actions={remoteActions}
+                testId="mobile-remote-data"
             />
 
             <ConfirmDialog

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BookmarkPlus, Copy, Trash2 } from 'lucide-react'
+import { BookmarkPlus, Copy, Trash2, X } from 'lucide-react'
 import { isFreshCombo } from '@/domain/style-lab/workbench-workflow'
 import { toNativeAssetUrl } from '@/platform/asset-url'
 import { isDesktopRuntime, isMobileRuntime } from '@/platform/runtime'
@@ -33,6 +33,7 @@ export interface LabDetailBlockProps {
     readonly onSavePreset: (combo: StyleCombination) => void
     readonly onCopyTags: (combo: StyleCombination) => void
     readonly onDeleteCombo: (combo: StyleCombination) => void
+    readonly onCloseMobileDetail?: () => void
 }
 
 export function LabDetailBlock({
@@ -46,6 +47,7 @@ export function LabDetailBlock({
     onSavePreset,
     onCopyTags,
     onDeleteCombo,
+    onCloseMobileDetail,
 }: LabDetailBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -85,6 +87,7 @@ export function LabDetailBlock({
         onFocus: focusDetail,
         canLeave: () => true,
         onLeave: () => {
+            onCloseMobileDetail?.()
             workbenchFocusRegistry.goToZone('lab-main', false)
             return true
         },
@@ -124,7 +127,24 @@ export function LabDetailBlock({
             onKeyDown={handleDetailKeyDown}
         >
             <header className="nb-lab-head">
-                <ZoneHead title="조합 상세" zoneId="lab-detail" slot="side" />
+                <ZoneHead
+                    title="조합 상세"
+                    zoneId="lab-detail"
+                    slot="side"
+                    actions={
+                        onCloseMobileDetail ? (
+                            <button
+                                type="button"
+                                className="nb-act nb-lab-mobile-only text-xs"
+                                aria-label="조합 상세 닫기"
+                                onClick={onCloseMobileDetail}
+                            >
+                                <X className="h-4 w-4" aria-hidden="true" />
+                                <span>닫기</span>
+                            </button>
+                        ) : undefined
+                    }
+                />
             </header>
 
             {!combo ? (

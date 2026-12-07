@@ -64,6 +64,31 @@
   color: oklch(var(--primary));
 }
 
+.nb-nav-pages-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+}
+
+.nb-nav-pages-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 28px;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(to right, oklch(var(--surface) / 0), oklch(var(--surface)) 88%);
+  transition: opacity 140ms ease;
+}
+
+.nb-nav-pages-wrap[data-scroll-right="true"]::after {
+  opacity: 1;
+}
+
 .nb-nav-pages {
   container: nav-pages / inline-size;
   display: flex;
@@ -72,6 +97,13 @@
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.nb-nav-pinned {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 .nb-nav-pages::-webkit-scrollbar {
@@ -109,7 +141,7 @@
 }
 
 .nb-nav-tab.nb-nav-util {
-  margin-left: auto;
+  flex: none;
 }
 
 .nb-nav-wallet {
@@ -144,9 +176,41 @@
 }
 
 @media (max-width: 900px) {
+  .nb-app [data-block="nav"] {
+    gap: 6px;
+    padding: 0 max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px));
+  }
+
   .nb-nav-brand {
     display: none;
   }
+
+  .nb-nav-pages {
+    gap: 4px;
+  }
+
+  .nb-nav-tab {
+    padding: 0 10px;
+  }
+
+  .nb-nav-tab.nb-nav-util {
+    min-width: 40px;
+    padding: 0 8px;
+    justify-content: center;
+  }
+
+  .nb-nav-pinned {
+    gap: 6px;
+  }
+
+  .nb-nav-wallet {
+    padding: 6px 8px;
+  }
+}
+
+.nb-stage-fg-banner {
+  flex: none;
+  margin: 8px 12px 0;
 }
 
 /* ---- Main Route Stage ---- */
@@ -255,6 +319,7 @@
   inset: var(--chrome-top, var(--nav)) 0 0 auto;
   width: var(--sheet);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
   display: flex;
   flex-direction: column;
@@ -1155,6 +1220,10 @@
 }
 
 @media (max-width: 900px) {
+  .nb-legend {
+    display: none;
+  }
+
   .nb-pg,
   .nb-pg.nb-pg-two {
     grid-template-columns: minmax(0, 1fr);
@@ -1169,11 +1238,13 @@
   .nb-pg > .nb-pg-side[data-here="true"] {
     display: flex;
     position: fixed;
-    inset: var(--chrome-top, var(--nav)) 0 var(--foot) 0;
+    inset: var(--chrome-top, var(--nav)) env(safe-area-inset-right, 0px) calc(var(--foot) + env(safe-area-inset-bottom, 0px)) env(safe-area-inset-left, 0px);
     z-index: 12;
   }
 
   .nb-app {
+    --legend: 0px;
+    --foot: var(--bar);
     --sheet: 100vw;
   }
 
@@ -1224,7 +1295,7 @@
   body[data-zone="folders"] .nb-app .nb-images-grid > [data-block="folders"] {
     display: flex;
     position: fixed;
-    inset: var(--chrome-top, var(--nav)) 0 var(--foot) 0;
+    inset: var(--chrome-top, var(--nav)) env(safe-area-inset-right, 0px) calc(var(--foot) + env(safe-area-inset-bottom, 0px)) env(safe-area-inset-left, 0px);
     z-index: 12;
   }
 

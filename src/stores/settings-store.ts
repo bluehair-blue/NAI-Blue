@@ -87,6 +87,7 @@ export interface SettingsState {
     useStreaming: boolean  // Use streaming API for image generation
     generationDelay: number  // Delay between batch generations in ms (0-5000)
     remoteTagAutocompleteEnabled: boolean
+    mobileKeepScreenOn: boolean  // Keep screen awake on mobile/Android only while generating
 
     // Gemini API settings
     geminiApiKey: string
@@ -129,6 +130,7 @@ export interface SettingsState {
     setUseStreaming: (useStreaming: boolean) => void
     setGenerationDelay: (delay: number) => void
     setRemoteTagAutocompleteEnabled: (enabled: boolean) => void
+    setMobileKeepScreenOn: (enabled: boolean) => void
     setGeminiApiKey: (key: string) => void
     setLibraryPath: (path: string, useAbsolute?: boolean) => void
     setImageFormat: (format: 'png' | 'webp') => void
@@ -325,6 +327,9 @@ export function normalizePersistedSettingsState(persistedState: unknown): Partia
         remoteTagAutocompleteEnabled: typeof persisted.remoteTagAutocompleteEnabled === 'boolean'
             ? persisted.remoteTagAutocompleteEnabled
             : true,
+        mobileKeepScreenOn: typeof persisted.mobileKeepScreenOn === 'boolean'
+            ? persisted.mobileKeepScreenOn
+            : true,
         sceneSubfoldersEnabled: false,
         geminiApiKey: '',
         promptFontSize: clampPromptFontSize(persisted.promptFontSize ?? DEFAULT_PROMPT_FONT_SIZE),
@@ -366,6 +371,7 @@ export const useSettingsStore = create<SettingsState>()(
             useStreaming: true, // Default: enabled
             generationDelay: 1000, // Default: 1s delay between batch generations
             remoteTagAutocompleteEnabled: true, // Default: enabled (Decision 11 & 25)
+            mobileKeepScreenOn: true, // Default: enabled on mobile/Android during active generation (Decision 31)
             geminiApiKey: '', // Default: empty
             libraryPath: 'NAI_Blue_Library', // Default: relative to Pictures folder
             useAbsoluteLibraryPath: false, // Default: relative to Pictures folder
@@ -425,6 +431,7 @@ export const useSettingsStore = create<SettingsState>()(
             setUseStreaming: (useStreaming) => set({ useStreaming }),
             setGenerationDelay: (delay) => set({ generationDelay: Math.max(0, Math.min(5000, delay)) }),
             setRemoteTagAutocompleteEnabled: (remoteTagAutocompleteEnabled) => set({ remoteTagAutocompleteEnabled }),
+            setMobileKeepScreenOn: (mobileKeepScreenOn) => set({ mobileKeepScreenOn }),
             setGeminiApiKey: (key) => set({ geminiApiKey: key }),
             setLibraryPath: (libraryPath, useAbsolute) => set({
                 libraryPath,

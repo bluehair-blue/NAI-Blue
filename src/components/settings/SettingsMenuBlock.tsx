@@ -4,6 +4,7 @@ import { FolderOpen, KeyRound, Keyboard, Palette, Settings2 } from 'lucide-react
 import { PageLeft, ZoneHead, useFocusZone } from '@/components/workbench/PageFrame'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '@/domain/workbench/section-routes'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
+import { isMobileRuntime } from '@/platform/runtime'
 
 const SECTION_ICONS: Readonly<Record<SettingsSectionId, typeof Settings2>> = {
     general: Settings2,
@@ -27,6 +28,9 @@ export function SettingsMenuBlock({
     onSelectSection,
 }: SettingsMenuBlockProps) {
     const { t } = useTranslation()
+    const visibleSections = isMobileRuntime
+        ? SETTINGS_SECTIONS.filter(item => item.id !== 'shortcuts')
+        : SETTINGS_SECTIONS
     const blockRef = useRef<HTMLElement | null>(null)
     const bodyRef = useRef<HTMLDivElement | null>(null)
 
@@ -51,11 +55,11 @@ export function SettingsMenuBlock({
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return
         if (workbenchFocusRegistry.hasOpenOverlay()) return
-        const idx = Math.max(0, SETTINGS_SECTIONS.findIndex(item => item.id === section))
+        const idx = Math.max(0, visibleSections.findIndex(item => item.id === section))
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
             const delta = event.key === 'ArrowDown' ? 1 : -1
-            const next = SETTINGS_SECTIONS[(idx + delta + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length]
+            const next = visibleSections[(idx + delta + visibleSections.length) % visibleSections.length]
             onSelectSection(next.id)
             return
         }
@@ -83,7 +87,7 @@ export function SettingsMenuBlock({
                     className="nb-ds-menu-body"
                     onKeyDown={handleKeyDown}
                 >
-                    {SETTINGS_SECTIONS.map(item => {
+                    {visibleSections.map(item => {
                         const Icon = SECTION_ICONS[item.id]
                         const current = item.id === section
                         const meta = metaFor(item.id)

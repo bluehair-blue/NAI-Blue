@@ -167,6 +167,7 @@ export interface LabMainBlockProps {
     readonly totalEstimateAnlas: number
     readonly isMockMode: boolean
     readonly onSelectCombo: (comboId: string | null) => void
+    readonly onOpenComboDetail?: (comboId: string) => void
     readonly onSetFilter: (filter: StyleLabPickFilter) => void
     readonly onCycleFilter: () => void
     readonly onToggleHelp: () => void
@@ -211,6 +212,7 @@ export function LabMainBlock({
     totalEstimateAnlas,
     isMockMode,
     onSelectCombo,
+    onOpenComboDetail,
     onSetFilter,
     onCycleFilter,
     onToggleHelp,
@@ -677,7 +679,7 @@ export function LabMainBlock({
                 data-combo-id={combo.id}
                 data-current={current ? 'true' : undefined}
                 className="nb-lab-row"
-                onClick={() => onSelectCombo(combo.id)}
+                onClick={() => (onOpenComboDetail ? onOpenComboDetail(combo.id) : onSelectCombo(combo.id))}
                 onDoubleClick={() => {
                     onSelectCombo(combo.id)
                     workbenchFocusRegistry.goToZone('lab-detail', false)
@@ -712,7 +714,7 @@ export function LabMainBlock({
                 data-combo-id={combo.id}
                 data-current={current ? 'true' : undefined}
                 className="nb-lab-tile"
-                onClick={() => onSelectCombo(combo.id)}
+                onClick={() => (onOpenComboDetail ? onOpenComboDetail(combo.id) : onSelectCombo(combo.id))}
                 onDoubleClick={() => {
                     onSelectCombo(combo.id)
                     workbenchFocusRegistry.goToZone('lab-detail', false)

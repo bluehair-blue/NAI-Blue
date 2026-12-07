@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { BookmarkPlus, ChevronRight, Info, Play, Sparkles, Square } from 'lucide-react'
 import '@/styles/style-lab.css'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
 import {
+    STYLE_LAB_STEPS,
     buildComboDisplayNumbers,
     hasComboSample,
     totalComboBattles,
@@ -9,6 +12,7 @@ import {
 } from '@/domain/style-lab/workbench-workflow'
 import { styleCombinationIdentity } from '@/domain/style-lab'
 import { AnlasConsentDialog } from '@/components/images/AnlasConsentDialog'
+import { MobileFloatingRemote, type MobileRemoteAction } from '@/components/mobile/MobileFloatingRemote'
 import { LabDetailBlock } from '@/components/style-lab/LabDetailBlock'
 import { LabMainBlock } from '@/components/style-lab/LabMainBlock'
 import { LabMenuBlock } from '@/components/style-lab/LabMenuBlock'
@@ -17,6 +21,7 @@ import { useStyleLabWorkbenchRuntime } from '@/hooks/useStyleLabWorkbenchRuntime
 import { DEFAULT_STYLE_LAB_ARTISTS, formatWeightedPromptTags, type WeightedPromptTag } from '@/lib/style-lab'
 import { createSampleSettingsSnapshotFromWorkbench } from '@/lib/style-lab/sample-settings-snapshot'
 import { toast } from '@/lib/toast'
+import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 import { captureCurrentStyleEvaluationContext } from '@/services/style-lab/capture-evaluation-context'
 import { extractArtistsFromImageFiles } from '@/services/style-lab/extract-artists-from-files'
@@ -132,10 +137,21 @@ function seedMockStyleLabIfEmpty(): void {
     }))
 }
 
+function isNarrowViewport(): boolean {
+    if (typeof window === 'undefined') return false
+    if (typeof window.matchMedia === 'function') {
+        return window.matchMedia('(max-width: 900px)').matches
+    }
+    return window.innerWidth <= 900
+}
+
 export default function StyleLab() {
     const backend = useWorkbenchBackend()
     const isMockMode = backend.mode === 'mock'
     const { runtime, snapshot } = useStyleLabWorkbenchRuntime()
+    const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
+    const [hasMoreStepsRight, setHasMoreStepsRight] = useState(false)
+    const mobileStepsRef = useRef<HTMLDivElement | null>(null)
 
     const mountLeftPane = useWorkbenchShellStore(state => state.mountLeftPane)
     const mountSidePane = useWorkbenchShellStore(state => state.mountSidePane)
@@ -199,8 +215,75 @@ export default function StyleLab() {
         [combinations, snapshot.selectedComboId],
     )
 
+    const closeMobileDetail = useCallback(() => {
+        setMobileDetailOpen(false)
+        workbenchFocusRegistry.goToZone('lab-main', false)
+    }, [])
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+        const mql = window.matchMedia('(max-width: 900px)')
+        const onChange = (event: MediaQueryListEvent) => {
+            if (!event.matches) setMobileDetailOpen(false)
+        }
+        mql.addEventListener('change', onChange)
+        return () => mql.removeEventListener('change', onChange)
+    }, [])
+
+    // Register mobile combo detail sheet with Android Back LIFO stack.
+    useEffect(() => {
+        if (!mobileDetailOpen) return
+        return mobileBackStack.push({
+            id: 'style-lab-detail-sheet',
+            kind: 'sheet',
+            onClose: () => {
+                setMobileDetailOpen(false)
+                workbenchFocusRegistry.goToZone('lab-main', false)
+            },
+        })
+    }, [mobileDetailOpen])
+
+    // Register guide overlay with Android Back LIFO stack.
+    useEffect(() => {
+        if (!snapshot.helpOpen) return
+        return mobileBackStack.push({
+            id: 'style-lab-guide-overlay',
+            kind: 'overlay',
+            onClose: () => {
+                runtime.closeHelp()
+            },
+        })
+    }, [snapshot.helpOpen, runtime])
+
+    useEffect(() => {
+        const el = mobileStepsRef.current
+        if (!el) return
+        const updateCue = () => {
+            setHasMoreStepsRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 8)
+        }
+        updateCue()
+        el.addEventListener('scroll', updateCue, { passive: true })
+        window.addEventListener('resize', updateCue)
+        return () => {
+            el.removeEventListener('scroll', updateCue)
+            window.removeEventListener('resize', updateCue)
+        }
+    }, [snapshot.step])
+
     const handleSelectCombo = useCallback((id: string | null) => {
         runtime.selectCombo(id)
+    }, [runtime])
+
+    const handleOpenComboDetail = useCallback((id: string) => {
+        runtime.selectCombo(id)
+        if (isNarrowViewport()) {
+            setMobileDetailOpen(true)
+        }
+    }, [runtime])
+
+    const handleSelectStep = useCallback((nextStep: StyleLabStepId) => {
+        runtime.setStep(nextStep)
+        setMobileDetailOpen(false)
     }, [runtime])
 
     const sampleEstimate = useMemo(
@@ -390,13 +473,130 @@ export default function StyleLab() {
     }, [cleanupRemovable, restoreCombinations, runtime])
 
     const consent = snapshot.pendingConsent
+    const selectedDisplayNumber = selectedCombo ? (displayNumbers.get(selectedCombo.id) ?? null) : null
+
+    const remoteBlocks = useMemo<readonly MobileRemoteAction[]>(() => STYLE_LAB_STEPS.map(item => ({
+        id: item.id,
+        label: item.number ? `${item.number} ${item.label}` : item.label,
+        active: !mobileDetailOpen && snapshot.step === item.id,
+        onTrigger: () => handleSelectStep(item.id),
+    })), [mobileDetailOpen, snapshot.step, handleSelectStep])
+
+    const remoteActions = useMemo<readonly MobileRemoteAction[]>(() => [
+        {
+            id: 'detail',
+            label: selectedDisplayNumber ? `조합 ${selectedDisplayNumber} 상세` : '조합 상세',
+            icon: <Info className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: mobileDetailOpen,
+            disabled: !selectedCombo,
+            onTrigger: () => setMobileDetailOpen(prev => !prev),
+        },
+        {
+            id: 'random',
+            label: '랜덤 조합',
+            icon: <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            disabled: artists.length < 2,
+            onTrigger: () => {
+                setMobileDetailOpen(false)
+                handleGenerateRandom()
+            },
+        },
+        {
+            id: 'sample',
+            label: snapshot.sampling ? '견본 멈추기' : '견본 뽑기',
+            icon: snapshot.sampling
+                ? <Square className="h-4 w-4 shrink-0" aria-hidden="true" />
+                : <Play className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            disabled: combinations.length === 0,
+            onTrigger: () => {
+                setMobileDetailOpen(false)
+                handleToggleSampling()
+            },
+        },
+        {
+            id: 'save-preset',
+            label: '프리셋 저장',
+            icon: <BookmarkPlus className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            disabled: !selectedCombo,
+            onTrigger: () => {
+                if (selectedCombo) handleSavePreset(selectedCombo)
+            },
+        },
+    ], [
+        selectedDisplayNumber,
+        mobileDetailOpen,
+        selectedCombo,
+        artists.length,
+        handleGenerateRandom,
+        snapshot.sampling,
+        combinations.length,
+        handleToggleSampling,
+        handleSavePreset,
+    ])
 
     return (
-        <div className="nb-lab-grid" data-page="style-lab">
+        <div
+            className="nb-lab-grid"
+            data-page="style-lab"
+            data-mobile-detail={mobileDetailOpen ? 'true' : undefined}
+        >
+            <div className="nb-lab-mobile-bar">
+                <div
+                    ref={mobileStepsRef}
+                    className="nb-lab-mobile-tabs"
+                    role="tablist"
+                    aria-label="그림체 연구소 단계"
+                >
+                    {STYLE_LAB_STEPS.map(item => {
+                        const active = item.id === snapshot.step
+                        return (
+                            <button
+                                key={item.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                data-current={active ? 'true' : undefined}
+                                data-testid={`lab-mobile-step-${item.id}`}
+                                className="nb-lab-mobile-tab"
+                                onClick={() => handleSelectStep(item.id)}
+                            >
+                                {item.number !== undefined && (
+                                    <span className="nb-lab-mobile-step-num">{item.number}</span>
+                                )}
+                                <span>{item.label}</span>
+                            </button>
+                        )
+                    })}
+                </div>
+                {hasMoreStepsRight && (
+                    <button
+                        type="button"
+                        className="nb-lab-mobile-scroll-cue"
+                        aria-label="오른쪽 단계 더 보기"
+                        onClick={() => mobileStepsRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}
+                    >
+                        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                )}
+                {selectedCombo && (
+                    <button
+                        type="button"
+                        className="nb-lab-mobile-detail-btn"
+                        aria-expanded={mobileDetailOpen}
+                        data-current={mobileDetailOpen ? 'true' : undefined}
+                        data-testid="lab-mobile-detail-trigger"
+                        onClick={() => setMobileDetailOpen(prev => !prev)}
+                    >
+                        <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>상세</span>
+                    </button>
+                )}
+            </div>
+
             <LabMenuBlock
                 step={snapshot.step}
                 stepMeta={stepMeta}
-                onSelectStep={step => runtime.setStep(step)}
+                onSelectStep={handleSelectStep}
             />
 
             <LabMainBlock
@@ -422,6 +622,7 @@ export default function StyleLab() {
                 totalEstimateAnlas={sampleEstimate.totalAnlas}
                 isMockMode={isMockMode}
                 onSelectCombo={handleSelectCombo}
+                onOpenComboDetail={handleOpenComboDetail}
                 onSetFilter={filter => runtime.setFilter(filter)}
                 onCycleFilter={() => runtime.cycleFilter()}
                 onToggleHelp={() => runtime.toggleHelp()}
@@ -445,7 +646,7 @@ export default function StyleLab() {
 
             <LabDetailBlock
                 combo={selectedCombo}
-                displayNumber={selectedCombo ? (displayNumbers.get(selectedCombo.id) ?? null) : null}
+                displayNumber={selectedDisplayNumber}
                 displayNumbers={displayNumbers}
                 onUpdateWeight={handleUpdateWeight}
                 onUpdateNote={updateNote}
@@ -454,6 +655,14 @@ export default function StyleLab() {
                 onSavePreset={handleSavePreset}
                 onCopyTags={handleCopyTags}
                 onDeleteCombo={handleDeleteCombo}
+                onCloseMobileDetail={closeMobileDetail}
+            />
+
+            <MobileFloatingRemote
+                title="그림체 연구소"
+                blocks={remoteBlocks}
+                actions={remoteActions}
+                testId="mobile-remote-style-lab"
             />
 
             <AnlasConsentDialog

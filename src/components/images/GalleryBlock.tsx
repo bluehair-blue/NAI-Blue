@@ -2,10 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
     ArrowUpDown,
     CheckSquare,
+    ChevronDown,
+    Folder,
     FolderInput,
     Image as ImageIcon,
+    ImageDown,
     LayoutGrid,
     List,
+    MoreHorizontal,
     Pencil,
     Plus,
     Search,
@@ -102,15 +106,27 @@ export interface GalleryBlockProps {
     readonly onBatchRenameImages?: (imageIds: readonly string[]) => void
     readonly onBatchMoveImages?: (imageIds: readonly string[]) => void
     readonly onBatchTrashImages?: (imageIds: readonly string[]) => void
+    readonly onBatchExportImages?: (imageIds: readonly string[]) => void
+    readonly onExportFolderImages?: () => void
     // Phase 8: Scene Selection Mode & Production Queue binding
+    readonly sceneSelectMode?: boolean
+    readonly onSceneSelectModeChange?: (next: boolean) => void
     readonly onToggleSceneQueued?: (sceneId: string) => void
     readonly onToggleScenesQueued?: (sceneIds: readonly string[]) => void
     readonly onSetSceneQueueCount?: (sceneId: string, count: number) => void
     readonly onAdjustScenesQueueCount?: (sceneIds: readonly string[], delta: number) => void
     readonly onOpenFreshHistory?: (sceneId: string) => void
+    // Phase 13: Mobile folders overlay trigger
+    readonly foldersOverlayOpen?: boolean
+    readonly onOpenFoldersOverlay?: () => void
 }
 
-const PAGE_SIZE_BY_COLS: Readonly<Record<GalleryGridCols, number>> = {
+const IMAGE_LONG_PRESS_MS = 500
+const LONG_PRESS_MOVE_LIMIT_PX = 10
+type MobileGalleryCols = 1 | 2 | 4
+
+const PAGE_SIZE_BY_COLS: Readonly<Record<GalleryGridCols | 1, number>> = {
+    1: 12,
     2: 12,
     4: 24,
     8: 48,
@@ -178,33 +194,81 @@ export function GalleryBlock({
     onBatchRenameImages,
     onBatchMoveImages,
     onBatchTrashImages,
+    onBatchExportImages,
+    onExportFolderImages,
+    sceneSelectMode: controlledSceneSelectMode,
+    onSceneSelectModeChange,
     onToggleSceneQueued,
     onToggleScenesQueued,
     onSetSceneQueueCount,
     onAdjustScenesQueueCount,
     onOpenFreshHistory,
+    foldersOverlayOpen = false,
+    onOpenFoldersOverlay,
 }: GalleryBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const scrollRef = useRef<HTMLDivElement | null>(null)
     const searchInputRef = useRef<HTMLInputElement | null>(null)
     const swallowContextMenuUntilRef = useRef(0)
+    const suppressClickUntilRef = useRef(0)
+    const longPressRef = useRef<{
+        timer: number | null
+        startX: number
+        startY: number
+    }>({ timer: null, startX: 0, startY: 0 })
     const lastSelectedAnchorRef = useRef<string | null>(null)
     const lastScenePickAnchorRef = useRef<string | null>(null)
     const [scenePage, setScenePage] = useState(1)
     const [hasMoreBelow, setHasMoreBelow] = useState(false)
-    const [sceneSelectMode, setSceneSelectMode] = useState(false)
+    const [internalSceneSelectMode, setInternalSceneSelectMode] = useState(false)
+    const [isCompactViewport, setIsCompactViewport] = useState(() => (
+        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+            ? window.matchMedia('(max-width: 900px)').matches
+            : false
+    ))
+    const [mobileCols, setMobileCols] = useState<MobileGalleryCols>(2)
+
+    const sceneSelectMode = controlledSceneSelectMode ?? internalSceneSelectMode
+    const setSceneSelectMode = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+        if (onSceneSelectModeChange) {
+            const resolved = typeof next === 'function' ? next(sceneSelectMode) : next
+            onSceneSelectModeChange(resolved)
+        } else {
+            setInternalSceneSelectMode(next)
+        }
+    }, [onSceneSelectModeChange, sceneSelectMode])
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+        const mql = window.matchMedia('(max-width: 900px)')
+        const sync = () => setIsCompactViewport(mql.matches)
+        sync()
+        mql.addEventListener('change', sync)
+        return () => mql.removeEventListener('change', sync)
+    }, [])
+
+    const cancelLongPress = useCallback(() => {
+        if (longPressRef.current.timer !== null) {
+            window.clearTimeout(longPressRef.current.timer)
+            longPressRef.current.timer = null
+        }
+    }, [])
+
+    useEffect(() => () => cancelLongPress(), [cancelLongPress])
+
+    const effectiveCols: 1 | 2 | 4 | 8 = isCompactViewport ? mobileCols : galleryCols
 
     // Exit scene select mode automatically when switching to Images mode.
     useEffect(() => {
         if (galleryMode !== 'scenes' && sceneSelectMode) setSceneSelectMode(false)
-    }, [galleryMode, sceneSelectMode])
+    }, [galleryMode, sceneSelectMode, setSceneSelectMode])
 
     const queuedSceneIdsInFolder = useMemo(
         () => scenes.filter(s => (s.queuedCount ?? 0) > 0).map(s => s.id),
         [scenes],
     )
 
-    const scenePageSize = viewMode === 'list' ? 24 : PAGE_SIZE_BY_COLS[galleryCols]
+    const scenePageSize = viewMode === 'list' ? 24 : PAGE_SIZE_BY_COLS[effectiveCols]
     const sceneSlice = useMemo(() => paginateList(scenes, scenePage, scenePageSize), [scenes, scenePage, scenePageSize])
 
     useEffect(() => {
@@ -227,7 +291,7 @@ export function GalleryBlock({
         const observer = new ResizeObserver(updateScrollCue)
         observer.observe(el)
         return () => observer.disconnect()
-    }, [updateScrollCue, sceneSlice.items.length, images.length, galleryCols, viewMode, galleryMode])
+    }, [updateScrollCue, sceneSlice.items.length, images.length, effectiveCols, viewMode, galleryMode])
 
     const focusGallery = useCallback(() => {
         scrollRef.current?.focus()
@@ -252,10 +316,40 @@ export function GalleryBlock({
             hasMetadata: img.hasMetadata,
             hasSeed: img.seed !== null,
             canOpenFolder,
+            canExportToGallery: true,
             x: coords.x,
             y: coords.y,
         })
     }, [onOpenImageContextMenu, selectedImageIds, onSelectedImageIdsChange, onFocusedImageIdChange, canOpenFolder])
+
+    const startImageLongPress = useCallback((
+        img: GalleryImageCardItem,
+        event: React.TouchEvent,
+    ) => {
+        if (!onOpenImageContextMenu || event.touches.length !== 1) return
+        const touch = event.touches[0]
+        cancelLongPress()
+        longPressRef.current = {
+            startX: touch.clientX,
+            startY: touch.clientY,
+            timer: window.setTimeout(() => {
+                longPressRef.current.timer = null
+                suppressClickUntilRef.current = Date.now() + 450
+                swallowContextMenuUntilRef.current = Date.now() + 650
+                openContextMenuForImage(img, { x: touch.clientX, y: touch.clientY })
+            }, IMAGE_LONG_PRESS_MS),
+        }
+    }, [onOpenImageContextMenu, cancelLongPress, openContextMenuForImage])
+
+    const moveImageLongPress = useCallback((event: React.TouchEvent) => {
+        if (longPressRef.current.timer === null || event.touches.length !== 1) return
+        const touch = event.touches[0]
+        const dx = touch.clientX - longPressRef.current.startX
+        const dy = touch.clientY - longPressRef.current.startY
+        if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_LIMIT_PX) {
+            cancelLongPress()
+        }
+    }, [cancelLongPress])
 
     const openContextMenuByKeyboard = useCallback(() => {
         if (galleryMode !== 'images' || images.length === 0) return false
@@ -406,6 +500,7 @@ export function GalleryBlock({
         index: number,
         event: React.MouseEvent,
     ) => {
+        if (Date.now() < suppressClickUntilRef.current) return
         onFocusedImageIdChange?.(img.id)
         if (event.ctrlKey || event.metaKey) {
             const next = new Set(selectedImageIds)
@@ -446,7 +541,7 @@ export function GalleryBlock({
             if (sceneSlice.items.length === 0) return
             if (event.target instanceof Element && event.target.closest('input, textarea, select')) return
             const currentIdx = Math.max(0, sceneSlice.items.findIndex(item => item.id === activeSceneId))
-            const stepCols = viewMode === 'list' ? 1 : galleryCols
+            const stepCols = viewMode === 'list' ? 1 : effectiveCols
 
             const moveSceneCursor = (nextIdx: number) => {
                 const current = sceneSlice.items[currentIdx]
@@ -508,7 +603,7 @@ export function GalleryBlock({
         // Images mode keyboard navigation
         if (images.length === 0) return
         const currentIdx = Math.max(0, images.findIndex(i => i.id === focusedImageId))
-        const stepCols = viewMode === 'list' ? 1 : galleryCols
+        const stepCols = viewMode === 'list' ? 1 : effectiveCols
 
         const moveFocus = (nextIdx: number) => {
             const target = images[Math.max(0, Math.min(images.length - 1, nextIdx))]
@@ -593,8 +688,22 @@ export function GalleryBlock({
         >
             <div className="nb-gallery-head">
                 <ZoneHead title="이미지" zoneId="gallery" slot="main" />
+                {onOpenFoldersOverlay && (
+                    <button
+                        type="button"
+                        className="nb-act nb-mobile-folder-btn"
+                        aria-expanded={foldersOverlayOpen}
+                        aria-label={`폴더 열기: ${folderName}`}
+                        data-testid="mobile-folder-trigger"
+                        onClick={onOpenFoldersOverlay}
+                    >
+                        <Folder className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                        <span className="truncate">{folderName}</span>
+                        <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                    </button>
+                )}
                 {folderBreadcrumb && (
-                    <span className="truncate text-xs text-muted-foreground" title={folderBreadcrumb}>
+                    <span className="nb-gallery-breadcrumb truncate text-xs text-muted-foreground" title={folderBreadcrumb}>
                         {folderBreadcrumb} ›
                     </span>
                 )}
@@ -669,6 +778,19 @@ export function GalleryBlock({
                                 </select>
                                 <ShortcutBadge actionId="gallery.sortImage" zoneOnly="gallery" />
                             </label>
+
+                            {onExportFolderImages && (
+                                <button
+                                    type="button"
+                                    className="nb-act text-xs"
+                                    disabled={imagesTotalCount === 0}
+                                    onClick={onExportFolderImages}
+                                    title="현재 폴더 이미지를 휴대폰 사진 보관함으로 내보내기"
+                                >
+                                    <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>사진 보관함</span>
+                                </button>
+                            )}
 
                             {onImportFilesPicked && (
                                 <button
@@ -809,6 +931,16 @@ export function GalleryBlock({
                             <FolderInput className="h-3 w-3" aria-hidden="true" />
                             <span>이동</span>
                         </button>
+                        {onBatchExportImages && (
+                            <button
+                                type="button"
+                                className="nb-act min-h-7 text-xs"
+                                onClick={() => onBatchExportImages(activeSelectedList)}
+                            >
+                                <ImageDown className="h-3 w-3" aria-hidden="true" />
+                                <span>사진 보관함으로 내보내기</span>
+                            </button>
+                        )}
                         <button
                             type="button"
                             className="nb-act min-h-7 text-xs text-destructive"
@@ -833,18 +965,33 @@ export function GalleryBlock({
                 {viewMode === 'grid' && (
                     <div className="nb-cols-float">
                         <div className="nb-cols-toggle" role="radiogroup" aria-label="한 줄당 카드 개수">
-                            {([2, 4, 8] as const).map(col => (
-                                <button
-                                    key={col}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={galleryCols === col}
-                                    data-current={galleryCols === col ? 'true' : undefined}
-                                    onClick={() => onGalleryColsChange(col)}
-                                >
-                                    {col}
-                                </button>
-                            ))}
+                            {isCompactViewport ? (
+                                ([1, 2, 4] as const).map(col => (
+                                    <button
+                                        key={col}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={mobileCols === col}
+                                        data-current={mobileCols === col ? 'true' : undefined}
+                                        onClick={() => setMobileCols(col)}
+                                    >
+                                        {col}
+                                    </button>
+                                ))
+                            ) : (
+                                ([2, 4, 8] as const).map(col => (
+                                    <button
+                                        key={col}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={galleryCols === col}
+                                        data-current={galleryCols === col ? 'true' : undefined}
+                                        onClick={() => onGalleryColsChange(col)}
+                                    >
+                                        {col}
+                                    </button>
+                                ))
+                            )}
                         </div>
                     </div>
                 )}
@@ -855,9 +1002,9 @@ export function GalleryBlock({
                     className="nb-gallery-grid"
                     data-mode={galleryMode}
                     data-view={viewMode}
-                    data-cols={galleryCols}
+                    data-cols={effectiveCols}
                     data-select-mode={sceneSelectMode ? 'true' : undefined}
-                    style={{ ['--cols' as string]: galleryCols }}
+                    style={{ ['--cols' as string]: effectiveCols }}
                     onScroll={updateScrollCue}
                     onKeyDown={handleGridKeyDown}
                 >
@@ -897,8 +1044,13 @@ export function GalleryBlock({
                                         className="nb-image-row"
                                         onClick={e => handleImageClick(img, idx, e)}
                                         onDoubleClick={() => onOpenImageInfo?.(img.id)}
+                                        onTouchStart={e => startImageLongPress(img, e)}
+                                        onTouchMove={moveImageLongPress}
+                                        onTouchEnd={cancelLongPress}
+                                        onTouchCancel={cancelLongPress}
                                         onContextMenu={(e) => {
                                             e.preventDefault()
+                                            if (Date.now() < swallowContextMenuUntilRef.current) return
                                             openContextMenuForImage(img, { x: e.clientX, y: e.clientY })
                                         }}
                                     >
@@ -915,10 +1067,26 @@ export function GalleryBlock({
                                                 {img.width}×{img.height} · {formatCompactSize(img.fileSize)}
                                             </p>
                                         </div>
-                                        <span className="truncate text-xs text-muted-foreground">{img.model || '-'}</span>
-                                        <span className="truncate font-mono text-xs text-muted-foreground">
+                                        <span className="nb-image-row-model truncate text-xs text-muted-foreground">{img.model || '-'}</span>
+                                        <span className="nb-image-row-seed truncate font-mono text-xs text-muted-foreground">
                                             {img.seed !== null ? `seed ${img.seed}` : '-'}
                                         </span>
+                                        {onOpenImageContextMenu && (
+                                            <button
+                                                type="button"
+                                                tabIndex={-1}
+                                                className="nb-image-more-btn nb-image-more-row"
+                                                aria-label={`${img.fileName} 메뉴 열기`}
+                                                onTouchStart={e => e.stopPropagation()}
+                                                onClick={(e) => {
+                                                    e.stopPropagation()
+                                                    const rect = e.currentTarget.getBoundingClientRect()
+                                                    openContextMenuForImage(img, { x: rect.left, y: rect.bottom + 4 })
+                                                }}
+                                            >
+                                                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                                            </button>
+                                        )}
                                     </div>
                                 )
                             })
@@ -939,8 +1107,13 @@ export function GalleryBlock({
                                         title={`${img.fileName}${img.seed !== null ? ` · seed ${img.seed}` : ''}`}
                                         onClick={e => handleImageClick(img, idx, e)}
                                         onDoubleClick={() => onOpenImageInfo?.(img.id)}
+                                        onTouchStart={e => startImageLongPress(img, e)}
+                                        onTouchMove={moveImageLongPress}
+                                        onTouchEnd={cancelLongPress}
+                                        onTouchCancel={cancelLongPress}
                                         onContextMenu={(e) => {
                                             e.preventDefault()
+                                            if (Date.now() < swallowContextMenuUntilRef.current) return
                                             openContextMenuForImage(img, { x: e.clientX, y: e.clientY })
                                         }}
                                     >
@@ -956,6 +1129,7 @@ export function GalleryBlock({
                                                 aria-label={selected ? `${img.fileName} 선택 해제` : `${img.fileName} 선택`}
                                                 data-selected={selected ? 'true' : undefined}
                                                 className="nb-image-select-dot"
+                                                onTouchStart={e => e.stopPropagation()}
                                                 onClick={(e) => {
                                                     e.stopPropagation()
                                                     const next = new Set(selectedImageIds)
@@ -967,8 +1141,24 @@ export function GalleryBlock({
                                             >
                                                 {selected ? '✓' : ''}
                                             </button>
+                                            {onOpenImageContextMenu && (
+                                                <button
+                                                    type="button"
+                                                    tabIndex={-1}
+                                                    className="nb-image-more-btn"
+                                                    aria-label={`${img.fileName} 메뉴 열기`}
+                                                    onTouchStart={e => e.stopPropagation()}
+                                                    onClick={(e) => {
+                                                        e.stopPropagation()
+                                                        const rect = e.currentTarget.getBoundingClientRect()
+                                                        openContextMenuForImage(img, { x: rect.left, y: rect.bottom + 4 })
+                                                    }}
+                                                >
+                                                    <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                                                </button>
+                                            )}
                                         </div>
-                                        {galleryCols <= 4 && (
+                                        {effectiveCols <= 4 && (
                                             <b className="nb-scene-title" title={img.fileName}>{img.fileName}</b>
                                         )}
                                     </div>

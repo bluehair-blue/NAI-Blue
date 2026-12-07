@@ -241,7 +241,7 @@ object GalleryExporter {
             put("originalDisplayName", displayName)
             put("savedDisplayName", targetName)
             put("albumPath", albumPath)
-            put("mediaUri", JSObject.NULL)
+            put("mediaUri", org.json.JSONObject.NULL)
             put("wasDuplicate", wasDuplicate)
         }
     }

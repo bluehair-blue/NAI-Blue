@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { Folder, LayoutGrid, List, Pencil, Plus, X } from 'lucide-react'
 import '@/styles/images-workbench.css'
 import '@/styles/library-workbench.css'
 import { AnlasConsentDialog } from '@/components/images/AnlasConsentDialog'
+import { MobileFloatingRemote, type MobileRemoteAction } from '@/components/mobile/MobileFloatingRemote'
 import {
     PageFrame,
     PageSide,
@@ -23,6 +25,7 @@ import {
     PresetEditorPanel,
     type PresetEditStep,
 } from '@/components/library-workbench/PresetEditorPanel'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
 import type { LibraryItemKind } from '@/domain/workbench/library-json-codec'
 import { assembleCharacterPrompts } from '@/domain/workbench/prompt-flow'
 import { buildPresetLookup } from '@/application/workbench/workbench-commands'
@@ -31,8 +34,19 @@ import {
     useLibraryWorkbenchRuntime,
 } from '@/hooks/useLibraryWorkbenchRuntime'
 import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
 import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
+
+type MobileLibraryPane = 'list' | 'folders' | 'edit'
+
+function isNarrowViewport(): boolean {
+    if (typeof window === 'undefined') return false
+    if (typeof window.matchMedia === 'function') {
+        return window.matchMedia('(max-width: 900px)').matches
+    }
+    return window.innerWidth <= 900
+}
 
 export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind }) {
     const pageId = kind === 'preset' ? 'presets' : 'characters'
@@ -46,6 +60,7 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
 
     const [presetStep, setPresetStep] = useState<PresetEditStep>(1)
     const [charStep, setCharStep] = useState<CharacterEditStep>(1)
+    const [mobilePane, setMobilePane] = useState<MobileLibraryPane>('list')
 
     // Modal states
     const [newFolderOpen, setNewFolderOpen] = useState(false)
@@ -68,6 +83,40 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
         estimateTestCostFor,
     } = rt
 
+    const closeMobilePane = useCallback(() => {
+        setMobilePane('list')
+        workbenchFocusRegistry.goToZone('lib-list', false)
+    }, [])
+
+    // Reset mobile overlay pane when switching between Presets and Characters or widening viewport.
+    useEffect(() => {
+        setMobilePane('list')
+    }, [kind])
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+        const mql = window.matchMedia('(max-width: 900px)')
+        const onChange = (event: MediaQueryListEvent) => {
+            if (!event.matches) setMobilePane('list')
+        }
+        mql.addEventListener('change', onChange)
+        return () => mql.removeEventListener('change', onChange)
+    }, [])
+
+    // Register open mobile folders overlay or edit slideover with Android Back LIFO stack.
+    useEffect(() => {
+        if (mobilePane === 'list') return
+        const layerId = `library-${kind}-pane-${mobilePane}`
+        return mobileBackStack.push({
+            id: layerId,
+            kind: mobilePane === 'folders' ? 'overlay' : 'sheet',
+            onClose: () => {
+                setMobilePane('list')
+                workbenchFocusRegistry.goToZone('lib-list', false)
+            },
+        })
+    }, [mobilePane, kind])
+
     // Handle `?openCharacter=<id>` deep-link from Preset `3 쓰는 곳` (strip param cleanly, keep backend=mock!)
     useEffect(() => {
         if (kind !== 'character') return
@@ -79,6 +128,7 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
             setSearchQuery('')
             setActiveItemId(targetCharId)
             setCharStep(1)
+            if (isNarrowViewport()) setMobilePane('edit')
             params.delete('openCharacter')
             const cleanSearch = params.toString()
             navigate(`${location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}`, { replace: true })
@@ -98,6 +148,7 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
             else sideRef.current?.focus()
         },
         onLeave: () => {
+            setMobilePane('list')
             workbenchFocusRegistry.goToZone('lib-list', false)
             return true
         },
@@ -120,10 +171,25 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
         navigate(`/characters${buildNavigationSearch('openCharacter', characterId)}`)
     }, [navigate, buildNavigationSearch])
 
+    const handleSelectFolder = useCallback((folder: string) => {
+        setActiveFolder(folder)
+        if (mobilePane === 'folders') {
+            closeMobilePane()
+        }
+    }, [setActiveFolder, mobilePane, closeMobilePane])
+
+    const handleTapItem = useCallback((id: string) => {
+        setActiveItemId(id)
+        if (isNarrowViewport()) {
+            setMobilePane('edit')
+        }
+    }, [setActiveItemId])
+
     const handleOpenEditor = useCallback((id: string, target: 'prompt' | 'name') => {
         setActiveItemId(id)
         if (kind === 'preset') setPresetStep(1)
         else setCharStep(1)
+        if (isNarrowViewport()) setMobilePane('edit')
         requestAnimationFrame(() => {
             if (target === 'name') {
                 nameInputRef.current?.focus()
@@ -140,6 +206,7 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
         const id = await createNewItem()
         if (kind === 'preset') setPresetStep(1)
         else setCharStep(1)
+        if (isNarrowViewport()) setMobilePane('edit')
         // Focus Name field directly so `Alt+N, 이름, Tab, Tab, 프롬프트` matches draft keystroke table!
         requestAnimationFrame(() => {
             setActiveItemId(id)
@@ -193,19 +260,77 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
     )
 
     const totalItemCount = kind === 'preset' ? rt.presets.length : rt.characters.length
+    const hasActiveItem = kind === 'preset' ? Boolean(rt.activePreset) : Boolean(rt.activeCharacter)
+    const remoteTitle = kind === 'preset' ? '프리셋' : '캐릭터'
+
+    const remoteBlocks = useMemo<readonly MobileRemoteAction[]>(() => [
+        {
+            id: 'folders',
+            label: '폴더',
+            icon: <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: mobilePane === 'folders',
+            onTrigger: () => setMobilePane('folders'),
+        },
+        {
+            id: 'list',
+            label: '목록',
+            icon: <List className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: mobilePane === 'list',
+            onTrigger: closeMobilePane,
+        },
+        {
+            id: 'edit',
+            label: '편집',
+            icon: <Pencil className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: mobilePane === 'edit',
+            disabled: !hasActiveItem,
+            onTrigger: () => setMobilePane('edit'),
+        },
+    ], [mobilePane, closeMobilePane, hasActiveItem])
+
+    const remoteActions = useMemo<readonly MobileRemoteAction[]>(() => [
+        {
+            id: 'new-item',
+            label: kind === 'preset' ? '+ 새 프리셋' : '+ 새 캐릭터',
+            icon: <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            onTrigger: () => {
+                setMobilePane('edit')
+                void handleNewItem()
+            },
+        },
+        {
+            id: 'toggle-view',
+            label: rt.viewMode === 'list' ? '카드 보기' : '목록 보기',
+            icon: rt.viewMode === 'list'
+                ? <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+                : <List className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            onTrigger: () => {
+                rt.setViewMode(rt.viewMode === 'list' ? 'card' : 'list')
+                closeMobilePane()
+            },
+        },
+    ], [kind, handleNewItem, rt, closeMobilePane])
 
     return (
-        <PageFrame columns={3}>
+        <PageFrame
+            columns={3}
+            className={cn(
+                'nb-lib-frame',
+                mobilePane === 'folders' && 'nb-lib-mobile-folders-open',
+                mobilePane === 'edit' && 'nb-lib-mobile-edit-open',
+            )}
+        >
             <LibraryFoldersBlock
                 pageId={pageId}
                 totalCount={totalItemCount}
                 folders={rt.folderStatuses}
                 activeFolder={rt.activeFolder}
-                onSelectFolder={rt.setActiveFolder}
+                onSelectFolder={handleSelectFolder}
                 onAddFolder={() => setNewFolderOpen(true)}
                 onRenameFolder={name => setRenameFolderTarget(name)}
                 onDeleteFolder={name => setDeleteFolderTarget(name)}
                 onRecreateMissingFolder={name => void rt.recreateMissingFolder(name)}
+                onCloseMobileFolders={closeMobilePane}
             />
 
             <LibraryListBlock
@@ -219,7 +344,13 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
                 page={rt.page}
                 selectedIds={rt.selectedIds}
                 onSelectItem={rt.setActiveItemId}
+                onTapItem={handleTapItem}
                 onOpenEditor={handleOpenEditor}
+                mobileFoldersOpen={mobilePane === 'folders'}
+                onToggleMobileFolders={() => {
+                    if (mobilePane === 'folders') closeMobilePane()
+                    else setMobilePane('folders')
+                }}
                 onViewModeChange={rt.setViewMode}
                 onSearchChange={rt.setSearchQuery}
                 onPageChange={rt.setPage}
@@ -248,6 +379,17 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
                     title={kind === 'preset' ? '프리셋 편집' : '캐릭터 편집'}
                     zoneId="lib-edit"
                     slot="edit"
+                    actions={
+                        <button
+                            type="button"
+                            className="nb-act nb-lib-mobile-only text-xs"
+                            aria-label="편집 닫기"
+                            onClick={closeMobilePane}
+                        >
+                            <X className="h-4 w-4" aria-hidden="true" />
+                            <span>닫기</span>
+                        </button>
+                    }
                 />
                 {kind === 'preset' ? (
                     <PresetEditorPanel
@@ -391,6 +533,13 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
                     onCancel={rt.cancelPendingConsent}
                 />
             )}
+
+            <MobileFloatingRemote
+                title={remoteTitle}
+                blocks={remoteBlocks}
+                actions={remoteActions}
+                testId={`mobile-remote-${kind}`}
+            />
         </PageFrame>
     )
 }

@@ -50,6 +50,7 @@ export function MobileReturnResumeBanner({
     if (!state.returnBannerVisible) return null
 
     const hasUnknown = state.outcomeUnknownIntent !== null
+    const canResume = Boolean(onResume) || mobileForegroundCoordinator.hasResumablePausedRunner()
     const summary = state.backgroundPause
     const progressText = summary && summary.totalCount > 0
         ? `(${summary.doneCount} / ${summary.totalCount}장 완료)`
@@ -98,7 +99,7 @@ export function MobileReturnResumeBanner({
             </div>
 
             <div className="nb-m-fg-actions">
-                {!hasUnknown && (
+                {!hasUnknown && canResume && (
                     <Button
                         type="button"
                         className="nb-m-touch-btn"

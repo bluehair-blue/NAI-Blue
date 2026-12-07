@@ -733,6 +733,16 @@
   color: oklch(var(--muted-foreground));
 }
 
+.nb-tools-mobile-tabs {
+  display: none;
+}
+
+@media (min-width: 901px) {
+  .nb-tools-grid .nb-m-remote-wrap {
+    display: none;
+  }
+}
+
 @media (max-width: 1120px) {
   .nb-tools-grid {
     grid-template-columns: 210px minmax(0, 1fr) 300px;
@@ -742,12 +752,167 @@
 @media (max-width: 900px) {
   .nb-tools-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
-      'list'
-      'stage'
-      'options'
-      'trail';
+      'tabs'
+      'surface';
+    overflow: hidden;
+  }
+
+  .nb-tools-mobile-tabs {
+    grid-area: tabs;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-bottom: 1px solid oklch(var(--border));
+    background: oklch(var(--surface-view));
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nb-tools-mobile-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nb-tools-mobile-tab {
+    flex: 1 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: var(--touch-target, 44px);
+    padding: 0 10px;
+    border: 1px solid oklch(var(--border));
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: oklch(var(--muted-foreground));
+    font-size: var(--text-label);
+    font-weight: 550;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .nb-tools-mobile-tab[data-current='true'] {
+    border-color: oklch(var(--primary));
+    background: oklch(var(--primary) / 0.16);
+    color: oklch(var(--primary));
+    font-weight: 650;
+  }
+
+  .nb-tools-mobile-tab-meta {
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+  }
+
+  .nb-tools-grid > .nb-tool-list,
+  .nb-tools-grid > .nb-tool-stage,
+  .nb-tools-grid > .nb-tool-options,
+  .nb-tools-grid > .nb-tool-trail {
+    display: none;
+    grid-area: surface;
+    min-width: 0;
+    min-height: 0;
+    border: 0;
+  }
+
+  .nb-tools-grid[data-mobile-tab='list'] > .nb-tool-list,
+  .nb-tools-grid[data-mobile-tab='stage'] > .nb-tool-stage,
+  .nb-tools-grid[data-mobile-tab='options'] > .nb-tool-options,
+  .nb-tools-grid[data-mobile-tab='trail'] > .nb-tool-trail {
+    display: flex;
+  }
+
+  .nb-tool-list-body {
+    padding: 10px 10px 88px;
+  }
+
+  .nb-tool-row {
+    min-height: var(--touch-target, 44px);
+    padding: 8px 12px;
+  }
+
+  .nb-tool-stage-head {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .nb-tool-stage-head-actions {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .nb-tool-stage-head .nb-act,
+  .nb-tool-stage-bar .nb-act {
+    min-height: var(--touch-target, 44px);
+    padding: 0 10px;
+  }
+
+  .nb-tool-stage-body {
+    padding: 12px 12px 88px;
+  }
+
+  .nb-tool-stage-view {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(220px, 1fr);
+    gap: 14px;
+  }
+
+  .nb-tool-stage-cell {
+    min-height: 200px;
+  }
+
+  .nb-tool-options-scroll {
+    padding: 12px 12px 24px;
+    gap: 20px;
+  }
+
+  .nb-tool-options-foot {
+    padding: 12px 12px 76px;
+  }
+
+  .nb-tool-stepper button,
+  .nb-tool-stepper input {
+    min-height: var(--touch-target, 44px);
+    min-width: var(--touch-target, 44px);
+  }
+
+  .nb-tool-emotion-chip {
+    min-height: var(--touch-target, 44px);
+    padding: 0 12px;
+  }
+
+  .nb-tool-run-btn {
+    min-height: var(--touch-target, 44px);
+  }
+
+  .nb-tool-trail {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 12px 88px;
     overflow-y: auto;
+  }
+
+  .nb-tool-trail-items {
+    flex-direction: column;
+    align-items: stretch;
+    overflow-x: visible;
+    overflow-y: auto;
+    gap: 8px;
+  }
+
+  .nb-tool-trail-sep {
+    display: none;
+  }
+
+  .nb-tool-trail-step {
+    width: 100%;
+    min-height: 56px;
+    padding: 8px 12px;
+    border-color: oklch(var(--border) / 0.65);
+    background: oklch(var(--card) / 0.6);
   }
 }

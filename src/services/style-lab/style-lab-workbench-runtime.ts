@@ -47,6 +47,7 @@ import {
 } from '@/application/style-lab/record-preference'
 import { getRuntimeQueueRepository } from '@/services/queue/indexeddb-queue-repository'
 import { getRuntimeDurableQueueCoordinator } from '@/services/queue/runtime'
+import { mobileForegroundCoordinator } from '@/services/mobile/mobile-foreground-coordinator'
 import { captureCurrentStyleEvaluationContext } from '@/services/style-lab/capture-evaluation-context'
 import { getStyleLabRepository } from '@/services/style-lab/indexeddb-style-lab-repository'
 import {
@@ -170,6 +171,14 @@ class StyleLabWorkbenchRuntime {
     private activeRunToken = 0
     private delayWakeResolve: (() => void) | null = null
     private pendingConsent: PendingStyleLabSampleConsent | null = null
+    private pausedSamplingResume: {
+        readonly isMockMode: boolean
+        readonly comboIds: readonly string[]
+        readonly settings: StyleLabSampleSettingsSnapshot
+        readonly pricingBasis: AnlasPricingBasis
+        readonly perImageAnlas: number
+        readonly approvedTotalAnlas: number
+    } | null = null
 
     private version = 0
     private cachedSnapshot: StyleLabWorkbenchSnapshot | null = null
@@ -224,6 +233,23 @@ class StyleLabWorkbenchRuntime {
                 this.emit()
             }
         })
+
+        if (isMobileRuntime) {
+            mobileForegroundCoordinator.registerRunner({
+                path: 'style-lab',
+                isRunning: () => this.sampling && !this.stopping,
+                getProgress: () => ({
+                    done: this.samplingDone,
+                    total: this.samplingTotal,
+                }),
+                pause: () => {
+                    void this.stopSampling({ reason: 'background' })
+                },
+                resume: () => {
+                    void this.resumeBackgroundPausedSampling()
+                },
+            })
+        }
     }
 
     subscribe = (listener: () => void): (() => void) => {
@@ -759,9 +785,17 @@ class StyleLabWorkbenchRuntime {
         })
     }
 
-    async stopSampling(): Promise<void> {
+    async stopSampling(options?: { readonly reason?: 'manual' | 'background' }): Promise<void> {
         if (!this.sampling) return
         this.stopping = true
+        if (options?.reason !== 'background') {
+            this.pausedSamplingResume = null
+            if (isMobileRuntime) {
+                mobileForegroundCoordinator.notifyManualPause()
+            }
+        } else if (isMobileRuntime) {
+            mobileForegroundCoordinator.refreshKeepScreenOn()
+        }
         if (this.delayWakeResolve) {
             const wake = this.delayWakeResolve
             this.delayWakeResolve = null
@@ -778,10 +812,19 @@ class StyleLabWorkbenchRuntime {
             }
         }
         this.emit()
-        this.notify({
-            title: '견본 뽑기를 멈춥니다',
-            description: '이미 보낸 1장은 끝까지 받아 저장하고 다음 견본부터 보내지 않아요.',
-        })
+        if (options?.reason !== 'background') {
+            this.notify({
+                title: '견본 뽑기를 멈춥니다',
+                description: '이미 보낸 1장은 끝까지 받아 저장하고 다음 견본부터 보내지 않아요.',
+            })
+        }
+    }
+
+    private async resumeBackgroundPausedSampling(): Promise<void> {
+        const saved = this.pausedSamplingResume
+        this.pausedSamplingResume = null
+        if (!saved || saved.comboIds.length === 0 || this.sampling) return
+        await this.runSequentialSampling(saved)
     }
 
     private sleepCancelable(ms: number): Promise<void> {
@@ -833,7 +876,24 @@ class StyleLabWorkbenchRuntime {
         readonly approvedTotalAnlas: number
     }): Promise<void> {
         if (this.sampling) return
+        if (isMobileRuntime) {
+            const fg = mobileForegroundCoordinator.getSnapshot()
+            if (fg.outcomeUnknownIntent !== null) {
+                this.notify({
+                    title: '직전 생성 결과 확인이 필요해요',
+                    description: '상단 안내 배너에서 확인한 뒤 다시 시작해 주세요.',
+                    variant: 'destructive',
+                })
+                return
+            }
+            if (!fg.isForeground) return
+            if (fg.pauseReason === 'background') {
+                mobileForegroundCoordinator.dismissBanner()
+            }
+            mobileForegroundCoordinator.notifyManualResume()
+        }
         const runToken = ++this.activeRunToken
+        this.pausedSamplingResume = null
         this.sampling = true
         this.stopping = false
         this.samplingTotal = input.comboIds.length
@@ -842,6 +902,9 @@ class StyleLabWorkbenchRuntime {
         this.activeSampleComboId = null
         this.activeJobId = null
         this.emit()
+        if (isMobileRuntime) {
+            mobileForegroundCoordinator.refreshKeepScreenOn()
+        }
 
         let spentAnlas = 0
         const nativeOk = nativeAssetsSupported()
@@ -860,7 +923,25 @@ class StyleLabWorkbenchRuntime {
 
         try {
             for (let i = 0; i < input.comboIds.length; i += 1) {
-                if (this.stopping || this.activeRunToken !== runToken) break
+                if (this.stopping || this.activeRunToken !== runToken) {
+                    if (
+                        this.stopping
+                        && this.activeRunToken === runToken
+                        && isMobileRuntime
+                        && mobileForegroundCoordinator.getSnapshot().pauseReason === 'background'
+                        && !this.pausedSamplingResume
+                    ) {
+                        this.pausedSamplingResume = {
+                            isMockMode: input.isMockMode,
+                            comboIds: input.comboIds.slice(i),
+                            settings: input.settings,
+                            pricingBasis: input.pricingBasis,
+                            perImageAnlas: input.perImageAnlas,
+                            approvedTotalAnlas: Math.max(0, input.approvedTotalAnlas - spentAnlas),
+                        }
+                    }
+                    break
+                }
                 const comboId = input.comboIds[i]
                 const combo = useStyleLabStore.getState().combinations.find(c => c.id === comboId)
                 if (!combo || combo.lifecycle === 'archived' || hasComboSample(combo, nativeOk)) continue
@@ -894,125 +975,211 @@ class StyleLabWorkbenchRuntime {
                 this.activeSampleComboId = comboId
                 this.emit()
 
-                if (input.isMockMode) {
-                    useStyleLabStore.getState().updateCombinationPreview(comboId, {
-                        isPreviewing: true,
-                        previewProgress: 30,
-                        previewError: undefined,
+                const mobileRequestId = isMobileRuntime ? `style-lab-${runToken}-${comboId}-${i}` : null
+                if (mobileRequestId) {
+                    const accepted = mobileForegroundCoordinator.tryBeginDispatchIntent({
+                        requestId: mobileRequestId,
+                        path: 'style-lab',
+                        label: `조합 ${displayNumbers.get(combo.id) ?? i + 1}`,
+                        startedAtMs: Date.now(),
                     })
-                    await new Promise(resolve => setTimeout(resolve, 240))
-                    // Re-read combo after async wait so deleted/edited entries aren't overwritten with stale tags.
-                    const freshCombo = useStyleLabStore.getState().combinations.find(c => c.id === comboId)
-                    if (!freshCombo) continue
-                    const tagsText = formatWeightedPromptTags(freshCombo.tags)
-                    const label = `조합 ${displayNumbers.get(freshCombo.id) ?? i + 1}`
-                    const svgUrl = makeMockSampleSvgDataUrl(label, tagsText, batchSeed + i)
-                    const renderedPrompt = buildStyleLabPrompt(input.settings.promptTemplate, tagsText, {
-                        basePrompt: input.settings.basePrompt,
-                        additionalPrompt: '',
-                        detailPrompt: '',
-                        inpaintingPrompt: '',
-                    })
-                    useStyleLabStore.getState().updateCombinationPreview(comboId, {
-                        previewThumbnail: svgUrl,
-                        previewSeed: batchSeed,
-                        previewPrompt: renderedPrompt,
-                        previewContextId: batchContext.id,
-                        previewProgress: 100,
-                        isPreviewing: false,
-                        previewError: undefined,
-                    })
-                    spentAnlas += livePerImage
-                    this.samplingDone += 1
-                    this.emit()
-                } else {
-                    try {
-                        if (this.stopping || this.activeRunToken !== runToken) break
-
-                        const nowIso = new Date().toISOString()
-                        const perItemConsent: AnlasCostConsentSnapshot = {
-                            schemaVersion: 1,
-                            unit: 'anlas',
-                            estimatorVersion: ANLAS_COST_ESTIMATOR_VERSION,
-                            pricingBasis: liveBasis,
-                            estimatedAnlas: livePerImage,
-                            maxAnlas: livePerImage,
-                            estimatedAt: nowIso,
-                            approvedAt: nowIso,
+                    if (!accepted) {
+                        this.pausedSamplingResume = {
+                            isMockMode: input.isMockMode,
+                            comboIds: input.comboIds.slice(i),
+                            settings: input.settings,
+                            pricingBasis: input.pricingBasis,
+                            perImageAnlas: input.perImageAnlas,
+                            approvedTotalAnlas: Math.max(0, input.approvedTotalAnlas - spentAnlas),
                         }
+                        this.stopping = true
+                        break
+                    }
+                }
 
-                        const queued = await enqueueStyleLabPreviewJobs({
-                            combinations: [combo],
-                            context: batchContext,
-                            sampleSettings: input.settings,
-                            submissionPolicy: { kind: 'guided', costConsent: perItemConsent },
-                        })
-
-                        if (queued.rejected.length > 0 || queued.jobs.length === 0) {
-                            this.samplingFailed += 1
-                            useStyleLabStore.getState().updateCombinationPreview(comboId, {
-                                isPreviewing: false,
-                                previewError: '견본 예약 한도 또는 큐 등록이 거절됐어요.',
-                            })
-                            continue
-                        }
-
-                        const job = queued.jobs[0]
-                        this.activeJobId = job.id
+                let mobileOutcome: 'saved' | 'failed' | 'outcome_unknown' | 'cancelled' = 'failed'
+                let cancelledBeforeFinish = false
+                let stopDueToUnknown = false
+                try {
+                    if (input.isMockMode) {
                         useStyleLabStore.getState().updateCombinationPreview(comboId, {
                             isPreviewing: true,
-                            previewProgress: 0,
+                            previewProgress: 30,
                             previewError: undefined,
                         })
-
-                        if (this.stopping) {
-                            await getRuntimeDurableQueueCoordinator().cancelJob(job.id, 'user')
-                            this.activeJobId = null
-                            useStyleLabStore.getState().updateCombinationPreview(comboId, { isPreviewing: false })
-                            break
-                        }
-
-                        const coordinator = getRuntimeDurableQueueCoordinator()
-                        coordinator.start()
-                        let drainError: string | null = null
-                        void coordinator.drain().catch(err => {
-                            drainError = err instanceof Error ? err.message : String(err)
+                        await new Promise(resolve => setTimeout(resolve, 240))
+                        // Re-read combo after async wait so deleted/edited entries aren't overwritten with stale tags.
+                        const freshCombo = useStyleLabStore.getState().combinations.find(c => c.id === comboId)
+                        if (!freshCombo) continue
+                        const tagsText = formatWeightedPromptTags(freshCombo.tags)
+                        const label = `조합 ${displayNumbers.get(freshCombo.id) ?? i + 1}`
+                        const svgUrl = makeMockSampleSvgDataUrl(label, tagsText, batchSeed + i)
+                        const renderedPrompt = buildStyleLabPrompt(input.settings.promptTemplate, tagsText, {
+                            basePrompt: input.settings.basePrompt,
+                            additionalPrompt: '',
+                            detailPrompt: '',
+                            inpaintingPrompt: '',
                         })
+                        useStyleLabStore.getState().updateCombinationPreview(comboId, {
+                            previewThumbnail: svgUrl,
+                            previewSeed: batchSeed,
+                            previewPrompt: renderedPrompt,
+                            previewContextId: batchContext.id,
+                            previewProgress: 100,
+                            isPreviewing: false,
+                            previewError: undefined,
+                        })
+                        spentAnlas += livePerImage
+                        this.samplingDone += 1
+                        mobileOutcome = 'saved'
+                        this.emit()
+                    } else {
+                        try {
+                            if (this.stopping || this.activeRunToken !== runToken) {
+                                mobileOutcome = 'cancelled'
+                                cancelledBeforeFinish = true
+                                break
+                            }
 
-                        const terminal = await this.waitForQueueJobTerminal(job.id, () => drainError !== null)
-                        this.activeJobId = null
-                        await reconcileStyleLabRenderReservations({
-                            queueRepository: getRuntimeQueueRepository(),
-                        }).catch(() => undefined)
+                            const nowIso = new Date().toISOString()
+                            const perItemConsent: AnlasCostConsentSnapshot = {
+                                schemaVersion: 1,
+                                unit: 'anlas',
+                                estimatorVersion: ANLAS_COST_ESTIMATOR_VERSION,
+                                pricingBasis: liveBasis,
+                                estimatedAnlas: livePerImage,
+                                maxAnlas: livePerImage,
+                                estimatedAt: nowIso,
+                                approvedAt: nowIso,
+                            }
 
-                        if (terminal === 'succeeded') {
-                            spentAnlas += livePerImage
-                            this.samplingDone += 1
-                        } else if (terminal === 'failed' || terminal === 'skipped' || terminal === 'timeout' || drainError !== null) {
-                            this.samplingFailed += 1
+                            const queued = await enqueueStyleLabPreviewJobs({
+                                combinations: [combo],
+                                context: batchContext,
+                                sampleSettings: input.settings,
+                                submissionPolicy: { kind: 'guided', costConsent: perItemConsent },
+                            })
+
+                            if (queued.rejected.length > 0 || queued.jobs.length === 0) {
+                                this.samplingFailed += 1
+                                useStyleLabStore.getState().updateCombinationPreview(comboId, {
+                                    isPreviewing: false,
+                                    previewError: '견본 예약 한도 또는 큐 등록이 거절됐어요.',
+                                })
+                                continue
+                            }
+
+                            const job = queued.jobs[0]
+                            this.activeJobId = job.id
                             useStyleLabStore.getState().updateCombinationPreview(comboId, {
-                                isPreviewing: false,
-                                previewError: drainError
-                                    ? `대기열 실행 오류: ${drainError}`
-                                    : terminal === 'timeout'
-                                        ? '견본 생성 대기 시간이 초과됐어요.'
+                                isPreviewing: true,
+                                previewProgress: 0,
+                                previewError: undefined,
+                            })
+
+                            if (this.stopping) {
+                                await getRuntimeDurableQueueCoordinator().cancelJob(job.id, 'user')
+                                this.activeJobId = null
+                                mobileOutcome = 'cancelled'
+                                cancelledBeforeFinish = true
+                                useStyleLabStore.getState().updateCombinationPreview(comboId, { isPreviewing: false })
+                                break
+                            }
+
+                            const coordinator = getRuntimeDurableQueueCoordinator()
+                            coordinator.start()
+                            let drainError: string | null = null
+                            void coordinator.drain().catch(err => {
+                                drainError = err instanceof Error ? err.message : String(err)
+                            })
+
+                            const terminal = await this.waitForQueueJobTerminal(job.id, () => drainError !== null)
+                            this.activeJobId = null
+                            const finalJob = await getRuntimeQueueRepository().getJob(job.id).catch(() => null)
+                            await reconcileStyleLabRenderReservations({
+                                queueRepository: getRuntimeQueueRepository(),
+                            }).catch(() => undefined)
+
+                            if (terminal === 'succeeded') {
+                                spentAnlas += livePerImage
+                                this.samplingDone += 1
+                                mobileOutcome = 'saved'
+                            } else if (terminal === 'timeout' || finalJob?.blockReason === 'provider-outcome-unknown') {
+                                this.samplingFailed += 1
+                                mobileOutcome = 'outcome_unknown'
+                                stopDueToUnknown = true
+                                useStyleLabStore.getState().updateCombinationPreview(comboId, {
+                                    isPreviewing: false,
+                                    previewError: '서버 응답 결과를 확인할 수 없어 중단되었어요.',
+                                })
+                            } else if (terminal === 'failed' || terminal === 'skipped' || drainError !== null) {
+                                this.samplingFailed += 1
+                                useStyleLabStore.getState().updateCombinationPreview(comboId, {
+                                    isPreviewing: false,
+                                    previewError: drainError
+                                        ? `대기열 실행 오류: ${drainError}`
                                         : terminal === 'skipped'
                                             ? '견본 생성을 건너뛰었어요.'
                                             : '견본 생성에 실패했어요.',
+                                })
+                            } else {
+                                if (terminal === 'cancelled') {
+                                    mobileOutcome = 'cancelled'
+                                    cancelledBeforeFinish = true
+                                }
+                                useStyleLabStore.getState().updateCombinationPreview(comboId, { isPreviewing: false })
+                            }
+                            this.emit()
+                        } catch (error) {
+                            this.activeJobId = null
+                            this.samplingFailed += 1
+                            useStyleLabStore.getState().updateCombinationPreview(comboId, {
+                                isPreviewing: false,
+                                previewError: error instanceof Error ? error.message : String(error),
                             })
-                        } else {
-                            useStyleLabStore.getState().updateCombinationPreview(comboId, { isPreviewing: false })
+                            this.emit()
                         }
-                        this.emit()
-                    } catch (error) {
-                        this.activeJobId = null
-                        this.samplingFailed += 1
-                        useStyleLabStore.getState().updateCombinationPreview(comboId, {
-                            isPreviewing: false,
-                            previewError: error instanceof Error ? error.message : String(error),
-                        })
-                        this.emit()
                     }
+                } finally {
+                    if (mobileRequestId) {
+                        mobileForegroundCoordinator.settleDispatchIntent(mobileRequestId, mobileOutcome)
+                    }
+                    if (
+                        cancelledBeforeFinish
+                        && this.stopping
+                        && isMobileRuntime
+                        && mobileForegroundCoordinator.getSnapshot().pauseReason === 'background'
+                    ) {
+                        this.pausedSamplingResume = {
+                            isMockMode: input.isMockMode,
+                            comboIds: input.comboIds.slice(i),
+                            settings: input.settings,
+                            pricingBasis: input.pricingBasis,
+                            perImageAnlas: input.perImageAnlas,
+                            approvedTotalAnlas: Math.max(0, input.approvedTotalAnlas - spentAnlas),
+                        }
+                    }
+                }
+
+                if (stopDueToUnknown) {
+                    break
+                }
+
+                if (
+                    this.stopping
+                    && isMobileRuntime
+                    && mobileForegroundCoordinator.getSnapshot().pauseReason === 'background'
+                    && i + 1 < input.comboIds.length
+                ) {
+                    this.pausedSamplingResume = {
+                        isMockMode: input.isMockMode,
+                        comboIds: input.comboIds.slice(i + 1),
+                        settings: input.settings,
+                        pricingBasis: input.pricingBasis,
+                        perImageAnlas: input.perImageAnlas,
+                        approvedTotalAnlas: Math.max(0, input.approvedTotalAnlas - spentAnlas),
+                    }
+                    break
                 }
 
                 if (!this.stopping && i < input.comboIds.length - 1) {
@@ -1028,11 +1195,17 @@ class StyleLabWorkbenchRuntime {
                     title: `견본 뽑기를 멈췄어요 (${this.samplingDone}장 완료)`,
                 })
             } else if (this.samplingFailed > 0) {
+                if (isMobileRuntime) {
+                    mobileForegroundCoordinator.notifyErrorPaused(this.samplingDone, this.samplingTotal)
+                }
                 this.notify({
                     title: `견본 뽑기 완료 (${this.samplingDone}장 성공 · ${this.samplingFailed}장 실패)`,
                     variant: 'destructive',
                 })
             } else if (this.samplingDone > 0) {
+                if (isMobileRuntime) {
+                    mobileForegroundCoordinator.notifyGenerationCompleted(this.samplingDone, this.samplingTotal)
+                }
                 this.notify({
                     title: `견본 ${this.samplingDone}장을 모두 뽑았어요 · 겨루기로 이어가요`,
                     variant: 'success',
@@ -1050,6 +1223,9 @@ class StyleLabWorkbenchRuntime {
             this.activeJobId = null
             this.delayWakeResolve = null
             this.emit()
+            if (isMobileRuntime) {
+                mobileForegroundCoordinator.refreshKeepScreenOn()
+            }
         }
     }
 
@@ -1075,6 +1251,7 @@ class StyleLabWorkbenchRuntime {
         this.activeJobId = null
         this.delayWakeResolve = null
         this.pendingConsent = null
+        this.pausedSamplingResume = null
         this.emit()
     }
 }

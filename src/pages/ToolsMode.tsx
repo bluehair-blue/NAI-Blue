@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Download, Eye, History, Image as ImageIcon, Play, Sliders, Wrench } from 'lucide-react'
 import '@/styles/smart-tools.css'
 import { useWorkbenchBackend } from '@/composition-root/workbench-backend-provider'
 import { THUMB_TIER_SM } from '@/domain/image-index/types'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { getSmartToolDef } from '@/domain/smart-tools/catalog'
 import type { SmartToolId, SmartToolOptionsById } from '@/domain/smart-tools/types'
 import { AnlasConsentDialog } from '@/components/images/AnlasConsentDialog'
+import { MobileFloatingRemote, type MobileRemoteAction } from '@/components/mobile/MobileFloatingRemote'
 import { ToolListBlock } from '@/components/tools/ToolListBlock'
 import { ToolOptionsBlock } from '@/components/tools/ToolOptionsBlock'
 import { ToolStageBlock, type RecentToolImageItem } from '@/components/tools/ToolStageBlock'
@@ -27,6 +30,23 @@ import { useSettingsStore } from '@/stores/settings-store'
 import { useToolsStore } from '@/stores/tools-store'
 import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 
+type MobileToolsTab = 'list' | 'stage' | 'options' | 'trail'
+
+const MOBILE_TOOLS_TABS: readonly { readonly id: MobileToolsTab; readonly label: string }[] = [
+    { id: 'list', label: '도구' },
+    { id: 'stage', label: '작업대' },
+    { id: 'options', label: '옵션' },
+    { id: 'trail', label: '거쳐 온 길' },
+]
+
+function isNarrowViewport(): boolean {
+    if (typeof window === 'undefined') return false
+    if (typeof window.matchMedia === 'function') {
+        return window.matchMedia('(max-width: 900px)').matches
+    }
+    return window.innerWidth <= 900
+}
+
 export default function ToolsMode() {
     const backend = useWorkbenchBackend()
     const isMock = backend.mode === 'mock'
@@ -47,6 +67,8 @@ export default function ToolsMode() {
 
     const [recentImages, setRecentImages] = useState<readonly RecentToolImageItem[]>([])
     const [indexRevision, setIndexRevision] = useState(0)
+    const [mobileTab, setMobileTab] = useState<MobileToolsTab>('stage')
+    const prevTrailLengthRef = useRef(snapshot.trail.length)
 
     // Register 3-column workbench chrome offset cleanly while Smart Tools is mounted.
     useEffect(() => {
@@ -151,6 +173,26 @@ export default function ToolsMode() {
         workbenchFocusRegistry.notify()
     }, [selectedToolId, snapshot.activeStep?.id, snapshot.helpOpen, snapshot.stageView])
 
+    // Register Smart Tools help guide overlay with Android Back LIFO stack.
+    useEffect(() => {
+        if (!snapshot.helpOpen) return
+        return mobileBackStack.push({
+            id: 'tools-guide-overlay',
+            kind: 'overlay',
+            onClose: () => {
+                runtime.closeHelp()
+            },
+        })
+    }, [snapshot.helpOpen, runtime])
+
+    // Reveal the stage automatically on mobile when a new tool output step is produced.
+    useEffect(() => {
+        if (snapshot.trail.length > prevTrailLengthRef.current && isNarrowViewport()) {
+            setMobileTab('stage')
+        }
+        prevTrailLengthRef.current = snapshot.trail.length
+    }, [snapshot.trail.length])
+
     const activeTool = useMemo(() => getSmartToolDef(selectedToolId), [selectedToolId])
 
     const quote = useMemo(() => {
@@ -194,27 +236,128 @@ export default function ToolsMode() {
         }
     }, [selectedToolId, toolOptions.inpaint.brush, toolOptions.mosaic.brush, patchToolOptions])
 
+    const handleSelectTool = useCallback((toolId: SmartToolId) => {
+        runtime.selectTool(toolId)
+        if (isNarrowViewport()) {
+            const def = getSmartToolDef(toolId)
+            setMobileTab(!snapshot.activeStep || def.paintable ? 'stage' : 'options')
+        }
+    }, [runtime, snapshot.activeStep])
+
     const handleOpenRecent = useCallback((item: RecentToolImageItem) => {
         void runtime.openImageSource(item.fullSrc, item.name).then(ok => {
-            if (ok) workbenchFocusRegistry.goToZone('tool-stage', false)
+            if (ok) {
+                if (isNarrowViewport()) setMobileTab('stage')
+                workbenchFocusRegistry.goToZone('tool-stage', false)
+            }
         })
     }, [runtime])
 
     const handleOpenFile = useCallback((file: File) => {
         void runtime.openImageFile(file).then(ok => {
-            if (ok) workbenchFocusRegistry.goToZone('tool-stage', false)
+            if (ok) {
+                if (isNarrowViewport()) setMobileTab('stage')
+                workbenchFocusRegistry.goToZone('tool-stage', false)
+            }
         })
     }, [runtime])
+
+    const handleSelectTrailStep = useCallback((idx: number) => {
+        runtime.goToStep(idx)
+        if (isNarrowViewport()) setMobileTab('stage')
+    }, [runtime])
+
+    const remoteBlocks = useMemo<readonly MobileRemoteAction[]>(() => [
+        {
+            id: 'list',
+            label: '도구',
+            icon: <Wrench className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: mobileTab === 'list',
+            onTrigger: () => setMobileTab('list'),
+        },
+        {
+            id: 'stage',
+            label: '작업대',
+            icon: <ImageIcon className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: mobileTab === 'stage',
+            onTrigger: () => setMobileTab('stage'),
+        },
+        {
+            id: 'options',
+            label: '옵션',
+            icon: <Sliders className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: mobileTab === 'options',
+            onTrigger: () => setMobileTab('options'),
+        },
+        {
+            id: 'trail',
+            label: '거쳐 온 길',
+            icon: <History className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: mobileTab === 'trail',
+            onTrigger: () => setMobileTab('trail'),
+        },
+    ], [mobileTab])
+
+    const remoteActions = useMemo<readonly MobileRemoteAction[]>(() => [
+        {
+            id: 'run',
+            label: '도구 실행',
+            icon: <Play className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            disabled: !snapshot.activeStep || Boolean(snapshot.busyLabel),
+            onTrigger: () => { void runtime.requestRun(isMock) },
+        },
+        {
+            id: 'compare',
+            label: '보기 전환',
+            icon: <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            disabled: !snapshot.activeStep,
+            onTrigger: () => {
+                runtime.cycleStageView()
+                setMobileTab('stage')
+            },
+        },
+        {
+            id: 'save',
+            label: '저장',
+            icon: <Download className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            disabled: !snapshot.activeStep,
+            onTrigger: () => { void runtime.saveActiveStepNow(isMock) },
+        },
+    ], [snapshot.activeStep, snapshot.busyLabel, runtime, isMock])
 
     const activeBrushSize = selectedToolId === 'mosaic'
         ? toolOptions.mosaic.brush
         : toolOptions.inpaint.brush
 
     return (
-        <div className="nb-tools-grid" data-local-file-drop="">
+        <div className="nb-tools-grid" data-local-file-drop="" data-mobile-tab={mobileTab}>
+            <nav className="nb-tools-mobile-tabs" role="tablist" aria-label="스마트 툴 영역 전환">
+                {MOBILE_TOOLS_TABS.map(tab => {
+                    const active = tab.id === mobileTab
+                    const countSuffix = tab.id === 'trail' && snapshot.trail.length > 0
+                        ? ` ${snapshot.trail.length}`
+                        : ''
+                    return (
+                        <button
+                            key={tab.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            data-current={active ? 'true' : undefined}
+                            data-testid={`tools-mobile-tab-${tab.id}`}
+                            className="nb-tools-mobile-tab"
+                            onClick={() => setMobileTab(tab.id)}
+                        >
+                            <span>{tab.label}</span>
+                            {countSuffix && <span className="nb-tools-mobile-tab-meta">{countSuffix}</span>}
+                        </button>
+                    )
+                })}
+            </nav>
+
             <ToolListBlock
                 selectedToolId={selectedToolId}
-                onSelectTool={toolId => runtime.selectTool(toolId)}
+                onSelectTool={handleSelectTool}
             />
 
             <ToolStageBlock
@@ -271,8 +414,15 @@ export default function ToolsMode() {
             <ToolTrailBlock
                 trail={snapshot.trail}
                 activeStepIndex={snapshot.activeStepIndex}
-                onSelectStep={idx => runtime.goToStep(idx)}
+                onSelectStep={handleSelectTrailStep}
                 onDeleteActiveStep={() => runtime.deleteActiveStep()}
+            />
+
+            <MobileFloatingRemote
+                title="스마트 툴"
+                blocks={remoteBlocks}
+                actions={remoteActions}
+                testId="mobile-remote-tools"
             />
 
             {snapshot.pendingConsent && (

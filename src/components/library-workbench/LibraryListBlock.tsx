@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
 import {
     Check,
+    ChevronDown,
     Copy,
     Download,
+    Folder,
     FolderInput,
     HelpCircle,
     Plus,
@@ -48,7 +50,10 @@ export interface LibraryListBlockProps {
     readonly page: number
     readonly selectedIds: ReadonlySet<string>
     readonly onSelectItem: (id: string) => void
+    readonly onTapItem?: (id: string) => void
     readonly onOpenEditor: (id: string, target: 'prompt' | 'name') => void
+    readonly mobileFoldersOpen?: boolean
+    readonly onToggleMobileFolders?: () => void
     readonly onViewModeChange: (mode: LibraryViewMode) => void
     readonly onSearchChange: (q: string) => void
     readonly onPageChange: (page: number) => void
@@ -85,7 +90,10 @@ export function LibraryListBlock({
     page,
     selectedIds,
     onSelectItem,
+    onTapItem,
     onOpenEditor,
+    mobileFoldersOpen = false,
+    onToggleMobileFolders,
     onViewModeChange,
     onSearchChange,
     onPageChange,
@@ -389,6 +397,21 @@ export function LibraryListBlock({
             />
 
             <div className="nb-lib-head-bar">
+                {onToggleMobileFolders && (
+                    <button
+                        type="button"
+                        className="nb-act nb-lib-mobile-folder-btn text-xs font-semibold"
+                        aria-expanded={mobileFoldersOpen}
+                        aria-label="폴더 목록 열기"
+                        data-testid="lib-mobile-folder-trigger"
+                        onClick={onToggleMobileFolders}
+                    >
+                        <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{activeFolder === 'ALL' ? '전체' : activeFolder}</span>
+                        <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    </button>
+                )}
+
                 <div className="nb-lib-search-wrap">
                     <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                     <input
@@ -432,7 +455,7 @@ export function LibraryListBlock({
                     )}
                 </div>
 
-                <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+                <div className="nb-lib-head-actions ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="text-xs text-muted-foreground font-mono">
                         {activeFolder === 'ALL' ? '전체' : activeFolder} · {items.length}
                     </span>
@@ -546,7 +569,7 @@ export function LibraryListBlock({
                                                 data-current={isCurrent ? 'true' : undefined}
                                                 data-selected={isSelected ? 'true' : undefined}
                                                 className="nb-lib-row"
-                                                onClick={() => onSelectItem(item.id)}
+                                                onClick={() => (onTapItem ? onTapItem(item.id) : onSelectItem(item.id))}
                                                 onDoubleClick={() => onOpenEditor(item.id, 'prompt')}
                                             >
                                                 <button
@@ -596,7 +619,7 @@ export function LibraryListBlock({
                                                 data-current={isCurrent ? 'true' : undefined}
                                                 data-selected={isSelected ? 'true' : undefined}
                                                 className="nb-lib-card"
-                                                onClick={() => onSelectItem(item.id)}
+                                                onClick={() => (onTapItem ? onTapItem(item.id) : onSelectItem(item.id))}
                                                 onDoubleClick={() => onOpenEditor(item.id, 'prompt')}
                                             >
                                                 <div className="nb-lib-card-cover">

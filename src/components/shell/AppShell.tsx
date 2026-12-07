@@ -7,10 +7,12 @@ import '@/styles/workbench.css'
 import '@/styles/production-popup.css'
 import { DiagnosticDrawer } from '@/components/diagnostics/DiagnosticDrawer'
 import { AnlasConsentDialog } from '@/components/images/AnlasConsentDialog'
+import { MobileReturnResumeBanner } from '@/components/mobile/MobileForegroundBanner'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { useWorkbenchBackend } from '@/composition-root/workbench-backend-provider'
 import { useProductionRuntime } from '@/hooks/useProductionRuntime'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { ACTION_BY_ID, PAGE_LABELS } from '@/domain/shortcuts/keymap'
 import { resolveGuidanceForProductionError } from '@/domain/diagnostics/error-guidance'
 import { buildDataSectionUrl, buildSettingsSectionUrl } from '@/domain/workbench/section-routes'
@@ -20,9 +22,18 @@ import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { formatNavWalletSummary } from '@/lib/workbench/wallet-format'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import {
+    exitNativeApplication,
+    registerNativeBackButton,
+    type NativeBackButtonListener,
+} from '@/platform/native-app'
 import { sendSystemNotification } from '@/platform/notifications'
 import { isAndroidRuntime, isMobileRuntime, supportsKeyboardShortcuts } from '@/platform/runtime'
+import { mobileForegroundCoordinator } from '@/services/mobile/mobile-foreground-coordinator'
+import { smartToolsRuntime } from '@/services/smart-tools-runtime'
+import { styleLabWorkbenchRuntime } from '@/services/style-lab/style-lab-workbench-runtime'
 import { useAuthStore } from '@/stores/auth-store'
+import { useSettingsStore } from '@/stores/settings-store'
 import { SHORTCUT_HINT_MODES, useShortcutStore } from '@/stores/shortcut-store'
 import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 import { CustomTitleBar } from './CustomTitleBar'
@@ -35,6 +46,8 @@ import {
 
 const isMac = navigator.platform.toUpperCase().includes('MAC') || navigator.userAgent.toUpperCase().includes('MAC')
 const WORKBENCH_NATIVE_ROUTES = ['/', '/presets', '/characters', '/tools', '/style-lab', '/data', '/settings']
+const PRIMARY_NAVIGATION_ITEMS = NAVIGATION_ITEMS.filter(item => !item.iconOnly)
+const UTIL_NAVIGATION_ITEMS = NAVIGATION_ITEMS.filter(item => item.iconOnly)
 
 const GATE_KIND_LABELS: Readonly<Record<string, string>> = {
     'generate': '이미지 생성',
@@ -662,6 +675,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     const { t } = useTranslation()
     const { pathname, search } = useLocation()
     const navigate = useNavigate()
+    const backend = useWorkbenchBackend()
     const pageId = resolvePageIdFromPathname(pathname)
     const { scheduler, snapshot: productionSnap } = useProductionRuntime()
     const sheetOpen = useWorkbenchShellStore(state => state.sheetOpen)
@@ -669,6 +683,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     const leftPaneCount = useWorkbenchShellStore(state => state.leftPaneCount)
     const openProduction = useWorkbenchShellStore(state => state.openProduction)
     const closeSheet = useWorkbenchShellStore(state => state.closeSheet)
+    const mobileKeepScreenOn = useSettingsStore(state => state.mobileKeepScreenOn)
     const isVerified = useAuthStore(state => state.isVerified)
     const anlas = useAuthStore(state => state.anlas)
     const tier = useAuthStore(state => state.tier)
@@ -679,6 +694,89 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         [isVerified, anlas, tier, opusUsage],
     )
 
+    // Phase 13 (Decision 31): start foreground-only generation coordinator and sync keep-screen-on preference.
+    useEffect(() => {
+        if (!isMobileRuntime) return
+        return mobileForegroundCoordinator.start()
+    }, [])
+
+    useEffect(() => {
+        mobileForegroundCoordinator.setKeepScreenOnPreference(mobileKeepScreenOn)
+    }, [mobileKeepScreenOn])
+
+    // Register production consent modal on mobile LIFO back stack while open.
+    useEffect(() => {
+        if (!isMobileRuntime || !productionSnap.pendingConsent) return
+        return mobileBackStack.push({
+            id: 'shell-production-consent',
+            kind: 'modal',
+            onClose: () => scheduler.dismissPendingConsent(),
+        })
+    }, [productionSnap.pendingConsent, scheduler])
+
+    // Android hardware/gesture Back handler wired to LIFO back stack (Decision 31).
+    const pathnameRef = useRef(pathname)
+    pathnameRef.current = pathname
+    const searchRef = useRef(search)
+    searchRef.current = search
+
+    useEffect(() => {
+        if (!isAndroidRuntime) return
+        let disposed = false
+        let activeListener: NativeBackButtonListener | null = null
+
+        void registerNativeBackButton(() => {
+            const isHomeRoute = pathnameRef.current === '/'
+            const hasActiveGeneration =
+                mobileForegroundCoordinator.getSnapshot().pendingIntent !== null
+                || scheduler.getSnapshot().running
+                || smartToolsRuntime.getSnapshot().busyToolId !== null
+                || styleLabWorkbenchRuntime.getSnapshot().sampling
+                || backend.gateStatus.getSnapshot().activeRequest !== null
+
+            const outcome = mobileBackStack.handleBackPress({
+                isHomeRoute,
+                hasActiveGeneration,
+            })
+
+            switch (outcome.action) {
+                case 'closed-layer':
+                    return
+                case 'navigate-home':
+                    navigate(searchRef.current ? `/${searchRef.current}` : '/')
+                    return
+                case 'warn-active-generation':
+                    toast({
+                        title: t('mobile.back.activeGeneration', '진행 중인 1장을 저장하는 중이에요. 완료 후 종료해 주세요.'),
+                    })
+                    return
+                case 'toast-confirm-exit':
+                    toast({
+                        title: t('mobile.back.confirmExit', '한 번 더 누르면 앱을 종료해요.'),
+                    })
+                    return
+                case 'exit-app':
+                    void exitNativeApplication()
+                    return
+            }
+        }).then(listener => {
+            if (disposed) {
+                void listener.unregister()
+            } else {
+                activeListener = listener
+            }
+        }).catch(() => undefined)
+
+        return () => {
+            disposed = true
+            if (activeListener) {
+                const toUnregister = activeListener
+                activeListener = null
+                void toUnregister.unregister().catch(() => undefined)
+            }
+        }
+    }, [backend, navigate, scheduler, t])
+
     // Subscribe once globally to production completion / pause events (toast + OS notification).
     useEffect(() => {
         return scheduler.subscribeEvents(event => {
@@ -687,7 +785,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                 description: event.description,
                 variant: event.variant,
             })
-            if (event.type === 'completed') {
+            if (event.type === 'completed' && !isMobileRuntime) {
                 void sendSystemNotification(event.title, event.description ?? '')
             }
         })
@@ -741,6 +839,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     const isImagesSheetOpen = pageId === 'images' && sheetOpen
 
     const navRef = useRef<HTMLElement | null>(null)
+    const navPagesRef = useRef<HTMLElement | null>(null)
+    const [canScrollNavRight, setCanScrollNavRight] = useState(false)
+
     useEffect(() => {
         const nav = navRef.current
         if (!nav || typeof ResizeObserver === 'undefined') return
@@ -760,6 +861,25 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         }
     }, [])
 
+    useEffect(() => {
+        const scroller = navPagesRef.current
+        if (!scroller) return
+        const syncFade = () => {
+            const remaining = scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft
+            setCanScrollNavRight(remaining > 4)
+        }
+        syncFade()
+        scroller.addEventListener('scroll', syncFade, { passive: true })
+        window.addEventListener('resize', syncFade)
+        const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncFade) : null
+        observer?.observe(scroller)
+        return () => {
+            scroller.removeEventListener('scroll', syncFade)
+            window.removeEventListener('resize', syncFade)
+            observer?.disconnect()
+        }
+    }, [])
+
     return (
         <div
             className={cn(
@@ -774,6 +894,10 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                 // Some Android WebViews report zero CSS safe-area insets despite edge-to-edge system bars.
                 paddingTop: isAndroidRuntime ? 'max(1.5rem, env(safe-area-inset-top))' : 'env(safe-area-inset-top)',
                 paddingBottom: isAndroidRuntime ? 'max(3.5rem, env(safe-area-inset-bottom))' : 'env(safe-area-inset-bottom)',
+                paddingLeft: 'env(safe-area-inset-left)',
+                paddingRight: 'env(safe-area-inset-right)',
+                ['--nb-safe-top' as string]: isAndroidRuntime ? 'max(1.5rem, env(safe-area-inset-top))' : 'env(safe-area-inset-top, 0px)',
+                ['--nb-safe-bottom' as string]: isAndroidRuntime ? 'max(3.5rem, env(safe-area-inset-bottom))' : 'env(safe-area-inset-bottom, 0px)',
             } : undefined}
         >
             <div className="nb-titlebar-slot">
@@ -784,8 +908,36 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                 <Link to="/" className="nb-nav-brand">
                     NAI <span>Blue</span>
                 </Link>
-                <nav className="nb-nav-pages" aria-label={t('nav.primary', '주 메뉴')}>
-                    {NAVIGATION_ITEMS.map(item => {
+                <div
+                    className="nb-nav-pages-wrap"
+                    data-scroll-right={canScrollNavRight ? 'true' : undefined}
+                >
+                    <nav ref={navPagesRef} className="nb-nav-pages" aria-label={t('nav.primary', '주 메뉴')}>
+                        {PRIMARY_NAVIGATION_ITEMS.map(item => {
+                            const active = isNavigationPathActive(pathname, item)
+                            const label = t(item.labelKey, item.fallbackLabel)
+                            return (
+                                <Link
+                                    key={item.id}
+                                    to={item.path}
+                                    aria-current={active ? 'page' : undefined}
+                                    title={label}
+                                    data-current={active ? 'true' : undefined}
+                                    className="nb-nav-tab"
+                                >
+                                    <span>{label}</span>
+                                    {supportsKeyboardShortcuts && (
+                                        <kbd className="nb-kbd" aria-hidden="true">
+                                            {formatKeyChordDisplay(`Ctrl+${item.tabNumber}`)}
+                                        </kbd>
+                                    )}
+                                </Link>
+                            )
+                        })}
+                    </nav>
+                </div>
+                <div className="nb-nav-pinned">
+                    {UTIL_NAVIGATION_ITEMS.map(item => {
                         const active = isNavigationPathActive(pathname, item)
                         const label = t(item.labelKey, item.fallbackLabel)
                         return (
@@ -793,16 +945,12 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                                 key={item.id}
                                 to={item.path}
                                 aria-current={active ? 'page' : undefined}
-                                aria-label={item.iconOnly ? label : undefined}
+                                aria-label={label}
                                 title={label}
                                 data-current={active ? 'true' : undefined}
-                                className={cn('nb-nav-tab', item.iconOnly && 'nb-nav-util')}
+                                className="nb-nav-tab nb-nav-util"
                             >
-                                {item.iconOnly ? (
-                                    <Settings className="h-5 w-5" aria-hidden="true" />
-                                ) : (
-                                    <span>{label}</span>
-                                )}
+                                <Settings className="h-5 w-5" aria-hidden="true" />
                                 {supportsKeyboardShortcuts && (
                                     <kbd className="nb-kbd" aria-hidden="true">
                                         {formatKeyChordDisplay(`Ctrl+${item.tabNumber}`)}
@@ -811,17 +959,17 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                             </Link>
                         )
                     })}
-                </nav>
-                <Link
-                    to={buildSettingsSectionUrl('account', search)}
-                    className="nb-nav-wallet"
-                    data-testid="nav-wallet"
-                    title={t('workbench.wallet.tooltip', 'NovelAI 계정 설정으로 이동')}
-                >
-                    <span className={cn(!wallet.connected && 'nb-nav-wallet-muted')}>
-                        {wallet.fullText}
-                    </span>
-                </Link>
+                    <Link
+                        to={buildSettingsSectionUrl('account', search)}
+                        className="nb-nav-wallet"
+                        data-testid="nav-wallet"
+                        title={t('workbench.wallet.tooltip', 'NovelAI 계정 설정으로 이동')}
+                    >
+                        <span className={cn(!wallet.connected && 'nb-nav-wallet-muted')}>
+                            {wallet.fullText}
+                        </span>
+                    </Link>
+                </div>
             </header>
 
             {/* The drawer renders its own trigger; data sub-bar opens it on demand. */}
@@ -830,6 +978,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             </div>
 
             <div className="nb-stage">
+                {isMobileRuntime && <MobileReturnResumeBanner className="nb-stage-fg-banner" />}
                 {isWorkbenchNative ? (
                     children
                 ) : (

@@ -73,15 +73,28 @@ export default function Settings() {
     const [searchParams, setSearchParams] = useSearchParams()
 
     // Legacy deep-link redirect: `/settings?section=backup` moved to Data > 백업 · 복원.
+    // Decision 26: on mobile, `?section=shortcuts` redirects to `general` while preserving desktop shortcut overrides.
     const rawSectionParam = searchParams.get('section')
+    const parsedSection: SettingsSectionId = parseSettingsSection(rawSectionParam)
     useEffect(() => {
         if (rawSectionParam?.trim().toLowerCase() === 'backup') {
             navigate(buildDataSectionUrl('backup', search), { replace: true })
+            return
         }
-    }, [rawSectionParam, navigate, search])
+        if (isMobileRuntime && parsedSection === 'shortcuts') {
+            const next = new URLSearchParams(searchParams)
+            next.delete('section')
+            setSearchParams(next, { replace: true })
+        }
+    }, [rawSectionParam, parsedSection, navigate, search, searchParams, setSearchParams])
 
     // URL `?section=` is the single source of truth.
-    const activeSection: SettingsSectionId = parseSettingsSection(rawSectionParam)
+    const activeSection: SettingsSectionId = isMobileRuntime && parsedSection === 'shortcuts'
+        ? 'general'
+        : parsedSection
+    const visibleSections = isMobileRuntime
+        ? SETTINGS_SECTIONS.filter(item => item.id !== 'shortcuts')
+        : SETTINGS_SECTIONS
 
     const selectSection = useCallback((nextSection: SettingsSectionId) => {
         const next = new URLSearchParams(searchParams)
@@ -118,6 +131,7 @@ export default function Settings() {
         useStreaming,
         generationDelay,
         remoteTagAutocompleteEnabled,
+        mobileKeepScreenOn,
         setSavePath,
         setSceneSavePath,
         setStyleLabSavePath,
@@ -129,6 +143,7 @@ export default function Settings() {
         setUseStreaming,
         setGenerationDelay,
         setRemoteTagAutocompleteEnabled,
+        setMobileKeepScreenOn,
     } = useSettingsStore()
 
     const {
@@ -372,7 +387,7 @@ export default function Settings() {
 
             <PageMain blockId="set-main" elementRef={mainBlockRef} light>
                 <div className="nb-ds-mobile-tabs" role="tablist" aria-label={t('settingsPage.menuAria', '설정 섹션')}>
-                    {SETTINGS_SECTIONS.map(item => (
+                    {visibleSections.map(item => (
                         <button
                             key={item.id}
                             type="button"
@@ -474,6 +489,25 @@ export default function Settings() {
                                         checked={remoteTagAutocompleteEnabled}
                                         onChange={event => setRemoteTagAutocompleteEnabled(event.target.checked)}
                                         aria-label={t('settingsPage.generation.remoteTagAutocomplete', '원격 태그 자동 완성')}
+                                    />
+                                </div>
+
+                                <div className="nb-ds-row" data-testid="settings-mobile-keep-screen-on">
+                                    <div>
+                                        <div className="nb-ds-field-label">
+                                            {t('settingsPage.generation.mobileKeepScreenOn', '생성 중 화면 켜짐 유지')}
+                                        </div>
+                                        <p className="nb-ds-note">
+                                            {t(
+                                                'settingsPage.generation.mobileKeepScreenOnDesc',
+                                                '모바일·Android에서 이미지를 생성하는 동안에만 화면이 저절로 꺼지지 않도록 유지해요. 완료·정지·전환 시 바로 해제돼요.',
+                                            )}
+                                        </p>
+                                    </div>
+                                    <Switch
+                                        checked={mobileKeepScreenOn}
+                                        onChange={event => setMobileKeepScreenOn(event.target.checked)}
+                                        aria-label={t('settingsPage.generation.mobileKeepScreenOn', '생성 중 화면 켜짐 유지')}
                                     />
                                 </div>
                             </section>
@@ -792,7 +826,7 @@ export default function Settings() {
                         </div>
                     )}
 
-                    {activeSection === 'shortcuts' && <ShortcutEditorSection />}
+                    {!isMobileRuntime && activeSection === 'shortcuts' && <ShortcutEditorSection />}
                 </div>
             </PageMain>
         </PageFrame>

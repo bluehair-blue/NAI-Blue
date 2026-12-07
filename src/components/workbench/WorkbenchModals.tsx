@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { HelpCircle } from 'lucide-react'
 import { formatKeyChordDisplay, normalizeKeyboardEvent } from '@/domain/shortcuts/normalize'
 import type { ActionId } from '@/domain/shortcuts/types'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { cn } from '@/lib/utils'
 import { useShortcutStore } from '@/stores/shortcut-store'
@@ -84,6 +85,11 @@ export function EditModal({
             openerActionId,
             close: () => onCloseRef.current(),
         })
+        const releaseBack = mobileBackStack.push({
+            id: `edit-modal-${overlayId}`,
+            kind: 'modal',
+            onClose: () => onCloseRef.current(),
+        })
         requestAnimationFrame(() => {
             const first = panelRef.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-edit-field]')
             first?.focus()
@@ -92,6 +98,7 @@ export function EditModal({
             }
         })
         return () => {
+            releaseBack()
             release()
             previousFocusRef.current?.focus()
         }
@@ -233,8 +240,14 @@ export function WorkbenchConfirmDialog({
             openerActionId: null,
             close: () => onCloseRef.current(),
         })
+        const releaseBack = mobileBackStack.push({
+            id: `confirm-dialog-${overlayId}`,
+            kind: 'modal',
+            onClose: () => onCloseRef.current(),
+        })
         requestAnimationFrame(() => panelRef.current?.focus())
         return () => {
+            releaseBack()
             release()
             previousFocusRef.current?.focus()
         }

@@ -50,6 +50,8 @@ export interface HistoryBlockProps {
 const ALL_VIEW_PAGE_SIZE = 24
 const STRIP_PAGE_SIZE = 32
 const DRAG_PAN_THRESHOLD_PX = 4
+const HISTORY_LONG_PRESS_MS = 500
+const LONG_PRESS_MOVE_LIMIT_PX = 10
 
 export function HistoryBlock({
     open,
@@ -72,6 +74,12 @@ export function HistoryBlock({
     const stageRef = useRef<HTMLDivElement | null>(null)
     const imgRef = useRef<HTMLImageElement | null>(null)
     const swallowContextMenuUntilRef = useRef(0)
+    const suppressClickUntilRef = useRef(0)
+    const longPressRef = useRef<{
+        timer: number | null
+        startX: number
+        startY: number
+    }>({ timer: null, startX: 0, startY: 0 })
     const [viewMode, setViewMode] = useState<'one' | 'all'>('one')
     const [actualSize, setActualSize] = useState(false)
     const [panning, setPanning] = useState(false)
@@ -158,6 +166,15 @@ export function HistoryBlock({
         },
     })
 
+    const cancelLongPress = useCallback(() => {
+        if (longPressRef.current.timer !== null) {
+            window.clearTimeout(longPressRef.current.timer)
+            longPressRef.current.timer = null
+        }
+    }, [])
+
+    useEffect(() => () => cancelLongPress(), [cancelLongPress])
+
     const openMenuForShot = useCallback((
         shot: HistoryShotViewItem,
         coords: { readonly x: number; readonly y: number },
@@ -170,11 +187,41 @@ export function HistoryBlock({
             hasMetadata: Boolean(shot.prompt || shot.negativePrompt || shot.model || shot.seed !== null),
             hasSeed: shot.seed !== null,
             canOpenFolder,
+            canExportToGallery: true,
             openerActionId: 'history.contextMenu',
             x: coords.x,
             y: coords.y,
         })
     }, [onOpenImageContextMenu, onSelectShot, canOpenFolder])
+
+    const startShotLongPress = useCallback((
+        shot: HistoryShotViewItem,
+        event: React.TouchEvent,
+    ) => {
+        if (!onOpenImageContextMenu || event.touches.length !== 1) return
+        const touch = event.touches[0]
+        cancelLongPress()
+        longPressRef.current = {
+            startX: touch.clientX,
+            startY: touch.clientY,
+            timer: window.setTimeout(() => {
+                longPressRef.current.timer = null
+                suppressClickUntilRef.current = Date.now() + 450
+                swallowContextMenuUntilRef.current = Date.now() + 650
+                openMenuForShot(shot, { x: touch.clientX, y: touch.clientY })
+            }, HISTORY_LONG_PRESS_MS),
+        }
+    }, [onOpenImageContextMenu, cancelLongPress, openMenuForShot])
+
+    const moveShotLongPress = useCallback((event: React.TouchEvent) => {
+        if (longPressRef.current.timer === null || event.touches.length !== 1) return
+        const touch = event.touches[0]
+        const dx = touch.clientX - longPressRef.current.startX
+        const dy = touch.clientY - longPressRef.current.startY
+        if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_LIMIT_PX) {
+            cancelLongPress()
+        }
+    }, [cancelLongPress])
 
     useWorkbenchAction({
         actionId: 'history.toggleScope',
@@ -432,15 +479,21 @@ export function HistoryBlock({
                                 alt={currentShot.fileName}
                                 draggable={false}
                                 onClick={(event) => {
+                                    if (Date.now() < suppressClickUntilRef.current) return
                                     if (dragRef.current.moved) {
                                         dragRef.current.moved = false
                                         return
                                     }
                                     toggleZoomAtPoint(event.clientX, event.clientY)
                                 }}
+                                onTouchStart={event => startShotLongPress(currentShot, event)}
+                                onTouchMove={moveShotLongPress}
+                                onTouchEnd={cancelLongPress}
+                                onTouchCancel={cancelLongPress}
                                 onContextMenu={(event) => {
                                     if (!currentShot || !onOpenImageContextMenu) return
                                     event.preventDefault()
+                                    if (Date.now() < swallowContextMenuUntilRef.current) return
                                     openMenuForShot(currentShot, { x: event.clientX, y: event.clientY })
                                 }}
                             />
@@ -590,12 +643,18 @@ export function HistoryBlock({
                             style={shot.excluded ? { opacity: 0.48 } : undefined}
                             title={`${shot.pairLabel ? `${shot.pairLabel} · ` : ''}${shot.seed !== null ? `seed ${shot.seed}` : shot.fileName}${shot.excluded ? ' (제외됨)' : ''}`}
                             onClick={() => {
+                                if (Date.now() < suppressClickUntilRef.current) return
                                 onSelectShot(shot.id)
                                 if (viewMode === 'all') setViewMode('one')
                             }}
+                            onTouchStart={event => startShotLongPress(shot, event)}
+                            onTouchMove={moveShotLongPress}
+                            onTouchEnd={cancelLongPress}
+                            onTouchCancel={cancelLongPress}
                             onContextMenu={(event) => {
                                 if (!onOpenImageContextMenu) return
                                 event.preventDefault()
+                                if (Date.now() < swallowContextMenuUntilRef.current) return
                                 openMenuForShot(shot, { x: event.clientX, y: event.clientY })
                             }}
                         >

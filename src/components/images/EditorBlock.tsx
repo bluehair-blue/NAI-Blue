@@ -62,6 +62,7 @@ import { isVibeItemEncodedFor } from '@/services/workbench/reference-image-servi
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import type { TagAutocompletePort } from '@/application/autocomplete/tag-autocomplete-port'
 import { useSceneTokenBreakdown } from '@/hooks/useSceneTokenBreakdown'
@@ -226,6 +227,16 @@ export function EditorBlock({
     const [historyPickerKind, setHistoryPickerKind] = useState<WorkbenchRefKind | null>(null)
     const [dragOverKind, setDragOverKind] = useState<WorkbenchRefKind | null>(null)
     const [tokenModalTab, setTokenModalTab] = useState<TokenBreakdownTab | null>(null)
+    const isTokenModalOpen = tokenModalTab !== null
+
+    useEffect(() => {
+        if (!isTokenModalOpen) return
+        return mobileBackStack.push({
+            id: 'editor-token-breakdown-modal',
+            kind: 'modal',
+            onClose: () => setTokenModalTab(null),
+        })
+    }, [isTokenModalOpen])
 
     const { breakdown: tokenBreakdown, loading: tokenLoading } = useSceneTokenBreakdown({
         state,
@@ -1614,13 +1625,21 @@ function CharacterPositionPopup({
     onCloseRef.current = onClose
 
     useEffect(() => {
-        const release = workbenchFocusRegistry.pushOverlay({
+        const releaseFocus = workbenchFocusRegistry.pushOverlay({
             id: overlayId,
             openerActionId: null,
             close: () => onCloseRef.current(),
         })
+        const releaseBack = mobileBackStack.push({
+            id: `char-pos-popup-${overlayId}`,
+            kind: 'menu',
+            onClose: () => onCloseRef.current(),
+        })
         requestAnimationFrame(() => cardRef.current?.focus())
-        return release
+        return () => {
+            releaseBack()
+            releaseFocus()
+        }
     }, [overlayId])
 
     if (typeof document === 'undefined') return null

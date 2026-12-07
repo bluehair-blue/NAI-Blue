@@ -108,7 +108,10 @@ import { useToolsStore } from '@/stores/tools-store'
 import { useWorkbenchDataStore } from '@/stores/workbench-data-store'
 import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 import { getRuntimeImageIndex } from '@/services/image-index/runtime'
+import { mobileForegroundCoordinator } from '@/services/mobile/mobile-foreground-coordinator'
+import { getRuntimeQueueRepository } from '@/services/queue/indexeddb-queue-repository'
 import { queueLivePreview } from '@/services/queue/queue-live-preview'
+import { getRuntimeDurableQueueCoordinator } from '@/services/queue/runtime'
 import { notifyImageIndexChanged, subscribeImageIndexChanges } from '@/services/workbench/image-index-events'
 import {
     importImagesToFolder,
@@ -186,6 +189,219 @@ function createId(prefix: string): string {
         return `${prefix}-${globalThis.crypto.randomUUID().slice(0, 10)}`
     }
     return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+interface MobileSingleResumeContext {
+    readonly plan: WorkbenchGenerationPlan
+    readonly approvedRemainingAnlas: number
+    readonly approvedAt?: string
+    readonly nextOrdinal: number
+    readonly isMock: boolean
+    readonly onSceneStart?: (sceneId: string) => void
+    readonly onSceneEnd?: (sceneId: string) => void
+}
+
+const MOBILE_SINGLE_JOB_TIMEOUT_MS = 10 * 60_000
+
+const mobileSingleRunState: {
+    registered: boolean
+    running: boolean
+    stopping: boolean
+    done: number
+    total: number
+    resumeContext: MobileSingleResumeContext | null
+} = {
+    registered: false,
+    running: false,
+    stopping: false,
+    done: 0,
+    total: 0,
+    resumeContext: null,
+}
+
+async function waitForMobileSingleJobTerminal(
+    jobId: string,
+): Promise<'saved' | 'failed' | 'outcome_unknown'> {
+    const repo = getRuntimeQueueRepository()
+    const deadline = Date.now() + MOBILE_SINGLE_JOB_TIMEOUT_MS
+    while (Date.now() < deadline) {
+        const job = await repo.getJob(jobId).catch(() => null)
+        if (!job) return 'failed'
+        if (job.state === 'succeeded') return 'saved'
+        if (job.state === 'blocked') {
+            return job.blockReason === 'provider-outcome-unknown' ? 'outcome_unknown' : 'failed'
+        }
+        if (job.state === 'failed' || job.state === 'cancelled' || job.state === 'skipped') {
+            return 'failed'
+        }
+        await new Promise(resolve => setTimeout(resolve, 200))
+    }
+    return 'outcome_unknown'
+}
+
+function ensureMobileSingleRunnerRegistered(): void {
+    if (!isMobileRuntime || mobileSingleRunState.registered) return
+    mobileSingleRunState.registered = true
+    mobileForegroundCoordinator.registerRunner({
+        path: 'single',
+        isRunning: () => mobileSingleRunState.running && !mobileSingleRunState.stopping,
+        getProgress: () => ({
+            done: mobileSingleRunState.done,
+            total: mobileSingleRunState.total,
+        }),
+        pause: () => {
+            mobileSingleRunState.stopping = true
+        },
+        resume: () => {
+            const pending = mobileSingleRunState.resumeContext
+            if (pending && !mobileSingleRunState.running) {
+                mobileSingleRunState.resumeContext = null
+                void runMobileSingleGeneration(pending)
+            }
+        },
+    })
+}
+
+async function runMobileSingleGeneration(ctx: MobileSingleResumeContext): Promise<void> {
+    ensureMobileSingleRunnerRegistered()
+    if (mobileSingleRunState.running) {
+        toast({ title: '이미 단일 생성이 진행 중이에요' })
+        return
+    }
+    const fg = mobileForegroundCoordinator.getSnapshot()
+    if (fg.outcomeUnknownIntent !== null) {
+        toast({
+            title: '직전 생성 결과 확인이 필요해요',
+            description: '상단 안내 배너에서 확인한 뒤 다시 시작해 주세요.',
+            variant: 'destructive',
+        })
+        return
+    }
+    if (!fg.isForeground) return
+    if (fg.pauseReason === 'background') {
+        mobileForegroundCoordinator.dismissBanner()
+    }
+    mobileForegroundCoordinator.notifyManualResume()
+
+    mobileSingleRunState.running = true
+    mobileSingleRunState.stopping = false
+    mobileSingleRunState.done = ctx.nextOrdinal
+    mobileSingleRunState.total = ctx.plan.count
+    mobileSingleRunState.resumeContext = null
+    mobileForegroundCoordinator.refreshKeepScreenOn()
+    ctx.onSceneStart?.(ctx.plan.sceneId)
+
+    let approvedRemainingAnlas = ctx.approvedRemainingAnlas
+    let hadError = false
+
+    try {
+        for (let ordinal = ctx.nextOrdinal; ordinal < ctx.plan.count; ordinal += 1) {
+            if (mobileSingleRunState.stopping) {
+                mobileSingleRunState.resumeContext = {
+                    ...ctx,
+                    approvedRemainingAnlas,
+                    nextOrdinal: ordinal,
+                }
+                break
+            }
+
+            const remainingCount = Math.max(1, ctx.plan.count - ordinal)
+            const perSlotEstimate = ctx.plan.count === 1
+                ? ctx.plan.cost.totalAnlas
+                : Math.min(
+                    approvedRemainingAnlas,
+                    Math.max(ctx.plan.cost.perImageAnlas, Math.ceil(approvedRemainingAnlas / remainingCount)),
+                )
+            const slotPlan: WorkbenchGenerationPlan = {
+                ...ctx.plan,
+                planId: `${ctx.plan.planId}-s-${ordinal + 1}`,
+                count: 1,
+                baseSeed: ctx.plan.baseSeed !== null ? ((ctx.plan.baseSeed + ordinal) % 4_294_967_296) : null,
+                cost: {
+                    ...ctx.plan.cost,
+                    totalAnlas: perSlotEstimate,
+                },
+            }
+
+            const requestId = `single-${slotPlan.planId}`
+            if (!mobileForegroundCoordinator.tryBeginDispatchIntent({
+                requestId,
+                path: 'single',
+                label: ctx.plan.sceneName,
+                startedAtMs: Date.now(),
+            })) {
+                mobileSingleRunState.stopping = true
+                mobileSingleRunState.resumeContext = {
+                    ...ctx,
+                    approvedRemainingAnlas,
+                    nextOrdinal: ordinal,
+                }
+                break
+            }
+
+            let outcome: 'saved' | 'failed' | 'outcome_unknown' = 'failed'
+            try {
+                if (ctx.isMock) {
+                    await runMockWorkbenchGeneration(slotPlan)
+                    outcome = 'saved'
+                } else {
+                    const { jobIds } = await enqueueRealWorkbenchGeneration({
+                        plan: slotPlan,
+                        approvedTotalAnlas: approvedRemainingAnlas,
+                        approvedAt: ctx.approvedAt,
+                    })
+                    try {
+                        void getRuntimeDurableQueueCoordinator().drain()
+                    } catch {
+                        // Ignore in isolated test env
+                    }
+                    outcome = jobIds[0] ? await waitForMobileSingleJobTerminal(jobIds[0]) : 'failed'
+                }
+            } catch (error) {
+                outcome = 'failed'
+                toast({
+                    title: '생성을 시작하지 못했어요',
+                    description: error instanceof Error ? error.message : String(error),
+                    variant: 'destructive',
+                })
+            } finally {
+                mobileForegroundCoordinator.settleDispatchIntent(requestId, outcome)
+            }
+
+            if (outcome === 'saved') {
+                mobileSingleRunState.done = ordinal + 1
+                approvedRemainingAnlas = Math.max(0, approvedRemainingAnlas - perSlotEstimate)
+            } else {
+                hadError = true
+                mobileForegroundCoordinator.notifyErrorPaused(mobileSingleRunState.done, mobileSingleRunState.total)
+                break
+            }
+        }
+
+        if (!hadError && mobileSingleRunState.done >= mobileSingleRunState.total) {
+            if (mobileSingleRunState.stopping) {
+                mobileForegroundCoordinator.dismissBanner()
+            }
+            mobileForegroundCoordinator.notifyGenerationCompleted(mobileSingleRunState.done, mobileSingleRunState.total)
+            toast({ title: `${ctx.plan.sceneName} ${mobileSingleRunState.done}장 생성을 마쳤어요` })
+        } else if (
+            !hadError
+            && mobileSingleRunState.stopping
+            && mobileSingleRunState.done < mobileSingleRunState.total
+            && !mobileSingleRunState.resumeContext
+        ) {
+            mobileSingleRunState.resumeContext = {
+                ...ctx,
+                approvedRemainingAnlas,
+                nextOrdinal: mobileSingleRunState.done,
+            }
+        }
+    } finally {
+        mobileSingleRunState.running = false
+        mobileSingleRunState.stopping = false
+        mobileForegroundCoordinator.refreshKeepScreenOn()
+        ctx.onSceneEnd?.(ctx.plan.sceneId)
+    }
 }
 
 function parseDetailMetadata(item: ImageIndexItem, detail: ImageDetailRecord | null): HistoryImageMetadataInput {
@@ -387,6 +603,10 @@ export function useWorkbenchImagesRuntime() {
             }, 600)
         })
     }, [isMock, refreshAllAnlas])
+
+    useEffect(() => {
+        if (isMobileRuntime) ensureMobileSingleRunnerRegistered()
+    }, [])
 
     useEffect(() => () => {
         if (anlasRefreshTimerRef.current !== null) clearTimeout(anlasRefreshTimerRef.current)
@@ -1729,6 +1949,22 @@ export function useWorkbenchImagesRuntime() {
     }, [activeSceneRecord, characters, state, isMock, isOpus, v5OpusAvailable])
 
     const executePlan = useCallback(async (plan: WorkbenchGenerationPlan, approvedTotalAnlas: number, approvedAt?: string) => {
+        if (isMobileRuntime) {
+            await runMobileSingleGeneration({
+                plan,
+                approvedRemainingAnlas: approvedTotalAnlas,
+                approvedAt,
+                nextOrdinal: 0,
+                isMock,
+                onSceneStart: sceneId => setGeneratingSceneIds(prev => new Set(prev).add(sceneId)),
+                onSceneEnd: sceneId => setGeneratingSceneIds(prev => {
+                    const next = new Set(prev)
+                    next.delete(sceneId)
+                    return next
+                }),
+            })
+            return
+        }
         setGeneratingSceneIds(prev => new Set(prev).add(plan.sceneId))
         try {
             if (isMock) {

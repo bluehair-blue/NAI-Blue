@@ -53,6 +53,12 @@ import { resolveGenerationFolderDiskPath } from '@/application/workbench/workben
 import { resolveGuidanceForProductionError } from '@/domain/diagnostics/error-guidance'
 import { resolveEffectiveSceneParts } from '@/domain/workbench/prompt-flow'
 import { resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
+import { isMobileRuntime } from '@/platform/runtime'
+import {
+    mobileForegroundCoordinator,
+    type MobileForegroundCoordinator,
+    type RegisteredMobileRunner,
+} from '@/services/mobile/mobile-foreground-coordinator'
 import { estimateWorkbenchSceneCost } from '@/services/workbench/workbench-scene-generation'
 import type { ProductionPlanStoragePort } from './production-plan-repository'
 
@@ -218,6 +224,8 @@ export interface ProductionSchedulerOptions {
     readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
     readonly random?: () => number
     readonly avgMsPerImage?: number
+    /** Optional override for mobile foreground coordinator (defaults to singleton on mobile, null on desktop). */
+    readonly foregroundGuard?: MobileForegroundCoordinator | null
     /** Test-only fault hook invoked right after persisting inFlight and before dispatchSlot. */
     readonly onAfterPersistInFlight?: (binding: ProductionInFlightBinding) => Promise<void> | void
     /** Test-only fault hook invoked right after dispatchSlot succeeds and before persisting completion. */
@@ -271,6 +279,8 @@ export class ProductionScheduler {
     private readonly sleepFn: (ms: number, signal?: AbortSignal) => Promise<void>
     private readonly randomFn: () => number
     private readonly avgMsPerImage: number
+    private readonly foregroundGuard: MobileForegroundCoordinator | null
+    private readonly mobileRunner: RegisteredMobileRunner
     private readonly onAfterPersistInFlight?: (binding: ProductionInFlightBinding) => Promise<void> | void
     private readonly onBeforePersistCompletion?: (binding: ProductionInFlightBinding) => Promise<void> | void
 
@@ -305,9 +315,29 @@ export class ProductionScheduler {
         this.sleepFn = options.sleep ?? defaultSleep
         this.randomFn = options.random ?? (() => Math.random())
         this.avgMsPerImage = options.avgMsPerImage ?? 8_000
+        this.foregroundGuard = options.foregroundGuard !== undefined
+            ? options.foregroundGuard
+            : (isMobileRuntime ? mobileForegroundCoordinator : null)
         this.onAfterPersistInFlight = options.onAfterPersistInFlight
         this.onBeforePersistCompletion = options.onBeforePersistCompletion
         this.plan = createEmptyProductionPlan(createRunId(this.nowMs()), this.nowIso())
+        this.mobileRunner = {
+            path: 'production',
+            isRunning: () => this.running && !this.stopping,
+            getProgress: () => {
+                const stats = this.getSnapshot().stats
+                return { done: stats.done, total: stats.total }
+            },
+            pause: () => {
+                this.pause({ reason: 'background' })
+            },
+            resume: () => {
+                void this.start()
+            },
+        }
+        if (this.foregroundGuard) {
+            this.foregroundGuard.registerRunner(this.mobileRunner)
+        }
     }
 
     private nowIso(): string {
@@ -642,6 +672,7 @@ export class ProductionScheduler {
             this.running = false
             this.stopping = false
             this.emit()
+            this.foregroundGuard?.refreshKeepScreenOn()
         }
         if (resumeAfterDrain) {
             void this.start()
@@ -1119,12 +1150,38 @@ export class ProductionScheduler {
         }
         // If currently stopping mid-slot (or draining a recovered active job), resume seamlessly.
         if (this.running && this.stopping) {
+            if (this.foregroundGuard) {
+                const fg = this.foregroundGuard.getSnapshot()
+                if (fg.outcomeUnknownIntent !== null || !fg.isForeground) {
+                    return { started: false, needsConsent: false }
+                }
+                if (fg.pauseReason === 'background') {
+                    this.foregroundGuard.dismissBanner()
+                }
+                this.foregroundGuard.notifyManualResume()
+            }
             this.stopping = false
             this.emit()
+            this.foregroundGuard?.refreshKeepScreenOn()
             return { started: true, needsConsent: false }
         }
         if (this.running || this.starting || this.loopPromise || this.drainPromise) {
             return { started: true, needsConsent: false }
+        }
+        if (this.foregroundGuard) {
+            const fg = this.foregroundGuard.getSnapshot()
+            if (fg.outcomeUnknownIntent !== null) {
+                this.emitEvent({
+                    type: 'notice',
+                    title: '직전 생성 결과 확인이 필요해요',
+                    description: '상단 안내 배너에서 확인한 뒤 다시 시작해 주세요.',
+                    variant: 'destructive',
+                })
+                return { started: false, needsConsent: false }
+            }
+            if (!fg.isForeground) {
+                return { started: false, needsConsent: false }
+            }
         }
         // Synchronous mutex prevents concurrent start() calls from launching duplicate loops across awaits.
         this.starting = true
@@ -1225,15 +1282,26 @@ export class ProductionScheduler {
                 return { started: true, needsConsent: false }
             }
 
+            if (this.foregroundGuard) {
+                if (this.foregroundGuard.getSnapshot().pauseReason === 'background') {
+                    this.foregroundGuard.dismissBanner()
+                }
+                this.foregroundGuard.registerRunner(this.mobileRunner)
+                this.foregroundGuard.notifyManualResume()
+            }
+
             this.pendingConsent = null
             this.running = true
             this.stopping = false
             this.nextSlotAtMs = null
             this.view = 'run'
             this.emit()
+            this.foregroundGuard?.refreshKeepScreenOn()
 
             this.loopPromise = this.runLoop()
                 .catch(error => {
+                    const curStats = this.getSnapshot().stats
+                    this.foregroundGuard?.notifyErrorPaused(curStats.done, curStats.total)
                     this.emitEvent({
                         type: 'paused-error',
                         title: '예기치 않은 오류로 생산을 일시정지했어요',
@@ -1249,6 +1317,7 @@ export class ProductionScheduler {
                     this.running = false
                     this.stopping = false
                     this.emit()
+                    this.foregroundGuard?.refreshKeepScreenOn()
                 })
             return { started: true, needsConsent: false }
         } finally {
@@ -1260,7 +1329,7 @@ export class ProductionScheduler {
      * Decision 10 pause: finishes the single in-flight image and saves it before stopping.
      * Never aborts an already-dispatched HTTP request.
      */
-    pause(): boolean {
+    pause(options?: { readonly reason?: 'manual' | 'background' }): boolean {
         if (!this.running || this.stopping) return false
         if (this.nextSlotAtMs !== null) {
             // Waiting between images -> stop immediately.
@@ -1268,10 +1337,20 @@ export class ProductionScheduler {
             this.nextSlotAtMs = null
             this.delayController?.abort()
             this.emit()
+            if (options?.reason !== 'background') {
+                this.foregroundGuard?.notifyManualPause()
+            } else {
+                this.foregroundGuard?.refreshKeepScreenOn()
+            }
             return true
         }
         this.stopping = true
         this.emit()
+        if (options?.reason !== 'background') {
+            this.foregroundGuard?.notifyManualPause()
+        } else {
+            this.foregroundGuard?.refreshKeepScreenOn()
+        }
         return true
     }
 
@@ -1332,6 +1411,7 @@ export class ProductionScheduler {
             if (!nextJob) {
                 const stats = this.getSnapshot().stats
                 if (stats.errors === 0 && stats.done > 0) {
+                    this.foregroundGuard?.notifyGenerationCompleted(stats.done, stats.total)
                     this.emitEvent({
                         type: 'completed',
                         title: `대량 생산을 완료했어요 (${stats.done.toLocaleString('ko-KR')}장)`,
@@ -1339,6 +1419,7 @@ export class ProductionScheduler {
                         completedCount: stats.done,
                     })
                 } else if (stats.errors > 0) {
+                    this.foregroundGuard?.notifyErrorPaused(stats.done, stats.total)
                     this.emitEvent({
                         type: 'paused-error',
                         title: `오류 ${stats.errors.toLocaleString('ko-KR')}건을 남기고 생산을 마쳤어요`,
@@ -1353,6 +1434,8 @@ export class ProductionScheduler {
             const scene = ctx.scenes[nextJob.sceneId]
             if (!scene) {
                 await this.markJobError(nextJob.id, 'missing-scene', '이 조합의 씬을 찾을 수 없어요 (삭제됨)')
+                const curStats = this.getSnapshot().stats
+                this.foregroundGuard?.notifyErrorPaused(curStats.done, curStats.total)
                 this.emitEvent({
                     type: 'paused-error',
                     title: '씬이 삭제되어 생산을 일시정지했어요',
@@ -1365,6 +1448,8 @@ export class ProductionScheduler {
                 : null
             if (nextJob.characterId && !swapChar) {
                 await this.markJobError(nextJob.id, 'missing-character', '이 조합의 캐릭터를 찾을 수 없어요 (삭제됨)')
+                const curStats = this.getSnapshot().stats
+                this.foregroundGuard?.notifyErrorPaused(curStats.done, curStats.total)
                 this.emitEvent({
                     type: 'paused-error',
                     title: '캐릭터가 삭제되어 생산을 일시정지했어요',
@@ -1413,6 +1498,22 @@ export class ProductionScheduler {
             const slotSeq = seqState.nextSlotSeq
             const attemptSeq = seqState.nextAttemptSeq
             const identity = makeQueueJobIdentity(this.plan.runId, nextJob.pairKey, slotSeq, attemptSeq)
+            const intentRequestId = identity.queueJobId
+            if (this.foregroundGuard) {
+                const sceneLabel = ctx.sceneMeta.find(m => m.id === nextJob.sceneId)?.name ?? '씬'
+                const charLabel = swapChar ? swapChar.name : '씬 그대로'
+                const accepted = this.foregroundGuard.tryBeginDispatchIntent({
+                    requestId: intentRequestId,
+                    path: 'production',
+                    label: `${sceneLabel} × ${charLabel}`,
+                    startedAtMs: this.nowMs(),
+                })
+                if (!accepted) {
+                    this.stopping = true
+                    this.emit()
+                    return
+                }
+            }
             const nowIso = this.nowIso()
             const approvedSlotAnlas = Math.max(
                 nextSlotAnlas,
@@ -1435,69 +1536,84 @@ export class ProductionScheduler {
                 spooledPaused: false,
             }
 
-            this.plan = {
-                ...this.plan,
-                pairSequences: {
-                    ...this.plan.pairSequences,
-                    [nextJob.pairKey]: {
-                        ...seqState,
-                        nextAttemptSeq: attemptSeq + 1,
-                    },
-                },
-                jobs: this.plan.jobs.map(j => (
-                    j.id === nextJob.id
-                        ? {
-                            ...j,
-                            state: 'run',
-                            error: null,
-                            errorKind: null,
-                            diagnosticEventId: null,
-                            diagnosticCode: null,
-                            httpStatus: null,
-                            correlationId: null,
-                            updatedAt: nowIso,
-                        }
-                        : j
-                )),
-                inFlight: binding,
-                updatedAt: nowIso,
-            }
-            await this.enqueuePersist(this.plan)
-            this.emit()
-
-            if (this.onAfterPersistInFlight) {
-                await this.onAfterPersistInFlight(binding)
-            }
-
-            // 6. Phase 2: dispatch 1 live-snapshot slot.
-            const loc = this.resolveOutputLocation(ctx, nextJob, this.plan.rules)
-            const baselineForSeed = this.plan.rules.fillMode === 'fill'
-                ? (this.plan.baselineExistingByPair[nextJob.pairKey] ?? 0)
-                : 0
-            const effectiveSeedOffset = baselineForSeed + seqState.seedOffset
-
+            let intentOutcome: 'saved' | 'failed' | 'outcome_unknown' = 'failed'
             let outcome: ProductionSlotDispatchOutcome
             try {
-                outcome = await this.executor.dispatchSlot({
-                    runId: this.plan.runId,
-                    job: nextJob,
+                this.plan = {
+                    ...this.plan,
+                    pairSequences: {
+                        ...this.plan.pairSequences,
+                        [nextJob.pairKey]: {
+                            ...seqState,
+                            nextAttemptSeq: attemptSeq + 1,
+                        },
+                    },
+                    jobs: this.plan.jobs.map(j => (
+                        j.id === nextJob.id
+                            ? {
+                                ...j,
+                                state: 'run',
+                                error: null,
+                                errorKind: null,
+                                diagnosticEventId: null,
+                                diagnosticCode: null,
+                                httpStatus: null,
+                                correlationId: null,
+                                updatedAt: nowIso,
+                            }
+                            : j
+                    )),
                     inFlight: binding,
-                    seedOffset: effectiveSeedOffset,
-                    rules: this.plan.rules,
-                    approvedAnlas: approvedSlotAnlas,
-                    approvedAt: this.plan.consent?.approvedAt ?? nowIso,
-                    liveContext: ctx,
-                    outputDirectory: loc.outputDirectory,
-                    subfolderName: loc.subfolderName,
-                    isCustomFolderOverride: loc.isCustomFolderOverride,
-                    folderId: loc.folderId,
-                })
-            } catch (error) {
-                const message = error instanceof Error ? error.message : String(error)
-                const errorKind = classifyThrownDispatchError(message)
-                outcome = errorKind === 'consent-mismatch'
-                    ? { kind: 'consent-mismatch', message }
-                    : { kind: 'failed', errorKind, message, billingConfirmed: false }
+                    updatedAt: nowIso,
+                }
+                await this.enqueuePersist(this.plan)
+                this.emit()
+
+                if (this.onAfterPersistInFlight) {
+                    await this.onAfterPersistInFlight(binding)
+                }
+
+                // 6. Phase 2: dispatch 1 live-snapshot slot.
+                const loc = this.resolveOutputLocation(ctx, nextJob, this.plan.rules)
+                const baselineForSeed = this.plan.rules.fillMode === 'fill'
+                    ? (this.plan.baselineExistingByPair[nextJob.pairKey] ?? 0)
+                    : 0
+                const effectiveSeedOffset = baselineForSeed + seqState.seedOffset
+
+                try {
+                    outcome = await this.executor.dispatchSlot({
+                        runId: this.plan.runId,
+                        job: nextJob,
+                        inFlight: binding,
+                        seedOffset: effectiveSeedOffset,
+                        rules: this.plan.rules,
+                        approvedAnlas: approvedSlotAnlas,
+                        approvedAt: this.plan.consent?.approvedAt ?? nowIso,
+                        liveContext: ctx,
+                        outputDirectory: loc.outputDirectory,
+                        subfolderName: loc.subfolderName,
+                        isCustomFolderOverride: loc.isCustomFolderOverride,
+                        folderId: loc.folderId,
+                    })
+                } catch (error) {
+                    const message = error instanceof Error ? error.message : String(error)
+                    const errorKind = classifyThrownDispatchError(message)
+                    outcome = errorKind === 'consent-mismatch'
+                        ? { kind: 'consent-mismatch', message }
+                        : { kind: 'failed', errorKind, message, billingConfirmed: false }
+                }
+
+                if (outcome.kind === 'succeeded') {
+                    intentOutcome = 'saved'
+                } else if (outcome.kind === 'failed' && outcome.errorKind === 'provider-outcome-unknown') {
+                    intentOutcome = 'outcome_unknown'
+                } else {
+                    intentOutcome = 'failed'
+                }
+            } finally {
+                if (this.foregroundGuard) {
+                    this.foregroundGuard.settleDispatchIntent(intentRequestId, intentOutcome)
+                }
             }
 
             if (outcome.kind === 'succeeded' && this.onBeforePersistCompletion) {
@@ -1605,6 +1721,8 @@ export class ProductionScheduler {
                 updatedAt: nowIso,
             }
             await this.enqueuePersist(this.plan)
+            const curStats = this.getSnapshot().stats
+            this.foregroundGuard?.notifyErrorPaused(curStats.done, curStats.total)
             this.emitEvent({
                 type: 'paused-error',
                 title: '저장 오류로 생산을 일시정지했어요',
@@ -1716,6 +1834,8 @@ export class ProductionScheduler {
         await this.enqueuePersist(this.plan)
 
         if (mustPause && !this.stopping && !options.drainOnly) {
+            const curStats = this.getSnapshot().stats
+            this.foregroundGuard?.notifyErrorPaused(curStats.done, curStats.total)
             const guidance = resolveGuidanceForProductionError(outcome.errorKind, outcome.diagnosticCode)
             const title = outcome.errorKind === 'insufficient-anlas'
                 ? 'Anlas가 부족해 생산을 멈췄어요'

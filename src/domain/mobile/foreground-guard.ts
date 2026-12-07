@@ -166,7 +166,7 @@ export function recordPendingMobileIntent(
 export function settlePendingMobileIntent(
     state: MobileForegroundState,
     requestId: string,
-    outcome: 'saved' | 'failed' | 'outcome_unknown',
+    outcome: 'saved' | 'failed' | 'outcome_unknown' | 'cancelled',
 ): MobileForegroundState {
     if (!state.pendingIntent || state.pendingIntent.requestId !== requestId) {
         return state

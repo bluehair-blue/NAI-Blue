@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ClipboardCopy, RotateCcw, Trash2 } from 'lucide-react'
+import { ClipboardCopy, RotateCcw, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ErrorGuidanceCard } from '@/components/diagnostics/ErrorGuidanceCard'
 import { PageSide, ZoneHead, useFocusZone } from '@/components/workbench/PageFrame'
@@ -40,6 +40,7 @@ export interface DataDetailBlockProps {
     readonly syncPhaseLabel: string
     readonly agentBridgeStatus: AgentWorkspaceBridgeStatus
     readonly selectedLog: DiagnosticEvent | null
+    readonly onCloseMobileDetail?: () => void
 }
 
 function formatBytes(bytes: number): string {
@@ -71,6 +72,7 @@ export function DataDetailBlock({
     syncPhaseLabel,
     agentBridgeStatus,
     selectedLog,
+    onCloseMobileDetail,
 }: DataDetailBlockProps) {
     const { t } = useTranslation()
     const blockRef = useRef<HTMLElement | null>(null)
@@ -88,6 +90,7 @@ export function DataDetailBlock({
         onFocus: focusSide,
         canLeave: () => true,
         onLeave: () => {
+            onCloseMobileDetail?.()
             workbenchFocusRegistry.goToZone('data-main', false)
             return true
         },
@@ -98,7 +101,24 @@ export function DataDetailBlock({
     return (
         <PageSide blockId="data-detail" elementRef={blockRef}>
             <div className="nb-ds-side-head">
-                <ZoneHead title={t('dataHub.detailTitle', '상세')} zoneId="data-detail" slot="side" />
+                <ZoneHead
+                    title={t('dataHub.detailTitle', '상세')}
+                    zoneId="data-detail"
+                    slot="side"
+                    actions={
+                        onCloseMobileDetail ? (
+                            <button
+                                type="button"
+                                className="nb-act nb-ds-mobile-only text-xs"
+                                aria-label="상세 패널 닫기"
+                                onClick={onCloseMobileDetail}
+                            >
+                                <X className="h-4 w-4" aria-hidden="true" />
+                                <span>닫기</span>
+                            </button>
+                        ) : undefined
+                    }
+                />
             </div>
 
             {section === 'info' && (

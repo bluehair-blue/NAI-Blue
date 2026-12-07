@@ -2,7 +2,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use tauri::{plugin::TauriPlugin, Manager, Runtime};
 
 #[cfg(target_os = "android")]
-use tauri::plugin::{PluginHandle, PluginInvokeError};
+use tauri::plugin::{mobile::PluginInvokeError, PluginHandle};
 
 mod commands;
 mod error;

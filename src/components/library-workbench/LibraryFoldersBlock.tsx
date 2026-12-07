@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { AlertTriangle, Folder, FolderPlus, Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Folder, FolderPlus, Pencil, RotateCcw, Trash2, X } from 'lucide-react'
 import {
     PageLeft,
     useFocusZone,
@@ -21,6 +21,7 @@ export interface LibraryFoldersBlockProps {
     readonly onRenameFolder: (folderName: string) => void
     readonly onDeleteFolder: (folderName: string) => void
     readonly onRecreateMissingFolder: (folderName: string) => void
+    readonly onCloseMobileFolders?: () => void
 }
 
 export function LibraryFoldersBlock({
@@ -33,6 +34,7 @@ export function LibraryFoldersBlock({
     onRenameFolder,
     onDeleteFolder,
     onRecreateMissingFolder,
+    onCloseMobileFolders,
 }: LibraryFoldersBlockProps) {
     const containerRef = useRef<HTMLElement | null>(null)
     const options = ['ALL', ...folders.map(f => f.name)]
@@ -49,6 +51,7 @@ export function LibraryFoldersBlock({
             else containerRef.current?.focus()
         },
         onLeave: () => {
+            onCloseMobileFolders?.()
             workbenchFocusRegistry.goToZone('lib-list', false)
             return true
         },
@@ -106,15 +109,28 @@ export function LibraryFoldersBlock({
                 zoneId="lib-folders"
                 slot="left"
                 actions={
-                    <button
-                        type="button"
-                        className="nb-act min-h-8 px-2 text-xs"
-                        title="새 폴더 만들기"
-                        onClick={onAddFolder}
-                    >
-                        <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <ShortcutBadge actionId="lib.newFolder" zoneOnly="lib-folders" />
-                    </button>
+                    <>
+                        <button
+                            type="button"
+                            className="nb-act min-h-8 px-2 text-xs"
+                            title="새 폴더 만들기"
+                            onClick={onAddFolder}
+                        >
+                            <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                            <ShortcutBadge actionId="lib.newFolder" zoneOnly="lib-folders" />
+                        </button>
+                        {onCloseMobileFolders && (
+                            <button
+                                type="button"
+                                className="nb-act nb-lib-mobile-only text-xs"
+                                aria-label="폴더 목록 닫기"
+                                onClick={onCloseMobileFolders}
+                            >
+                                <X className="h-4 w-4" aria-hidden="true" />
+                                <span>닫기</span>
+                            </button>
+                        )}
+                    </>
                 }
             />
 

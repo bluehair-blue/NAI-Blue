@@ -47,6 +47,7 @@ import {
     shouldUseAbsoluteMediaPath,
 } from '@/platform/storage'
 import { getRuntimeImageIndex } from '@/services/image-index/runtime'
+import { mobileForegroundCoordinator } from '@/services/mobile/mobile-foreground-coordinator'
 import { reportDiagnostic } from '@/services/diagnostics/error-registry'
 import { NovelAIHttpError } from '@/services/novelai-types'
 import {
@@ -164,6 +165,17 @@ function reportSmartToolError(
 
 function isNativeFsAvailable(): boolean {
     return isDesktopRuntime || isMobileRuntime
+}
+
+function classifySmartToolMobileOutcome(error: unknown): 'failed' | 'outcome_unknown' {
+    if (error instanceof NovelAIHttpError || error instanceof SmartToolHttpError) {
+        return 'failed'
+    }
+    const msg = error instanceof Error ? error.message : String(error)
+    if (/outcome.?unknown|timeout|timed out|abort|failed to fetch|network|econnreset/i.test(msg)) {
+        return 'outcome_unknown'
+    }
+    return 'failed'
 }
 
 async function savePngToToolsFolder(
@@ -373,6 +385,21 @@ class SmartToolsRuntime {
                 this.emit()
             }
         })
+
+        if (isMobileRuntime) {
+            mobileForegroundCoordinator.registerRunner({
+                path: 'smart-tools',
+                isRunning: () => this.busyToolId !== null,
+                getProgress: () => ({
+                    done: 0,
+                    total: this.busyToolId !== null ? 1 : 0,
+                }),
+                pause: () => {
+                    // Decision 10: Smart Tools runs 1 call at a time; let the in-flight 1 call
+                    // finish and save rather than aborting a possibly-billed request.
+                },
+            })
+        }
     }
 
     subscribe = (listener: () => void): (() => void) => {
@@ -886,10 +913,49 @@ class SmartToolsRuntime {
         const maskSnapshot = target.maskSnapshot
         const def = getSmartToolDef(toolId)
 
+        const needsMobileGuard = isMobileRuntime && (def.usesNovelAi || toolId === 'style')
+        let mobileRequestId: string | null = null
+        if (needsMobileGuard) {
+            const fg = mobileForegroundCoordinator.getSnapshot()
+            if (fg.outcomeUnknownIntent !== null) {
+                this.notify({
+                    title: '직전 생성 결과 확인이 필요해요',
+                    description: '상단 안내 배너에서 확인한 뒤 다시 실행해 주세요.',
+                    variant: 'destructive',
+                })
+                return
+            }
+            if (!fg.isForeground) return
+            if (fg.pauseReason === 'background') {
+                mobileForegroundCoordinator.dismissBanner()
+            }
+            mobileForegroundCoordinator.notifyManualResume()
+            mobileRequestId = makeId('smart-tool-req')
+            if (!mobileForegroundCoordinator.tryBeginDispatchIntent({
+                requestId: mobileRequestId,
+                path: 'smart-tools',
+                label: def.name,
+                startedAtMs: Date.now(),
+            })) {
+                this.notify({
+                    title: '현재 다른 생성이 진행 중이에요',
+                    description: '진행 중인 1장이 완료된 뒤 다시 실행해 주세요.',
+                    variant: 'destructive',
+                })
+                return
+            }
+        }
+
+        let mobileOutcome: 'saved' | 'failed' | 'outcome_unknown' = 'saved'
+        let mobileErrored = false
+
         this.busyToolId = toolId
         this.busyLabel = `${def.name} 실행 중…`
         this.lastDiagnostic = null
         this.emit()
+        if (isMobileRuntime) {
+            mobileForegroundCoordinator.refreshKeepScreenOn()
+        }
 
         try {
             // 1. Style Analysis (Kaloscope HF Space)
@@ -1388,7 +1454,12 @@ class SmartToolsRuntime {
                 isMock: false,
             })
         } catch (error) {
-            if (error instanceof SmartToolCostCancelledError) return
+            if (error instanceof SmartToolCostCancelledError) {
+                mobileOutcome = 'failed'
+                return
+            }
+            mobileOutcome = classifySmartToolMobileOutcome(error)
+            mobileErrored = true
             const { event, description } = reportSmartToolError(
                 error,
                 toolId === 'style' ? 'smart-tools.style' : `nai.smart-tools.${toolId}`,
@@ -1403,7 +1474,18 @@ class SmartToolsRuntime {
         } finally {
             this.busyToolId = null
             this.busyLabel = null
+            if (mobileRequestId) {
+                mobileForegroundCoordinator.settleDispatchIntent(mobileRequestId, mobileOutcome)
+                if (mobileOutcome === 'saved') {
+                    mobileForegroundCoordinator.notifyGenerationCompleted(1, 1)
+                } else if (mobileErrored) {
+                    mobileForegroundCoordinator.notifyErrorPaused(0, 1)
+                }
+            }
             this.emit()
+            if (isMobileRuntime) {
+                mobileForegroundCoordinator.refreshKeepScreenOn()
+            }
         }
     }
 

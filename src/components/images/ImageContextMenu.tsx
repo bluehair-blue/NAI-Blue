@@ -6,13 +6,17 @@ import {
     FileImage,
     FolderInput,
     FolderOpen,
+    ImageDown,
     Info,
     Pencil,
     SlidersHorizontal,
     Trash2,
     UserPlus,
     Wand2,
+    X,
 } from 'lucide-react'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
+import { isMobileRuntime } from '@/platform/runtime'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 
 export type ImageContextActionId =
@@ -24,6 +28,7 @@ export type ImageContextActionId =
     | 'applySeed'
     | 'rename'
     | 'move'
+    | 'exportToGallery'
     | 'openFolder'
     | 'showInfo'
     | 'trash'
@@ -54,12 +59,20 @@ export const IMAGE_CONTEXT_MENU_ITEMS: readonly ImageContextMenuItemSpec[] = Obj
     { id: 'trash', label: '휴지통', group: 5, batchCapable: true, destructive: true },
 ])
 
+export const GALLERY_EXPORT_MENU_ITEM: ImageContextMenuItemSpec = Object.freeze({
+    id: 'exportToGallery',
+    label: '사진 보관함으로 내보내기',
+    group: 4,
+    batchCapable: true,
+})
+
 export interface ImageContextMenuTarget {
     readonly anchorImageId: string
     readonly selectedImageIds: readonly string[]
     readonly hasMetadata: boolean
     readonly hasSeed: boolean
     readonly canOpenFolder: boolean
+    readonly canExportToGallery?: boolean
     readonly openerActionId?: 'gallery.contextMenu' | 'history.contextMenu'
     readonly x: number
     readonly y: number
@@ -82,6 +95,7 @@ function renderIcon(id: ImageContextActionId) {
         case 'applySeed': return <Dices className={cls} aria-hidden="true" />
         case 'rename': return <Pencil className={cls} aria-hidden="true" />
         case 'move': return <FolderInput className={cls} aria-hidden="true" />
+        case 'exportToGallery': return <ImageDown className={cls} aria-hidden="true" />
         case 'openFolder': return <FolderOpen className={cls} aria-hidden="true" />
         case 'showInfo': return <Info className={cls} aria-hidden="true" />
         case 'trash': return <Trash2 className={cls} aria-hidden="true" />
@@ -108,6 +122,10 @@ export function isImageContextActionDisabled(
             return target.canOpenFolder
                 ? { disabled: false }
                 : { disabled: true, reason: '데스크톱 앱의 실제 파일에서만 사용할 수 있어요' }
+        case 'exportToGallery':
+            return target.canExportToGallery === false
+                ? { disabled: true, reason: '내보낼 수 있는 이미지가 없어요' }
+                : { disabled: false }
         default:
             return { disabled: false }
     }
@@ -140,7 +158,14 @@ export function ImageContextMenu({ target, onAction, onClose }: ImageContextMenu
     const items = useMemo(() => {
         if (!target) return []
         const batchCount = target.selectedImageIds.length
-        return IMAGE_CONTEXT_MENU_ITEMS.map(spec => {
+        const baseSpecs: ImageContextMenuItemSpec[] = []
+        for (const spec of IMAGE_CONTEXT_MENU_ITEMS) {
+            baseSpecs.push(spec)
+            if (spec.id === 'move' && isMobileRuntime && target.canExportToGallery !== false) {
+                baseSpecs.push(GALLERY_EXPORT_MENU_ITEM)
+            }
+        }
+        return baseSpecs.map(spec => {
             const state = isImageContextActionDisabled(spec.id, target)
             const suffix = spec.batchCapable && batchCount > 1 ? ` (${batchCount}장)` : ''
             return {
@@ -162,14 +187,25 @@ export function ImageContextMenu({ target, onAction, onClose }: ImageContextMenu
 
     useEffect(() => {
         if (!target) return
-        const release = workbenchFocusRegistry.pushOverlay({
+        const releaseFocus = workbenchFocusRegistry.pushOverlay({
             id: overlayId,
             openerActionId: target.openerActionId ?? 'gallery.contextMenu',
             close: () => onCloseRef.current(),
         })
+        const releaseBack = mobileBackStack.push({
+            id: `image-context-menu-${overlayId}`,
+            kind: 'menu',
+            onClose: () => onCloseRef.current(),
+        })
         requestAnimationFrame(() => menuRef.current?.focus())
-        return release
+        return () => {
+            releaseBack()
+            releaseFocus()
+        }
     }, [target, overlayId])
+
+    const isBottomSheet = isMobileRuntime
+        || (typeof window !== 'undefined' && window.innerWidth <= 900)
 
     useEffect(() => {
         if (!target) return
@@ -190,9 +226,10 @@ export function ImageContextMenu({ target, onAction, onClose }: ImageContextMenu
     if (!target || typeof document === 'undefined') return null
 
     const menuWidth = 224
-    const menuHeight = 390
+    const menuHeight = 430
     const left = Math.min(Math.max(8, target.x), Math.max(8, window.innerWidth - menuWidth - 8))
     const top = Math.min(Math.max(8, target.y), Math.max(8, window.innerHeight - menuHeight - 8))
+    const batchCount = target.selectedImageIds.length
 
     const stepCursor = (delta: 1 | -1) => {
         if (items.length === 0) return
@@ -206,14 +243,15 @@ export function ImageContextMenu({ target, onAction, onClose }: ImageContextMenu
         }
     }
 
-    return createPortal(
+    const menuElement = (
         <div
             ref={menuRef}
             role="menu"
             tabIndex={-1}
             aria-label="이미지 메뉴"
             className="nb-ctx-menu"
-            style={{ top, left }}
+            data-sheet={isBottomSheet ? 'true' : undefined}
+            style={isBottomSheet ? undefined : { top, left }}
             onContextMenu={e => e.preventDefault()}
             onKeyDown={(event) => {
                 if (event.key === 'ArrowDown') {
@@ -248,6 +286,24 @@ export function ImageContextMenu({ target, onAction, onClose }: ImageContextMenu
                 }
             }}
         >
+            {isBottomSheet && (
+                <div className="nb-ctx-sheet-head">
+                    <span className="nb-ctx-sheet-grab" aria-hidden="true" />
+                    <div className="nb-ctx-sheet-title-row">
+                        <span className="nb-ctx-sheet-title">
+                            이미지 작업{batchCount > 1 ? ` · ${batchCount}장 선택됨` : ''}
+                        </span>
+                        <button
+                            type="button"
+                            className="nb-ctx-sheet-close"
+                            aria-label="메뉴 닫기"
+                            onClick={onClose}
+                        >
+                            <X className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                    </div>
+                </div>
+            )}
             {items.map((item, idx) => {
                 const prevGroup = idx > 0 ? items[idx - 1].group : item.group
                 const showDivider = idx > 0 && prevGroup !== item.group
@@ -278,7 +334,22 @@ export function ImageContextMenu({ target, onAction, onClose }: ImageContextMenu
                     </div>
                 )
             })}
-        </div>,
-        document.body,
+        </div>
     )
+
+    if (isBottomSheet) {
+        return createPortal(
+            <div
+                className="nb-ctx-sheet-backdrop"
+                onClick={(event) => {
+                    if (event.target === event.currentTarget) onClose()
+                }}
+            >
+                {menuElement}
+            </div>,
+            document.body,
+        )
+    }
+
+    return createPortal(menuElement, document.body)
 }

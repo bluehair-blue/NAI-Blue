@@ -252,7 +252,7 @@ export class MobileForegroundCoordinator {
 
     settleDispatchIntent(
         requestId: string,
-        outcome: 'saved' | 'failed' | 'outcome_unknown',
+        outcome: 'saved' | 'failed' | 'outcome_unknown' | 'cancelled',
     ): void {
         const next = settlePendingMobileIntent(this.state, requestId, outcome)
         this.setState(next, true)
@@ -297,6 +297,11 @@ export class MobileForegroundCoordinator {
         this.setState(dismissReturnBanner(this.state), true)
     }
 
+    hasResumablePausedRunner(): boolean {
+        const paths = this.state.backgroundPause?.paths ?? []
+        return paths.some(path => Boolean(this.runners.get(path)?.resume))
+    }
+
     resumePausedRunners(): boolean {
         if (this.isMobile && !canResumeMobileFromBanner(this.state)) return false
         const paths = this.state.backgroundPause?.paths ?? []
@@ -305,10 +310,8 @@ export class MobileForegroundCoordinator {
             .filter((runner): runner is RegisteredMobileRunner => Boolean(runner?.resume))
 
         // Dismiss banner & clear pause reason BEFORE calling runner.resume() so the
-        // runner's immediate `canDispatchNewRequest()` check succeeds.
-        if (paths.length > 0 && resumable.length === 0) {
-            return false
-        }
+        // runner's immediate `canDispatchNewRequest()` check succeeds. Also dismiss
+        // when no resumable runner exists (e.g., 1-shot Smart Tool) so pauseReason never locks.
         this.setState(dismissReturnBanner(this.state), true)
         for (const runner of resumable) {
             runner.resume?.()

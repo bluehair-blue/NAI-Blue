@@ -23,7 +23,7 @@
 .nb-m-remote-wrap {
   position: fixed;
   z-index: 28;
-  bottom: calc(var(--bar, 52px) + env(safe-area-inset-bottom, 0px) + 12px);
+  bottom: calc(var(--bar, 52px) + var(--nb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 12px);
   right: max(12px, env(safe-area-inset-right, 0px));
   display: flex;
   flex-direction: column;
