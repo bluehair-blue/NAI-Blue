@@ -26,6 +26,7 @@ import {
 import { parseNAIMetadata, type NAIMetadata } from '@/lib/metadata-parser'
 import { encodeNaiBlueSidecar } from '@/lib/nai-blue-metadata'
 import { isDesktopRuntime } from '@/platform/runtime'
+import { MEDIA_STORAGE_BASE_DIRECTORY, getMediaStorageRoot } from '@/platform/storage'
 import { notifyImageIndexChanged } from '@/services/workbench/image-index-events'
 
 export type ImportTargetFormat = 'keep' | 'png' | 'webp'
@@ -254,25 +255,62 @@ function bytesToBase64(bytes: Uint8Array): string {
     return btoa(bin)
 }
 
+export function isAbsoluteDiskPath(path: string): boolean {
+    return /^[A-Za-z]:[/\\]|^\\\\|^\/|^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(path)
+}
+
 export interface WriteImportedFilePort {
     writeBytes(path: string, bytes: Uint8Array): Promise<void>
     exists?(path: string): Promise<boolean>
+    ensureDir?(dirPath: string): Promise<void>
     listFileNames?(dirPath: string): Promise<readonly string[]>
+    resolveIndexedPath?(path: string): Promise<string>
 }
 
 async function createTauriFileWriter(): Promise<WriteImportedFilePort> {
     const fsMod = await import('@tauri-apps/plugin-fs')
+    const baseDir = MEDIA_STORAGE_BASE_DIRECTORY
+    const optsFor = (path: string) => (isAbsoluteDiskPath(path) ? undefined : { baseDir })
+    let cachedRoot: string | null = null
+
+    const getRoot = async (): Promise<string> => {
+        if (cachedRoot) return cachedRoot
+        const resolved = (await getMediaStorageRoot()).trim()
+        if (!resolved) {
+            throw new Error('앱 미디어 저장소 루트 경로를 확인할 수 없어요.')
+        }
+        cachedRoot = resolved
+        return resolved
+    }
+
     return {
         async writeBytes(path: string, bytes: Uint8Array) {
-            await fsMod.writeFile(path, bytes)
+            await fsMod.writeFile(path, bytes, optsFor(path))
         },
         async exists(path: string) {
-            return await fsMod.exists(path)
+            return await fsMod.exists(path, optsFor(path))
+        },
+        async ensureDir(dirPath: string) {
+            const opts = optsFor(dirPath)
+            if (opts) {
+                await fsMod.mkdir(dirPath, { ...opts, recursive: true })
+            }
         },
         async listFileNames(dirPath: string) {
+            const opts = optsFor(dirPath)
+            // First import into an app-scoped relative folder may run before any file creates it;
+            // keep inspection side-effect free by returning empty instead of creating folders early.
+            if (opts && !(await fsMod.exists(dirPath, opts))) {
+                return []
+            }
             // Fail closed (throw) if target folder cannot be inspected, preventing accidental overwrite.
-            const entries = await fsMod.readDir(dirPath)
+            const entries = await fsMod.readDir(dirPath, opts)
             return entries.map(e => e.name)
+        },
+        async resolveIndexedPath(path: string) {
+            if (isAbsoluteDiskPath(path)) return path
+            const root = await getRoot()
+            return joinDiskPath(root, path)
         },
     }
 }
@@ -350,7 +388,15 @@ export async function importImagesToFolder(options: {
                 }
             }
 
+            // Resolve indexed path before writing so root-lookup errors fail cleanly without leaving orphan files.
+            const indexedFilePath = writer?.resolveIndexedPath
+                ? await writer.resolveIndexedPath(destPath)
+                : destPath
+
             if (writer) {
+                if (writer.ensureDir) {
+                    await writer.ensureDir(targetFolderPath)
+                }
                 await writer.writeBytes(destPath, prepared.bytes)
                 if (prepared.sidecarFileName && prepared.sidecarBytes) {
                     const sidecarPath = joinDiskPath(targetFolderPath, `${uniqueName}.nai-blue.json`)
@@ -370,7 +416,7 @@ export async function importImagesToFolder(options: {
                         folderId: targetFolderId,
                         sceneIds: [],
                         fileName: uniqueName,
-                        filePath: destPath,
+                        filePath: indexedFilePath,
                         fileSize: prepared.bytes.byteLength,
                         mtimeMs: now,
                         createdAt: now,
@@ -390,7 +436,7 @@ export async function importImagesToFolder(options: {
                         excluded: false,
                         seen: true,
                         favorite: false,
-                        sidecarPath: prepared.sidecarBytes ? `${destPath}.nai-blue.json` : null,
+                        sidecarPath: prepared.sidecarBytes ? `${indexedFilePath}.nai-blue.json` : null,
                         artifactId: null,
                         sourceJobId: null,
                     },
@@ -398,7 +444,7 @@ export async function importImagesToFolder(options: {
                 )
             }
 
-            importedPaths.push(destPath)
+            importedPaths.push(indexedFilePath)
         } catch (err) {
             errors.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`)
         }

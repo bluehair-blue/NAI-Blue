@@ -171,7 +171,7 @@ export function ImageDropImportDialog({
                 )}
 
                 <div className="grid gap-4 md:grid-cols-[180px_minmax(0,1fr)]">
-                    <div className="aspect-[3/4] overflow-hidden rounded-md bg-muted flex items-center justify-center">
+                    <div className="aspect-[3/4] max-h-[180px] md:max-h-none overflow-hidden rounded-md bg-muted flex items-center justify-center">
                         {previewUrl ? (
                             <img src={previewUrl} alt={currentFile?.name ?? ''} className="h-full w-full object-contain" />
                         ) : (

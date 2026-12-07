@@ -34,7 +34,11 @@ import { parseNAIMetadata } from '@/lib/metadata-parser'
 import { createTagAutocompleteService } from '@/services/autocomplete/tag-autocomplete-service'
 import { assessPromptLengths, assessPromptLengthsWithTokenizer } from '@/services/guidance/prompt-length-assessment'
 import { setTokenizerTestEngines } from '@/services/tokenizer/tokenizer-runtime'
-import { importImagesToFolder, prepareImportedImageBytes } from '@/services/workbench/image-import-service'
+import {
+    importImagesToFolder,
+    isAbsoluteDiskPath,
+    prepareImportedImageBytes,
+} from '@/services/workbench/image-import-service'
 import { loadTestTokenizers } from '../helpers/load-tokenizers'
 
 // Minimal valid 1x1 transparent PNG (67 bytes)
@@ -514,6 +518,65 @@ describe('Phase 6 — Metadata-Preserving Format Conversion (PNG <-> WebP) & Ori
         })
         expect(ok.importedCount).toBe(1)
         expect(writtenPaths[0]).toMatch(/existing_2\.png$/)
+    })
+
+    it('classifies Windows drive, UNC, extended-length, POSIX, and URI paths as absolute and resolves indexed paths before writing', async () => {
+        expect(isAbsoluteDiskPath('C:\\Users\\test\\img.png')).toBe(true)
+        expect(isAbsoluteDiskPath('E:/out/img.png')).toBe(true)
+        expect(isAbsoluteDiskPath('\\\\server\\share\\NAI_Blue')).toBe(true)
+        expect(isAbsoluteDiskPath('\\\\?\\C:\\long\\path')).toBe(true)
+        expect(isAbsoluteDiskPath('/data/user/0/blue.bluehair.naiblue/NAI_Blue_Output')).toBe(true)
+        expect(isAbsoluteDiskPath('content://media/external/images/media/42')).toBe(true)
+        expect(isAbsoluteDiskPath('NAI_Blue_Scene/NAI_Blue_Output')).toBe(false)
+        expect(isAbsoluteDiskPath('NAI_Blue_Output')).toBe(false)
+
+        const file = new File([MINIMAL_1X1_PNG], 'shot.png', { type: 'image/png' })
+        const events: string[] = []
+
+        // If resolveIndexedPath fails, neither ensureDir nor writeBytes is called (no orphan files or empty dirs).
+        const failed = await importImagesToFolder({
+            files: [file],
+            targetFormat: 'keep',
+            preserveMetadata: true,
+            targetFolderId: 'f1',
+            targetFolderPath: 'NAI_Blue_Scene/NAI_Blue_Output',
+            imageIndex: null,
+            writer: {
+                listFileNames: async () => [],
+                resolveIndexedPath: async () => { throw new Error('root unavailable') },
+                ensureDir: async () => { events.push('ensureDir') },
+                writeBytes: async () => { events.push('writeBytes') },
+            },
+        })
+        expect(failed.importedCount).toBe(0)
+        expect(failed.failedCount).toBe(1)
+        expect(events).toEqual([])
+
+        // Happy path: resolveIndexedPath -> ensureDir -> writeBytes and returns absolute indexed path.
+        const ok = await importImagesToFolder({
+            files: [file],
+            targetFormat: 'keep',
+            preserveMetadata: true,
+            targetFolderId: 'f1',
+            targetFolderPath: 'NAI_Blue_Scene/NAI_Blue_Output',
+            imageIndex: null,
+            writer: {
+                listFileNames: async () => [],
+                resolveIndexedPath: async (rel) => {
+                    events.push('resolveIndexedPath')
+                    return `/data/user/0/blue.bluehair.naiblue/${rel}`
+                },
+                ensureDir: async (dir) => { events.push(`ensureDir:${dir}`) },
+                writeBytes: async (rel) => { events.push(`writeBytes:${rel}`) },
+            },
+        })
+        expect(ok.importedCount).toBe(1)
+        expect(ok.importedPaths).toEqual(['/data/user/0/blue.bluehair.naiblue/NAI_Blue_Scene/NAI_Blue_Output/shot.png'])
+        expect(events).toEqual([
+            'resolveIndexedPath',
+            'ensureDir:NAI_Blue_Scene/NAI_Blue_Output',
+            'writeBytes:NAI_Blue_Scene/NAI_Blue_Output/shot.png',
+        ])
     })
 
     it('converts parsed metadata from real golden fixtures into Scene, Preset, and Character', async () => {
