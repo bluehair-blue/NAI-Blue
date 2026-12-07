@@ -1,12 +1,16 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
+    # Not Mandatory: in an agent shell with an open stdin the missing-value prompt waits forever.
     [string]$QaExePath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+if ([string]::IsNullOrWhiteSpace($QaExePath)) {
+    throw 'QA_EXE_REQUIRED'
+}
 
 function Get-BinaryEvidence([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
