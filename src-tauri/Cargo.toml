@@ -45,7 +45,7 @@ hmac = "=0.12.1"
 time = { version = "=0.3.53", features = ["formatting"] }
 
 # Phase 4 native image index, metadata extraction, and SIMD thumbnail pipeline (ADR-022).
-rusqlite = { version = "=0.32.1", features = ["bundled"] }
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled"] }
 image = { version = "=0.25.10", default-features = false, features = ["png", "webp", "jpeg"] }
 fast_image_resize = { version = "=5.5.0", features = ["image"] }
 flate2 = "=1.1.11"
