@@ -18,6 +18,7 @@ import { resolveGuidanceForProductionError } from '@/domain/diagnostics/error-gu
 import { buildDataSectionUrl, buildSettingsSectionUrl } from '@/domain/workbench/section-routes'
 import { formatKeyChordDisplay } from '@/domain/shortcuts/normalize'
 import type { WorkbenchPageId } from '@/domain/shortcuts/types'
+import { notifyAppShellMounted } from '@/lib/startup-splash'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { formatNavWalletSummary } from '@/lib/workbench/wallet-format'
 import { toast } from '@/lib/toast'
@@ -695,6 +696,10 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         () => formatNavWalletSummary({ isVerified, anlas, tier, opusUsage }),
         [isVerified, anlas, tier, opusUsage],
     )
+
+    useEffect(() => {
+        notifyAppShellMounted()
+    }, [])
 
     // Phase 13 (Decision 31): start foreground-only generation coordinator and sync keep-screen-on preference.
     useEffect(() => {

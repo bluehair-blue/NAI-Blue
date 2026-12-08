@@ -1,4 +1,6 @@
-import { canonicalSerialize, hashCanonicalValue } from '@/domain/composition/canonical-serialize'
+import { JSONParser } from '@streamparser/json'
+
+import { canonicalValuesEqual, hashCanonicalValue } from '@/domain/composition/canonical-serialize'
 import {
     COMPOSITION_MIGRATION_BACKUP_STORAGE_KEY,
     CompositionRepository,
@@ -22,6 +24,15 @@ import type { MigrationReport } from '@/domain/composition/migrations/report-typ
 export const RAW_MIGRATION_BACKUP_FORMAT = 'nai-blue-composition-raw-migration-backup' as const
 export const RAW_MIGRATION_BACKUP_SCHEMA_VERSION = 1 as const
 export const COMPOSITION_MIGRATION_POST_COMMIT_SOURCE_CHANGED = 'E_MIGRATION_POST_COMMIT_SOURCE_CHANGED' as const
+/** Oldest preimage plus the two newest; each snapshot is a full copy of every legacy store. */
+export const MAX_RAW_MIGRATION_BACKUP_SNAPSHOTS = 3
+/**
+ * Archives written before the snapshot cap grew by one full source copy per
+ * migration and reached hundreds of MB. Parsing one whole exhausts the renderer
+ * heap, so anything above this length is reduced by the streaming reader instead.
+ */
+export const RAW_BACKUP_STREAM_THRESHOLD_CHARS = 8 * 1024 * 1024
+const RAW_BACKUP_STREAM_CHUNK_CHARS = 256 * 1024
 
 let migrationLockSequence = 0
 
@@ -99,6 +110,8 @@ export interface RunCompositionMigrationOptions {
         input: CompositionMigrationPostCommitInput,
     ) => void | Promise<void>
     onStep?: (step: CompositionMigrationTransactionStep) => void
+    /** Defaults to RAW_BACKUP_STREAM_THRESHOLD_CHARS; tests lower it to reach the streaming path. */
+    rawBackupStreamThresholdChars?: number
 }
 
 export interface CompositionMigrationTransactionResult {
@@ -127,6 +140,11 @@ function parseJsonOrRaw(value: string): unknown {
 
 function jsonClone<T>(value: T): T {
     return JSON.parse(JSON.stringify(value)) as T
+}
+
+/** Same result as a JSON round trip for a string record, without re-encoding multi-MB store payloads. */
+function copyDefinedStringEntries(record: Record<string, string>): Record<string, string> {
+    return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined))
 }
 
 function jsonSafe(value: unknown): JsonValue | undefined {
@@ -268,14 +286,16 @@ function parseBackupSnapshot(
     return snapshot
 }
 
-function parseBackupArchive(raw: string | null): RawCompositionMigrationBackupArchive {
-    if (raw === null) {
-        return {
-            format: RAW_MIGRATION_BACKUP_FORMAT,
-            schemaVersion: RAW_MIGRATION_BACKUP_SCHEMA_VERSION,
-            snapshots: [],
-        }
+function emptyBackupArchive(): RawCompositionMigrationBackupArchive {
+    return {
+        format: RAW_MIGRATION_BACKUP_FORMAT,
+        schemaVersion: RAW_MIGRATION_BACKUP_SCHEMA_VERSION,
+        snapshots: [],
     }
+}
+
+function parseBackupArchive(raw: string | null): RawCompositionMigrationBackupArchive {
+    if (raw === null) return emptyBackupArchive()
     const value = JSON.parse(raw) as unknown
     if (!isRecord(value)) {
         throw new Error('Raw migration backup archive must be an object')
@@ -314,12 +334,92 @@ function rawBackupSnapshotExactlyMatches(
         || candidate.sourceHash !== expected.sourceHash) return false
 
     const candidateSource = rawBackupSnapshotSource(candidate)
-    const expectedSource = rawBackupSnapshotSource(expected)
-    const candidateCounts = compositionMigrationSourceCounts(candidateSource)
-    return compositionMigrationSourceHash(candidateSource) === candidate.sourceHash
-        && canonicalSerialize(candidateSource) === canonicalSerialize(expectedSource)
-        && canonicalSerialize(candidate.sourceCounts) === canonicalSerialize(expected.sourceCounts)
-        && canonicalSerialize(candidateCounts) === canonicalSerialize(candidate.sourceCounts)
+    if (compositionMigrationSourceHash(candidateSource) !== candidate.sourceHash
+        || !canonicalValuesEqual(compositionMigrationSourceCounts(candidateSource), candidate.sourceCounts)) {
+        return false
+    }
+    if (candidate === expected) return true
+    return canonicalValuesEqual(candidateSource, rawBackupSnapshotSource(expected))
+        && canonicalValuesEqual(candidate.sourceCounts, expected.sourceCounts)
+}
+
+/**
+ * Reads only `format`, `schemaVersion` and `snapshots[0]` out of an oversized
+ * archive. The parser drops every other value as soon as it completes, and
+ * input stops once the three are known, so memory follows the oldest snapshot
+ * instead of the whole archive. A corrupt archive or an invalid oldest snapshot
+ * yields an empty archive; a well-formed archive of another format fails closed
+ * exactly like `parseBackupArchive`.
+ */
+export function extractOldestSnapshotFromRawBackup(raw: string): RawCompositionMigrationBackupArchive {
+    let format: unknown
+    let schemaVersion: unknown
+    let oldest: unknown
+    let hasFormat = false
+    let hasSchemaVersion = false
+    let hasOldest = false
+    try {
+        const parser = new JSONParser({
+            paths: ['$.format', '$.schemaVersion', '$.snapshots.0'],
+            keepStack: false,
+            stringBufferSize: 64 * 1024,
+        })
+        parser.onValue = ({ value, key, stack }) => {
+            if (stack.length === 1 && key === 'format') { format = value; hasFormat = true }
+            else if (stack.length === 1 && key === 'schemaVersion') { schemaVersion = value; hasSchemaVersion = true }
+            else if (stack.length === 2 && key === 0) { oldest = value; hasOldest = true }
+        }
+        for (let offset = 0; offset < raw.length && !(hasFormat && hasSchemaVersion && hasOldest);) {
+            let end = Math.min(offset + RAW_BACKUP_STREAM_CHUNK_CHARS, raw.length)
+            // The parser encodes each chunk to UTF-8 on its own; a split pair would become U+FFFD.
+            const last = raw.charCodeAt(end - 1)
+            if (end < raw.length && last >= 0xd800 && last <= 0xdbff) end -= 1
+            parser.write(raw.slice(offset, end))
+            offset = end
+        }
+    } catch {
+        // A chunk is parsed to its end, so damage after the oldest snapshot can
+        // still throw here once everything needed has already been read.
+        if (!(hasFormat && hasSchemaVersion && hasOldest)) return emptyBackupArchive()
+    }
+    if (!hasFormat || !hasSchemaVersion) return emptyBackupArchive()
+    if (format !== RAW_MIGRATION_BACKUP_FORMAT || schemaVersion !== RAW_MIGRATION_BACKUP_SCHEMA_VERSION) {
+        throw new Error('Unsupported raw migration backup archive')
+    }
+    if (!hasOldest) return emptyBackupArchive()
+    try {
+        return {
+            ...emptyBackupArchive(),
+            snapshots: [parseBackupSnapshot(oldest, 'Raw migration backup snapshots[0]')],
+        }
+    } catch {
+        return emptyBackupArchive()
+    }
+}
+
+/**
+ * Replaces an archive above the threshold with its oldest snapshot. Run before
+ * the migration source and its copies are held in memory.
+ */
+export async function compactOversizedRawCompositionMigrationBackup(
+    storage: CompositionRepositoryStorage,
+    thresholdChars: number = RAW_BACKUP_STREAM_THRESHOLD_CHARS,
+): Promise<boolean> {
+    const raw = await storage.getItem(COMPOSITION_MIGRATION_BACKUP_STORAGE_KEY)
+    if (raw === null || raw.length <= thresholdChars) return false
+    await verifiedStorageWrite(
+        storage,
+        COMPOSITION_MIGRATION_BACKUP_STORAGE_KEY,
+        extractOldestSnapshotFromRawBackup(raw),
+    )
+    return true
+}
+
+function capBackupSnapshots(
+    snapshots: RawCompositionMigrationBackupSnapshot[],
+): RawCompositionMigrationBackupSnapshot[] {
+    if (snapshots.length <= MAX_RAW_MIGRATION_BACKUP_SNAPSHOTS) return snapshots
+    return [snapshots[0], ...snapshots.slice(-(MAX_RAW_MIGRATION_BACKUP_SNAPSHOTS - 1))]
 }
 
 async function verifiedStorageWrite(
@@ -338,24 +438,24 @@ async function verifiedStorageWrite(
 export async function writeRawCompositionMigrationBackup(
     storage: CompositionRepositoryStorage,
     snapshot: RawCompositionMigrationBackupSnapshot,
+    options: { streamThresholdChars?: number } = {},
 ): Promise<RawCompositionMigrationBackupArchive> {
     const validatedSnapshot = parseBackupSnapshot(snapshot, 'Raw migration backup snapshot')
     if (!rawBackupSnapshotExactlyMatches(validatedSnapshot, validatedSnapshot)) {
         throw new Error('Raw migration backup snapshot source hash/counts do not match its exact payload')
     }
+    await compactOversizedRawCompositionMigrationBackup(storage, options.streamThresholdChars)
     const archive = parseBackupArchive(await storage.getItem(COMPOSITION_MIGRATION_BACKUP_STORAGE_KEY))
     const existing = archive.snapshots.find(item => rawBackupSnapshotExactlyMatches(item, validatedSnapshot))
     if (existing !== undefined) return archive
     const next: RawCompositionMigrationBackupArchive = {
         ...archive,
-        snapshots: [...archive.snapshots, jsonClone(validatedSnapshot)],
+        snapshots: capBackupSnapshots([...archive.snapshots, validatedSnapshot]),
     }
+    // The write already compares the stored string with the serialized one, so
+    // the appended snapshot is retained exactly without parsing the archive again.
     await verifiedStorageWrite(storage, COMPOSITION_MIGRATION_BACKUP_STORAGE_KEY, next)
-    const verified = parseBackupArchive(await storage.getItem(COMPOSITION_MIGRATION_BACKUP_STORAGE_KEY))
-    if (!verified.snapshots.some(item => rawBackupSnapshotExactlyMatches(item, validatedSnapshot))) {
-        throw new Error('Raw migration backup write did not retain an exact source preimage')
-    }
-    return verified
+    return next
 }
 
 async function attachMigrationProjectionToRawBackup(
@@ -374,8 +474,8 @@ async function attachMigrationProjectionToRawBackup(
         projection: {
             documentHash: compositionDocumentHash(migrated.document),
             targetCounts: compositionDocumentCounts(migrated.document),
-            report: jsonClone(migrated.report),
-            sidecars: jsonClone(migrated.sidecars),
+            report: migrated.report,
+            sidecars: migrated.sidecars,
         },
     }
     await verifiedStorageWrite(storage, COMPOSITION_MIGRATION_BACKUP_STORAGE_KEY, {
@@ -508,6 +608,8 @@ export async function runCompositionMigrationTransaction(
         })
         complete('migration-lock')
 
+        await compactOversizedRawCompositionMigrationBackup(options.storage, options.rawBackupStreamThresholdChars)
+
         source = typeof options.source === 'function'
             ? await options.source()
             : options.source
@@ -520,13 +622,15 @@ export async function runCompositionMigrationTransaction(
             createdAt: options.now,
             sourceHash,
             sourceCounts,
-            serializedStores: jsonClone(source.serializedStores),
+            serializedStores: copyDefinedStringEntries(source.serializedStores),
             wildcardContent: jsonClone(source.wildcardContent),
             ...(source.assetProfileJson === undefined
                 ? {}
                 : { assetProfileJson: jsonSafe(source.assetProfileJson)! }),
         }
-        await writeRawCompositionMigrationBackup(options.storage, rawBackupSnapshot)
+        await writeRawCompositionMigrationBackup(options.storage, rawBackupSnapshot, {
+            streamThresholdChars: options.rawBackupStreamThresholdChars,
+        })
         complete('raw-backup')
         complete('source-manifest')
 

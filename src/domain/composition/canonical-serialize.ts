@@ -181,6 +181,57 @@ export function canonicalSerializeChunks(value: unknown): Generator<string> {
     return serializeCanonicalValue(value, [], new Set())
 }
 
+/**
+ * Compares two fragment streams as if each were concatenated, without building
+ * either string. Fragment boundaries may differ between the two sides.
+ */
+export function canonicalChunkStreamsEqual(left: Iterable<string>, right: Iterable<string>): boolean {
+    const leftChunks = left[Symbol.iterator]()
+    const rightChunks = right[Symbol.iterator]()
+    let leftPart = ''
+    let rightPart = ''
+    let leftOffset = 0
+    let rightOffset = 0
+    let leftDone = false
+    let rightDone = false
+    try {
+        for (;;) {
+            while (!leftDone && leftOffset >= leftPart.length) {
+                const next = leftChunks.next()
+                if (next.done === true) leftDone = true
+                else { leftPart = next.value; leftOffset = 0 }
+            }
+            while (!rightDone && rightOffset >= rightPart.length) {
+                const next = rightChunks.next()
+                if (next.done === true) rightDone = true
+                else { rightPart = next.value; rightOffset = 0 }
+            }
+            if (leftDone || rightDone) return leftDone && rightDone
+
+            const length = Math.min(leftPart.length - leftOffset, rightPart.length - rightOffset)
+            const same = leftOffset === 0 && rightOffset === 0 && leftPart.length === rightPart.length
+                ? leftPart === rightPart
+                : leftPart.startsWith(rightPart.substring(rightOffset, rightOffset + length), leftOffset)
+            if (!same) return false
+            leftOffset += length
+            rightOffset += length
+        }
+    } finally {
+        // An early mismatch leaves both generators suspended inside their ancestor tracking.
+        leftChunks.return?.()
+        rightChunks.return?.()
+    }
+}
+
+/**
+ * `canonicalSerialize(left) === canonicalSerialize(right)` with O(1) extra string
+ * memory. A non-canonical value past the first difference is not reached, so it
+ * yields `false` where the full serialization would have thrown.
+ */
+export function canonicalValuesEqual(left: unknown, right: unknown): boolean {
+    return canonicalChunkStreamsEqual(canonicalSerializeChunks(left), canonicalSerializeChunks(right))
+}
+
 export function canonicalUtf8ByteLength(value: unknown): number {
     const encoder = new TextEncoder()
     let length = 0

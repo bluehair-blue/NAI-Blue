@@ -13,7 +13,9 @@ import { BACKUP_STORE_KEYS, migrateFromLocalStorage, initializeIndexedDB, resetI
 import { createCurrentBackupEnvelopeV3, createFullAutoBackup } from './lib/auto-backup'
 import { runStartupGate } from './lib/startup-mode'
 import { scheduleAfterVisiblePaint } from './lib/after-visible-paint'
+import { notifyAppShellMounted, waitForAppShellMount } from './lib/startup-splash'
 import { startupCheckpoint } from './lib/startup-checkpoint'
+import { AppErrorBoundary } from './components/startup/AppErrorBoundary'
 import { reportDiagnostic, reportPersistenceFault } from './services/diagnostics/error-registry'
 import type { DiagnosticEvent } from './domain/diagnostics/types'
 import type { SceneRepositoryPort } from './application/scene/scene-repository'
@@ -34,7 +36,16 @@ let startupInProgress = false
 let sceneAuthorityV2Active = false
 
 function getAppRoot(): ReactDOM.Root {
-    appRoot ??= ReactDOM.createRoot(document.getElementById('root')!)
+    appRoot ??= ReactDOM.createRoot(document.getElementById('root')!, {
+        // Reached only when no boundary caught the error (the boundary itself or
+        // the rescue screen failed). React then unmounts the root and, because
+        // this handler replaces its default one, no window error event fires.
+        // Re-raise it after the unmount so bootstrap.ts shows its overlay.
+        onUncaughtError: error => {
+            reportDiagnostic(error, { operation: 'ui.render', stage: 'uncaught', category: 'unknown', fatal: true })
+            window.setTimeout(() => window.reportError(error), 0)
+        },
+    })
     return appRoot
 }
 
@@ -280,7 +291,9 @@ async function renderApp(): Promise<void> {
     initializeCoreRuntime()
     getAppRoot().render(
         <React.StrictMode>
-            <App />
+            <AppErrorBoundary>
+                <App />
+            </AppErrorBoundary>
         </React.StrictMode>,
     )
 }
@@ -299,6 +312,7 @@ async function renderRescueMode(diagnostic: DiagnosticEvent): Promise<void> {
             />
         </React.StrictMode>,
     )
+    notifyAppShellMounted()
 }
 
 async function runImageIndexPostStartup(): Promise<void> {
@@ -435,35 +449,9 @@ function schedulePostRenderStartupTasks() {
     }, 0)
 }
 
-async function runStartupMigrations(): Promise<void> {
-    sceneAuthorityV2Active = false
-    let sceneMigration: SceneMigrationStartupResult | null = null
-    let sceneRepository: SceneRepositoryPort | null = null
-    let sceneMigrationPersistence: IndexedDbSceneMigrationPersistence | null = null
-    // CRITICAL: Migration must complete BEFORE React renders
-    // Otherwise Zustand stores will hydrate from empty IndexedDB
-    // Import any current NAI Blue localStorage entries into IndexedDB.
-    // Missing entries here will cause data loss on app restart/update!
+async function runCompositionMigrationStage(splashStage: string): Promise<void> {
     try {
-        setSplashStage('Migrating local data')
-        await migrateFromLocalStorage([...BACKUP_STORE_KEYS])
-        console.log('[Startup] LocalStorage migration complete')
-    } catch (err) {
-        reportDiagnostic(err, { operation: 'startup.local-storage-migration', stage: 'migrate', category: 'persistence', severity: 'error', recoverable: true })
-    }
-
-    // Secret-free refs hydrate from strict app storage; the OS credential vault
-    // supplies runtime-only tokens without a separate passphrase session.
-    try {
-        setSplashStage('Loading secure API credentials')
-        const { initializeAuthCredentialState } = await import('./stores/auth-store')
-        await initializeAuthCredentialState()
-    } catch (err) {
-        reportDiagnostic(err, { operation: 'startup.local-auth', stage: 'hydrate', category: 'auth', severity: 'error', recoverable: true })
-    }
-
-    try {
-        setSplashStage('Migrating Composition data')
+        setSplashStage(splashStage)
         const {
             getLastCompositionStartupObservation,
         } = await import('./lib/composition-migration-startup')
@@ -497,6 +485,36 @@ async function runStartupMigrations(): Promise<void> {
         // Migration preserves source stores; generation uses one Composition path.
         reportDiagnostic(err, { operation: 'startup.composition-migration', stage: 'migrate', category: 'persistence', severity: 'error', recoverable: true })
     }
+}
+
+async function runStartupMigrations(): Promise<void> {
+    sceneAuthorityV2Active = false
+    let sceneMigration: SceneMigrationStartupResult | null = null
+    let sceneRepository: SceneRepositoryPort | null = null
+    let sceneMigrationPersistence: IndexedDbSceneMigrationPersistence | null = null
+    // CRITICAL: Migration must complete BEFORE React renders
+    // Otherwise Zustand stores will hydrate from empty IndexedDB
+    // Import any current NAI Blue localStorage entries into IndexedDB.
+    // Missing entries here will cause data loss on app restart/update!
+    try {
+        setSplashStage('Migrating local data')
+        await migrateFromLocalStorage([...BACKUP_STORE_KEYS])
+        console.log('[Startup] LocalStorage migration complete')
+    } catch (err) {
+        reportDiagnostic(err, { operation: 'startup.local-storage-migration', stage: 'migrate', category: 'persistence', severity: 'error', recoverable: true })
+    }
+
+    // Secret-free refs hydrate from strict app storage; the OS credential vault
+    // supplies runtime-only tokens without a separate passphrase session.
+    try {
+        setSplashStage('Loading secure API credentials')
+        const { initializeAuthCredentialState } = await import('./stores/auth-store')
+        await initializeAuthCredentialState()
+    } catch (err) {
+        reportDiagnostic(err, { operation: 'startup.local-auth', stage: 'hydrate', category: 'auth', severity: 'error', recoverable: true })
+    }
+
+    await runCompositionMigrationStage('Migrating Composition data')
 
     try {
         setSplashStage('Migrating Scene authority')
@@ -564,11 +582,13 @@ async function runStartupMigrations(): Promise<void> {
         })
     }
 
+    let workbenchMigrationCommitted = false
     if (sceneMigration?.status === 'V2_ACTIVE' && folderAuthorityActive) {
         try {
             setSplashStage('Migrating workbench data model')
             const { runWorkbenchMigrationStartup } = await import('./lib/workbench-migration-startup')
             const wbMigration = await runWorkbenchMigrationStartup()
+            workbenchMigrationCommitted = wbMigration.status === 'committed'
             if (wbMigration.status === 'rolled-back') {
                 reportDiagnostic(new Error(`Workbench migration rolled back at ${wbMigration.stage}: ${wbMigration.error}`), {
                     operation: 'startup.workbench-migration',
@@ -591,6 +611,22 @@ async function runStartupMigrations(): Promise<void> {
         }
     } else {
         console.warn('[Startup] Skipping workbench migration because scene or folder V2 authority is not active')
+    }
+
+    // The Workbench commit rewrites `nai-blue-character-prompts`, a Composition
+    // source. The Composition document built above predates that write, and its
+    // marker would force a full re-migration on the next launch, so bring it up
+    // to date now. Composition still ran first so Scene received its references.
+    if (workbenchMigrationCommitted) {
+        const {
+            getRuntimeCompositionDocument,
+            setRuntimeCompositionDocument,
+        } = await import('./lib/composition-authority')
+        const previousCompositionDocument = getRuntimeCompositionDocument()
+        await runCompositionMigrationStage('Syncing Composition data')
+        if (getRuntimeCompositionDocument() === null && previousCompositionDocument !== null) {
+            setRuntimeCompositionDocument(previousCompositionDocument)
+        }
     }
 
     let storesHydrated = false
@@ -624,7 +660,9 @@ async function runStartupMigrations(): Promise<void> {
                 // image records are served on-demand per page from the unified SQLite index.
                 await activateSceneAuthorityRuntime(sceneRepository, {
                     onStartupPhase: phase => { void startupCheckpoint(phase) },
-                    documents: sceneMigration.documents,
+                    // The Workbench commit rewrites `nai-blue-scene-documents` after
+                    // these were read; `undefined` makes the runtime read them again.
+                    documents: workbenchMigrationCommitted ? undefined : sceneMigration.documents,
                 })
                 sceneAuthorityV2Active = true
             } else {
@@ -701,13 +739,15 @@ async function runStartupAttempt(): Promise<void> {
     // NOW render React app
     await renderApp()
 
-    // The scheduler waits for paint when possible and falls back when a hidden
-    // window suspends animation frames, so the splash never traps input.
-    scheduleAfterVisiblePaint(() => {
+    // The splash stays until the shell (or the error boundary) has actually
+    // mounted, bounded so a route that never mounts cannot hold it forever. The
+    // paint scheduler then falls back when a hidden window suspends animation
+    // frames, so the splash never traps input.
+    waitForAppShellMount(() => scheduleAfterVisiblePaint(() => {
         setSplashStage('Ready')
         hideSplash()
         schedulePostRenderStartupTasks()
-    })
+    }), 5000)
 }
 
 // Start app only after the database gate and migrations complete.

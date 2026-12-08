@@ -32,6 +32,18 @@ import {
 } from '@/lib/composition-authority'
 
 const STARTUP_MIGRATION_OWNER = 'nai-blue-startup'
+export const COMPOSITION_MIGRATION_CRASH_GUARD_FAILURE = 'E_COMPOSITION_MIGRATION_CRASH_GUARD' as const
+
+/**
+ * Marker that outlives a renderer killed mid-migration. `begin` runs right
+ * before the heavy transaction and `clear` after it returns or throws, so a
+ * marker found at the next startup means the previous attempt never returned.
+ */
+export interface CompositionMigrationCrashGuard {
+    isBlocked(sourceHash: string): boolean | Promise<boolean>
+    begin(sourceHash: string): void | Promise<void>
+    clear(): void | Promise<void>
+}
 
 export type CompositionStartupIssue =
     | 'migration-failed'
@@ -144,6 +156,13 @@ export interface StartupCompositionMigrationOptions {
     storage?: CompositionRepositoryStorage
     materializeSidecars?: typeof materializeCompositionMigrationSidecars
     clock?: () => string
+    /**
+     * Clears an unexpired startup lease left by a dead renderer. Pass `true` only
+     * while holding an exclusive cross-context lock for this origin.
+     */
+    reclaimOwnedLock?: boolean
+    crashGuard?: CompositionMigrationCrashGuard
+    rawBackupStreamThresholdChars?: number
 }
 
 /** Converts compatible saved stores before hydration into the single Composition runtime. */
@@ -169,6 +188,9 @@ export async function runStartupCompositionMigration(
         registryVersion: COMPOSITION_MIGRATION_REGISTRY_VERSION,
         clock: options.clock ?? (() => new Date().toISOString()),
         migrate: input => runCompositionMigration(LEGACY_STORES_MIGRATION_ID, input),
+        ...(options.rawBackupStreamThresholdChars === undefined
+            ? {}
+            : { rawBackupStreamThresholdChars: options.rawBackupStreamThresholdChars }),
         ...(materializeSidecars === undefined
             ? {}
             : {
@@ -179,40 +201,83 @@ export async function runStartupCompositionMigration(
     })
     let result: CompositionMigrationTransactionResult
     try {
-        const current = await repository.cleanupInterruptedMigration(now)
+        const current = await repository.cleanupInterruptedMigration(
+            now,
+            options.reclaimOwnedLock === true ? { reclaimOwner: STARTUP_MIGRATION_OWNER } : {},
+        )
         // A finalized migration already materialized its sidecars. Verify its
         // exact live source and repository again, but do not rebuild the raw
         // rollback archive or repeat the legacy conversion on every launch.
         const marker = current.migrationMarker
+        let observedSourceHash: string | undefined
         if (current.authority === 'v2' && current.committedDocument !== undefined
             && current.migrationLock === undefined && current.staged === undefined
             && marker?.startupVerifiedAt !== undefined
-            && marker.registryVersion === COMPOSITION_MIGRATION_REGISTRY_VERSION
-            && compositionMigrationSourceHash(await sourceInput()) === marker.sourceHash) {
-            const issues = validateCompositionSemantics(current.committedDocument)
-            const readback = await repository.read(now)
-            if (!issues.some(issue => issue.blocking) && readback.revision === current.revision
-                && readback.committedHash === current.committedHash
-                && readback.migrationLock === undefined && readback.staged === undefined
-                && readback.authority === 'v2'
-                && compositionMigrationSourceHash(await sourceInput()) === marker.sourceHash) {
-                setRuntimeCompositionDocument(current.committedDocument)
-                recordStartupObservation({ observedAt: now, persistedAuthority: 'v2', runtimeAuthority: 'v2',
-                    resultStatus: 'already-current', migrationIssue: null })
-                return { status: 'already-current', authority: 'v2', migrationId: marker.migrationId,
-                    sourceHash: marker.sourceHash, sourceCounts: marker.sourceCounts, marker,
-                    validationIssues: issues, oldSourcesRetained: true,
-                    completedSteps: ['source-manifest', 'schema-reference-validation', 'startup-reread'] }
+            && marker.registryVersion === COMPOSITION_MIGRATION_REGISTRY_VERSION) {
+            observedSourceHash = compositionMigrationSourceHash(await sourceInput())
+            if (observedSourceHash === marker.sourceHash) {
+                const issues = validateCompositionSemantics(current.committedDocument)
+                const readback = await repository.read(now)
+                if (!issues.some(issue => issue.blocking) && readback.revision === current.revision
+                    && readback.committedHash === current.committedHash
+                    && readback.migrationLock === undefined && readback.staged === undefined
+                    && readback.authority === 'v2'
+                    && compositionMigrationSourceHash(await sourceInput()) === marker.sourceHash) {
+                    setRuntimeCompositionDocument(current.committedDocument)
+                    recordStartupObservation({ observedAt: now, persistedAuthority: 'v2', runtimeAuthority: 'v2',
+                        resultStatus: 'already-current', migrationIssue: null })
+                    return { status: 'already-current', authority: 'v2', migrationId: marker.migrationId,
+                        sourceHash: marker.sourceHash, sourceCounts: marker.sourceCounts, marker,
+                        validationIssues: issues, oldSourcesRetained: true,
+                        completedSteps: ['source-manifest', 'schema-reference-validation', 'startup-reread'] }
+                }
             }
         }
-        result = await executeMigration()
-        if (result.failureCode === COMPOSITION_MIGRATION_POST_COMMIT_SOURCE_CHANGED) {
+
+        const crashGuard = options.crashGuard
+        if (crashGuard !== undefined) {
+            const guardedSourceHash = observedSourceHash ?? compositionMigrationSourceHash(await sourceInput())
+            // A guard that cannot be read or written must not stop the migration itself.
+            const blocked = await Promise.resolve()
+                .then(() => crashGuard.isBlocked(guardedSourceHash))
+                .catch(() => false)
+            if (blocked) {
+                recordStartupObservation({
+                    observedAt: now,
+                    persistedAuthority: current.authority,
+                    runtimeAuthority: 'v2',
+                    resultStatus: 'failed',
+                    migrationIssue: 'migration-failed',
+                })
+                return {
+                    status: 'failed',
+                    migrationId: `composition-migration:v${COMPOSITION_MIGRATION_REGISTRY_VERSION}:crash-guard`,
+                    authority: current.authority,
+                    sourceHash: guardedSourceHash,
+                    sourceCounts: {},
+                    validationIssues: [],
+                    error: 'Composition migration was skipped because the previous attempt on the same source data ended without returning (renderer crash).',
+                    failureCode: COMPOSITION_MIGRATION_CRASH_GUARD_FAILURE,
+                    oldSourcesRetained: true,
+                    completedSteps: [],
+                }
+            }
+            await Promise.resolve().then(() => crashGuard.begin(guardedSourceHash)).catch(() => undefined)
+        }
+        try {
             result = await executeMigration()
             if (result.failureCode === COMPOSITION_MIGRATION_POST_COMMIT_SOURCE_CHANGED) {
-                result = {
-                    ...result,
-                    error: 'Composition compatibility projection did not reach a stable source hash',
+                result = await executeMigration()
+                if (result.failureCode === COMPOSITION_MIGRATION_POST_COMMIT_SOURCE_CHANGED) {
+                    result = {
+                        ...result,
+                        error: 'Composition compatibility projection did not reach a stable source hash',
+                    }
                 }
+            }
+        } finally {
+            if (crashGuard !== undefined) {
+                await Promise.resolve().then(() => crashGuard.clear()).catch(() => undefined)
             }
         }
     } catch (error) {

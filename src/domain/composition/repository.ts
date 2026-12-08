@@ -543,10 +543,22 @@ export class CompositionRepository {
         }, raw)
     }
 
-    async cleanupInterruptedMigration(now: string): Promise<CompositionRepositoryRecord> {
+    /**
+     * `reclaimOwner` clears that owner's lease before it expires. The caller must
+     * already hold an exclusive cross-context guarantee that no live holder exists;
+     * this class cannot tell a crashed holder from a running one.
+     */
+    async cleanupInterruptedMigration(
+        now: string,
+        options: { reclaimOwner?: string } = {},
+    ): Promise<CompositionRepositoryRecord> {
         const { raw, record: current } = await this.readWithRaw(now)
         if (current.staged === undefined && current.migrationLock === undefined) return current
-        if (current.migrationLock !== undefined && !lockExpired(current.migrationLock, now)) return current
+        const reclaimable = options.reclaimOwner !== undefined
+            && current.migrationLock?.owner === options.reclaimOwner
+        if (current.migrationLock !== undefined && !lockExpired(current.migrationLock, now) && !reclaimable) {
+            return current
+        }
         return this.persist({
             ...current,
             revision: current.revision + 1,

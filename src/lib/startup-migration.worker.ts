@@ -6,7 +6,13 @@ import type { RawAssetProfileFileSnapshot } from '@/services/asset-profile-file'
 import type { MigrationHostRequest, MigrationWorkerMessage } from './startup-migration-worker'
 
 const worker = globalThis as unknown as {
-    onmessage: ((event: MessageEvent<{ kind: string; id: number; value?: unknown; error?: string }>) => void) | null
+    onmessage: ((event: MessageEvent<{
+        kind: string
+        id: number
+        value?: unknown
+        error?: string
+        reclaimOwnedLock?: boolean
+    }>) => void) | null
     postMessage(message: MigrationWorkerMessage): void
 }
 let sequence = 0
@@ -30,11 +36,18 @@ worker.onmessage = event => {
     }
     if (started) return
     started = true
-    void run().catch(error => worker.postMessage({ kind: 'error', message: String(error) }))
+    void run(message.reclaimOwnedLock === true)
+        .catch(error => worker.postMessage({ kind: 'error', message: String(error) }))
 }
 
-async function run(): Promise<void> {
+async function run(reclaimOwnedLock: boolean): Promise<void> {
     const result = await runStartupCompositionMigration({
+        reclaimOwnedLock,
+        crashGuard: {
+            isBlocked: sourceHash => host<boolean>({ operation: 'crash-guard-check', sourceHash }),
+            begin: sourceHash => host<void>({ operation: 'crash-guard-begin', sourceHash }),
+            clear: () => host<void>({ operation: 'crash-guard-clear' }),
+        },
         sourceProvider: async () => {
             // Re-read native/local inputs for every source drift check, never a
             // frozen launch snapshot that could miss a concurrent writer.
