@@ -94,6 +94,14 @@ import {
     registerExternalSceneFolderCommand,
     resolveGenerationFolderDiskPath,
 } from '@/application/workbench/workbench-commands'
+import {
+    ensureMissingThumbnails,
+    patchItemsWithReadyThumbnails,
+    resolveSceneCoverUrl,
+    selectMissingThumbnailIds,
+    type ThumbnailFillOutcome,
+} from '@/application/image-index/thumbnail-fill'
+import { reportDiagnostic } from '@/services/diagnostics/error-registry'
 import { toast } from '@/lib/toast'
 import { toNativeAssetUrl } from '@/platform/asset-url'
 import { IS_QA_BUILD } from '@/platform/qa-runtime'
@@ -573,7 +581,11 @@ export function useWorkbenchImagesRuntime() {
     const [queueHistoryIsProductionRun, setQueueHistoryIsProductionRun] = useState(false)
     const [pinnedHistoryItem, setPinnedHistoryItem] = useState<ImageIndexItem | null>(null)
     const [unseenBySceneId, setUnseenBySceneId] = useState<Readonly<Record<string, number>>>({})
+    const [thumbFailedIds, setThumbFailedIds] = useState<ReadonlySet<string>>(() => new Set())
     const imagesQuerySeqRef = useRef(0)
+    const failedThumbIdsRef = useRef<Set<string>>(new Set())
+    const inFlightThumbIdsRef = useRef<Set<string>>(new Set())
+    const reportedThumbDiagnosticsRef = useRef<Set<string>>(new Set())
 
     const primaryPromptRef = useRef<HTMLTextAreaElement | null>(null)
     const imeComposingRef = useRef<{ composing: boolean; el: HTMLTextAreaElement | null }>({ composing: false, el: null })
@@ -837,6 +849,84 @@ export function useWorkbenchImagesRuntime() {
         )
     }, [activeSceneId, scenes, activeSceneMeta?.presetId, realActivePresetId])
 
+    // A new index revision can make an unreadable file readable again, so a failed thumbnail is retried once per revision.
+    useEffect(() => {
+        failedThumbIdsRef.current.clear()
+    }, [indexRevision])
+
+    const reportThumbnailDiagnostic = useCallback((error: unknown, stage: string) => {
+        const key = `${stage}:${error instanceof Error ? error.message : String(error)}`
+        if (reportedThumbDiagnosticsRef.current.has(key)) return
+        reportedThumbDiagnosticsRef.current.add(key)
+        reportDiagnostic(error, {
+            operation: 'workbench.thumbnails',
+            stage,
+            category: 'local_io',
+            severity: 'warning',
+            recoverable: true,
+        })
+    }, [])
+
+    // Scene views only show cached thumbnails, and legacy-migrated images have none until requested.
+    // Priority 1 keeps these fills from preempting the Images-mode page request (priority 0).
+    const fillMissingSceneThumbnails = useCallback(async (
+        items: readonly ImageIndexItem[],
+        isCancelled: () => boolean,
+    ): Promise<void> => {
+        const failed = failedThumbIdsRef.current
+        const inFlight = inFlightThumbIdsRef.current
+        let remaining = items
+        // One delayed second pass covers images a concurrent priority-0 request preempted.
+        for (let pass = 0; pass < 2; pass++) {
+            const imageIds = selectMissingThumbnailIds(remaining, id => failed.has(id) || inFlight.has(id))
+            if (imageIds.length === 0) return
+            for (const id of imageIds) inFlight.add(id)
+            let outcome: ThumbnailFillOutcome
+            try {
+                outcome = await ensureMissingThumbnails({
+                    imageIds,
+                    ensureThumbnails: (ids, tier, priority) => getRuntimeImageIndex().ensureThumbnails(ids, tier, priority),
+                    tier: THUMB_TIER_SM,
+                    priority: 1,
+                })
+            } finally {
+                for (const id of imageIds) inFlight.delete(id)
+            }
+
+            for (const error of outcome.errors) reportThumbnailDiagnostic(error, 'ensure-scene-covers')
+            if (outcome.failedIds.length > 0) {
+                if (outcome.errors.length === 0) {
+                    reportThumbnailDiagnostic(
+                        new Error('Thumbnail generation failed for one or more scene images.'),
+                        'ensure-scene-covers',
+                    )
+                }
+                for (const id of outcome.failedIds) failed.add(id)
+                setThumbFailedIds(prev => new Set([...prev, ...outcome.failedIds]))
+            }
+            // Results are keyed by image id, so they stay valid even if the requesting effect was superseded.
+            if (outcome.ready.length > 0) {
+                const readyById = new Map(outcome.ready.map(item => [item.imageId, item]))
+                setSceneShotsMap(prev => {
+                    let changed = false
+                    const next: Record<string, readonly ImageIndexItem[]> = {}
+                    for (const [sceneId, shots] of Object.entries(prev)) {
+                        const patched = patchItemsWithReadyThumbnails(shots, readyById, toNativeAssetUrl)
+                        if (patched !== shots) changed = true
+                        next[sceneId] = patched
+                    }
+                    return changed ? next : prev
+                })
+            }
+
+            if (outcome.pendingIds.length === 0 || isCancelled()) return
+            await new Promise<void>(resolve => { setTimeout(resolve, 1200) })
+            if (isCancelled()) return
+            const pending = new Set(outcome.pendingIds)
+            remaining = remaining.filter(item => pending.has(item.id))
+        }
+    }, [reportThumbnailDiagnostic])
+
     // Fast single-IPC query for the active scene so History never flashes empty (`기록 0`) on tab return.
     useEffect(() => {
         if (!activeSceneId) return
@@ -847,13 +937,18 @@ export function useWorkbenchImagesRuntime() {
             sortBy: 'created_desc',
             page: 1,
             pageSize: 64,
-        }).then(res => {
+        }).then(async res => {
             if (cancelled) return
             setSceneShotsMap(prev => ({ ...prev, [activeSceneId]: res.items }))
             setSceneShotTotals(prev => ({ ...prev, [activeSceneId]: res.totalCount }))
+            // Smaller batches let the newest shots appear before the whole history strip is done.
+            const BATCH_SIZE = 24
+            for (let offset = 0; offset < res.items.length && !cancelled; offset += BATCH_SIZE) {
+                await fillMissingSceneThumbnails(res.items.slice(offset, offset + BATCH_SIZE), () => cancelled)
+            }
         }).catch(() => undefined)
         return () => { cancelled = true }
-    }, [activeSceneId, indexRevision])
+    }, [activeSceneId, indexRevision, fillMissingSceneThumbnails])
 
     // Query cover thumbnails & shot counts for visible scenes in bounded chunks (never 3,000+ parallel IPCs at once).
     useEffect(() => {
@@ -867,6 +962,8 @@ export function useWorkbenchImagesRuntime() {
 
         void (async () => {
             const CHUNK_SIZE = 16
+            // Thumbnail fills run one chunk at a time behind the queries so cover data is never held back by image decoding.
+            let thumbnailFills: Promise<void> = Promise.resolve()
             for (let offset = 0; offset < targetIds.length; offset += CHUNK_SIZE) {
                 if (cancelled) return
                 const chunk = targetIds.slice(offset, offset + CHUNK_SIZE)
@@ -899,11 +996,15 @@ export function useWorkbenchImagesRuntime() {
                     }
                     return next
                 })
+                const coverShots = entries.flatMap(([, items]) => items.slice(0, 1))
+                thumbnailFills = thumbnailFills.then(() => (
+                    cancelled ? undefined : fillMissingSceneThumbnails(coverShots, () => cancelled)
+                )).catch(() => undefined)
             }
         })()
 
         return () => { cancelled = true }
-    }, [visibleSceneMetas, activeSceneId, indexRevision])
+    }, [visibleSceneMetas, activeSceneId, indexRevision, fillMissingSceneThumbnails])
 
     const activeSceneShots = useMemo(
         () => (activeSceneId ? (sceneShotsMap[activeSceneId] ?? []) : []),
@@ -988,7 +1089,11 @@ export function useWorkbenchImagesRuntime() {
                 .filter(item => !item.thumbUrl && !item.thumbPath)
                 .map(item => item.id)
             if (missingThumbIds.length > 0) {
-                const thumbRes = await index.ensureThumbnails(missingThumbIds, activeThumbTier, 0).catch(() => null)
+                const thumbRes = await index.ensureThumbnails(missingThumbIds, activeThumbTier, 0)
+                    .catch((error: unknown) => {
+                        reportThumbnailDiagnostic(error, 'ensure-gallery-page')
+                        return null
+                    })
                 if (cancelled || seq !== imagesQuerySeqRef.current || !thumbRes || thumbRes.items.length === 0) return
                 const byId = new Map(thumbRes.items.map(t => [t.imageId, t]))
                 setImagesPageResult(prev => {
@@ -1014,7 +1119,7 @@ export function useWorkbenchImagesRuntime() {
         })
 
         return () => { cancelled = true }
-    }, [state.galleryMode, activeFolderId, debouncedImageSearch, imageSort, imagesPageNum, imagesPageSize, activeThumbTier, indexRevision])
+    }, [state.galleryMode, activeFolderId, debouncedImageSearch, imageSort, imagesPageNum, imagesPageSize, activeThumbTier, indexRevision, reportThumbnailDiagnostic])
 
     // Phase 8: Queue-scope History items persisted across restarts via productionRunId.
     // Falls back to active folder images only when current production run has no outputs yet.
@@ -2975,7 +3080,7 @@ export function useWorkbenchImagesRuntime() {
                 id: meta.id,
                 name: meta.name,
                 folderName: folderNameById.get(meta.folderId) ?? '기본 출력',
-                coverUrl: shots[0]?.thumbUrl ?? null,
+                coverUrl: resolveSceneCoverUrl(shots[0], thumbFailedIds, resolveImageDisplayUrl),
                 livePreviewUrl: live?.preview ?? null,
                 isGenerating: Boolean(live) || generatingSceneIds.has(meta.id),
                 shotCount: sceneShotTotals[meta.id] ?? shots.length,
@@ -3003,6 +3108,8 @@ export function useWorkbenchImagesRuntime() {
         productionSnap.plan.baselineExistingByPair,
         productionSnap.plan.freshBySceneId,
         unseenBySceneId,
+        thumbFailedIds,
+        resolveImageDisplayUrl,
     ])
 
     const productionScenes: readonly ProductionSceneEntry[] = useMemo(() => {
@@ -3046,8 +3153,9 @@ export function useWorkbenchImagesRuntime() {
     }, [visibleSceneMetas, scenes])
 
     const recentSheetThumbs: readonly SheetHistoryThumb[] = useMemo(
-        () => activeSceneShots.slice(0, 16).map(s => ({ id: s.id, url: s.thumbUrl ?? null, seed: s.seed })),
-        [activeSceneShots],
+        // Sixteen items at most, so falling back to the original right away is cheap and avoids a blank strip.
+        () => activeSceneShots.slice(0, 16).map(s => ({ id: s.id, url: s.thumbUrl ?? resolveImageDisplayUrl(s), seed: s.seed })),
+        [activeSceneShots, resolveImageDisplayUrl],
     )
 
     const activeLivePreview = useMemo(

@@ -22,6 +22,12 @@ import type { ImageAnnotationsBackupDocument } from '@/domain/image-index/types'
 import type { FolderMigrationMap } from '@/domain/workbench/types'
 import { authorizeNativeDirectory } from '@/platform/native-file-system'
 
+export {
+    collectAuthorizedWorkspaceDirectories,
+    restoreAuthorizedWorkspaceDirectories,
+    type AuthorizedWorkspaceSettings,
+} from '@/lib/authorized-workspace-directories'
+
 export async function resetImageIndexMigrationForLegacyBackupRestore(): Promise<void> {
     await indexedDBStorage.removeItem(IMAGE_INDEX_MIGRATION_MARKER_STORE_KEY)
 }

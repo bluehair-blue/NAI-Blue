@@ -10,6 +10,7 @@ import {
     type BaseDirectory,
 } from '@tauri-apps/plugin-fs'
 import { invoke } from '@tauri-apps/api/core'
+import { isDesktopRuntime } from './runtime'
 
 export interface NativePathOptions {
     baseDir?: BaseDirectory
@@ -34,6 +35,17 @@ export async function authorizeNativeDirectory(path: string): Promise<void> {
         })
     nativeDirectoryAuthorizations.set(normalizedPath, authorization)
     return authorization
+}
+
+/**
+ * Re-registers saved absolute directories with the image index after a restart.
+ * Unlike `authorizeNativeDirectory` this never creates a directory and skips
+ * paths that no longer exist; the result lists the directories that were restored.
+ */
+export async function restoreImageIndexAuthorizedRoots(paths: readonly string[]): Promise<string[]> {
+    const uniquePaths = [...new Set(paths.map(path => path.trim()).filter(path => path.length > 0))]
+    if (uniquePaths.length === 0 || !isDesktopRuntime) return []
+    return invoke<string[]>('restore_image_index_authorized_roots', { paths: uniquePaths })
 }
 
 /** Directory facts consumed by Presentation scanners without exposing Tauri types. */

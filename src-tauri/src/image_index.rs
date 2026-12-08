@@ -2587,3 +2587,181 @@ fn build_order_by(sort_by: &str, watermark: i64) -> String {
         _ => "i.created_at DESC, i.id DESC".to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_workspace(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "nai-blue-image-index-test-{name}-{}-{}",
+            std::process::id(),
+            now_epoch_ms()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_png(path: &Path) {
+        image::RgbImage::from_pixel(96, 64, image::Rgb([32, 96, 208]))
+            .save(path)
+            .unwrap();
+    }
+
+    fn folder_query(folder_id: &str) -> ImagePageQuery {
+        ImagePageQuery {
+            folder_id: Some(folder_id.to_string()),
+            scene_id: None,
+            only_unassigned: None,
+            production_run_id: None,
+            production_job_key: None,
+            exclude_hidden: None,
+            only_unseen: None,
+            search_query: None,
+            sort_by: "name_asc".to_string(),
+            page: 1,
+            page_size: 10,
+            thumb_tier: Some(THUMB_TIER_SM),
+            snapshot_watermark: None,
+        }
+    }
+
+    fn migrated_record(id: &str, file_path: &Path, content_sha256: Option<String>) -> UpsertIndexRecordInput {
+        UpsertIndexRecordInput {
+            id: id.to_string(),
+            folder_id: "folder-legacy".to_string(),
+            scene_ids: vec!["scene-legacy".to_string()],
+            file_name: file_path.file_name().unwrap().to_string_lossy().to_string(),
+            file_path: file_path.to_string_lossy().to_string(),
+            file_size: 0,
+            mtime_ms: 1_700_000_000_000,
+            created_at: 1_700_000_000_000,
+            width: 0,
+            height: 0,
+            format: "png".to_string(),
+            content_sha256,
+            seed: None,
+            model: String::new(),
+            prompt: String::new(),
+            negative_prompt: String::new(),
+            parsed_params_json: None,
+            raw_format: None,
+            source: "app".to_string(),
+            production_run_id: None,
+            production_job_key: None,
+            excluded: false,
+            seen: true,
+            favorite: false,
+            sidecar_path: None,
+            artifact_id: Some(format!("artifact:{id}")),
+            source_job_id: None,
+        }
+    }
+
+    #[test]
+    fn migrated_record_without_thumb_file_is_filled_by_ensure_thumbnails() {
+        let ws = temp_workspace("migrated-thumbs");
+        let image_dir = ws.join("legacy-output");
+        fs::create_dir_all(&image_dir).unwrap();
+        let image_path = image_dir.join("legacy.png");
+        write_png(&image_path);
+        let sha = crate::image_thumbs::sha256_hex(&fs::read(&image_path).unwrap());
+
+        let state = ImageIndexState::open(
+            ws.join("index/image-index.sqlite3"),
+            ws.join("cache/thumbs"),
+            vec![ws.clone()],
+            false,
+        )
+        .unwrap();
+        state
+            .upsert_records(&[
+                migrated_record("legacy-1", &image_path, Some(sha.clone())),
+                migrated_record("legacy-gone", &image_dir.join("gone.png"), None),
+            ])
+            .unwrap();
+
+        // Migration records the content hash as thumb_key but never writes a thumbnail file.
+        let before = state.query_page(&folder_query("folder-legacy")).unwrap();
+        let legacy_before = before.items.iter().find(|item| item.id == "legacy-1").unwrap();
+        assert_eq!(legacy_before.thumb_key.as_deref(), Some(&sha[..32]));
+        assert_eq!(legacy_before.thumb_path, None);
+        let ext_before: Option<String> = state
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT thumb_ext FROM images WHERE id = 'legacy-1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ext_before, None);
+
+        let batch = state
+            .ensure_thumbnails_batch(&["legacy-1".to_string()], THUMB_TIER_SM, 1)
+            .unwrap();
+        assert_eq!((batch.generated, batch.failed, batch.items.len()), (1, 0, 1));
+        assert!(Path::new(&batch.items[0].thumb_path).is_file());
+
+        let (ext_after, cache_rows): (Option<String>, i64) = {
+            let conn = state.conn.lock().unwrap();
+            (
+                conn.query_row("SELECT thumb_ext FROM images WHERE id = 'legacy-1'", [], |r| r.get(0))
+                    .unwrap(),
+                conn.query_row("SELECT COUNT(*) FROM thumb_cache", [], |r| r.get(0))
+                    .unwrap(),
+            )
+        };
+        assert!(ext_after.is_some());
+        assert_eq!(cache_rows, 1);
+
+        let after = state.query_page(&folder_query("folder-legacy")).unwrap();
+        let thumb_path = after
+            .items
+            .iter()
+            .find(|item| item.id == "legacy-1")
+            .unwrap()
+            .thumb_path
+            .clone()
+            .expect("thumb_path after ensure");
+        assert!(Path::new(&thumb_path).is_file());
+
+        // A source that cannot be read is counted in `failed` and returns no item,
+        // which is the only signal the UI has to tell a failure from a preemption.
+        let gone = state
+            .ensure_thumbnails_batch(&["legacy-gone".to_string()], THUMB_TIER_SM, 1)
+            .unwrap();
+        assert_eq!((gone.generated, gone.failed, gone.items.len()), (0, 1, 0));
+
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn scan_folder_outside_initial_roots_succeeds_after_root_is_restored() {
+        let ws = temp_workspace("restored-root");
+        let outside = temp_workspace("restored-root-outside");
+        write_png(&outside.join("external.png"));
+
+        let state = ImageIndexState::open(
+            ws.join("index/image-index.sqlite3"),
+            ws.join("cache/thumbs"),
+            vec![ws.clone()],
+            false,
+        )
+        .unwrap();
+
+        let denied = state.scan_folder("folder-outside", &outside).unwrap_err();
+        assert!(
+            denied.contains("outside authorized directories"),
+            "unexpected error: {denied}"
+        );
+
+        state.add_authorized_root(outside.clone());
+        let scanned = state.scan_folder("folder-outside", &outside).unwrap();
+        assert_eq!(scanned.added, 1);
+        let page = state.query_page(&folder_query("folder-outside")).unwrap();
+        assert_eq!(page.total_count, 1);
+        assert_eq!(page.items[0].file_name, "external.png");
+
+        let _ = fs::remove_dir_all(&ws);
+        let _ = fs::remove_dir_all(&outside);
+    }
+}

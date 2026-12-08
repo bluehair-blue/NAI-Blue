@@ -582,6 +582,77 @@ fn authorize_native_directory(_app: AppHandle, _path: String) -> Result<(), Stri
     Err("Absolute output directories are unavailable on mobile.".to_string())
 }
 
+/// Re-registers saved workspace directories with the image index after a restart.
+/// The index keeps its authorized roots in memory only, so folders outside Pictures/AppData
+/// lose scan and file-operation access on every boot until they are restored here.
+#[cfg(not(mobile))]
+#[tauri::command]
+fn restore_image_index_authorized_roots(
+    app: AppHandle,
+    paths: Vec<String>,
+) -> Result<Vec<String>, String> {
+    use tauri_plugin_fs::FsExt;
+
+    let mut restored = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for raw in paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let requested = PathBuf::from(trimmed);
+        // A missing directory is skipped, never created: restoring access must not touch the disk.
+        if !requested.is_absolute() || requested.parent().is_none() || !requested.is_dir() {
+            continue;
+        }
+        let Ok(canonical) = requested.canonicalize() else {
+            continue;
+        };
+        if !canonical.is_dir() || canonical.parent().is_none() {
+            continue;
+        }
+        if !seen.insert(canonical.to_string_lossy().to_lowercase()) {
+            continue;
+        }
+
+        // A nested probe only matches a recursive grant; a non-recursive grant on the parent
+        // would otherwise report the directory itself as allowed while its files are not.
+        // Skipping an already-covered path keeps the persisted scope files from being rewritten every boot.
+        let probe = canonical.join("nai-blue-scope-probe").join("probe.png");
+        let fs_scope = app.fs_scope();
+        if !(fs_scope.is_allowed(&canonical) && fs_scope.is_allowed(&probe))
+            && fs_scope.allow_directory(&canonical, true).is_err()
+        {
+            continue;
+        }
+        let asset_scope = app.asset_protocol_scope();
+        if !(asset_scope.is_allowed(&canonical) && asset_scope.is_allowed(&probe))
+            && asset_scope.allow_directory(&canonical, true).is_err()
+        {
+            continue;
+        }
+
+        if let Some(index) = app.try_state::<image_index_commands::ManagedImageIndex>() {
+            index.0.add_authorized_root(canonical.clone());
+        }
+        let display = canonical.to_string_lossy();
+        restored.push(match display.strip_prefix(r"\\?\UNC\") {
+            Some(rest) => format!(r"\\{rest}"),
+            None => display.strip_prefix(r"\\?\").unwrap_or(&display).to_string(),
+        });
+    }
+    Ok(restored)
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn restore_image_index_authorized_roots(
+    _app: AppHandle,
+    _paths: Vec<String>,
+) -> Result<Vec<String>, String> {
+    Ok(Vec::new())
+}
+
 fn commit_sibling_if_absent_paths(
     temporary: &std::path::Path,
     final_path: &std::path::Path,
@@ -844,6 +915,7 @@ pub fn run() {
             zoom_embedded_browser,
             exit_app,
             authorize_native_directory,
+            restore_image_index_authorized_roots,
             commit_native_sibling_if_absent,
             record_diagnostic_event,
             nai_transport::nai_generate_request,

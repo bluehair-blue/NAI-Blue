@@ -45,7 +45,7 @@ import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { toNativeAssetUrl } from '@/platform/asset-url'
 import { runtimeCapabilities } from '@/platform/capabilities'
 import { exportTextFile } from '@/platform/export-text-file'
-import { isMobileRuntime } from '@/platform/runtime'
+import { isDesktopRuntime, isMobileRuntime } from '@/platform/runtime'
 import { AgentCommandPanel } from '@/presentation/agent/AgentCommandPanel'
 import { announceGuidedDraftChange } from '@/presentation/workflow/guided-draft-events'
 import { summarizeWorkflowDraftPrompt } from '@/presentation/workflow/workflow-draft-summary'
@@ -527,7 +527,10 @@ export default function DataHub() {
                         fileName: item.fileName,
                         sizeBytes: item.fileSize,
                         mimeType: item.fileName.toLowerCase().endsWith('.webp') ? 'image/webp' : 'image/png',
-                        previewUrl: item.thumbUrl ?? null,
+                        previewUrl: item.thumbUrl
+                            ?? (item.filePath && !item.filePath.startsWith('memory:') && (isDesktopRuntime || isMobileRuntime)
+                                ? toNativeAssetUrl(item.filePath)
+                                : null),
                         status: hasMeta ? 'found' : 'empty',
                         error: null,
                         metadata: hasMeta && detail ? {
@@ -1255,7 +1258,7 @@ export default function DataHub() {
                                                 }}
                                             >
                                                 {item.previewUrl ? (
-                                                    <img src={item.previewUrl} alt="" className="nb-ds-item-thumb" />
+                                                    <img src={item.previewUrl} alt="" className="nb-ds-item-thumb" loading="lazy" />
                                                 ) : (
                                                     <span className="nb-ds-item-thumb inline-grid place-items-center text-muted-foreground">
                                                         <ScanSearch className="h-4 w-4" aria-hidden="true" />

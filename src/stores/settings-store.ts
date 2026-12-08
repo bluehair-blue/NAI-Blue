@@ -642,6 +642,8 @@ useSettingsStore.subscribe((state, prev) => {
     }
 })
 
+let workspaceRootsRestored = false
+
 export async function initializeGenerationFolderAuthority(): Promise<GenerationFolderDocument | null> {
     if (folderAuthority === null) {
         const { IndexedDbGenerationFolderRepository } = await import('@/adapters/folder/indexeddb-generation-folder-repository')
@@ -651,5 +653,16 @@ export async function initializeGenerationFolderAuthority(): Promise<GenerationF
             projectLegacyFolderAuthority,
         )
     }
-    return folderAuthority.initialize()
+    const doc = await folderAuthority.initialize()
+    // Later folder changes authorize their own directories, so the saved set only needs restoring once per process.
+    if (!workspaceRootsRestored) {
+        try {
+            const { restoreAuthorizedWorkspaceDirectories } = await import('@/lib/authorized-workspace-directories')
+            await restoreAuthorizedWorkspaceDirectories(doc, useSettingsStore.getState())
+            workspaceRootsRestored = true
+        } catch (error) {
+            console.warn('[SettingsStore] Workspace directory restore skipped:', error)
+        }
+    }
+    return doc
 }

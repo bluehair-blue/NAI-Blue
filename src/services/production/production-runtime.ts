@@ -720,7 +720,7 @@ function createMockSlotExecutor(): ProductionSlotExecutorPort {
             return {
                 kind: 'succeeded',
                 imageId: first?.id ?? null,
-                thumbUrl: first?.thumbUrl ?? null,
+                thumbUrl: first ? resolveItemThumbUrl(first) : null,
                 createdAt: first?.createdAt ?? Date.now(),
                 spentAnlas: plan.cost.totalAnlas,
             }
