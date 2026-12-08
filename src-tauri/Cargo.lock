@@ -3337,7 +3337,7 @@ dependencies = [
 
 [[package]]
 name = "nai-blue"
-version = "1.5.1"
+version = "1.6.0"
 dependencies = [
  "aws-sdk-s3",
  "axum",
