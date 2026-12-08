@@ -288,94 +288,98 @@ function computeLightTokens(brightness: number): ThemeTokenMap {
 }
 
 /**
- * Dark theme brightness mapping (0..100, default 75): 암청색 (deep cobalt/ultramarine navy) + Cobalt point.
- * - Lower brightness shifts deeper into midnight ultramarine (H ~261-263) while scaling chroma down inside sRGB gamut.
- * - Higher brightness opens cleanly into deep cobalt navy (H ~252-257) with fuller chroma so darks never look chalky gray.
- * - Point color stays luminous Cobalt Blue above the blue mid-lightness dead zone (L >= 0.66) with deep ultramarine ink foreground.
+ * Dark theme brightness mapping (0..100, default 75): Deep Ocean Slate + Glacier/Cerulean Azure.
+ * Calmer cool oceanic slate surfaces (H 235–246, restrained matte chroma) give crisp
+ * tonal depth behind artwork and lower eye strain, paired with a clear cerulean-azure
+ * accent (H 230–236) and ice-silver typography.
+ *
+ * Brightness 0%   -> abyssal midnight ocean (canvas L 0.116)
+ * Brightness 75%  -> default deep ocean slate (canvas L 0.175)
+ * Brightness 100% -> luminous steel-ocean slate (canvas L 0.194)
  */
 function computeDarkTokens(brightness: number): ThemeTokenMap {
     const t = clampBrightness(brightness) / 100
 
     const canvas = clampChromaToSrgbGamut({
-        l: lerp(0.132, 0.232, t),
-        c: lerp(0.024, 0.042, t),
-        h: lerp(263, 255, t),
+        l: lerp(0.116, 0.194, t),
+        c: lerp(0.015, 0.023, t),
+        h: lerp(246, 238, t),
     })
     const background = clampChromaToSrgbGamut({
-        l: canvas.l + lerp(0.026, 0.032, t),
-        c: lerp(0.030, 0.048, t),
-        h: lerp(262, 254, t),
+        l: canvas.l + lerp(0.024, 0.030, t),
+        c: lerp(0.018, 0.027, t),
+        h: lerp(245, 237, t),
     })
     const card = clampChromaToSrgbGamut({
-        l: canvas.l + lerp(0.062, 0.072, t),
-        c: lerp(0.038, 0.056, t),
-        h: lerp(261, 253, t),
+        l: canvas.l + lerp(0.056, 0.068, t),
+        c: lerp(0.021, 0.032, t),
+        h: lerp(243, 236, t),
     })
     const muted = clampChromaToSrgbGamut({
         l: card.l + lerp(0.028, 0.034, t),
-        c: lerp(0.042, 0.060, t),
-        h: lerp(260, 252, t),
+        c: lerp(0.024, 0.035, t),
+        h: lerp(242, 235, t),
     })
     const accent = clampChromaToSrgbGamut({
-        l: card.l + lerp(0.048, 0.056, t),
-        c: lerp(0.070, 0.098, t),
-        h: lerp(261, 256, t),
+        l: card.l + lerp(0.048, 0.058, t),
+        c: lerp(0.046, 0.064, t),
+        h: lerp(236, 230, t),
     })
     const border = clampChromaToSrgbGamut({
-        l: card.l + lerp(0.100, 0.112, t),
-        c: lerp(0.040, 0.056, t),
-        h: lerp(260, 253, t),
+        l: card.l + lerp(0.082, 0.094, t),
+        c: lerp(0.022, 0.031, t),
+        h: lerp(241, 235, t),
     })
     const input = clampChromaToSrgbGamut({
-        l: card.l + lerp(0.175, 0.195, t),
-        c: lerp(0.046, 0.062, t),
-        h: lerp(260, 253, t),
+        l: card.l + lerp(0.140, 0.160, t),
+        c: lerp(0.026, 0.036, t),
+        h: lerp(240, 234, t),
     })
 
     const surfaces = [canvas, background, card, muted, accent] as const
 
-    // Dark polarity fixed to deep midnight ultramarine ink on luminous cobalt primary (>= 4.5:1 everywhere).
-    const primaryForeground = clampChromaToSrgbGamut({ l: 0.145, c: 0.036, h: 262 })
+    // Dark polarity fixed to deep abyssal ink on luminous cerulean-azure primary (>= 4.5:1 everywhere).
+    const primaryForeground = clampChromaToSrgbGamut({ l: 0.138, c: 0.026, h: 244 })
     const primary = adjustLightnessForContrast(
-        { l: lerp(0.665, 0.745, t), c: lerp(0.175, 0.155, t), h: lerp(260, 256, t) },
+        { l: lerp(0.715, 0.770, t), c: lerp(0.145, 0.132, t), h: lerp(236, 230, t) },
         [...surfaces, primaryForeground],
         4.6,
         'lighter',
     )
 
     const foreground = adjustLightnessForContrast(
-        { l: lerp(0.935, 0.965, t), c: 0.010, h: 248 },
+        { l: lerp(0.935, 0.962, t), c: 0.008, h: 235 },
         surfaces,
         7.0,
         'lighter',
     )
     const secondaryFg = adjustLightnessForContrast(
-        { l: lerp(0.895, 0.930, t), c: 0.018, h: 250 },
+        { l: lerp(0.880, 0.918, t), c: 0.014, h: 236 },
         surfaces,
         6.0,
         'lighter',
     )
     const mutedFg = adjustLightnessForContrast(
-        { l: lerp(0.735, 0.815, t), c: lerp(0.034, 0.038, t), h: 252 },
+        { l: lerp(0.720, 0.790, t), c: lerp(0.022, 0.026, t), h: 236 },
         surfaces,
         4.6,
         'lighter',
     )
     const accentFg = adjustLightnessForContrast(
-        { l: lerp(0.885, 0.935, t), c: 0.052, h: 255 },
+        { l: lerp(0.900, 0.945, t), c: 0.034, h: 232 },
         surfaces,
         5.5,
         'lighter',
     )
 
-    const destructiveText = adjustLightnessForContrast({ l: lerp(0.725, 0.780, t), c: 0.155, h: 25 }, surfaces, 4.6, 'lighter')
-    const warningText = adjustLightnessForContrast({ l: lerp(0.765, 0.815, t), c: 0.140, h: 75 }, surfaces, 4.6, 'lighter')
-    const successText = adjustLightnessForContrast({ l: lerp(0.695, 0.755, t), c: 0.155, h: 152 }, surfaces, 4.6, 'lighter')
-    const infoText = adjustLightnessForContrast({ l: lerp(0.715, 0.775, t), c: 0.155, h: 250 }, surfaces, 4.6, 'lighter')
+    const destructiveText = adjustLightnessForContrast({ l: lerp(0.725, 0.780, t), c: 0.155, h: 24 }, surfaces, 4.6, 'lighter')
+    const warningText = adjustLightnessForContrast({ l: lerp(0.765, 0.815, t), c: 0.140, h: 78 }, surfaces, 4.6, 'lighter')
+    const successText = adjustLightnessForContrast({ l: lerp(0.705, 0.760, t), c: 0.145, h: 158 }, surfaces, 4.6, 'lighter')
+    const infoText = adjustLightnessForContrast({ l: lerp(0.725, 0.780, t), c: 0.135, h: 226 }, surfaces, 4.6, 'lighter')
 
-    const guideStrong = adjustLightnessForContrast({ l: lerp(0.975, 0.990, t), c: 0.005, h: 248 }, surfaces, 8.0, 'lighter')
-    const guideText = adjustLightnessForContrast({ l: lerp(0.860, 0.905, t), c: 0.020, h: 252 }, surfaces, 5.5, 'lighter')
-    const guideMark = adjustLightnessForContrast({ l: lerp(0.750, 0.815, t), c: 0.135, h: 257 }, surfaces, 5.0, 'lighter')
+    const guideStrong = adjustLightnessForContrast({ l: lerp(0.968, 0.986, t), c: 0.006, h: 235 }, surfaces, 8.0, 'lighter')
+    const guideText = adjustLightnessForContrast({ l: lerp(0.845, 0.892, t), c: 0.016, h: 236 }, surfaces, 5.5, 'lighter')
+    const guideMark = adjustLightnessForContrast({ l: lerp(0.745, 0.805, t), c: 0.125, h: 232 }, surfaces, 5.0, 'lighter')
 
     return {
         background: formatOklchChannel(background.l, background.c, background.h),

@@ -880,7 +880,8 @@
   font-size: var(--text-meta);
 }
 
-.nb-primary .nb-kbd {
+.nb-primary .nb-kbd,
+.bg-primary .nb-kbd {
   background: oklch(var(--primary-foreground) / 0.16);
   color: oklch(var(--primary-foreground));
 }

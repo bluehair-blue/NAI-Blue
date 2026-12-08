@@ -6,6 +6,7 @@ import { StoreSnapshotRestoreDialog } from '@/components/backup/StoreSnapshotRes
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/use-toast'
+import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import type { CacheStats } from '@/domain/image-index/types'
 import {
     ASSET_PROFILE_FILE_RESTORE_KEY,
@@ -38,30 +39,57 @@ import { getSafeErrorGuidance } from '@/services/diagnostics/error-registry'
 const STORE_LABELS: Readonly<Record<string, string>> = {
     'nai-blue-workbench-data': '폴더 · 씬 · 프리셋 · 캐릭터',
     'nai-blue-workbench-state': '작업공간 상태',
+    'nai-blue-workbench-scenes': '씬 작업 기록',
+    'nai-blue-workbench-migration-journal': '데이터 이관 기록',
+    'nai-blue-workbench-migration-snapshot': '데이터 이관 백업',
+    'nai-blue-prompt-presets': '프롬프트 프리셋',
+    'nai-blue-prompt-library': '프롬프트 라이브러리',
+    'nai-blue-workflow-drafts': '작업 초안',
     'nai-blue-composition-repository': '프롬프트 · 조합 저장소',
     'nai-blue-composition-migration-backup': '조합 이관 백업',
     'nai-blue-generation-folder-documents': '생성 폴더 목록',
+    'nai-blue-generation-folder-authority': '생성 폴더 기준 정보',
+    'nai-blue-generation-folder-v1-preimage': '생성 폴더 이전 백업',
     'nai-blue-scene-documents': '씬 문서',
+    'nai-blue-scene-authority': '씬 기준 정보',
     'nai-blue-scene-presentation': '씬 표시 설정',
+    'nai-blue-scene-output-portable-tokens': '폴더 경로 연결 정보',
     'nai-blue-folder-migration-map': '폴더 이관 매핑',
     'nai-blue-wildcards': '와일드카드',
-    'nai-blue-auth': '계정 메타데이터 (토큰 제외)',
+    'nai-blue-auth': '계정 정보 (토큰 제외)',
     'nai-blue-scenes': '씬 (구버전 호환)',
     'nai-blue-presets': '프리셋 (구버전 호환)',
-    'nai-blue-character-prompts': '캐릭터 (구버전 호환)',
+    'nai-blue-character-prompts': '캐릭터 프롬프트',
+    'nai-blue-character-store': '캐릭터 저장소',
+    'nai-blue-character-rotation': '캐릭터 순환 설정',
     'nai-blue-generation': '생성 상태',
     'nai-blue-queue': '대기열',
+    'nai-blue-queue-repository': '대기열 저장소',
+    'nai-blue-durable-generation-queue': '대기열 복구 기록',
     'nai-blue-settings': '설정',
     'nai-blue-theme': '테마 · 밝기',
     'nai-blue-shortcuts': '단축키',
     'nai-blue-style-lab': '그림체 연구소',
+    'nai-blue-style-lab-events': '그림체 연구소 기록',
     'nai-blue-trash': '휴지통',
     'nai-blue-tools': '스마트 툴',
     'nai-blue-fragments': '프래그먼트',
     'nai-blue-asset-module': 'R2 업로드 설정',
+    'nai-blue-asset-modules': 'R2 업로드 설정',
+    'nai-blue-r2-upload-queue': 'R2 업로드 대기열',
     'nai-blue-library': '라이브러리 (이관 호환)',
     'nai-blue-image-annotations': '이미지 주석 백업',
     'nai-blue-image-annotations-backup': '이미지 주석 백업',
+    'nai-blue-vibe-cache': '바이브 캐시',
+    'nai-blue-encoded-vibe': '인코딩된 바이브',
+    'nai-blue-agent-execution': 'AI 작업 기록',
+    'nai-blue-update': '업데이트 상태',
+    'nai-blue-layout': '화면 배치',
+    'nai-blue-diagnostics': '진단 기록',
+}
+
+function labelForStoreKey(key: string): string {
+    return STORE_LABELS[key] ?? '기타 내부 데이터'
 }
 
 function formatBytes(bytes: number): string {
@@ -470,7 +498,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                 <section className="nb-ds-sect">
                     <h3 className="nb-ds-sect-title">
                         <Database className="h-4 w-4 text-primary" aria-hidden="true" />
-                        {t('settingsPage.backup.manualTitle', '백업 · 복원')}
+                        {t('settingsPage.backup.manualFileTitle', '수동 백업 파일')}
                     </h3>
                     <p className="nb-ds-note">
                         {t(
@@ -478,7 +506,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                             '폴더 · 씬 · 프리셋 · 캐릭터 · 대기열 · 그림체 연구소 · 설정 · 단축키 · 이미지 주석을 JSON 파일 하나로 내보내고 복원해요. API 토큰과 R2 비밀 키는 백업에 들어가지 않아요.',
                         )}
                     </p>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2.5">
                         <Button
                             type="button"
                             disabled={isExporting || isImporting}
@@ -486,6 +514,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                         >
                             {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                             {t('settingsPage.backup.exportBtn', '백업 내보내기')}
+                            <ShortcutBadge actionId="data.export" />
                         </Button>
                         <Button
                             type="button"
@@ -495,6 +524,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                         >
                             {isImporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                             {t('settingsPage.backup.importBtn', '백업 복원')}
+                            <ShortcutBadge actionId="data.openFile" />
                         </Button>
                     </div>
                 </section>
@@ -510,7 +540,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                             '문제가 생겼을 때 이전 시점으로 되돌아갈 수 있어요. 전체 스냅샷은 Pictures/NAI_Blue_Backup에 보관돼요.',
                         )}
                     </p>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2.5">
                         <Button
                             type="button"
                             variant="secondary"
@@ -550,12 +580,12 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                         </Button>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-border bg-card p-3.5" data-testid="thumb-cache-card">
+                    <div className="nb-ds-summary-box" data-testid="thumb-cache-card">
                         <div>
                             <div className="text-sm font-medium">
                                 {t('settingsPage.backup.thumbCacheTitle', '썸네일 캐시')}
                             </div>
-                            <p className="nb-ds-note mt-0.5">
+                            <p className="nb-ds-note mt-1">
                                 {thumbCacheStats
                                     ? t('settingsPage.backup.thumbCacheSummary', '{{size}} · {{count}}개 (최대 {{cap}})', {
                                         size: formatBytes(thumbCacheStats.totalBytes),
@@ -578,16 +608,32 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                         </Button>
                     </div>
 
-                    <dl className="nb-ds-kv">
-                        <dt className="font-semibold text-foreground">{t('settingsPage.backup.totalSize', '앱 데이터 합계')}</dt>
-                        <dd className="font-mono font-semibold">{formatBytes(totalStoreBytes)}</dd>
-                        {storeEntries.map(([key, bytes]) => (
-                            <div key={key} className="contents">
-                                <dt>{STORE_LABELS[key] ?? key}</dt>
-                                <dd className="font-mono">{formatBytes(bytes)}</dd>
+                    <div className="nb-ds-summary-box">
+                        <span className="text-sm font-medium">
+                            {t('settingsPage.backup.totalSize', '앱 데이터 합계')}
+                        </span>
+                        <span className="font-mono text-sm font-semibold">{formatBytes(totalStoreBytes)}</span>
+                    </div>
+
+                    {storeEntries.length > 0 && (
+                        <details className="nb-ds-disclosure">
+                            <summary>
+                                {t('settingsPage.backup.storeDetailsSummary', '항목별 저장 용량 ({{count}}개)', {
+                                    count: storeEntries.length,
+                                })}
+                            </summary>
+                            <div className="nb-ds-disclosure-body">
+                                <dl className="nb-ds-kv">
+                                    {storeEntries.map(([key, bytes]) => (
+                                        <div key={key} className="contents">
+                                            <dt>{labelForStoreKey(key)}</dt>
+                                            <dd className="font-mono">{formatBytes(bytes)}</dd>
+                                        </div>
+                                    ))}
+                                </dl>
                             </div>
-                        ))}
-                    </dl>
+                        </details>
+                    )}
                 </section>
 
                 <ConfirmDialog

@@ -246,8 +246,8 @@ export function DataDetailBlock({
             {section === 'backup' && (
                 <div className="flex flex-col gap-4" data-testid="data-detail-backup">
                     <div className="nb-ds-side-name">
-                        <b>{t('dataHub.backup.detailTitle', '백업 안내')}</b>
-                        <small>IndexedDB · SQLite 주석 · 프로필</small>
+                        <b>{t('dataHub.backup.detailTitle', '백업 상태')}</b>
+                        <small>{t('dataHub.backup.detailSub', '설정 · 프리셋 · 이미지 주석')}</small>
                     </div>
                     <dl className="nb-ds-kv">
                         <KvRow
@@ -289,13 +289,23 @@ export function DataDetailBlock({
                         <small>{agentBridgeStatus.running ? '감시 중' : '중지됨'}</small>
                     </div>
                     <dl className="nb-ds-kv">
-                        <KvRow label="현재 리비전" value={agentBridgeStatus.revision} mono />
+                        <KvRow label="상태 버전" value={agentBridgeStatus.revision} mono />
                         <KvRow
                             label="마지막 갱신"
                             value={agentBridgeStatus.lastSnapshotAt ? new Date(agentBridgeStatus.lastSnapshotAt).toLocaleString('ko-KR') : '없음'}
                         />
-                        <KvRow label="마지막 요청" value={agentBridgeStatus.lastRequestId} mono />
-                        <KvRow label="마지막 결과" value={agentBridgeStatus.lastResult} />
+                        <KvRow
+                            label="마지막 결과"
+                            value={
+                                agentBridgeStatus.lastResult === 'applied'
+                                    ? '적용됨'
+                                    : agentBridgeStatus.lastResult === 'rejected'
+                                        ? '거절됨'
+                                        : agentBridgeStatus.lastResult === 'stale'
+                                            ? '이전 버전으로 보류됨'
+                                            : null
+                            }
+                        />
                     </dl>
                     <p className="nb-ds-note">
                         {t('dataHub.agents.detailNote', '토큰, R2 키, 이미지 원본, 진단 로그는 에이전트 작업공간에 노출되지 않아요.')}

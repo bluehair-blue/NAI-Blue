@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { runtimeAgentCommands } from '@/composition-root/runtime-agent-commands'
 import type { ForegroundAgentCommandRuntime } from '@/composition-root/foreground-agent-command-runtime'
@@ -14,6 +13,51 @@ import type { JsonObject, JsonValue } from '@/domain/composition/types'
 import { AgentPolicyForm } from './AgentPolicyForm'
 import { hasAgentAuthoringConsent } from '@/application/agent/agent-authoring-consent'
 import { hasAgentGenerationConsent } from '@/application/agent/agent-generation-consent'
+
+const RECENT_STATE_FALLBACKS: Readonly<Record<string, string>> = {
+    completed: '완료',
+    delivered: '완료',
+    accepted: '접수됨',
+    'needs-input': '확인 필요',
+    reserved: '예약됨',
+    rejected: '거절됨',
+    failed: '실패',
+    cancelled: '취소됨',
+    canceled: '취소됨',
+    pending: '대기 중',
+    running: '진행 중',
+    queued: '대기열 등록됨',
+    expired: '만료됨',
+    unknown: '상태 미확인',
+}
+
+const CAPABILITY_FALLBACKS: Readonly<Record<string, string>> = {
+    'artifact.get_image': '생성 이미지 조회',
+    'artifact.import': '이미지 가져오기',
+    'folder.apply_changes': '생성 폴더 변경 적용',
+    'folder.plan_changes': '생성 폴더 변경 계획',
+    'generation.cancel': '진행 중 작업 중단',
+    'generation.enqueue': '이미지 생성 대기열 등록',
+    'generation.get_run': '생성 실행 상태 조회',
+    'generation.plan': '이미지 생성 계획 수립',
+    'generation.retry_storage': '저장 결과 등록 복구',
+    'output.abandon_reservation': '출력 예약 해제',
+    'production.create': '대량 생산 요청 만들기',
+    'production.get': '대량 생산 상태 조회',
+    'production.list': '대량 생산 목록 조회',
+    'production.plan_next': '다음 생산 단계 계획',
+    'r2.get_readiness': 'R2 업로드 준비 상태 확인',
+    'scene.patch_many': '씬·프리셋 편집',
+    'scene.resolve_many': '씬·프리셋 조회',
+    'scene.retry_link': '씬 연결 복구',
+    'system.describe_capabilities': '지원 기능 목록 조회',
+    'workspace.get_snapshot': '작업공간 상태 조회',
+}
+
+function shortIdSuffix(id: string): string {
+    const cleaned = id.trim()
+    return cleaned.length > 8 ? `#${cleaned.slice(-6)}` : cleaned
+}
 
 /** Show every signed input field for review; display labels never alter the consent binding. */
 function authoringRows(value: JsonValue, prefix = ''): { label: string; value: string }[] {
@@ -150,45 +194,135 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
         stopped: t('agentInbox.stopped', '요청 수신 중지됨'),
         stopping: t('agentInbox.stopping', '진행 중인 요청을 정리하는 중'),
     }
-    return <Card data-testid="agent-command-panel" className="mb-6 border-0 shadow-none">
-        <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <CardTitle>{t('agentInbox.title', '인증된 AI 요청')}</CardTitle>
-                <Badge variant={state.status === 'app-unavailable' ? 'destructive' : 'secondary'}>{statusLabels[state.status]}</Badge>
+    const policyModeSummary = state.policy.globalPause
+        ? t('agentInbox.globalPause')
+        : state.policy.mode === 'observe'
+            ? t('agentInbox.modeObserve')
+            : state.policy.mode === 'bounded-auto'
+                ? t('agentInbox.modeBoundedAuto')
+                : t('agentInbox.modeSuggest')
+
+    const dotState = state.status === 'ready'
+        ? 'ready'
+        : state.status === 'app-unavailable'
+            ? 'error'
+            : 'idle'
+
+    return <div data-testid="agent-command-panel" className="nb-agent-panel">
+        <div className="nb-agent-status-bar">
+            <div className="nb-agent-status-main">
+                <div className="nb-agent-status-line">
+                    <span className="nb-agent-dot" data-state={dotState} aria-hidden="true" />
+                    <span className="text-sm font-semibold">{statusLabels[state.status]}</span>
+                </div>
+                <p className="nb-ds-note">{t('agentInbox.description')}</p>
             </div>
-            <CardDescription>{t('agentInbox.description')}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-            {state.workspaceId && <div className="flex flex-wrap items-center gap-3">
-                <Button variant="outline" size="sm" disabled={state.changingClient || state.changingExecution || !['ready', 'stopped'].includes(state.status)} onClick={() => void toggle()}>
-                    {state.status === 'stopped' ? t('agentInbox.resume', '수신 재개') : t('agentInbox.pause', '수신 중지')}
-                </Button>
-            </div>}
-            <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); if (ready && label.trim()) void change('register', label.trim()) }}>
-                <Input aria-label={t('agentInbox.clientLabel', 'AI 접속 이름')} placeholder={t('agentInbox.clientPlaceholder', '예: 로컬 작업 도우미')}
-                    className="min-w-0 flex-1" value={label} maxLength={100} disabled={!ready} onChange={event => setLabel(event.target.value)} />
-                <Button disabled={!ready || !label.trim()} type="submit">{t('agentInbox.register', 'AI 접속 등록')}</Button>
-            </form>
-            <p className="text-xs leading-5 text-muted-foreground">{t('agentInbox.registrationScope')}</p>
-            <details className="choice-details">
-                <summary>{t('readableChoices.connectionDetails')}</summary>
-                {state.workspaceId && <p className="mb-3 break-all text-sm text-muted-foreground">{t('agentInbox.workspace', '작업공간 ID')}: {state.workspaceId}</p>}
-                <p className="choice-help">{t('agentInbox.keyStorage', '비밀키는 Windows 자격 증명 저장소에 보관됩니다. 접속 정보를 복사해 외부 제출 도구에 전달할 수 있으며, 키 교체 후에는 새 접속 정보를 사용해야 합니다.')}</p>
-            </details>
-            {message && <p role="status" className="text-sm">{message}</p>}
-            <ul className="space-y-3" aria-label={t('agentInbox.clients', '등록된 AI 접속')}>
-                {state.clients.map(client => <li key={client.clientId} className="flex flex-wrap items-center justify-between gap-3 rounded-panel border p-3">
-                    <div className="min-w-0"><p className="break-words text-sm font-medium">{client.label}</p>
-                        <p className="break-all text-xs text-muted-foreground">{client.clientId}</p>
-                        {client.revokedAt && <p className="text-xs text-muted-foreground">{t('agentInbox.revoked', '권한 폐기됨')}</p>}
-                        <label className="choice-row mt-3">
+            {state.workspaceId && <Button variant="outline" size="sm" disabled={state.changingClient || state.changingExecution || !['ready', 'stopped'].includes(state.status)} onClick={() => void toggle()}>
+                {state.status === 'stopped' ? t('agentInbox.resume', '수신 재개') : t('agentInbox.pause', '수신 중지')}
+            </Button>}
+        </div>
+
+        {message && <p role="status" className="rounded-control bg-card px-4 py-2.5 text-sm font-medium">{message}</p>}
+
+        {/* Step 1: Pending approvals first so urgent human decisions are immediately visible without scrolling. */}
+        <section className="nb-agent-section">
+            <div className="nb-agent-section-head">
+                <h3 className="nb-agent-section-title">
+                    {t('agentInbox.pendingApprovals')}
+                    {state.pendingApprovals.length > 0 && <Badge variant="secondary">{state.pendingApprovals.length}</Badge>}
+                </h3>
+                {state.pendingApprovals.length === 0 && <span className="nb-ds-note">{t('agentInbox.noPendingApprovals')}</span>}
+            </div>
+            {state.pendingApprovals.length > 0 && <ul className="space-y-4">{state.pendingApprovals.map(item => <li key={item.requestId} className="nb-agent-card text-xs" data-urgent="true">
+                <div className="space-y-1">
+                    <p className="break-all text-sm font-semibold">{state.clients.find(client => client.clientId === item.clientId)?.label ?? item.clientId}</p>
+                    <p className="break-all text-muted-foreground">{t('agentInbox.request')}: {item.requestId} · {item.clientId}</p>
+                </div>
+                {item.command === 'generation.cancel' ? <>
+                    <p className="text-sm font-medium">{t('agentInbox.cancelAction')}</p>
+                    <p className="break-all">{t('agentInbox.cancelRun')}: {item.runId}</p>
+                    <p>{t('agentInbox.cancelJobCount', { count: item.jobCount })}</p>
+                    <p className="break-all text-muted-foreground">{item.jobIds.join(', ')}</p>
+                    <p className="text-muted-foreground">{t('agentInbox.cancelEffect')}</p>
+                </> : item.command === 'generation.retry_storage' ? <>
+                    <p className="text-sm font-medium">{t('agentInbox.storageAction')}</p>
+                    <p className="break-all">{t('agentInbox.storageRun')}: {item.runId}</p>
+                    <p className="break-all">{t('agentInbox.storageJob')}: {item.jobId}</p>
+                    <p className="break-all">{t('agentInbox.storageArtifact')}: {item.artifactId}</p>
+                    <p className="text-muted-foreground">{t('agentInbox.storageEffect')}</p>
+                </> : 'input' in item ? <>
+                    <p className="text-sm font-medium">{item.command === 'scene.patch_many' ? t('agentInbox.sceneAuthoringAction', '에셋 설정 편집') : t('agentInbox.folderAuthoringAction', '생성 폴더 설정 편집')}</p>
+                    <p className="break-all text-muted-foreground">{item.resourceId} · {t('agentInbox.authoringChangeCount', '{{count}}개 항목', { count: item.changeCount })}</p>
+                    {typeof item.input.presetArchived === 'boolean' && <p className="font-medium">{item.input.presetArchived
+                        ? t('agentInbox.presetArchive', '이 프리셋을 보관함으로 옮깁니다. 씬과 결과 이미지는 그대로입니다.')
+                        : t('agentInbox.presetRestore', '이 프리셋을 보관함에서 복원합니다.')}</p>}
+                    {typeof item.input.presetArchived === 'boolean' && alsoChangedPresets(item.resourceId, item.input.presetArchived) > 0 && <p>{item.input.presetArchived
+                        ? t('agentInbox.presetArchiveBranch', '하위 폴더 {{count}}개도 함께 보관함으로 옮깁니다.', { count: alsoChangedPresets(item.resourceId, true) })
+                        : t('agentInbox.presetRestoreBranch', '함께 보관한 하위 폴더와 보관된 상위 폴더 {{count}}개도 복원합니다.', { count: alsoChangedPresets(item.resourceId, false) })}</p>}
+                    <details className="nb-ds-disclosure"><summary>{t('agentInbox.authoringChanges', '바뀌는 내용')}</summary>
+                        <div className="mt-2 max-h-96 space-y-2 overflow-y-auto">{authoringRows(item.input).map((row, index) => <label key={index} className="block space-y-1">
+                            <span>{row.label}</span><textarea readOnly className="w-full resize-y rounded border bg-background p-2" value={row.value} rows={Math.min(6, Math.max(1, row.value.split('\n').length))} />
+                        </label>)}</div>
+                    </details>
+                    {item.createsFolders && <p>{t('agentInbox.authoringCreatesFolders', '설정된 저장 위치 아래에 폴더를 만듭니다.')}</p>}
+                    {item.renamesPathSegments && <p>{t('agentInbox.authoringRenamesFolders', '비어 있는 폴더의 저장 경로를 변경합니다.')}</p>}
+                </> : <>
+                    <p className="text-sm font-medium">{t('agentInbox.reviewCost', { count: item.imageCount, anlas: item.estimatedAnlas })}</p>
+                    <p className="text-muted-foreground">{t('agentInbox.outputEffect')}: {t(item.outputEffect === 'local-output-and-r2' ? 'agentInbox.outputLocalR2' : 'agentInbox.outputLocal')}</p>
+                    <p className="break-all text-muted-foreground">{t('agentInbox.reviewedSource')}: {item.sourceIds.join(', ')} · {t('agentInbox.allowedCompatibility')}: {item.compatibilityStatuses.join(', ')}</p>
+                    {item.canaryEligible && <p>{t('agentInbox.canaryNotice')}</p>}
+                    {renderGenerationPreview(item)}
+                </>}
+                <div className="space-y-1 text-muted-foreground">
+                    <p>{t('agentInbox.approvalExpiry')}: <time dateTime={item.expiresAt}>{new Date(item.expiresAt).toLocaleString()}</time></p>
+                    <p>{t('agentInbox.approvalReasons')}: {item.reasons.map(reason => t(`agentInbox.reason_${reason}`, { defaultValue: reason })).join(', ')}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button size="sm" disabled={!ready || (!['generation.cancel', 'generation.retry_storage'].includes(item.command ?? 'generation.enqueue') && state.policy.globalPause) || state.policy.mode === 'observe' || Date.parse(item.expiresAt) <= Date.now()}
+                        onClick={() => void decide(item, 'canaryEligible' in item && item.canaryEligible ? 'approve-canary' : 'approve')}>
+                        {t('canaryEligible' in item && item.canaryEligible ? 'agentInbox.approveCanary' : 'agentInbox.approveOnce')}</Button>
+                    <Button size="sm" variant="outline" disabled={!ready} onClick={() => void decide(item, 'reject')}>{t('agentInbox.rejectApproval')}</Button>
+                    {state.policy.mode === 'observe' && <span className="text-xs text-muted-foreground">{t('agentInbox.reason_AGENT_OBSERVE_ONLY', '현재 모드는 조회만 허용합니다')}</span>}
+                    {state.policy.mode !== 'observe' && state.policy.globalPause && !['generation.cancel', 'generation.retry_storage'].includes(item.command ?? 'generation.enqueue') && <span className="text-xs text-muted-foreground">{t('agentInbox.reason_AGENT_GLOBAL_PAUSE', '새 생성 등록이 일시 중지되어 있습니다')}</span>}
+                </div>
+            </li>)}</ul>}
+        </section>
+
+        {/* Step 2: Registered AI clients + compact registration disclosure */}
+        <section className="nb-agent-section">
+            <div className="nb-agent-section-head">
+                <h3 className="nb-agent-section-title">
+                    {t('agentInbox.clients', '등록된 AI 접속')}
+                    {state.clients.length > 0 && <span className="font-mono text-xs font-medium text-muted-foreground">{state.clients.length}</span>}
+                </h3>
+            </div>
+            {state.clients.length > 0 && <ul className="space-y-3" aria-label={t('agentInbox.clients', '등록된 AI 접속')}>
+                {state.clients.map(client => <li key={client.clientId} data-client-id={client.clientId} className="nb-agent-card">
+                    <div className="nb-agent-client-top">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span className="break-words text-sm font-semibold">{client.label}</span>
+                            <span className="font-mono text-xs text-muted-foreground" title={client.clientId}>{shortIdSuffix(client.clientId)}</span>
+                            {client.revokedAt && <Badge variant="outline">{t('agentInbox.revoked', '권한 폐기됨')}</Badge>}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            <Button variant="outline" size="sm" disabled={!ready || client.revokedAt !== null} onClick={() => {
+                                void navigator.clipboard.writeText(JSON.stringify({ workspaceId: state.workspaceId, clientId: client.clientId, keyId: client.keyId, actorKind: client.actorKind }, null, 2))
+                                    .then(() => setMessage(t('agentInbox.copied', '비밀키가 없는 접속 정보를 복사했습니다.')))
+                                    .catch(() => setMessage(t('agentInbox.copyFailed', '접속 정보를 복사하지 못했습니다.')))
+                            }}>{t('agentInbox.copyConnection', '접속 정보 복사')}</Button>
+                            <Button variant="ghost" size="sm" disabled={!ready || client.revokedAt !== null} onClick={() => void change('rotate', client.clientId)}>{t('agentInbox.rotate', '키 교체')}</Button>
+                            <Button variant="ghost" size="sm" disabled={!ready || client.revokedAt !== null} onClick={() => void change('revoke', client.clientId)}>{t('agentInbox.revoke', '권한 폐기')}</Button>
+                        </div>
+                    </div>
+                    <div className="nb-agent-client-toggles">
+                        <label className="nb-agent-toggle-pill">
                             <input className="choice-checkbox" type="checkbox" disabled={!ready || client.revokedAt !== null}
                                 aria-label={t('agentInbox.alwaysApproveEditingFor', { client: client.label })}
                                 checked={state.workspaceId !== null && hasAgentAuthoringConsent(state.authoringConsent, state.workspaceId, client.clientId)}
                                 onChange={event => void changeEditingApproval(client.clientId, event.target.checked)} />
                             <span>{t('agentInbox.alwaysApproveEditing')}</span>
                         </label>
-                        <label className="choice-row mt-3">
+                        <label className="nb-agent-toggle-pill">
                             <input className="choice-checkbox" type="checkbox" disabled={!ready || client.revokedAt !== null}
                                 aria-label={t('agentInbox.alwaysApproveGenerationFor', { client: client.label })}
                                 checked={state.workspaceId !== null && hasAgentGenerationConsent(state.generationConsent, state.workspaceId, client.clientId)}
@@ -196,85 +330,90 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
                             <span>{t('agentInbox.alwaysApproveGeneration')}</span>
                         </label>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                        <Button variant="outline" size="sm" disabled={!ready || client.revokedAt !== null} onClick={() => {
-                            void navigator.clipboard.writeText(JSON.stringify({ workspaceId: state.workspaceId, clientId: client.clientId, keyId: client.keyId, actorKind: client.actorKind }, null, 2))
-                                .then(() => setMessage(t('agentInbox.copied', '비밀키가 없는 접속 정보를 복사했습니다.')))
-                                .catch(() => setMessage(t('agentInbox.copyFailed', '접속 정보를 복사하지 못했습니다.')))
-                        }}>{t('agentInbox.copyConnection', '접속 정보 복사')}</Button>
-                        <Button variant="outline" size="sm" disabled={!ready || client.revokedAt !== null} onClick={() => void change('rotate', client.clientId)}>{t('agentInbox.rotate', '키 교체')}</Button>
-                        <Button variant="outline" size="sm" disabled={!ready || client.revokedAt !== null} onClick={() => void change('revoke', client.clientId)}>{t('agentInbox.revoke', '권한 폐기')}</Button>
-                    </div>
                 </li>)}
-            </ul>
-            <AgentPolicyForm key={`${state.policy.revision}:${state.policy.mode}:${state.policy.globalPause}`} policy={state.policy}
-                disabled={!ready}
-                onSave={async (revision, next) => {
-                    setMessage(null)
-                    try { await runtime.changePolicy(revision, next); setMessage(t('agentInbox.policySaved')) }
-                    catch (error) { setMessage(t('agentInbox.policySaveFailed')); throw error }
-                }} />
-            <div className="space-y-2"><p className="text-sm font-medium">{t('agentInbox.pendingApprovals')}</p>
-                {state.pendingApprovals.length === 0 && <p className="text-xs text-muted-foreground">{t('agentInbox.noPendingApprovals')}</p>}
-                <ul className="space-y-3">{state.pendingApprovals.map(item => <li key={item.requestId} className="space-y-2 rounded-panel border p-3 text-xs">
-                    <p className="break-all font-medium">{state.clients.find(client => client.clientId === item.clientId)?.label ?? item.clientId} · {item.clientId}</p>
-                    <p className="break-all">{t('agentInbox.request')}: {item.requestId}</p>
-                    {item.command === 'generation.cancel' ? <>
-                        <p className="font-medium">{t('agentInbox.cancelAction')}</p>
-                        <p className="break-all">{t('agentInbox.cancelRun')}: {item.runId}</p>
-                        <p>{t('agentInbox.cancelJobCount', { count: item.jobCount })}</p>
-                        <p className="break-all">{item.jobIds.join(', ')}</p>
-                        <p>{t('agentInbox.cancelEffect')}</p>
-                    </> : item.command === 'generation.retry_storage' ? <>
-                        <p className="font-medium">{t('agentInbox.storageAction')}</p>
-                        <p className="break-all">{t('agentInbox.storageRun')}: {item.runId}</p>
-                        <p className="break-all">{t('agentInbox.storageJob')}: {item.jobId}</p>
-                        <p className="break-all">{t('agentInbox.storageArtifact')}: {item.artifactId}</p>
-                        <p>{t('agentInbox.storageEffect')}</p>
-                    </> : 'input' in item ? <>
-                        <p className="font-medium">{item.command === 'scene.patch_many' ? t('agentInbox.sceneAuthoringAction', '에셋 설정 편집') : t('agentInbox.folderAuthoringAction', '생성 폴더 설정 편집')}</p>
-                        <p className="break-all">{item.resourceId} · {t('agentInbox.authoringChangeCount', '{{count}}개 항목', { count: item.changeCount })}</p>
-                        {typeof item.input.presetArchived === 'boolean' && <p className="font-medium">{item.input.presetArchived
-                            ? t('agentInbox.presetArchive', '이 프리셋을 보관함으로 옮깁니다. 씬과 결과 이미지는 그대로입니다.')
-                            : t('agentInbox.presetRestore', '이 프리셋을 보관함에서 복원합니다.')}</p>}
-                        {typeof item.input.presetArchived === 'boolean' && alsoChangedPresets(item.resourceId, item.input.presetArchived) > 0 && <p>{item.input.presetArchived
-                            ? t('agentInbox.presetArchiveBranch', '하위 폴더 {{count}}개도 함께 보관함으로 옮깁니다.', { count: alsoChangedPresets(item.resourceId, true) })
-                            : t('agentInbox.presetRestoreBranch', '함께 보관한 하위 폴더와 보관된 상위 폴더 {{count}}개도 복원합니다.', { count: alsoChangedPresets(item.resourceId, false) })}</p>}
-                        <details><summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t('agentInbox.authoringChanges', '바뀌는 내용')}</summary>
-                            <div className="mt-2 max-h-96 space-y-2 overflow-y-auto">{authoringRows(item.input).map((row, index) => <label key={index} className="block space-y-1">
-                                <span>{row.label}</span><textarea readOnly className="w-full resize-y rounded border bg-background p-2" value={row.value} rows={Math.min(6, Math.max(1, row.value.split('\n').length))} />
-                            </label>)}</div>
-                        </details>
-                        {item.createsFolders && <p>{t('agentInbox.authoringCreatesFolders', '설정된 저장 위치 아래에 폴더를 만듭니다.')}</p>}
-                        {item.renamesPathSegments && <p>{t('agentInbox.authoringRenamesFolders', '비어 있는 폴더의 저장 경로를 변경합니다.')}</p>}
-                    </> : <>
-                        <p className="break-all">{t('agentInbox.reviewedSource')}: {item.sourceIds.join(', ')}</p>
-                        <p>{t('agentInbox.reviewCost', { count: item.imageCount, anlas: item.estimatedAnlas })}</p>
-                        <p>{t('agentInbox.outputEffect')}: {t(item.outputEffect === 'local-output-and-r2' ? 'agentInbox.outputLocalR2' : 'agentInbox.outputLocal')}</p>
-                        <p>{t('agentInbox.allowedCompatibility')}: {item.compatibilityStatuses.join(', ')}</p>
-                        {item.canaryEligible && <p>{t('agentInbox.canaryNotice')}</p>}
-                        {renderGenerationPreview(item)}
-                    </>}
-                    <p>{t('agentInbox.approvalExpiry')}: <time dateTime={item.expiresAt}>{new Date(item.expiresAt).toLocaleString()}</time></p>
-                    <p>{t('agentInbox.approvalReasons')}: {item.reasons.map(reason => t(`agentInbox.reason_${reason}`, { defaultValue: reason })).join(', ')}</p>
-                    <div className="flex flex-wrap gap-2">
-                        <Button size="sm" disabled={!ready || (!['generation.cancel', 'generation.retry_storage'].includes(item.command ?? 'generation.enqueue') && state.policy.globalPause) || state.policy.mode === 'observe' || Date.parse(item.expiresAt) <= Date.now()}
-                            onClick={() => void decide(item, 'canaryEligible' in item && item.canaryEligible ? 'approve-canary' : 'approve')}>
-                            {t('canaryEligible' in item && item.canaryEligible ? 'agentInbox.approveCanary' : 'agentInbox.approveOnce')}</Button>
-                        <Button size="sm" variant="outline" disabled={!ready} onClick={() => void decide(item, 'reject')}>{t('agentInbox.rejectApproval')}</Button>
-                    </div>
-                </li>)}</ul>
-            </div>
-            <details className="choice-details"><summary>{t('agentInbox.capabilities', '요청별 지원 상태')}</summary>
-                <ul className="mt-3 space-y-2">{state.capabilities.map(capability => <li key={capability.command} className="flex flex-wrap justify-between gap-2 text-xs">
-                    <code>{capability.command}</code><span>{capability.available ? t('agentInbox.available', '사용 가능') : t('agentInbox.notAvailable', '현재 사용 불가')}</span>
-                </li>)}</ul>
+            </ul>}
+
+            <details className="nb-ds-disclosure" open={state.clients.length === 0}>
+                <summary>{t('agentInbox.register', 'AI 접속 등록')}</summary>
+                <div className="nb-ds-disclosure-body space-y-3">
+                    <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); if (ready && label.trim()) void change('register', label.trim()) }}>
+                        <Input aria-label={t('agentInbox.clientLabel', 'AI 접속 이름')} placeholder={t('agentInbox.clientPlaceholder', '예: 로컬 작업 도우미')}
+                            className="min-w-0 flex-1" value={label} maxLength={100} disabled={!ready} onChange={event => setLabel(event.target.value)} />
+                        <Button disabled={!ready || !label.trim()} type="submit">{t('agentInbox.register', 'AI 접속 등록')}</Button>
+                    </form>
+                    <p className="nb-ds-note">{t('agentInbox.registrationScope')}</p>
+                </div>
             </details>
-            {state.recent.length > 0 && <div><p className="mb-2 text-sm font-medium">{t('agentInbox.recent', '이번 실행의 최근 요청')}</p>
-                <ul className="space-y-1">{state.recent.map(item => <li key={item.requestId} className="flex flex-wrap justify-between gap-2 text-xs"><span className="break-all">{item.requestId}</span><span>{item.cancelRequested ? t('agentInbox.cancelRequested') : item.storageRegistered ? t('agentInbox.storageRegistered') : item.state}</span>
-                    {item.batchId && <Link className="break-all underline" to="/" onClick={() => useQueueStore.getState().setSelectedBatchId(item.batchId!)}>{t(item.cancelRequested || item.storageRegistered ? 'agentInbox.openTargetBatch' : 'agentInbox.openBatch')}: {item.batchId}</Link>}
-                </li>)}</ul>
-            </div>}
-        </CardContent>
-    </Card>
+        </section>
+
+        {/* Step 3: Progressive disclosures for policy, recent activity, setup guide, and capabilities */}
+        <section className="space-y-1">
+            <details className="nb-ds-disclosure">
+                <summary>
+                    <span>{t('agentInbox.executionPolicy')}</span>
+                    <span className="ml-auto mr-2 text-xs font-normal text-muted-foreground">{policyModeSummary}</span>
+                </summary>
+                <div className="nb-ds-disclosure-body">
+                    <AgentPolicyForm key={`${state.policy.revision}:${state.policy.mode}:${state.policy.globalPause}`} policy={state.policy}
+                        disabled={!ready}
+                        onSave={async (revision, next) => {
+                            setMessage(null)
+                            try { await runtime.changePolicy(revision, next); setMessage(t('agentInbox.policySaved')) }
+                            catch (error) { setMessage(t('agentInbox.policySaveFailed')); throw error }
+                        }} />
+                </div>
+            </details>
+
+            {state.recent.length > 0 && <details className="nb-ds-disclosure">
+                <summary>
+                    <span>{t('agentInbox.recent', '이번 실행의 최근 요청')}</span>
+                    <span className="ml-auto mr-2 font-mono text-xs font-normal text-muted-foreground">{state.recent.length}</span>
+                </summary>
+                <div className="nb-ds-disclosure-body">
+                    <ul className="space-y-2">{state.recent.map(item => {
+                        const actionLabel = item.cancelRequested
+                            ? t('agentInbox.recentCancel', '작업 중단 요청')
+                            : item.storageRegistered
+                                ? t('agentInbox.recentStorage', '결과 등록 복구')
+                                : item.batchId
+                                    ? t('agentInbox.recentGeneration', '이미지 생성 작업')
+                                    : t('agentInbox.recentRequest', 'AI 요청')
+                        const statusText = item.cancelRequested
+                            ? t('agentInbox.cancelRequested')
+                            : item.storageRegistered
+                                ? t('agentInbox.storageRegistered')
+                                : t(`agentInbox.state_${item.state}`, RECENT_STATE_FALLBACKS[item.state] ?? item.state)
+                        return <li key={item.requestId} className="nb-agent-recent-row">
+                            <div className="flex min-w-0 items-center gap-2">
+                                <span className="font-medium text-foreground">{actionLabel}</span>
+                                <span className="font-mono text-xs text-muted-foreground" title={item.requestId}>{shortIdSuffix(item.requestId)}</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <span className="text-xs text-muted-foreground">{statusText}</span>
+                                {item.batchId && <Link className="text-xs font-medium text-primary underline underline-offset-4" data-batch-id={item.batchId} to="/" onClick={() => useQueueStore.getState().setSelectedBatchId(item.batchId!)}>{t(item.cancelRequested || item.storageRegistered ? 'agentInbox.openTargetBatch' : 'agentInbox.openBatch')}</Link>}
+                            </div>
+                        </li>
+                    })}</ul>
+                </div>
+            </details>}
+
+            <details className="nb-ds-disclosure">
+                <summary>{t('readableChoices.connectionDetails')}</summary>
+                <div className="nb-ds-disclosure-body space-y-2">
+                    {state.workspaceId && <p className="break-all text-xs text-muted-foreground">{t('agentInbox.workspace', '작업공간 ID')}: <code className="font-mono">{state.workspaceId}</code></p>}
+                    <p className="nb-ds-note">{t('agentInbox.keyStorage', '비밀키는 Windows 자격 증명 저장소에 보관됩니다. 접속 정보를 복사해 외부 제출 도구에 전달할 수 있으며, 키 교체 후에는 새 접속 정보를 사용해야 합니다.')}</p>
+                </div>
+            </details>
+
+            {state.capabilities.length > 0 && <details className="nb-ds-disclosure">
+                <summary>{t('agentInbox.capabilities', '요청별 지원 상태')}</summary>
+                <div className="nb-ds-disclosure-body">
+                    <ul className="space-y-2">{state.capabilities.map(capability => <li key={capability.command} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-foreground" title={capability.command}>{t(`agentInbox.cap_${capability.command}`, CAPABILITY_FALLBACKS[capability.command] ?? capability.command)}</span>
+                        <span className="text-muted-foreground">{capability.available ? t('agentInbox.available', '사용 가능') : t('agentInbox.notAvailable', '현재 사용 불가')}</span>
+                    </li>)}</ul>
+                </div>
+            </details>}
+        </section>
+    </div>
 }

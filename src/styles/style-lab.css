@@ -574,7 +574,7 @@
 
 /* ---- Sections & Stats KV ---- */
 .nb-lab-sect {
-  margin-top: 22px;
+  margin-top: 32px;
 }
 
 .nb-lab-sect:first-child {
@@ -582,7 +582,7 @@
 }
 
 .nb-lab-sect-title {
-  margin: 0 0 10px;
+  margin: 0 0 14px;
   font-size: var(--text-label);
   font-weight: 650;
   color: oklch(var(--foreground));
@@ -639,7 +639,7 @@
 }
 
 .nb-lab-guide h3 {
-  margin: 0 0 14px;
+  margin: 0 0 24px;
   font-size: var(--text-section);
   font-weight: 700;
   color: oklch(var(--foreground));
@@ -648,7 +648,7 @@
 .nb-lab-guide ol {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;

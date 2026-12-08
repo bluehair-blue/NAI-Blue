@@ -56,20 +56,22 @@ describe('theme brightness token solver', () => {
         const darkBrightBg = parseOklchChannel(darkBright.background)
         expect(darkDimBg.l).toBeLessThan(darkDefBg.l)
         expect(darkDefBg.l).toBeLessThan(darkBrightBg.l)
-        // Deeper dark scales chroma smoothly with L and shifts toward midnight ultramarine.
+        // Deeper dark scales chroma smoothly with L and shifts from abyssal ocean slate to steel-ocean.
         expect(darkDimBg.c).toBeLessThan(darkDefBg.c)
         expect(darkDefBg.c).toBeLessThan(darkBrightBg.c)
         expect(darkDimBg.h).toBeGreaterThan(darkBrightBg.h)
-        expect(darkDefBg.h).toBeGreaterThanOrEqual(252)
-        expect(darkDefBg.h).toBeLessThanOrEqual(263)
+        expect(darkDefBg.h).toBeGreaterThanOrEqual(235)
+        expect(darkDefBg.h).toBeLessThanOrEqual(246)
 
-        // Unified Cobalt Blue / Ultramarine point color across both themes.
-        for (const mode of ['light', 'dark'] as const) {
-            for (const b of [0, 50, 75, 100]) {
-                const primary = parseOklchChannel(computeThemeTokens(mode, b).primary)
-                expect(primary.h, `${mode} b=${b} primary hue`).toBeGreaterThanOrEqual(256)
-                expect(primary.h, `${mode} b=${b} primary hue`).toBeLessThanOrEqual(261)
-            }
+        // Light keeps Cobalt/Ultramarine point; Dark uses luminous Glacier/Cerulean Azure point.
+        for (const b of [0, 50, 75, 100]) {
+            const lightPrimary = parseOklchChannel(computeThemeTokens('light', b).primary)
+            expect(lightPrimary.h, `light b=${b} primary hue`).toBeGreaterThanOrEqual(256)
+            expect(lightPrimary.h, `light b=${b} primary hue`).toBeLessThanOrEqual(261)
+
+            const darkPrimary = parseOklchChannel(computeThemeTokens('dark', b).primary)
+            expect(darkPrimary.h, `dark b=${b} primary hue`).toBeGreaterThanOrEqual(228)
+            expect(darkPrimary.h, `dark b=${b} primary hue`).toBeLessThanOrEqual(238)
         }
     })
 

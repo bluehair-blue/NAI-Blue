@@ -119,45 +119,45 @@
 
   .dark {
     color-scheme: dark;
-    /* Dark theme default (brightness 75%): deep cobalt/ultramarine navy (암청색) */
-    --background: 0.237 0.043 256;
-    --foreground: 0.958 0.010 248;
-    --canvas: 0.207 0.038 257;
-    --card: 0.276 0.052 255;
-    --card-foreground: 0.958 0.010 248;
-    --popover: 0.276 0.052 255;
-    --popover-foreground: 0.958 0.010 248;
-    --primary: 0.725 0.144 257;
-    --primary-foreground: 0.145 0.036 262;
-    --secondary: 0.308 0.056 254;
-    --secondary-foreground: 0.921 0.018 250;
-    --muted: 0.308 0.056 254;
-    --muted-foreground: 0.795 0.037 252;
-    --accent: 0.330 0.091 257;
-    --accent-foreground: 0.923 0.037 255;
-    --destructive: 0.540 0.205 25;
-    --destructive-text: 0.766 0.138 25;
-    --destructive-foreground: 0.985 0.005 260;
-    --border: 0.385 0.052 255;
-    --input: 0.466 0.058 255;
-    --ring: 0.725 0.144 257;
-    --success: 0.690 0.160 152;
-    --success-text: 0.740 0.155 152;
-    --warning: 0.780 0.140 75;
-    --warning-text: 0.802 0.140 75;
-    --info: 0.720 0.150 250;
-    --info-text: 0.760 0.127 250;
-    --scrim: 0.100 0.014 262;
-    --on-scrim: 0.955 0.008 248;
+    /* Dark theme default (brightness 75%): deep ocean slate + glacier cerulean azure */
+    --background: 0.202 0.025 239;
+    --foreground: 0.955 0.008 235;
+    --canvas: 0.174 0.021 240;
+    --card: 0.239 0.029 238;
+    --card-foreground: 0.955 0.008 235;
+    --popover: 0.239 0.029 238;
+    --popover-foreground: 0.955 0.008 235;
+    --primary: 0.756 0.135 232;
+    --primary-foreground: 0.138 0.026 244;
+    --secondary: 0.271 0.032 237;
+    --secondary-foreground: 0.909 0.014 236;
+    --muted: 0.271 0.032 237;
+    --muted-foreground: 0.772 0.025 236;
+    --accent: 0.294 0.059 232;
+    --accent-foreground: 0.934 0.034 232;
+    --destructive: 0.560 0.200 24;
+    --destructive-text: 0.766 0.138 24;
+    --destructive-foreground: 0.985 0.005 240;
+    --border: 0.330 0.029 237;
+    --input: 0.394 0.033 236;
+    --ring: 0.756 0.135 232;
+    --success: 0.700 0.150 158;
+    --success-text: 0.746 0.145 158;
+    --warning: 0.785 0.140 78;
+    --warning-text: 0.802 0.140 78;
+    --info: 0.740 0.135 226;
+    --info-text: 0.766 0.135 226;
+    --scrim: 0.090 0.012 242;
+    --on-scrim: 0.955 0.008 235;
     --key-idle: 0.45;
-    --guide-strong: 0.986 0.005 248;
-    --guide-text: 0.894 0.020 252;
-    --guide-mark: 0.799 0.102 257;
-    --chart-1: 0.725 0.144 257;
+    --guide-strong: 0.982 0.006 235;
+    --guide-text: 0.880 0.016 236;
+    --guide-mark: 0.790 0.125 232;
+    --chart-1: 0.756 0.135 232;
     --chart-2: 0.720 0.140 165;
-    --chart-3: 0.780 0.140 75;
-    --chart-4: 0.700 0.170 310;
-    --chart-5: 0.710 0.180 25;
+    --chart-3: 0.785 0.140 78;
+    --chart-4: 0.710 0.160 285;
+    --chart-5: 0.720 0.175 24;
   }
 }
 

@@ -1096,11 +1096,11 @@ export default function DataHub() {
 
                     {activeSection === 'info' && (
                         <>
-                            <span className="nb-ds-head-meta">
-                                {infoItems.length > 0
-                                    ? `${infoItems.length}장 · 메타데이터 ${infoItems.filter(i => i.status === 'found').length}장`
-                                    : 'PNG · WebP · JPEG 최대 500장'}
-                            </span>
+                            {infoItems.length > 0 && (
+                                <span className="nb-ds-head-meta">
+                                    {infoItems.length}장 · 메타데이터 {infoItems.filter(i => i.status === 'found').length}장
+                                </span>
+                            )}
                             <div className="nb-ds-head-right">
                                 <Button type="button" size="sm" variant="outline" disabled={infoLoading} onClick={() => infoFileInputRef.current?.click()}>
                                     <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1124,9 +1124,11 @@ export default function DataHub() {
 
                     {activeSection === 'trash' && (
                         <>
-                            <span className="nb-ds-head-meta">
-                                {visibleTrashRows.length}개 · 지운 지 30일이 지나면 자동으로 삭제돼요
-                            </span>
+                            {allTrashRows.length > 0 && (
+                                <span className="nb-ds-head-meta">
+                                    {visibleTrashRows.length}개 · 30일 후 자동 삭제
+                                </span>
+                            )}
                             <div className="nb-ds-head-right">
                                 <div className="nb-ds-choice" role="tablist" aria-label="휴지통 종류 필터">
                                     {TRASH_FILTER_OPTIONS.map(opt => (
@@ -1170,30 +1172,17 @@ export default function DataHub() {
                         </>
                     )}
 
-                    {activeSection === 'backup' && (
-                        <div className="nb-ds-head-right">
-                            <Button type="button" size="sm" variant="secondary" onClick={() => void backupRef.current?.exportBackup()}>
-                                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                                백업 내보내기
-                                <ShortcutBadge actionId="data.export" />
-                            </Button>
-                            <Button type="button" size="sm" variant="outline" onClick={() => void backupRef.current?.importBackup()}>
-                                <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                                백업 복원
-                                <ShortcutBadge actionId="data.openFile" />
-                            </Button>
-                        </div>
-                    )}
-
                     {activeSection === 'sync' && (
                         <span className="nb-ds-head-meta">{syncPhaseLabel}</span>
                     )}
 
                     {activeSection === 'logs' && (
                         <>
-                            <span className="nb-ds-head-meta">
-                                최근 {diagnosticEvents.length}건 · 민감한 값은 지우고 남겨요
-                            </span>
+                            {diagnosticEvents.length > 0 && (
+                                <span className="nb-ds-head-meta">
+                                    최근 {diagnosticEvents.length}건 · 민감한 정보 제외
+                                </span>
+                            )}
                             <div className="nb-ds-head-right">
                                 <Button
                                     type="button"

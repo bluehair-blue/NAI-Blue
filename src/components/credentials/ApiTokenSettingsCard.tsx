@@ -27,14 +27,14 @@ export function ApiTokenSettingsCard() {
     const activeTier = activeSlot === 2 ? tier2 : tier
 
     return (
-        <div className="space-y-4 rounded-panel border border-border bg-card p-4 sm:p-5">
+        <div className="space-y-5 rounded-panel bg-background p-5 sm:p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <h4 className="flex items-center gap-2 font-medium">
+                <div className="space-y-1.5">
+                    <h4 className="flex items-center gap-2 font-semibold">
                         <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
                         {t('settingsPage.api.token', 'NovelAI API 토큰')}
                     </h4>
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="text-xs leading-5 text-muted-foreground">
                         {runtimeCapabilities.novelAiCredentialVault.supported
                             ? t('settingsPage.api.secureStorageDescription', '토큰은 운영체제의 보안 자격 증명 저장소에 보관되어, 앱을 다시 열어도 사용할 수 있습니다.')
                             : t('settingsPage.api.sessionStorageDescription', '이 환경에서는 토큰이 현재 실행 중인 세션에만 보관됩니다. 앱이나 탭을 닫으면 다시 입력해야 합니다.')}
@@ -42,7 +42,7 @@ export function ApiTokenSettingsCard() {
                 </div>
                 <Button onClick={requestTokenEntry}>{t('settingsPage.api.manage', '토큰 관리')}</Button>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-muted/30 p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-card p-3.5 text-sm">
                 <div className="flex items-center gap-2">
                     <span className="font-medium">{t('settingsPage.api.primaryAccount', '연결된 계정')}</span>
                     <span className="text-muted-foreground">
