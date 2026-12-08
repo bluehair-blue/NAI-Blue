@@ -36,7 +36,7 @@ for (const file of files) {
   check(`${file} exists`, existsSync(join(root, file)))
 }
 
-const presetText = read('src/lib/nai-preset-text.ts')
+const presetText = read('src/domain/generation/nai-preset-text.ts')
 const endpoints = read('src/services/nai/endpoints.ts')
 const payload = read('src/services/nai/payload.ts')
 const stream = read('src/services/nai/stream.ts')
@@ -51,13 +51,14 @@ const rust = read('src-tauri/src/lib.rs')
 const rustTransport = read('src-tauri/src/nai_transport.rs')
 const sceneBuilder = read('src/lib/scene-generation/build-scene-params.ts')
 const legacySceneBuilder = read('src/lib/scene-generation/legacy-build-scene-params.ts')
-const sceneGeneration = read('src/hooks/useSceneGeneration.ts')
+const sceneQueueExecutor = read('src/services/queue/scene-queue-executor.ts')
+const imageTransport = read('src/services/generation/novelai-image-transport.ts')
 const sceneStore = read('src/stores/scene-store.ts')
 const sceneCancellation = read('src/lib/scene-generation/request-cancellation.ts')
 const sceneSave = read('src/lib/scene-generation/save-scene-result.ts')
 const generationStore = read('src/services/generation/generation-runtime-store.ts')
 const mainGenerationPlan = read('src/services/generation/main-generation-plan.ts')
-const styleLab = read('src/services/style-lab-generation.ts')
+const styleLabQueueExecutor = read('src/services/style-lab/style-lab-queue-executor.ts')
 const outputMetadataWriter = read('src/services/output/metadata-writer.ts')
 const types = read('src/services/novelai-types.ts')
 
@@ -105,7 +106,10 @@ function assertPlainObject(actual, expected) {
 function runPayloadFixtureChecks() {
   // The payload fixture mirrors the runtime dependency graph: preset assembly
   // consumes the shared quality/UC table also used by metadata import.
-  const presetTextModule = loadTsCommonJs('src/lib/nai-preset-text.ts')
+  const domainPresetTextModule = loadTsCommonJs('src/domain/generation/nai-preset-text.ts')
+  const presetTextModule = loadTsCommonJs('src/lib/nai-preset-text.ts', {
+    '@/domain/generation/nai-preset-text': domainPresetTextModule,
+  })
   const textAssemblyModule = loadTsCommonJs('src/services/nai/text-assembly.ts')
   const presetsModule = loadTsCommonJs('src/services/nai/presets.ts', {
     '@/lib/nai-preset-text': presetTextModule,
@@ -113,8 +117,13 @@ function runPayloadFixtureChecks() {
   })
   const modelDefaultModule = loadTsCommonJs('src/domain/generation/model-default.ts')
   const preciseReferenceModule = loadTsCommonJs('src/domain/generation/precise-reference.ts')
+  const modelCapabilityTableModule = loadTsCommonJs('src/domain/generation/model-capability-table.ts', {
+    './model-default': modelDefaultModule,
+    './precise-reference': preciseReferenceModule,
+  })
   const modelCatalogModule = loadTsCommonJs('src/services/nai/model-catalog.ts', {
     '@/domain/generation/model-default': modelDefaultModule,
+    '@/domain/generation/model-capability-table': modelCapabilityTableModule,
     '@/domain/generation/precise-reference': preciseReferenceModule,
   })
   const payloadModule = loadTsCommonJs('src/services/nai/payload.ts', {
@@ -273,16 +282,17 @@ check('refs normalize character references to NAI canvases', /1024/.test(refs) &
 check('adapter maps old GenerationParams through split type boundary', /GenerationParams/.test(adapter) && /..\/novelai-types/.test(adapter) && /export async function adaptGenerationParams/.test(adapter))
 check('client uses shared payload builder', /buildGenerateImagePayload/.test(client))
 check(
-  'generation transport keeps browser fetch and desktop scoped HTTP plugin adapters',
+  'generation transport keeps browser fetch fallback and scoped read-only Tauri HTTP adapter',
   /export interface NaiTransport/.test(transport) &&
   /createFetchNaiTransport\('browser-fetch'/.test(transport) &&
-  /createFetchNaiTransport\('tauri-http-plugin', tauriFetch\)/.test(transport)
+  /export function getNaiReadOnlyFetch[\s\S]*if \(isTauri\(\)\) return tauriFetch/.test(transport)
 )
 check(
-  'Android generation selects the fixed-endpoint Rust reqwest adapter',
-  /isAndroidRuntime\s*\?\s*androidRustTransport\s*:\s*tauriHttpTransport/.test(transport) &&
+  'Tauri desktop and Android generation select the fixed-endpoint Rust reqwest adapter',
+  /return isTauri\(\) \? nativeRustTransport : browserTransport/.test(transport) &&
   /STANDARD_ENDPOINT:\s*&str\s*=\s*"https:\/\/image\.novelai\.net\/ai\/generate-image"/.test(rustTransport) &&
   /STREAM_ENDPOINT:\s*&str\s*=\s*"https:\/\/image\.novelai\.net\/ai\/generate-image-stream"/.test(rustTransport) &&
+  /UPSCALE_ENDPOINT:\s*&str\s*=\s*"https:\/\/image\.novelai\.net\/ai\/upscale"/.test(rustTransport) &&
   /NaiTransportEvent::BodyChunk/.test(rustTransport) &&
   /BASE64_STANDARD\.encode\(part\)/.test(rustTransport) &&
   !/Channel<Response>/.test(rustTransport) &&
@@ -304,8 +314,9 @@ check(
 )
 check('account endpoints stay Rust invoke primary', /invoke<.*verify_token/s.test(client) && /invoke<.*get_anlas_balance/s.test(client))
 check(
-  'upscale uses auxiliary multipart V5 path without obsolete native command',
-  /getNaiAuxiliaryFetch\(\)\(NAI_ENDPOINTS\.upscale/.test(client) &&
+  'upscale uses gated multipart V5 transport without obsolete native command',
+  /getNaiRequestGate\(\)\.runWithTicket/.test(client) &&
+  /endpoint:\s*'upscale'/.test(client) &&
   /model:\s*'nai-diffusion-5-curated'/.test(client) &&
   /declared_blur_sigma:\s*0/.test(client) &&
   /width \* height > 3_145_728/.test(client) &&
@@ -327,24 +338,27 @@ check(
   'main scene and stylelab force source edit requests through zip',
   /const sourceEdit = Boolean\(options\.params\.sourceImage \|\| options\.params\.mask\)/.test(mainGenerationPlan) &&
   /streaming: options\.streamingRequested && !sourceEdit/.test(mainGenerationPlan) &&
-  /const hasSourceEdit = Boolean\(params\.sourceImage \|\| params\.mask\)/.test(sceneGeneration) &&
-  /const canUseStreaming = ctx\.streamingView && !hasSourceEdit/.test(sceneGeneration) &&
-  /const hasSourceEdit = Boolean\(params\.sourceImage \|\| params\.mask\)/.test(styleLab) &&
-  /const canUseStreaming = useStreaming && !hasSourceEdit/.test(styleLab)
+  /const streaming = payload\.queueExecution\.streaming && !payload\.queueExecution\.sourceEdit/.test(sceneQueueExecutor) &&
+  /streaming:\s*false/.test(styleLabQueueExecutor)
 )
 check(
   'sent payload summaries reach history and sidecar metadata',
   /sentPayloadSummary\?: string/.test(types) &&
   /sentPayloadSummary: result\.sentPayloadSummary/.test(generationStore) &&
-  /sentPayloadSummary: result\.sentPayloadSummary/.test(sceneGeneration) &&
+  /sentPayloadSummary = spooled\.sentPayloadSummary/.test(sceneQueueExecutor) &&
+  /sentPayloadSummary = result\.sentPayloadSummary/.test(sceneQueueExecutor) &&
+  /sentPayloadSummary: generated\.sentPayloadSummary/.test(styleLabQueueExecutor) &&
   /const redactedPayloadHash = params\.sentPayloadSummary/.test(metadata) &&
   /sentPayloadSummary: options\.sentPayloadSummary/.test(sceneSave)
 )
 check(
   'Scene cancellation owns and aborts session-slot-request controllers',
-  /acquireSceneRequestController/.test(sceneGeneration) &&
-  /generateImageStream\([\s\S]*requestLease\.signal\)/.test(sceneGeneration) &&
-  /generateImage\(token, params, requestLease\.signal\)/.test(sceneGeneration) &&
+  /acquireSceneRequestController/.test(sceneCancellation) &&
+  /signal:\s*context\.signal/.test(sceneQueueExecutor) &&
+  /if \(!context\.canCommit\(\)\) return/.test(sceneQueueExecutor) &&
+  /generateImageStream\([\s\S]*\.\.\.streamArguments/.test(imageTransport) &&
+  /request\.signal/.test(imageTransport) &&
+  /generateImage\(request\.token, request\.params, request\.signal/.test(imageTransport) &&
   /abortSceneSessionRequests\(cancelledSessionId\)/.test(sceneStore) &&
   /sessionId:\s*number/.test(sceneCancellation) &&
   /slot:\s*ApiSlot/.test(sceneCancellation) &&

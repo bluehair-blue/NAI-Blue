@@ -163,6 +163,7 @@ async function loadSmartTools() {
         },
         server: {
             middlewareMode: true,
+            watch: null,
         },
         ssr: {
             noExternal: ['@gradio/client'],
