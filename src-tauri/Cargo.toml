@@ -1,6 +1,6 @@
 [package]
 name = "nai-blue"
-version = "1.6.0"
+version = "1.6.1"
 description = "NAI Blue desktop client for NovelAI image workflows"
 authors = ["NAI Blue contributors"]
 license = "GPL-3.0"
