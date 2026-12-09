@@ -4,8 +4,8 @@
 
 ## 지금 상태
 
-- 사용본: 등록된 Windows 설치 `E:/AI_Project_Library/projects/nais/NAI Blue/NAI-Blue.exe` 하나만 쓴다. 1.5.1 로컬 빌드(소스 `444b0ad`), 2026-11-27 설치, SHA-256 `6a3174cff08a74217819e976e2054a79eb1535b06b5d51583427a7e66b5dfc99`. `scripts/inspect-agent-runtime.ps1`로 다시 확인한다.
-- 릴리즈: 1.5.1(태그 `v1.5.1`, 커밋 `1a6cd3a`)이 2026-11-27에 게시됐다(Windows·macOS 설치 파일과 Android APK). 같은 날 1.5.0도 게시됐다. 절차는 [RELEASING.md](../RELEASING.md).
+- 사용본: 등록된 Windows 설치 `E:/AI_Project_Library/projects/nais/NAI Blue/NAI-Blue.exe` 하나만 쓴다. 1.6.1 설치(`2026-12-08`, SHA-256 `e9ab0ded12291c5ee69d648b47d491d83f06077724958e942d8637e3b71237d3`, 소스 `8ebaffd`). `scripts/inspect-agent-runtime.ps1`로 다시 확인한다.
+- 릴리즈: 1.6.1(태그 `v1.6.1`, 커밋 `8ebaffd`)이 2026-12-08에 게시됐다(Windows·macOS 설치 파일과 Android APK). 같은 날 1.6.0(`78130ea`)도 게시됐다. 절차는 [RELEASING.md](../RELEASING.md).
 - MCP 어댑터는 이 체크아웃의 최신 커밋을 쓴다. 소스가 바뀌면 기존 MCP 연결을 다시 연결한다.
 
 | 주제 | 문서 | 상태 |
@@ -17,8 +17,8 @@
 | V5 Precise Reference | [ADR-020](./architecture/ADR-020-v5-precise-reference.md) | 사용본. NovelAI에 실제로 보낸 생성과 설정 창은 미확인 |
 | 화면 감사 개선 | [의도](./의도/화면%20감사%20개선.md), [구현 계획](./의도/화면%20감사%20개선%20구현%20계획.md) | 사용본. 영어·일본어 헤더 보완은 1.5.0부터 |
 | 의존성 일괄 갱신(Rust 1.93, Tauri 2.12) | 커밋 `f369055`~`18ef534` | 사용본(2026-11-27 설치, 사용자가 이미지 2장 생성 확인, 공개 MCP 읽기 응답 확인). macOS와 Android는 1.5.1 릴리즈 실행에서 빌드가 성공했고 실행 동작은 미확인, 1.5.1부터 |
-| 생성 화면 다시 만들기 | [새 생성 화면 적용](./의도/새%20생성%20화면%20적용/INDEX.md), `ui-rebuild` 브랜치 | 검증중. 0~13단계 구현과 Android 15 가상 기기 검증, 14단계 데스크톱 블라인드 QA(Wave 1·2, 48장 실생성 · 342/2,000 Anlas · 동시성 겹침 0) 및 미사용 코드·의존성 정리를 마쳤다. `s24-ultra` 실기 최종 검증, `main` 병합, 릴리즈와 설치본 교체는 대기 중이다 |
-| 영어·일본어 미번역 문구 정리 | `src/i18n/locales/`, `src/presentation/folders/default-names.ts` | 사용본(2026-11-27 설치). 빠져 있던 번역 키와 R2 설정 화면, 기본 폴더·프리셋 이름 표시를 고쳤다. 영어·일본어 화면은 개발 서버에서만 확인했다. 캐릭터 로테이션, 검토 미리보기, 오류 문구 등은 아직 한국어로 박혀 있다. 1.5.1부터 |
+| 생성 화면 다시 만들기 | [새 생성 화면 적용](./의도/새%20생성%20화면%20적용/INDEX.md) | 사용본(1.6.0→1.6.1 출시·설치). 0~13단계 구현·Android 15 가상 기기 검증·14단계 데스크톱 QA(342/2,000 Anlas)·`main` 병합·`v1.6.1` 출시와 설치본 교체를 마쳤다. `s24-ultra` 실기 최종 검증·다국어 번역·1.6.1 실앱 육안 확인이 남았다 |
+| 영어·일본어 다국어 정비 | `src/i18n/locales/` | 검증중. 1.6.x 새 화면에서 참조하는 `t(...)` 키 636개 중 235개가 `ko`/`en`/`ja`에 미등록 상태이며(한국어 폴백), UI 파일 63곳의 문구 정리와 번역이 남았다 |
 
 진행 중인 큰 작업은 [의도 인덱스](./의도/INDEX.md)에 있다.
 
@@ -26,7 +26,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `architecture/` | 결정 기록 ADR-001~020, [영속화 지도](./architecture/persistence-map.md), import graph |
+| `architecture/` | 결정 기록 ADR-001~022, [영속화 지도](./architecture/persistence-map.md), import graph |
 | `research/` | V5 프롬프트와 작가 태그 연구, 프롬프트 메타데이터 빈도 정렬 |
 | `의도/` | 큰 작업의 의도와 구현 계획 |
 | [AGENTS.md](../AGENTS.md) | 에이전트 MCP 사용 규칙, Windows 실행 환경, 검증 명령 |
