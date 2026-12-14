@@ -7,7 +7,7 @@ import { hashCanonicalValue } from '@/domain/composition/canonical-serialize'
 import type { JsonObject } from '@/domain/composition/types'
 import { assertSyncPayloadSafe } from '@/domain/sync/payload-safety'
 import { isAgentInboxRejectionCode } from '@/adapters/agent/inbox/process-agent-inbox-file'
-import { AGENT_GUIDE_TOPICS, AGENT_GUIDE_URI_PREFIX, AGENT_MCP_INSTRUCTIONS, AGENT_WORKFLOW_GUIDE_URI, RUN_RESUME_HINT, agentHint } from './agent-workflow-guide'
+import { AGENT_GUIDE_TOPICS, AGENT_GUIDE_URI_PREFIX, AGENT_MCP_INSTRUCTIONS, AGENT_V5_PROMPTING_GUIDE_URI, AGENT_WORKFLOW_GUIDE_URI, RUN_RESUME_HINT, agentHint } from './agent-workflow-guide'
 import { ADVANCED_COMMANDS, MAX_IMAGES_PER_CALL, MAX_WAIT_SECONDS, REQUEST_ID_REQUIRED, SNAPSHOT_LISTS, advancedCommandGuide, listAgentMcpTools } from './mcp-tool-catalog'
 import { compactObservation, completedResult, plannedJobs, summarizePlan, summarizeResult, summarizeRun } from './mcp-result-summary'
 
@@ -470,7 +470,10 @@ export function createAgentMcpServer(inbox: McpAgentInbox): Server {
         name: 'Current application capabilities', mimeType: 'application/json',
         description: 'Fresh command availability probe. Unconfirmed means no completed receipt was observed.' }, {
         uri: AGENT_WORKFLOW_GUIDE_URI, name: 'Agent workflow guide', mimeType: 'text/markdown',
-        description: 'Optional. Usual order plus links to topic help (recovery, production, image-source, consent, runtime, advanced).',
+        description: 'Optional. Usual order plus links to topic help (v5-prompting, recovery, production, image-source, consent, runtime, advanced).',
+    }, {
+        uri: AGENT_V5_PROMPTING_GUIDE_URI, name: 'NAI V5 prompting guide', mimeType: 'text/markdown',
+        description: 'Read when authoring or debugging V5 prompts: slots, model limits, hygiene, eye/style rules and visual debugging.',
     }] }))
     server.setRequestHandler('resources/templates/list', async () => ({ resourceTemplates: [{
         uriTemplate: `${requestUriPrefix}{requestId}`, name: 'Saved command receipt', mimeType: 'application/json',

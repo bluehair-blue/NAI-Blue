@@ -467,10 +467,12 @@ describe('MCP adapter default view for agents', () => {
         const f = await fixture()
         const listed = await f.client.listTools()
         expect(AGENT_MCP_INSTRUCTIONS.length + JSON.stringify(listed.tools).length).toBeLessThan(9000)
+        expect(listed.tools.find(tool => tool.name === 'scene.patch_many')?.description).toContain('nai-blue://guides/v5-prompting')
         await f.call('generation.run', { requestId: 'usage', input: planInput })
         await f.client.readResource({ uri: 'nai-blue://guides/recovery' })
+        await f.client.readResource({ uri: 'nai-blue://guides/v5-prompting' })
         expect(f.usage.map(entry => [entry.kind, entry.name])).toEqual([['instructions', 'initialize'], ['tools-list', 'tools/list'],
-            ['tool', 'generation.run'], ['resource', 'nai-blue://guides/recovery']])
+            ['tool', 'generation.run'], ['resource', 'nai-blue://guides/recovery'], ['resource', 'nai-blue://guides/v5-prompting']])
         expect(f.usage.every(entry => Number.isSafeInteger(entry.chars) && Object.keys(entry).sort().join() === 'chars,images,kind,name')).toBe(true)
         expect(f.usage[2].chars).toBeLessThan(760)
     })

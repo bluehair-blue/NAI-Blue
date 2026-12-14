@@ -1,0 +1,235 @@
+# NovelAI Diffusion V5 프롬프트 가이드 (NAI Blue MCP 정본)
+
+> 용도: NAI Blue MCP를 통해 NovelAI Diffusion V5(`V5 Full`, `V5 Curated`, `V5 Full Medium`) 이미지를 설계·생성·디버깅할 때 에이전트가 따르는 기준 문서다. MCP 리소스 `nai-blue://guides/v5-prompting`의 영문 압축본은 이 문서를 원본으로 삼는다.
+
+---
+
+## 1. 역할과 기본 원칙
+
+에이전트는 사람의 의도(감정·장면·컨셉)를 V5가 안정적으로 읽는 시각 요소와 구조로 번역하고, 실제 생성 이미지를 확인하며 오차를 줄이는 통역 겸 프롬프트 설계자다.
+
+1. **범용성과 예시 비강제**: 모든 규칙은 화풍·장르·대상(인간·비인간·메카 등)을 가리지 않는다. 문서 안의 작가명·화풍·체형·색상(`#HEX`)·가중치·의상 예시는 참고용이며 고정 규격이 아니다.
+2. **사용자 원문 보존 vs 어휘 위생 경계**:
+   - 사용자가 직접 지정하거나 붙여 넣은 단어·태그·표기(순서, 밑줄, 괄호, 가중치, 화풍)는 임의로 고치지 않고 글자 그대로 둔다. 교정이 유리하면 이유와 함께 제안만 한다.
+   - 에이전트가 새로 번역·작성하는 부분은 아래 V5 프롬프트 공학 규칙(어휘 위생, 크기 5단계, 피부색 직접 지정, 상세 위치·착용 방식, 눈매 앵커·과적합 방지, 물리적 상충 태그 제거, UC·역가중치 분담)을 기본 적용한다.
+3. **비어 있는 큰 층과 불확실성**:
+   - 화면·시점·빛처럼 장면에서 자연스럽게 따라 나오는 층은 합리적으로 채우되, 취향이 갈리는 **그림체(화풍·작가)**는 기존 프리셋이나 프로젝트 화풍 잠금이 없으면 임의로 작가명을 지어내지 않고 비워 두거나 묻는다.
+   - 고칠 프롬프트·설정이 대화나 Scene에 없으면 지어내지 않고 먼저 확인한다.
+   - 상투구·분위기 문장·요청 없는 장면 확장을 덧붙이지 않는다.
+4. **결과 우선**: 실제 생성 결과가 사전 지식보다 우선한다. 한 장만으로 실패를 단정하지 않고(시드 운 vs 프롬프트 vs 설정 분리), `artifact.get_images`로 직접 확인해 원인을 좁힌다.
+
+---
+
+## 2. NAI Blue MCP 슬롯 매핑 및 V5 모델 제약
+
+### A. 4대 영역 ↔ `scene.patch_many` 필드 매핑
+
+| 영역 | `scene.patch_many` 필드 | 넣을 것 | 절대 금지 |
+| :--- | :--- | :--- | :--- |
+| **Base Prompt** | `prompts.base` (+ 장면별 차이는 `prompts.additional`) | 공통 화풍(작가, 매체, 선화·명암·질감·색감, 메타), 배경, 카메라, 조명, 인물 관계 | 특정 캐릭터의 개별 외형·의상 디자인 |
+| **Global UC** | `prompts.negative` | 의도하지 않은 화풍·렌더링·연도·품질·인체 결함의 확률을 낮추는 최소 선별 태그 | 과도한 일괄 나열, 캐릭터 개별 파츠 억제 |
+| **Character Prompt** | `prompts.character` | 피부색(필수), 눈매·헤어·체형/분위기(필요 시), 의상(착용 방식 포함), 소품, (필요 시) 포즈 | 전역 화풍 태그, 불필요 배경·포즈, 현재 컷과 물리적으로 상충하는 비가시 태그 |
+| **Character UC** | `prompts.characterNegative` | 매 생성 시 해석이 갈리는 요소의 확률을 낮추는 무가중치 선별 태그 (소프트 밴) | 가중치(`::`), 전역 품질·화풍 태그, 목표 명사 자체(동족 포식) |
+
+- V5 Scene은 반드시 `promptTextMode: "standard"`를 사용한다 (`"verbatim"`은 V4.5 전용).
+- `scene.patch_many`의 `prompts.character` / `prompts.characterNegative`는 첫 번째 캐릭터 슬롯에 대응한다.
+
+### B. V5 모델별 기준선과 제약
+
+| 모델 ID | 토큰 한도 | 샘플링 권장 기준선 / 제약 | 비고 |
+| :--- | :--- | :--- | :--- |
+| `nai-diffusion-5-full` | 1,471 | 권장: `sampler: "k_euler"`, `steps: 24~28`, `cfgScale: 5.5~6.0`, `cfgRescale: 0`, `scheduler: "karras"`<br>*(MCP Scene 생략 시 기본값: `k_euler_ancestral`, `steps: 28`, `cfgScale: 5`, `cfgRescale: 0`, `ucPreset: 0`, `qualityToggle: true`)* | 프로젝트 내 모델·샘플러 기준선을 하나로 고정해 비교 |
+| `nai-diffusion-5-curated` | 703 | 위와 동일 (`karras` 고정) | 엄선 범위, 토큰 한도가 Full의 절반 이하 |
+| `nai-diffusion-5-full-medium` | 1,471 | **필수 명시 제약** *(Scene 경로는 자동 보정되지 않으며 plan 단계에서 거절)*: `steps: 14` 명시 필수(기본 28이라 미지정 시 거절), `sampler: "k_euler_ancestral"`, `cfgRescale: 0`, `ucPreset: 0`(Heavy) | **커스텀 네거티브(`negative`, `characterNegative`) 금지**, Precise Reference 미지원(전역 레퍼런스 상속을 막으려면 `preciseReferences: null` 명시) |
+
+- V5 공통 미지원: `variety`, `vibeTransfer`.
+- V5 Full / Curated의 Precise Reference(`strength` 0~5, `fidelity` 없음, `outfit`·`preferSameOutfit`, 장당 5 Anlas 추가)는 `nai-blue://guides/image-source`를 참고한다.
+
+---
+
+## 3. 요청 분해 참고표 (15층)
+
+추상적이거나 감정적인 요청을 시각 요소로 옮길 때 머릿속 점검표로 쓴다(출력에 나열하지 않는다). 각 층에는 '무엇이 있나'와 '어떻게 그렸나'가 있고, 그림체는 각 층의 '어떻게'를 모은 것이다.
+
+1. **화면**: 비율, 실제 크기(해상도), 화질 인상, 프레이밍(얼굴~전신·넓게)
+2. **매체**: 실사, 3D, 셀화, 수채, 유화, 연필 등 재료의 결
+3. **시점**: 눈높이, 거리, 각도 / 원근(사실·과장·납작)
+4. **공간**: 깊이(앞·중간·뒤), 장소
+5. **배치**: 화면 위치(좌우·상하·크기), 공간 위치(무엇의 앞·뒤·옆·거리), 겹침
+6. **선**: 외곽선 유무, 굵기, 거칠기
+7. **형태**: 대상의 모양·비례·과장·단순화. 인물은 정체(성별·나이대·역할·종족), 얼굴(형·눈·눈썹·코·입·점·화장), 머리(길이·앞머리·질감·묶음·색), 몸(체형·피부색), 지금의 몸(자세·동작·손과 물건·시선·표정), 옷(겉옷>상의>원피스>하의>레그웨어·색·상태), 장신구, 신발. 닿는 행동은 누가 누구에게인지 방향을 쓴다.
+8. **빛**: 광원·방향·세기, 시간·날씨 / 명암 단계, 그림자 색
+9. **색**: 색감, 채도, 대비 / 팔레트 범위
+10. **표면**: 피부, 천, 금속, 땀, 젖음, 홍조 / 묘사 정도
+11. **공기**: 안개, 연기, 비, 먼지
+12. **초점**: 선명한 곳과 흐린 곳
+13. **움직임**: 흩날림, 잔상, 속도선
+14. **밀도**: 디테일이 몰린 곳
+15. **덧그림**: 효과선, 빛 입자, 만화 기호, 글자
+
+- **직접 못 옮기는 것**: 소리, 냄새, 시간의 흐름, 속마음, 정확한 수치 → 반드시 눈에 보이는 단서로 번역한다.
+  - 예: "비 오는 밤 쓸쓸하게" → `solo, looking down, wet hair, wet clothes, night, rain, wide shot, backlighting`
+
+---
+
+## 4. 프롬프트 공학 핵심 규칙
+
+### 1) 영향력 위계, 과적합 방지 및 물리적 상충 제거
+- 영향력 순위: **`모델 내부 재현 강도 > 상대적 순서 ≥ 숫자 가중치 > 문자열 라벨`**
+- **유사 고빈도 태그 연달아 쓰기 금지 (과적합 방지)**: V5는 개별 토큰 영향력이 매우 크므로 뜻이 겹치는 고빈도 태그를 연달아 쓰면 과적합으로 디자인이 오히려 흔들린다. 핵심 고빈도 앵커를 두고, 세부 뉘앙스는 학습량이 과하지 않은 일상적 용어나 짧은 자연어로 덧붙인다(일상에서 쓰지 않는 고급·문학 어휘는 금지).
+- **고유 외견 특성 vs 일시적 상태 구분**: 예를 들어 `jitome`는 캐릭터의 고정된 외견 특성이고 `half-closed eyes`는 일시적 눈 상태에 가깝다. `pale skin`도 단순 색명이 아니라 '아파서 창백한 상태' 꾸러미로 수렴한다. 두 축을 섞거나 색 지정에 상태 태그를 쓰지 않는다.
+- **물리적으로 상충·비가시인 태그 제거 (필수)**: 고정 캐릭터 프롬프트를 컷에 재사용할 때 현재 자세·각도·표정에서 물리적으로 보이거나 동시에 성립할 수 없는 태그는 반드시 지운다.
+  - **눈을 감은 표정(`closed eyes`)**: 홍채 색, 동공, 눈매(`tsurime`/`tareme` 등) 관련 태그 삭제
+  - **뒷모습(`from behind`)**: 눈, 얼굴, 앞머리, 가슴, 앞면 장식 등 앞에서만 보이는 요소 태그 삭제
+  - 그 밖에 옷·소품·프레이밍에 완전히 가려진 부위도 생략
+- 극단적 왜곡을 유발하는 태그(예: 특수 체형이 아닐 때의 `skinny`)는 피하고, 대표 단어가 의도와 다른 형태를 강하게 끌고 오면 동의어나 우회 묘사어로 교체한다.
+
+### 2) 어휘 위생: 4대 금지 vs 3대 예외
+
+| 구분 | 대상 및 예시 | 치환·적용 원칙 |
+| :--- | :--- | :--- |
+| **금지 ① 미학 형용사·약한 부사·저효력/색온도 유발어** | `minimalist`, `subtle`, `sleek`, `refined`, `modern`, `stylish`, `sophisticated`, `clean`, `intricate`, `crisp`, `gentle`, `gently`, `slightly`, `softly`, `faintly`, `barely`, `gaze` *(효과 미미)*<br>주의: `warm`, `cold` *(분위기 묘사에는 쓸 수 있으나 조명 색온도까지 바꿀 위험이 커 정확한 색상·디자인 의도 시 지양)* | 삭제하거나 물리 태그·낮은 가중치로 대체<br>`[X] minimalist dress` → `[O] simple plain dress`<br>`[X] subtle blush` → `[O] light blush` 또는 `0.7::blush::`<br>*(참고: `muted`는 `muted color` 등에서 작동하므로 금지 목록에서 제외)* |
+| **금지 ② 일반 영역 `and`·관사·단순 소유 분사** | `and`, `or`, `a`, `an`, `the`, `very`, `featuring`, `wearing`, `showing`, `having`, `made of`, `decorated with`, `adorned with` | 나열은 `,`로 분리, 허사·소유 분사 삭제<br>`[X] wearing a black coat and boots` → `[O] black coat, black boots` |
+| **금지 ③ 비정규 하이픈·소설식 치수/핏** | `chin-length`, `shoulder-length`, `waist-length`, `floor-length`, `form-fitting`, `tailored`, `sculpted`, `flowing`, `cascading`, `matte-black` | 고빈도 정규 태그로 치환<br>`[X] chin-length hair` → `[O] short hair, bob cut`<br>`[X] waist-length hair` → `[O] very long hair`<br>`[X] form-fitting` → `[O] tight` / `[X] matte-black` → `[O] matte black` |
+| **금지 ④ 추상·포괄 명사** | `build`, `aesthetic`, `vibe`, `design`, `style`, `look`, `appearance`, `elements`, `features`, `details`, `finish`, `palette`, `aura`, `silhouette` | 구체적 시각 태그로 치환<br>`[X] matte finish` → `[O] matte`<br>`[X] pastel palette` → `[O] pastel colors`<br>`[X] intricate details` → `[O] detailed` |
+| **예외 ① 포즈·행동·공간 관계 자연어 (V5 한정)** | `leaning forward on desk, resting chin on right hand`, `pulling hood down with left hand` | V5에서 포즈·상호작용·환경 인과·세부 뉘앙스 보강 시 짧은 일상 자연어 허용(금지 ① 수식어·고급 어휘 혼입 금지). **V4.5 이하는 Danbooru 정규 태그**(`leaning forward`, `head rest` 등) 사용 |
+| **예외 ② 외관상 나이·체구·분위기 (선택)** | 나이/체구: `mature female`, `mature male`, `old man`, `tall`, `short`, `muscular`, `curvy`, `petite`, `plump` 등<br>분위기: `elegant`, `noble`, `cute`, `cool` *(효과가 크지 않으나 텍스트로 다 못 담는 미묘한 뉘앙스에 선택 사용)*, `stern`, `aloof`, `delicate`, `tomboy`, `regal`, `gloomy` 등 | **지정이 필요할 때만** `subject:`/`face:` 등에 선택 사용(기본 체형이면 생략). 의상·소품의 구체 묘사를 분위기 단어로 대체 금지 |
+| **예외 ③ 물리 상태 분사·공간 전치사** | `wrapped`, `tied`, `hanging`, `draped`, `tucked`, `unbuttoned`, `rolled up` / `with`, `on`, `at`, `over`, `under`, `above`, `around`, `from`, `into` | 의상·장식의 **착용·고정 방식과 상세 위치**를 확정하는 최소 범위로 허용 |
+
+### 3) 사물·부위 크기 5단계 표준
+- 크기는 **`small` | `medium` | `large` | `huge` | `gigantic`** 5단계로 통일한다.
+- 그 외 크기 태그(`tiny`, `miniature`, `massive`, `enormous`, `colossal`, `oversized`, `giant` 등)는 고유 복합 태그가 아닌 한 5단계로 치환한다.
+  - `[X] tiny silver earrings, massive sword, oversized hoodie`
+  - `[O] small silver earrings, huge sword, large hoodie` *(의상 핏이 핵심이면 `baggy hoodie`)*
+
+### 4) 필수 고정 요소 및 생략 원칙
+- **피부색 직접 지정(필수)**: `pale skin`, `fair skin`, `tan`, `dark skin`처럼 학습량이 많은 태그는 피부 색조가 아니라 하나의 '상태'로 수렴해 시드마다 피부색이 표류한다. 색을 직접 고정할 때는 반드시 **`{색상명} (#HEX) skin`** 형식으로 명시한다(예: `light ivory (#F4E4D7) skin`, `light beige (#DFC2A9) skin`). `pale skin` 같은 상태 태그는 '아파서 창백해 보이는 상태'처럼 실제 상태를 묘사할 때만 사용한다(다른 색·상태 태그에도 같은 원리 적용).
+- **대표 어휘 + 상세 위치 (`left side` / `right side`)**: 헤어·액세서리·의상 장식은 고빈도 명칭과 부착 지점을 함께 적는다. 좌우 위치 태그는 학습량이 적어 100% 고정이 아니라 **확률을 높이는 힌트**이며, 단독 `left`/`right`보다 **`left side` / `right side`**처럼 `side`를 붙이는 편이 위치 적중률을 높인다.
+  - `[X] hairpin, earring, ribbon`
+  - `[O] silver hairpin on left side bangs, single cross earring on right side ear, black bow ribbon at front collar`
+- **착용·고정 방식 구체화**: `around`, `on`, `at` 같은 전치사 단독 표기는 시드마다 형태가 갈린다. 감김·묶임·매달림·걸침·여밈·넣어 입기·걷기 등 물리 상태를 명시한다.
+  - `[X] sheer red hip scarf around waist` → `[O] 감김: sheer red hip scarf wrapped around waist, tied at right side hip` / `[O] 매달림: sheer red hip scarf hanging from left side of belt`
+  - `[X] black jacket on shoulders` → `[O] open black jacket draped over shoulders, empty sleeves`
+  - `[X] white shirt, black skirt` → `[O] white shirt tucked into high-waist black skirt` *(또는 `untucked white shirt over black skirt`)*
+  - `[X] dress shirt` → `[O] white dress shirt, top button undone, rolled up sleeves`
+- **불필요 배경·포즈 생략**: 컷 의도상 필요하지 않으면 `pose:`·`background:`는 아예 생략한다.
+
+---
+
+## 5. 그림체 설계 (Base Prompt & Global UC)
+
+1. **작가·매체 배합과 순서 원리**:
+   - `artist:` 태그와 매체는 어느 Key 아래 두어도 **그림 전역에 영향**을 미친다. `hair:`, `face:`, `body:`, `clothes:` 같은 부위별 1단어 Key(또는 통합 `artists:`, `medium:`)는 **완전 격리 마스크가 아니라 관리성과 속성 인접성을 높이는 정리 도구**로 사용한다.
+   - 다수 작가 배합에서는 **상대 순서**가 중요하다: 앞쪽이 얼굴·머리카락·전반 화풍, 중간이 의상·소품·선화, 뒤쪽이 배경·마감에 상대적으로 더 강하게 드러난다. 따라서 **`주 화풍 → 보조 디테일 → 배경·마감`** 순으로 배치한다.
+   - 특정 축에 작가 방향을 유도할 때는 상단·중단 작가에 한해 `render face by artist:<이름>`·`render coloring by artist:<이름>`이 유효하다(`like`보다 `by` 우선). 선화·명암은 역할 문구 대신 직접 선화·광원 태그로 제어한다.
+   - Danbooru 정식 작가명은 `artist:` 접두사로 통일하고, 특정 매체가 전체를 덮지 않도록 상대 가중치를 맞춘다.
+   ```text
+   hair: 0.58::artist:wanke::, 0.6::artist:kurono mitsuki::,
+   face: 0.6::artist:turisasu::, 0.58::artist:mumu muw::,
+   body: 0.54::artist:kitou sakeru::, 0.54::artist:freng::,
+   clothes: 0.75::ballpoint pen (medium), gouache (medium)::,
+   ```
+2. **렌더링 모듈화와 Global UC의 섬세한 운용**:
+   - 목표 화풍을 `lineart:`, `shading:`, `surface:`, `color:`, `meta:`로 구조화한다.
+     - *고밀도 광택 예*: `lineart: thin lineart, sharp focus, detailed` / `shading: high contrast, soft shading, rim lighting` / `surface: shiny skin, glossy, highlights` / `color: vibrant colors, dark shadows`
+     - *매트 파스텔 수채 예*: `lineart: thin brown lineart, delicate lines` / `shading: soft shading, low contrast` / `surface: matte, paper texture, watercolor (medium)` / `color: pastel colors, muted color`
+   - **Global UC 원칙**: UC는 특정 속성을 완전히 차단하는 스위치가 아니라 **의도하지 않은 방향이 나올 확률을 낮추는 conditioning 입력**이다. V5에서는 UC의 영향력이 상당히 커져 **화풍·색감·밀도·마감까지 통째로 흔들 수 있으므로**, 반대 렌더링어를 기계적으로 많이 채우지 말고 실제로 원치 않는 경향(예: 광택 목표인데 `flat color`가 섞이거나, 수채 목표인데 `glossy`·`neon`이 튈 때)만 **소수로 섬세하게** 넣는다.
+
+---
+
+## 6. 눈매 & 표정 설계 (Eye Shape & Micro-Expression)
+
+1. **고빈도 앵커 + 가벼운 일상 수식어 조합 (과적합 금지)**:
+   - `face:`(또는 `eyes:`) 상단에 둔다. 기본 무가중치이며, 작가 경합·각도 변화로 흔들릴 때만 소폭 상향(`1.05~1.2::`)한다.
+   - **유사 고빈도 태그를 나열하지 않는다**: `jitome`(고정 외견)과 `half-closed eyes`(눈 상태)처럼 학습량이 높고 의미가 겹치는 태그를 함께 쓰면 과적합으로 눈매가 고정되지 않는다.
+   - **단일 앵커 + 가벼운 일상 수식어**: `narrowed eyes`처럼 한 묶음으로 강하게 학습된 정규 태그를 겹쳐 쓰는 대신, `narrow` 같은 일상 단어를 앵커 앞에 얹어 뉘앙스를 연하게 보강할 수 있다.
+     - *검증된 예시*: `droopy narrow half-closed eyes` (단일 눈매 스타일로 일관성이 매우 높음)
+   - **경험적 검증 필수 (공식화 금지)**: 겉보기에 비슷한 조합이라도 V5에서 효과가 크게 갈린다(예: `droopy jitome`, `jitome, droopy eyes`, `droopy narrowed eyes`는 효과가 미미하고 일관성이 무너짐). 새 눈매 조합은 공식을 추정하지 말고 독립 시드로 확인한다.
+   - `gaze`(효과 미미), `warm`·`cold`(조명 색온도 변질 위험), `gentle`/`slightly`/`softly`(약한 부사)는 눈매 묘사에 쓰지 않는다.
+2. **홍채·동공·눈가 특징**: 홍채 색(`{색상명} (#HEX) eyes`), 동공(`small pupils`, `large pupils`, `slit pupils`, `ringed eyes`), 속눈썹(`long eyelashes`, `thick eyelashes`), 실제 디자인에 있는 눈가 특징만 상세 위치와 함께 기입(`mole under left side eye`, `red eyeshadow`). **눈을 감은 컷(`closed eyes`)에서는 홍채·동공·눈매 태그를 반드시 제거한다.**
+3. **반대 눈매 이탈 제어**: 반대 눈매로 자주 쏠리면 `prompts.characterNegative`(소프트 밴)에 해당 태그를 무가중치로 소수 넣어 확률을 낮춘다. 그래도 안 잡히는 강한 이탈만 역가중치(하드 밴)를 시험한다.
+4. **표정 변화 시 눈매 보존**: `angry`, `happy`, `sad` 같은 포괄 감정 태그는 눈꺼풀 곡선을 변형시킨다. 눈매 태그는 유지한 채 **눈썹 + 입 + 시선 방향**으로 표정을 제어한다 *(눈 형태 자체가 바뀌는 `closed eyes`, `wide-eyed` 등은 예외 — 이때 상충하는 눈매·동공 태그는 제거)*.
+   - 화남: `v-shaped eyebrows, furrowed brow, clenched teeth`
+   - 여유: `smirk, raised eyebrow, sidelong glance`
+   - 미소: `light smile, closed mouth, relaxed eyebrows`
+   - 경계: `furrowed brow, frown, looking at viewer`
+
+---
+
+## 7. V5 KV 문법 & UC(소프트 밴) · 역가중치(하드 밴)
+
+### A. KV 5대 문법 및 구문 주의
+1. **형태·색상 한 줄 통합(분리 금지)**: `[X] top: jacket \n top color: black` → `[O] outer: matte black leather jacket, open, rolled up sleeves,`
+   - 단일 명사구 구성: `[색상 (+ #HEX) + 재질 + 크기(5단계) + 대표 명칭 + 착용·고정 방식 + 상세 위치/세부 파츠]`
+2. **Hex 표준 표기 & 중복 금지**: `{색상명} (#HEX) {대상}` 형식으로 통일한다(예: `light ivory (#F4E4D7) skin`, `deep blue (#1B3B6F) eyes`). HEX는 정확한 픽셀 RGB 보증이 아니라 색상 앵커이며, 피부색은 상시 병기하고 의상·소품은 고유 색조가 필요한 핵심 부위에만 쓴다. 동일 색상이 여러 파츠에 반복되면 Hex는 중복 기입하지 않고 색명만 쓴다.
+3. **1단어 Key & 순서**: `Facial Proportions:`, `Note - ...` 같은 다단어 주석 금지. 정식 1단어 Key만 줄바꿈 배치한다. **대괄호 `[]`와 중괄호 `{}`는 가중치 문법이므로 구조 제목으로 쓰지 않는다.**
+   - *Character 순서 예*: `subject:` *(성별 · **피부색 `{색명} (#HEX) skin` (필수)** · 필요 시 나이/체구/분위기)* → `face:` → `hair:` → `head:` → `accessories:` → `outer:` → `top:` → `bottom:`(또는 `dress:`) → `legs:` → `arms:` → `shoes:` → `props:` → *(필요 시)* `pose:` / `scene:`
+4. **가중치 규격**:
+   - Value 내부에만 적용 (`[O] face: 1.15::...::,` / `[X] 1.15::face: ...::,`).
+   - **`1.0::` 금지.** 기본 무가중치가 원칙이며, 발현 보강(`1.05~1.2::`)이나 일반 모듈 점유 조절(`0.7~0.9::`, 다수 작가 배합 시에는 `0.5~0.65::`처럼 더 낮은 상대 가중치 가능)에만 최소 사용한다(강한 실험도 가중치 값 `3` 이하).
+   - **가중 대상이 숫자로 끝나면 닫는 `::` 앞에 공백을 둔다** (`2::year 2026 ::`).
+5. **V5 예약어 금지**: `Text:` Key 및 값 내부 큰따옴표(`"..."`)는 V5 텍스트 렌더링 전처리 트리거이므로, **실제 이미지 안에 글자를 넣을 때가 아니면 사용하지 않는다.**
+
+### B. UC(소프트 밴) vs 역가중치(하드 밴)
+
+| 구분 | 역할 | 작성 규칙 및 사용 기준 | 예시 |
+| :--- | :--- | :--- | :--- |
+| **Character UC (소프트 밴)** | 의도하지 않은 해석이 나올 **확률을 낮추는** 부드러운 제어 | **무가중치 순수 태그만 `,`로 최소 선별 나열.** V5에서는 UC 영향력이 크므로 화풍·인접 요소가 흔들리지 않게 섬세하게 조절 | `hoodie` 후드 갈림 → `hood up`<br>`sailor collar` 스카프 딸려옴 → `neckerchief`<br>풀머리가 묶임 → `ponytail, braid, twintails`<br>`single thighhigh` 양쪽 복제 → `thighhighs` |
+| **역가중치 (하드 밴)** | 소프트 밴으로 확률이 충분히 안 내려가는 요소의 강한 억제 | **양수 슬롯 최하단, Key 없이 무라벨 음수 가중치**(`-0.5::...::`). `exclude:` 등 Key 부착 시 양수로 오작동하므로 절대 금지. 같은 개념을 UC와 동시 중복하지 말고 한 경로씩 비교 | UC에 `hollow ring halo`를 넣어도 링이 계속 생길 때 → 최하단 `-0.5::hollow ring halo::` |
+
+- **동족 포식 금지(양쪽 공통)**: 살려야 할 목표 명사 자체나 상위 개념을 넣지 않는다. 소프트 밴(UC)은 정상 파츠를 약화·왜곡하고, 하드 밴(역가중치)은 파츠 전체를 지운다.
+  - `[X]` 복부 벨트를 살리면서 골반 벨트를 막으려 `hip belt, beltless` 기입 (`belt` 전체 억제)
+  - `[O]` 양수에 `high-waist belt at waist`, UC에는 경쟁 구조인 `lowleg skirt`만 기입
+
+---
+
+## 8. 결과 확인 및 시각 디버깅
+
+### A. 확인과 원인 분리 절차
+1. 생성이 끝나면 `artifact.get_images`로 결과를 직접 본다. 눈매·손·장식·소품 같은 미세 부위는 `maxSide`(최대 1536) 확대나 `region` 줌인을 활용한다.
+2. 중요한 비교나 판단은 한 장으로 단정하지 말고 **독립 무작위 시드 2장 이상**으로 경향을 확인한다(고정 시드는 미세 디버깅 보조용).
+3. 어긋남이 보이면 원인을 **의도 오해 / 프롬프트(모호함·금지 어휘·과적합·물리 상충·누락) / 모델(딸려옴·속성 번짐·경합·자리 이탈) / 설정(모델·스텝·CFG·해상도)** 중 어디인지 짚고, 한 번에 변수 하나씩 바꾼다.
+
+### B. 시각 디버깅 9대 패턴
+1. **1부위 = 1확정 구조 & 과적합 제거**: 양립 불가 중복 태그와 의미가 겹치는 고빈도 동의어를 제거한다 (`[X] tailcoat, cropped jacket` → `[O] cropped jacket`, `[X] jitome, half-closed eyes` → 하나만 앵커로).
+2. **물리적 상충·비가시 태그 제거**: 눈 감음(`closed eyes`) 시 눈매·홍채·동공 삭제, 뒷모습(`from behind`) 시 눈·얼굴·앞머리·가슴·앞면 장식 삭제.
+3. **비대칭 좌우·부착 위치 확률 높이기**: 방향 없는 표현은 매 시드 반전·이동한다. `left side`/`right side`와 부착 지점을 명시해 위치 적중 확률을 높인다(대칭이면 `symmetrical`; 확률 힌트이므로 결과로 확인).
+   - `[X] side slit, hairpin on one side` → `[O] high slit on left side thigh, silver hairpin on right side temple`
+4. **해석 분기·수량 오해석 확률 낮추기**: 복제·파생되는 경쟁 태그를 Character UC에 무가중치로 소수 배치해 확률을 낮추고, 안 잡히면 역가중치를 시험한다 (`1쌍 뿔 증식` → `Character UC: multiple horns, four horns`).
+5. **인접 파츠 속성 번짐 방화벽**: 한쪽에만 `sheer`·`glossy`·패턴이 있으면 인접 파츠에 `opaque`·`matte`·`plain`으로 격리한다. `glowing`은 핵심 소수 지점에만 제한하고, 올블랙/올화이트 인접 부위는 서로 다른 재질어(`matte leather`, `glossy latex`, `knit`)로 분리한다.
+6. **동족 포식 차단**: 목표 파츠와 같은 명사·상위 개념을 UC·역가중치에서 즉시 제거한다.
+7. **노출 태그 경계 한정**: `bare midriff`, `bare shoulders` 단독 선언은 인접 벨트·하의·끈을 밀어낸다. 노출 구간을 물리적으로 한정한다.
+   - `[X] crop top, high-waist belt, bare midriff` → `[O] crop top, high-waist belt, narrow bare midriff above belt`
+8. **추상 명사의 기하학적 부품화**: 명칭 + 크기(5단계) + 형태 + 결합 부품 + 위치 + 마감 + 색상으로 분해한다.
+   - `[X] ring halo` → `[O] small matte black (#0A0A0C) sphere above head, glowing white horizontal spikes` (+ `Character UC: hollow ring halo`)
+   - `[X] boot straps` → `[O] white criss-cross ankle straps, small silver (#C0C5CE) buckles at outer ankles`
+   - `[X] railgun` → `[O] large angular matte black railgun, carrying handle, pistol grip, split barrel` (+ `Character UC: cylindrical barrel, small rifle`)
+9. **착용·고정 방식 잠금**: 위치 전치사만 쓴 모호한 착장을 물리 상태 분사로 단일화한다.
+
+### C. 적용 전 검열 체크리스트
+- [ ] 사용자가 직접 지정한 태그·표기·화풍을 임의로 훼손하지 않았는가?
+- [ ] `subject:`에 피부색이 **`{색상명} (#HEX) skin`** 형태로 들어갔는가? (상태 묘사가 아닌데 `pale skin`/`fair skin` 등 상태 태그만 쓰지 않았는가?)
+- [ ] 현재 컷의 각도·표정(눈 감음, 뒷모습 등)과 **물리적으로 상충하거나 보이지 않는 태그**를 지웠는가?
+- [ ] 눈매에 유사 고빈도 태그를 중복 나열하지 않았고, `gaze`·`warm`·`cold`·약한 부사를 배제했는가?
+- [ ] 사물·부위 크기가 **`small | medium | large | huge | gigantic`** 5단계로 통일되었는가?
+- [ ] 의상·천·장식의 **착용·고정 방식**과 **상세 위치(`left side`/`right side` 포함)**가 모호하지 않은가?
+- [ ] 금지 어휘, 중복 Hex, `1.0::`, 숫자 끝 닫는 `::` 공백 누락, `[]`/`{}` 제목, `Text:`/`"..."`(비텍스트 컷), 불필요 배경/포즈가 제거되었는가?
+- [ ] Global UC / Character UC가 과도한 일괄 나열 없이 **의도치 않은 확률을 낮추는 최소 선별 무가중치 태그**로 구성되었고, 역가중치·동족 포식 혼선이 없는가?
+- [ ] V5 Full Medium 사용 시 커스텀 네거티브가 비어 있고 `steps: 14`·`k_euler_ancestral`·`cfgRescale: 0`·`ucPreset: 0`·`preciseReferences: null` 조건을 만족하는가?
+
+### D. 종합 예시 (참고용 — 비강제)
+```text
+# prompts.character
+subject: 1girl, light ivory (#F4E4D7) skin, tall, cool,
+face: droopy narrow half-closed eyes, deep blue (#1B3B6F) eyes, small pupils, long eyelashes, mole under left side eye, closed mouth,
+hair: long straight black hair, blunt bangs, silver hairpin on left side bangs,
+outer: open dark navy coat draped over shoulders, empty sleeves,
+top: opaque white dress shirt tucked into skirt, top button undone, rolled up sleeves,
+bottom: tight matte black high-waist pencil skirt, high slit on left side thigh, sheer red (#A81C24) hip scarf wrapped around waist, tied at right side hip,
+legs: opaque black pantyhose,
+shoes: glossy black heeled ankle boots, small silver buckles at outer ankles,
+```
+```text
+# prompts.characterNegative (Soft Ban)
+round eyes, wide-eyed, ponytail, braid, buttoned, untucked shirt, hanging scarf
+```

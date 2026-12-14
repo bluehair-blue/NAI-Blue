@@ -27,6 +27,7 @@
 | 경로 | 내용 |
 |---|---|
 | `architecture/` | 결정 기록 ADR-001~022, [영속화 지도](./architecture/persistence-map.md), import graph |
+| `guides/` | [V5 프롬프트 가이드](./guides/v5-prompting.md) (MCP `nai-blue://guides/v5-prompting` 정본) |
 | `research/` | V5 프롬프트와 작가 태그 연구, 프롬프트 메타데이터 빈도 정렬 |
 | `의도/` | 큰 작업의 의도와 구현 계획 |
 | [AGENTS.md](../AGENTS.md) | 에이전트 MCP 사용 규칙, Windows 실행 환경, 검증 명령 |

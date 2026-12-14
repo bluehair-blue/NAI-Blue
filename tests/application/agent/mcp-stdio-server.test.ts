@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { createAgentMcpServer, type McpAgentInbox } from '@/adapters/agent/mcp/mcp-stdio-server'
-import { AGENT_MCP_INSTRUCTIONS, AGENT_WORKFLOW_GUIDE, AGENT_WORKFLOW_GUIDE_URI } from '@/adapters/agent/mcp/agent-workflow-guide'
+import { AGENT_MCP_INSTRUCTIONS, AGENT_V5_PROMPTING_GUIDE, AGENT_V5_PROMPTING_GUIDE_URI, AGENT_WORKFLOW_GUIDE, AGENT_WORKFLOW_GUIDE_URI } from '@/adapters/agent/mcp/agent-workflow-guide'
 import { AGENT_COMMAND_NAMES, AgentCommandError, type AgentCommand, type AgentCommandName } from '@/application/agent/agent-command-contract'
 import { getAgentCommandInputContract } from '@/application/agent/agent-command-input'
 import { AGENT_COMMAND_EFFECTS, describeAgentCommandCapabilities, type AgentCommandHandler } from '@/application/agent/runtime-capability-registry'
@@ -198,15 +198,29 @@ describe('Phase 10 official SDK server with simulated inbox', () => {
         expect(AGENT_MCP_INSTRUCTIONS).toContain('no guide read is required')
         expect(AGENT_MCP_INSTRUCTIONS).toContain('never generate again')
         expect(AGENT_MCP_INSTRUCTIONS).toContain('Computer Use')
+        expect(AGENT_MCP_INSTRUCTIONS).toContain(AGENT_V5_PROMPTING_GUIDE_URI)
         const listed = await f.client.listResources()
         expect(listed.resources).toContainEqual(expect.objectContaining({ uri: AGENT_WORKFLOW_GUIDE_URI, mimeType: 'text/markdown' }))
+        expect(listed.resources).toContainEqual(expect.objectContaining({ uri: AGENT_V5_PROMPTING_GUIDE_URI, mimeType: 'text/markdown' }))
         expect(JSON.stringify(listed).length).toBeLessThan(1200)
         const guide = await f.client.readResource({ uri: AGENT_WORKFLOW_GUIDE_URI })
         expect(guide.contents).toEqual([{ uri: AGENT_WORKFLOW_GUIDE_URI, mimeType: 'text/markdown', text: AGENT_WORKFLOW_GUIDE }])
         expect(AGENT_WORKFLOW_GUIDE.length).toBeLessThan(3500)
+        expect(AGENT_WORKFLOW_GUIDE).toContain(AGENT_V5_PROMPTING_GUIDE_URI)
         expect(AGENT_WORKFLOW_GUIDE).toContain('100 images total')
         expect(AGENT_WORKFLOW_GUIDE).toContain('window focus, visibility and topmost position do not matter')
         expect(AGENT_WORKFLOW_GUIDE).toContain('self-imposed time, count, cost or concurrency quota')
+        const v5Guide = await f.client.readResource({ uri: AGENT_V5_PROMPTING_GUIDE_URI })
+        expect(v5Guide.contents).toEqual([{ uri: AGENT_V5_PROMPTING_GUIDE_URI, mimeType: 'text/markdown', text: AGENT_V5_PROMPTING_GUIDE }])
+        expect(AGENT_V5_PROMPTING_GUIDE.length).toBeLessThan(8000)
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain('promptTextMode:"standard"')
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain('nai-diffusion-5-full-medium')
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain('steps:14')
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain('preciseReferences:null')
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain('{color name} (#HEX) skin')
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain('droopy narrow half-closed eyes')
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain('left side')
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain('physically contradicted')
         const topic = async (name: string) => String((await f.client.readResource({ uri: `nai-blue://guides/${name}` })).contents[0].text)
         expect(await topic('recovery')).toContain('COMMAND_OUTCOME_UNKNOWN')
         expect(await topic('production')).toContain('production.plan_next')

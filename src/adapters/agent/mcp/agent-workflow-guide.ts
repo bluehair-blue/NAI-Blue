@@ -1,14 +1,15 @@
 /** Agent-facing text. Nothing here is required reading: tools run without it and the application stays the authority. */
 export const AGENT_GUIDE_URI_PREFIX = 'nai-blue://guides/'
 export const AGENT_WORKFLOW_GUIDE_URI = `${AGENT_GUIDE_URI_PREFIX}agent-workflow/v1`
+export const AGENT_V5_PROMPTING_GUIDE_URI = `${AGENT_GUIDE_URI_PREFIX}v5-prompting`
 
 // Hosts place this in every session, so it holds only rules whose violation the application cannot catch.
-export const AGENT_MCP_INSTRUCTIONS = `Tools work directly; no guide read is required. Rules: 1) Never operate NAI Blue through Computer Use, CDP, private APIs, token extraction or approval clicks; report blockers instead. 2) Generation is finished only when a result has complete:true. 3) If an outcome is unknown or a call was cut off, never generate again with a new requestId; repeating the same call, requestId and input only continues it. Or read nai-blue://requests/{requestId}. 4) When a result asks for approval the human gives it in the app; active always-approve consent needs no extra confirmation. 5) V5 Scenes use promptTextMode standard; finished V4.5 prompt text uses verbatim with ucPreset 4 and qualityToggle false. Optional topic help: ${AGENT_WORKFLOW_GUIDE_URI}`
+export const AGENT_MCP_INSTRUCTIONS = `Tools work directly; no guide read is required. Rules: 1) Never operate NAI Blue via Computer Use, CDP, private APIs, token extraction or approval clicks; report blockers. 2) Generation finishes only when complete:true. 3) If an outcome is unknown or cut off, never generate again with a new requestId; repeat the same call, requestId and input, or read nai-blue://requests/{requestId}. 4) Human approves in the app when requested; active always-approve needs no extra confirmation. 5) V5 Scenes use promptTextMode standard (V5 guide: ${AGENT_V5_PROMPTING_GUIDE_URI}); finished V4.5 prompt text uses verbatim with ucPreset 4, qualityToggle false. Help: ${AGENT_WORKFLOW_GUIDE_URI}`
 
 export const AGENT_TOOL_DESCRIPTIONS = {
     'workspace.get_snapshot': 'Consent status, queue activity and totals. Lists only when named in include (pages: input.offset/limit).',
     'scene.resolve_many': 'Revision, size, model and artifactIds of existing Scenes; detail:"full" adds prompts and settings.',
-    'scene.patch_many': 'Create or edit up to 100 Scenes at the preset\'s current revision. New Scenes need caller-owned sceneId and name; a new preset also presetName and expectedRevision 0. presetArchived: true archives, false restores (changes may be []). Does not generate.',
+    'scene.patch_many': `Create/edit up to 100 Scenes at preset revision. New Scene needs sceneId and name; new preset also presetName, expectedRevision 0. presetArchived archives/restores (changes may be []). V5 guide: ${AGENT_V5_PROMPTING_GUIDE_URI}. Does not generate.`,
     'generation.run': 'Plan, enqueue and wait in one call, at most 100 images. Returns complete, counts and artifacts (artifactId, sceneId, seed, fileName) and outputDirectory; an unfinished stage returns its requestId or runId. planOnly:true only previews cost and planId/planHash. If a stage is unfinished or the call was cut off, call again with the same requestId and input; nothing is submitted twice. Never use a new requestId to force a result. Never operate NAI Blue through Computer Use or UI automation.',
     'generation.enqueue': 'Queue an exact planId and planHash (from planOnly or production.plan_next); returns runId. Repeating the requestId only observes it; never use a new requestId to force a result.',
     'generation.get_run': 'Run progress: complete, counts, artifacts, next action. waitSeconds waits to finish. jobId with detail:"full" inspects one job.',
@@ -31,11 +32,11 @@ Usual order
 4. artifact.get_images: view up to 4 saved images per call; maxSide (up to 1536) and region zoom in for detail.
 
 Facts that prevent mistakes
-- One plan covers at most 100 images total. budget.maxImages (at most 100) and budget.maxAnlas are required; a plan over budget is rejected and nothing is spent.
-- requestId is required for generation.run and generation.enqueue and optional elsewhere. Repeating a call with the same ID and input continues or replays that request and never submits it twice; the same ID with different input is refused. Never use a new ID to force a result. A reused ID on a read returns the old observation. generation.run uses {requestId}-plan and {requestId}-enq for its stages.
+- One plan covers at most 100 images total. budget.maxImages (<=100) and budget.maxAnlas are required; over-budget plans are rejected with zero spend.
+- requestId is required on generation.run/enqueue, optional elsewhere. Repeating same ID + input continues/replays without resubmitting; same ID with different input is refused. Never use a new ID to force a result. Reusing a read ID replays the old observation. generation.run stages: {requestId}-plan, {requestId}-enq.
 - Results are summaries. detail:"full" returns the whole receipt (prompts, hashes, attempt history).
 - Saved results name fileName and directory {root, segments}: root "pictures" is the user's Pictures folder, "bookmark" a folder the human chose in NAI Blue. No disk search is needed.
-- To iterate on one Scene, give it a filenameTemplate with {seed} or {timestamp}; its default file name is fixed, so a repeat is refused as output-destination-occupied. Do not create a preset per attempt.
+- To iterate on one Scene, put {seed} or {timestamp} in filenameTemplate (default name collides as output-destination-occupied). Do not create a preset per attempt.
 - Archive a finished throw-away preset: scene.patch_many presetArchived:true, changes []. No Scene or result changes; false restores; include:["archived"] lists them. Only the human deletes.
 - A completed command is not a completed generation. Report generated, stored, uploaded and fulfilled counts separately.
 - The application decides approval. If a result asks for it, the human approves in NAI Blue and you read nai-blue://requests/{requestId}. With always-approve consent active, add no confirmation, preview gate or self-imposed time, count, cost or concurrency quota.
@@ -44,6 +45,7 @@ Facts that prevent mistakes
 - Never put credentials, binary image data or absolute private paths in tool input.
 
 Topics
+- ${AGENT_V5_PROMPTING_GUIDE_URI}: V5 prompt authoring, slot mapping, eye/style rules and visual debugging
 - ${AGENT_GUIDE_URI_PREFIX}recovery: incomplete runs, unconfirmed submissions, unknown outcomes, storage retry, cancel
 - ${AGENT_GUIDE_URI_PREFIX}production: saved production requests above 100 images
 - ${AGENT_GUIDE_URI_PREFIX}image-source: Image2Image, Precise Reference, local image import, previews, verbatim prompts, workflow drafts, R2
@@ -128,11 +130,78 @@ const RUNTIME = `# Runtime
 - requiresAppProcess means the process must exist, not that its window is in front.
 `
 
+const V5_PROMPTING = `# NovelAI Diffusion V5 prompting guide (NAI Blue MCP)
+
+Genre/subject agnostic; examples are non-prescriptive.
+
+## 1. Principles
+- Keep user tags, order, punctuation, weights and styles verbatim; suggest edits with reasons. Apply V5 rules below to text you author/translate.
+- Fill obvious scene layers (framing, camera, lighting); never invent artists/styles unless given or preset-locked (leave open/ask) or invent missing prompts/settings or filler prose.
+- Outputs beat assumptions: inspect via artifact.get_images (maxSide <=1536, region zoom) and separate seed luck, wording and settings.
+
+## 2. MCP slots & V5 models
+- scene.patch_many (promptTextMode:"standard"; "verbatim" is V4.5 only):
+  - prompts.base (+ additional for scene deltas): shared style (artists, medium, lineart/shading/surface/color/meta), setting, camera, lighting, relations. No per-character look/outfit.
+  - prompts.negative (Global UC): minimal unweighted tags lowering unwanted style/rendering/era/defect odds. No character part suppression.
+  - prompts.character (slot 1): skin color, eyes/hair/age-build-vibe (if needed), outfit+wear state, props, pose (if needed). No global style, unneeded background/pose, or invisible/contradicted tags.
+  - prompts.characterNegative (Character UC, soft ban): minimal unweighted tags for drifting parts only. No weights (::), global tags, or target/parent nouns.
+- Models:
+  - nai-diffusion-5-full (1471 tok) / nai-diffusion-5-curated (703 tok): baseline sampler:"k_euler", steps:24-28, cfgScale:5.5-6.0, cfgRescale:0, scheduler:"karras" (omitted Scene defaults: k_euler_ancestral, steps 28, cfgScale 5, cfgRescale 0, ucPreset 0, qualityToggle true). Fix one baseline/project. No variety/vibeTransfer; Precise Reference 0-5 (${AGENT_GUIDE_URI_PREFIX}image-source).
+  - nai-diffusion-5-full-medium (1471 tok): no auto-adjust on Scene; set steps:14 (default 28 fails at plan), k_euler_ancestral, cfgRescale:0, ucPreset:0 (Heavy), empty negatives, preciseReferences:null.
+
+## 3. 15-layer checklist (internal; do not print)
+1) Frame/crop 2) Medium 3) Viewpoint 4) Space/depth 5) Layout/overlap 6) Lineart 7) Forms (identity, face, hair, body, pose/hands/props/looking direction/expression, outfit outer->inner, accessories, shoes; contact direction) 8) Light/weather/time 9) Color 10) Surface 11) Atmosphere 12) Focus 13) Motion 14) Density 15) Overlays/text. Convert unrenderables (sound/smell/time/feelings/exact numbers) into visible cues.
+
+## 4. Prompt engineering
+- Hierarchy: token strength > relative order >= numeric weight > string labels.
+- Anti-overfitting & trait vs state: V5 tokens are strong. Never stack overlapping high-freq tags (jitome [trait] + half-closed eyes [state] breaks stability); avoid extreme-distortion tags (skinny on normal builds). Use 1 anchor + plain everyday words/short phrases (no rare/literary words).
+- Strip physically contradicted/invisible tags: closed eyes -> drop iris/pupil/eye-shape; from behind -> drop eyes/face/bangs/chest/front ornaments; omit occluded/cropped parts.
+- Hygiene:
+  - Avoid fluff/weak adverbs: minimalist, subtle, sleek, refined, modern, stylish, sophisticated, clean, intricate, crisp, gentle, gently, slightly, softly, faintly, barely, gaze (negligible). muted works (muted color). Avoid warm/cold when color/lighting precision matters (shifts lighting).
+  - Avoid glue/possessives in tag zones: and, or, a, an, the, very, featuring, wearing, showing, having, made of, decorated with, adorned with (use commas).
+  - Replace non-standard hyphens/prose: chin-length->short hair, bob cut; waist-length->very long hair; form-fitting->tight; matte-black->matte black; drop tailored/sculpted/flowing/cascading.
+  - Replace abstract nouns: build, aesthetic, vibe, design, style, look, appearance, elements, features, details, finish, palette, aura, silhouette -> visual tags (matte, pastel colors, detailed).
+  - Exceptions: (a) short everyday phrases for V5 pose/interaction/cause; (b) age/build/vibe (tall, petite, stern, cool [subtle nuance]) if needed; (c) wear/placement participles & prepositions (wrapped, tied, hanging, draped, tucked, unbuttoned, rolled up; with, on, at, over, under, above, around, from, into).
+- Size: small | medium | large | huge | gigantic (replace tiny/miniature/massive/enormous/colossal/oversized/giant unless compound; baggy for loose fit).
+- Anchors:
+  - Skin (mandatory): pale/fair/tan/dark skin converge on states and drift. Use "{color name} (#HEX) skin" (e.g. light ivory (#RRGGBB) skin). Reserve pale skin for actual states (looking sick); same for other color vs state tags.
+  - Placement: pair nouns with anchors. Left/right are probabilistic hints; "left side"/"right side" hits better than bare left/right.
+  - Wear state: never bare prepositions ("scarf around waist"). State attachment ("wrapped around waist, tied at right side hip", "draped over shoulders, empty sleeves", "tucked into skirt, top button undone, rolled up sleeves").
+  - Omit pose:/background: if unneeded.
+
+## 5. Style, eyes & KV syntax
+- Style & UC: use artist: prefix for Danbooru artists. artist: acts globally under any key; single-word keys (hair:/face:/body:/clothes: or artists:/medium:) aid structure/proximity, not masking. Order biases zones: first->face/overall, middle->outfit/props/lineart, last->background/finish. Top/middle artists: "render face/coloring by artist:<name>" ("by" > "like"); steer lineart/lighting directly. Use lineart:, shading:, surface:, color:, meta:. UC lowers unwanted odds (not hard-block) and strongly shifts V5 style/palette/finish—keep minimal and targeted, never dump antonym lists.
+- Eyes & expressions: top of face:/eyes: (unweighted; 1.05-1.2:: if drifting). Light modifiers before 1 anchor can lock style (verified: "droopy narrow half-closed eyes" stays consistent since "narrow" avoids heavy "narrowed eyes"). Never assume generalization ("droopy jitome", "jitome, droopy eyes", "droopy narrowed eyes" lose consistency)—test on independent seeds. Add "{color} (#HEX) eyes", pupils, lashes, placed marks. Keep eye shape via eyebrows + mouth + looking direction, not angry/happy/sad.
+- KV syntax:
+  - One line/part: [color (+ #HEX) + material + 5-tier size + noun + wear state + placement].
+  - HEX: "{color name} (#HEX) {target}" (anchor, not exact RGB); mandatory on skin, selective on unique parts, no duplicate HEX.
+  - Single-word newline keys only (subject:, face:, hair:, head:, accessories:, outer:, top:, bottom:/dress:, legs:, arms:, shoes:, props:, optional pose:/scene:). No multi-word labels or []/{} headers.
+  - Weights in values only ("face: 1.15::...::,"), never 1.0::, minimal (1.05-1.2:: or 0.7-0.9::; ~0.5-0.65:: for artist mixes; weight value <=3); space before :: after digits ("2::year 2026 ::").
+  - Reserved: no Text: or "..." unless rendering in-image text.
+- Soft ban (UC) vs Hard ban (negative weight):
+  - Character UC: minimal unweighted tags (hood up, neckerchief, ponytail, braid, thighhighs).
+  - Hard ban: only if UC fails; unlabeled at positive bottom ("-0.5::hollow ring halo::"). Never attach a key (flips positive). Test one path at a time; avoid duplicating in both.
+  - No cannibalization: never put a target noun or parent in UC/negative weights.
+
+## 6. Visual debugging (9 patterns)
+Verify key edits on 2+ independent seeds, one variable at a time (intent/prompt/model/settings):
+1) 1 structure/part; drop overlapping high-freq synonyms.
+2) Strip physically contradicted/invisible tags.
+3) Left side/right side + anchor for asymmetry (symmetrical if mirrored).
+4) Count/branch drift: Character UC first, then hard ban (multiple/four horns).
+5) Bleed firewall: opaque/matte/plain neighbors, distinct monochrome materials, sparse glowing.
+6) Drop cannibalizing target/parent nouns from UC/negative weights.
+7) Bound exposure ("narrow bare midriff above belt").
+8) Decompose abstract items: noun+size+shape+joints+placement+finish+color.
+9) Explicit wear/fastening participles over bare prepositions.
+`
+
 export const AGENT_GUIDE_TOPICS: Readonly<Record<string, string>> = {
-    'agent-workflow/v1': INDEX, recovery: RECOVERY, production: PRODUCTION,
+    'agent-workflow/v1': INDEX, 'v5-prompting': V5_PROMPTING, recovery: RECOVERY, production: PRODUCTION,
     'image-source': IMAGE_SOURCE, consent: CONSENT, runtime: RUNTIME,
 }
 export const AGENT_WORKFLOW_GUIDE = INDEX
+export const AGENT_V5_PROMPTING_GUIDE = V5_PROMPTING
 
 const RECOVERY_URI = `${AGENT_GUIDE_URI_PREFIX}recovery`
 const RUNTIME_URI = `${AGENT_GUIDE_URI_PREFIX}runtime`
