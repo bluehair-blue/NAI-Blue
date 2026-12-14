@@ -682,6 +682,11 @@ fn commit_sibling_if_absent_paths(
         .file_name()
         .ok_or_else(|| "Final output filename is invalid.".to_string())?;
     let resolved_final = final_parent.join(final_name);
+    #[cfg(target_os = "android")]
+    {
+        commit_sibling_if_absent_via_create_new(&temporary, &resolved_final)
+    }
+    #[cfg(not(target_os = "android"))]
     match std::fs::hard_link(&temporary, &resolved_final) {
         Ok(()) => {
             // The link is the atomic publication point. A leftover temp is safe
@@ -694,6 +699,42 @@ fn commit_sibling_if_absent_paths(
             "Unable to publish output without replacement: {error}"
         )),
     }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn commit_sibling_if_absent_via_create_new(
+    temporary: &std::path::Path,
+    resolved_final: &std::path::Path,
+) -> Result<&'static str, String> {
+    use std::fs::OpenOptions;
+    use std::sync::{Mutex, OnceLock};
+
+    static ANDROID_COMMIT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = ANDROID_COMMIT_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .map_err(|_| "Android output publication lock is poisoned.".to_string())?;
+
+    // Android SELinux denies link(2) for untrusted_app; O_CREAT|O_EXCL reserves the
+    // final name atomically before rename replaces the 0-byte placeholder.
+    match OpenOptions::new().write(true).create_new(true).open(resolved_final) {
+        Ok(placeholder) => drop(placeholder),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Ok("destination-exists");
+        }
+        Err(error) => {
+            return Err(format!(
+                "Unable to reserve output without replacement: {error}"
+            ));
+        }
+    }
+    if let Err(error) = std::fs::rename(temporary, resolved_final) {
+        let _ = std::fs::remove_file(resolved_final);
+        return Err(format!(
+            "Unable to publish output without replacement: {error}"
+        ));
+    }
+    Ok("committed")
 }
 
 #[tauri::command]
@@ -723,7 +764,20 @@ fn commit_native_sibling_if_absent(
             .ok_or_else(|| "Final output filename is invalid.".to_string())?,
     );
     let scope = app.fs_scope();
-    if !scope.is_allowed(&scoped_temporary) || !scope.is_allowed(&scoped_final) {
+    let scope_allowed = scope.is_allowed(&scoped_temporary) && scope.is_allowed(&scoped_final);
+    #[cfg(target_os = "android")]
+    let allowed = scope_allowed
+        || app
+            .path()
+            .app_data_dir()
+            .and_then(|dir| dir.canonicalize().map_err(tauri::Error::Io))
+            .map(|app_data| {
+                scoped_temporary.starts_with(&app_data) && scoped_final_parent.starts_with(&app_data)
+            })
+            .unwrap_or(false);
+    #[cfg(not(target_os = "android"))]
+    let allowed = scope_allowed;
+    if !allowed {
         return Err("No-replace publication path is outside the filesystem scope.".to_string());
     }
     commit_sibling_if_absent_paths(&scoped_temporary, &scoped_final)
@@ -731,7 +785,7 @@ fn commit_native_sibling_if_absent(
 
 #[cfg(test)]
 mod no_replace_output_tests {
-    use super::commit_sibling_if_absent_paths;
+    use super::{commit_sibling_if_absent_paths, commit_sibling_if_absent_via_create_new};
 
     #[test]
     fn commits_once_and_preserves_external_destination_bytes() {
@@ -750,6 +804,31 @@ mod no_replace_output_tests {
         std::fs::write(&temporary, b"second").expect("second staged bytes");
         assert_eq!(
             commit_sibling_if_absent_paths(&temporary, &final_path).unwrap(),
+            "destination-exists"
+        );
+        assert_eq!(std::fs::read(&final_path).unwrap(), b"first");
+        assert_eq!(std::fs::read(&temporary).unwrap(), b"second");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn android_create_new_commit_preserves_existing_destination_bytes() {
+        let root = std::env::temp_dir().join(format!("nai-blue-android-no-replace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("test directory");
+        let temporary = root.join(".nai-blue-txn-abcdef123456-image.tmp");
+        let final_path = root.join("result.png");
+        std::fs::write(&temporary, b"first").expect("staged bytes");
+        assert_eq!(
+            commit_sibling_if_absent_via_create_new(&temporary, &final_path).unwrap(),
+            "committed"
+        );
+        assert_eq!(std::fs::read(&final_path).unwrap(), b"first");
+        assert!(!temporary.exists());
+
+        std::fs::write(&temporary, b"second").expect("second staged bytes");
+        assert_eq!(
+            commit_sibling_if_absent_via_create_new(&temporary, &final_path).unwrap(),
             "destination-exists"
         );
         assert_eq!(std::fs::read(&final_path).unwrap(), b"first");

@@ -17,7 +17,7 @@ export function Toaster() {
 
     return (
         <ToastProvider>
-            {toasts.map(function ({ id, title, description, action, onUndo, undoLabel, ...props }) {
+            {toasts.map(function ({ id, title, description, action, onUndo, undoLabel, onAction, actionLabel, ...props }) {
                 return (
                     <Toast key={id} {...props}>
                         {/* Decision 24: always-visible left close button while keeping auto-dismiss. */}
@@ -28,6 +28,18 @@ export function Toaster() {
                                 <ToastDescription>{description}</ToastDescription>
                             )}
                         </div>
+                        {onAction && actionLabel && (
+                            <button
+                                type="button"
+                                className="nb-act shrink-0"
+                                onClick={() => {
+                                    dismiss(id)
+                                    onAction()
+                                }}
+                            >
+                                <span>{actionLabel}</span>
+                            </button>
+                        )}
                         {onUndo && (
                             <button
                                 type="button"

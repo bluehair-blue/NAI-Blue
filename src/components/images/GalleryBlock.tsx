@@ -1014,7 +1014,7 @@ export function GalleryBlock({
                                 이미지를 불러오고 있어요…
                             </div>
                         ) : images.length === 0 ? (
-                            <div className="col-span-full flex flex-col items-start gap-3 py-8">
+                            <div className="nb-gallery-empty col-span-full">
                                 <p className="text-base font-medium text-foreground">
                                     {imageSearch ? '검색 조건에 맞는 이미지가 없어요.' : '이 폴더에 색인된 이미지가 아직 없어요.'}
                                 </p>
@@ -1022,7 +1022,7 @@ export function GalleryBlock({
                                     이미지를 창에 끌어다 놓거나 가져오기 버튼으로 폴더에 추가할 수 있어요.
                                 </p>
                                 {onImportFilesPicked && (
-                                    <button type="button" className="nb-primary h-9 px-4 text-sm" onClick={triggerImportFilePicker}>
+                                    <button type="button" className="nb-primary h-10 px-4 text-sm" onClick={triggerImportFilePicker}>
                                         <Upload className="h-4 w-4" aria-hidden="true" />
                                         <span>이미지 가져오기</span>
                                     </button>
@@ -1168,7 +1168,7 @@ export function GalleryBlock({
                             })
                         )
                     ) : sceneSlice.items.length === 0 ? (
-                        <div className="col-span-full flex flex-col items-start gap-3 py-8">
+                        <div className="nb-gallery-empty col-span-full">
                             <p className="text-base font-medium text-foreground">이 폴더에 씬이 아직 없어요.</p>
                             <button type="button" className="nb-primary h-10 px-4 text-sm" onClick={onNewScene}>
                                 <Plus className="h-4 w-4" aria-hidden="true" />

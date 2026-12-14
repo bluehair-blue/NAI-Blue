@@ -37,6 +37,13 @@ const WINDOWS_GENERATION_LIMITS = Object.freeze({
     evidenceId: 'benchmark:queue:edge:webview2-152.0.4191.62@d1118542+b44519c5#docs/releases/evidence/queue-edge-benchmark.json',
 })
 
+const ANDROID_GENERATION_LIMITS = Object.freeze({
+    maxJobsPerAtomicBatch: 50,
+    maxOutputClaimsPerAtomicBatch: 200,
+    measuredAt: '2026-12-09T08:13:27.000Z',
+    evidenceId: 'benchmark:android:SM-S928N-api37#docs/releases/evidence/android-queue-benchmark.json',
+})
+
 const NO_MEASURED_GENERATION_PUBLICATION = Object.freeze({
     supported: false,
     reason: 'Atomic generation publication has not been measured on this runtime.',
@@ -141,12 +148,18 @@ export function createRuntimeCapabilities(platform: RuntimePlatform): RuntimeCap
                 outputReservationGuarantee: 'atomic-no-replace' as const,
                 generationLimits: WINDOWS_GENERATION_LIMITS,
             }
-            : platform === 'android' || platform === 'ios'
+            : platform === 'android'
                 ? {
-                    ...NO_MEASURED_GENERATION_PUBLICATION,
+                    supported: true,
                     outputReservationGuarantee: 'single-app-reservation-external-writer-best-effort' as const,
+                    generationLimits: ANDROID_GENERATION_LIMITS,
                 }
-                : NO_MEASURED_GENERATION_PUBLICATION,
+                : platform === 'ios'
+                    ? {
+                        ...NO_MEASURED_GENERATION_PUBLICATION,
+                        outputReservationGuarantee: 'single-app-reservation-external-writer-best-effort' as const,
+                    }
+                    : NO_MEASURED_GENERATION_PUBLICATION,
         supportedImageFormats: Object.freeze(['png', 'webp'] as const),
     })
 }

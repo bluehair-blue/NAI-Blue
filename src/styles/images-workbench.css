@@ -936,6 +936,26 @@
   gap: var(--gap-field, 28px);
 }
 
+.nb-step-body[hidden] {
+  display: none;
+}
+
+.nb-editor-mobile-steps,
+.nb-editor-mobile-pager {
+  display: none;
+}
+
+.nb-gallery-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  min-height: max(320px, 52vh);
+  padding: 32px 16px;
+}
+
 @container (min-width: 760px) {
   .nb-editor-grid {
     display: grid;
@@ -2311,9 +2331,90 @@
     padding: 0 14px 20px;
   }
 
+  .nb-editor-mobile-steps {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding-bottom: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nb-editor-mobile-steps::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nb-editor-mobile-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    min-height: var(--touch-target, 44px);
+    padding: 0 12px;
+    border: 1px solid oklch(var(--border) / 0.7);
+    border-radius: 999px;
+    background: oklch(var(--card));
+    color: oklch(var(--muted-foreground));
+    font-size: var(--text-meta);
+    font-weight: 550;
+    white-space: nowrap;
+  }
+
+  .nb-editor-mobile-step i {
+    font: 600 var(--text-meta) / 1 var(--font-mono);
+    font-style: normal;
+    opacity: 0.75;
+  }
+
+  .nb-editor-mobile-step[data-current="true"] {
+    border-color: oklch(var(--primary));
+    background: oklch(var(--primary) / 0.18);
+    color: oklch(var(--foreground));
+    font-weight: 700;
+  }
+
+  .nb-editor-mobile-step[data-current="true"] i {
+    color: oklch(var(--primary));
+    opacity: 1;
+  }
+
+  .nb-step-line {
+    display: none;
+  }
+
+  .nb-step-wrap:not([data-current="true"]) {
+    display: none;
+  }
+
   .nb-step-body {
-    padding: 12px 0 20px;
-    gap: 20px;
+    padding: 8px 0 12px;
+    gap: 18px;
+  }
+
+  .nb-editor-mobile-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 0 12px;
+    border-top: 1px solid oklch(var(--border) / 0.5);
+  }
+
+  .nb-editor-pager-btn {
+    min-height: var(--touch-target, 44px);
+    padding: 0 14px;
+  }
+
+  .nb-editor-pager-btn:disabled {
+    opacity: 0.4;
+  }
+
+  .nb-editor-pager-status {
+    font-size: var(--text-meta);
+    font-weight: 600;
+    color: oklch(var(--muted-foreground));
+    font-variant-numeric: tabular-nums;
   }
 
   .nb-editor-foot {

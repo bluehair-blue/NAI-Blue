@@ -10,6 +10,8 @@ import { createPortal } from 'react-dom'
 import {
     ArrowLeftRight,
     BookmarkPlus,
+    ChevronLeft,
+    ChevronRight,
     History,
     ImagePlus,
     Minus,
@@ -407,6 +409,21 @@ export function EditorBlock({
         { step: 4, title: '레퍼런스', summary: activeRefSummaryParts.length > 0 ? activeRefSummaryParts.join(' · ') : '없음' },
         { step: 5, title: '생성', summary: `${cost.effectiveWidth}×${cost.effectiveHeight} · ${state.count}장 · ${normalizedSettings.steps}스텝` },
     ]
+    const currentStepMeta = stepMeta.find(m => m.step === activeStep) ?? stepMeta[0]
+
+    const selectStepPage = useCallback((nextStep: 1 | 2 | 3 | 4 | 5) => {
+        onStepChange(nextStep)
+        const isCompact = typeof window !== 'undefined' && window.innerWidth <= 900
+        if (!isCompact) return
+        let node: HTMLElement | null = blockRef.current
+        while (node) {
+            if (node.scrollTop > 0) {
+                node.scrollTop = 0
+                break
+            }
+            node = node.parentElement
+        }
+    }, [onStepChange])
 
     const handleDropFiles = (kind: WorkbenchRefKind, event: React.DragEvent) => {
         event.preventDefault()
@@ -438,6 +455,25 @@ export function EditorBlock({
         >
             <div className="nb-editor-head">
                 <ZoneHead title="편집" zoneId="editor" slot="edit" />
+                <div className="nb-editor-mobile-steps" role="tablist" aria-label="편집 단계">
+                    {stepMeta.map(meta => {
+                        const isCurrent = activeStep === meta.step
+                        return (
+                            <button
+                                key={meta.step}
+                                type="button"
+                                role="tab"
+                                aria-selected={isCurrent}
+                                data-current={isCurrent ? 'true' : undefined}
+                                className="nb-editor-mobile-step"
+                                onClick={() => selectStepPage(meta.step)}
+                            >
+                                <i>{meta.step}</i>
+                                <span>{meta.title}</span>
+                            </button>
+                        )
+                    })}
+                </div>
             </div>
 
             <div className="nb-editor-grid">
@@ -449,7 +485,7 @@ export function EditorBlock({
                                 type="button"
                                 className="nb-step-line"
                                 aria-expanded={isCurrent}
-                                onClick={() => onStepChange(meta.step)}
+                                onClick={() => selectStepPage(meta.step)}
                             >
                                 <i>{meta.step}</i>
                                 <b>{meta.title}</b>
@@ -1484,6 +1520,30 @@ export function EditorBlock({
                     )
                 })}
             </div>
+
+            <nav className="nb-editor-mobile-pager" aria-label="편집 페이지 이동">
+                <button
+                    type="button"
+                    className="nb-act nb-editor-pager-btn"
+                    disabled={activeStep <= 1}
+                    onClick={() => selectStepPage(Math.max(1, activeStep - 1) as 1 | 2 | 3 | 4 | 5)}
+                >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    <span>이전</span>
+                </button>
+                <span className="nb-editor-pager-status">
+                    {activeStep} / 5 · {currentStepMeta.title}
+                </span>
+                <button
+                    type="button"
+                    className="nb-act nb-editor-pager-btn"
+                    disabled={activeStep >= 5}
+                    onClick={() => selectStepPage(Math.min(5, activeStep + 1) as 1 | 2 | 3 | 4 | 5)}
+                >
+                    <span>다음</span>
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+            </nav>
 
             {/* Sticky Bottom Generate Bar + Live Streaming Preview (NO immediate cancel button — Decision 10) */}
             <footer className="nb-editor-foot">

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "phase-13-android-s24-ultra-publication-evidence",
+  "evidenceScope": "Android 17 (API 37) SM-S928N app-scoped AppData runtime; not iOS",
+  "timestamp": "2026-12-09T08:13:27.000Z",
+  "device": {
+    "model": "SM-S928N",
+    "androidRelease": "17",
+    "sdkInt": 37,
+    "abi": "arm64-v8a"
+  },
+  "supportedMeasuredMaximum": {
+    "jobs": 50,
+    "claimsPerJob": 4,
+    "totalClaims": 200
+  },
+  "measurements": {
+    "idleDurationSeconds": 60.9,
+    "idleMaxCpuPercent": 0,
+    "idlePssGrowthKiB": 3250,
+    "index3000ScanMs": 818.13,
+    "index3000ColdOpenDiffMs": 0.93,
+    "index3000Page24P95Ms": 1.41,
+    "index3000ColdThumbSm24P50Ms": 474.03
+  },
+  "pass": true
+}

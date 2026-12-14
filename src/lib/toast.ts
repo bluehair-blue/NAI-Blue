@@ -4,7 +4,9 @@ import * as React from "react"
 // success/error feedback without letting transient notifications cover the app.
 const TOAST_LIMIT = 3
 const TOAST_REMOVE_DELAY = 5000
-const DEFAULT_TOAST_DURATION_MS = 3200
+const DEFAULT_TOAST_DURATION_MS = 5000
+const DESTRUCTIVE_TOAST_DURATION_MS = 6500
+const ACTION_TOAST_DURATION_MS = 8000
 const UNDO_TOAST_DURATION_MS = 7000
 
 type ToastProps = {
@@ -24,6 +26,9 @@ type ToasterToast = ToastProps & {
     /** Optional undo callback invoked via the toast button or global Ctrl+Z. */
     onUndo?: () => void
     undoLabel?: string
+    /** Optional action callback button (e.g. open diagnostic drawer from error toast). */
+    onAction?: () => void
+    actionLabel?: string
 }
 
 const actionTypes = {
@@ -158,9 +163,21 @@ function dispatch(action: Action) {
 
 type Toast = Omit<ToasterToast, "id">
 
+function resolveToastDurationMs(props: Pick<ToastProps, 'duration' | 'variant'> & { readonly onUndo?: () => void; readonly onAction?: () => void }): number {
+    return props.duration ?? (
+        props.onAction
+            ? ACTION_TOAST_DURATION_MS
+            : props.onUndo
+                ? UNDO_TOAST_DURATION_MS
+                : props.variant === 'destructive'
+                    ? DESTRUCTIVE_TOAST_DURATION_MS
+                    : DEFAULT_TOAST_DURATION_MS
+    )
+}
+
 function toast({ ...props }: Toast) {
     const id = genId()
-    const duration = props.duration ?? (props.onUndo ? UNDO_TOAST_DURATION_MS : DEFAULT_TOAST_DURATION_MS)
+    const duration = resolveToastDurationMs(props)
 
     const update = (nextProps: ToasterToast) =>
         dispatch({
@@ -236,4 +253,4 @@ function useToast() {
     }
 }
 
-export { useToast, toast, triggerActiveToastUndo, dropActiveToastUndo }
+export { useToast, toast, resolveToastDurationMs, triggerActiveToastUndo, dropActiveToastUndo }

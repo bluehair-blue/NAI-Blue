@@ -330,6 +330,101 @@ export class FastTagIndex {
         }
         if (results.length >= limit) return results
 
+        const isWordOrCountPrefix = (lower: string, needle: string): 'count-prefix' | 'word' | 'sub' | null => {
+            const pos = lower.indexOf(needle)
+            if (pos < 0) return null
+            if (pos === 0) return 'count-prefix'
+            const prev = lower[pos - 1]
+            if (prev >= '0' && prev <= '9') {
+                // Match Danbooru count-prefixed tags like `1girl`, `2girls`, `3boys`.
+                let allDigits = true
+                for (let k = 0; k < pos; k += 1) {
+                    const ch = lower[k]
+                    if (ch < '0' || ch > '9') {
+                        allDigits = false
+                        break
+                    }
+                }
+                if (allDigits) return 'count-prefix'
+            }
+            if (prev === ' ' || prev === '_' || prev === '-' || prev === '(') return 'word'
+            return 'sub'
+        }
+
+        // For 3+ char queries, blend prefix candidates with top-popularity count-prefixed /
+        // word-boundary matches (e.g. `girl` -> `1girl`, `2girls`, `multiple girls` ahead of
+        // `girls' frontline`) while preserving prefix-first ordering for 1-2 char queries (`ha` -> `hair`/`hat`).
+        if (q.length >= 3) {
+            const scored: Array<{ readonly idx: number; readonly score: number }> = []
+            const seenIdx = new Set<number>(picked)
+            const seenVal = new Set<string>(seenValues)
+            const addScored = (idx: number, weight: number) => {
+                if (seenIdx.has(idx)) return
+                const entry = this.entries[idx]
+                const valKey = normalizeTagCompareKey(entry.value)
+                if (seenVal.has(valKey)) {
+                    seenIdx.add(idx)
+                    return
+                }
+                seenIdx.add(idx)
+                seenVal.add(valKey)
+                scored.push({ idx, score: Math.max(1, entry.count || 0) * weight })
+            }
+
+            const prefixCap = limit * 3
+            let prefixFound = 0
+            const scanPrefixBucket = (bucket: readonly number[] | undefined) => {
+                if (!bucket) return
+                for (let i = 0; i < bucket.length && prefixFound < prefixCap; i += 1) {
+                    const idx = bucket[i]
+                    if (seenIdx.has(idx)) continue
+                    const lower = this.lowers[idx]
+                    const entry = this.entries[idx]
+                    if (
+                        lower.startsWith(q)
+                        || lower.startsWith(qSpace)
+                        || lower.startsWith(qUnder)
+                        || (entry.searchAliases?.some(a => a.toLowerCase().startsWith(q)) ?? false)
+                    ) {
+                        addScored(idx, 3.0)
+                        prefixFound += 1
+                    }
+                }
+            }
+            const primaryBucket = this.bucket2.get(q.slice(0, 2))
+            scanPrefixBucket(primaryBucket)
+            if (qSpace !== q) {
+                const altBucket = this.bucket2.get(qSpace.slice(0, 2))
+                if (altBucket && altBucket !== primaryBucket) scanPrefixBucket(altBucket)
+            }
+
+            const scanLimit = Math.min(this.entries.length, MAX_SUBSTRING_SCAN)
+            const wordCap = limit * 2
+            let wordFound = 0
+            for (let idx = 0; idx < scanLimit && wordFound < wordCap; idx += 1) {
+                if (seenIdx.has(idx)) continue
+                const lower = this.lowers[idx]
+                const kind = isWordOrCountPrefix(lower, qSpace)
+                    ?? (qUnder !== qSpace ? isWordOrCountPrefix(lower, qUnder) : null)
+                if (!kind) continue
+                if (kind === 'count-prefix') {
+                    addScored(idx, 3.0)
+                    wordFound += 1
+                } else if (kind === 'word') {
+                    addScored(idx, 1.5)
+                    wordFound += 1
+                } else if (scored.length < limit * 2) {
+                    addScored(idx, 0.5)
+                }
+            }
+
+            scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx))
+            for (let i = 0; i < scored.length && results.length < limit; i += 1) {
+                pushIdx(scored[i].idx)
+            }
+            return results
+        }
+
         // 2. Prefix scan in 2-char (or 1-char) bucket (pre-sorted by popularity -> early exit!)
         const primaryBucket = q.length >= 2
             ? this.bucket2.get(q.slice(0, 2))

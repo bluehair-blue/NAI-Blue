@@ -38,12 +38,39 @@ describe('RuntimeCapabilities', () => {
         expect(createRuntimeCapabilities('web').embeddedBrowser.supported).toBe(false)
     })
 
-    it('does not extrapolate Windows publication measurements to other runtimes', () => {
-        for (const platform of ['android', 'ios', 'macos', 'linux', 'web', 'unknown', 'desktop'] as const) {
+    it('does not extrapolate measured publication limits to unmeasured runtimes', () => {
+        for (const platform of ['ios', 'macos', 'linux', 'web', 'unknown', 'desktop'] as const) {
             const publication = createRuntimeCapabilities(platform).generationPublication
             expect(publication.supported).toBe(false)
             expect(publication.generationLimits).toBeNull()
         }
+    })
+
+    it('binds Android publication limits to tracked SM-S928N real-device evidence', async () => {
+        const evidencePath = 'docs/releases/evidence/android-queue-benchmark.json'
+        const evidence = JSON.parse(await readFile(resolve(process.cwd(), evidencePath), 'utf8')) as {
+            timestamp: string
+            device: { model: string; sdkInt: number }
+            supportedMeasuredMaximum: { jobs: number; totalClaims: number }
+            pass: boolean
+        }
+        const publication = createRuntimeCapabilities('android').generationPublication
+        const limits = publication.generationLimits
+
+        expect(publication.supported).toBe(true)
+        expect(publication.outputReservationGuarantee).toBe('single-app-reservation-external-writer-best-effort')
+        expect(evidence).toMatchObject({
+            timestamp: limits?.measuredAt,
+            device: { model: 'SM-S928N', sdkInt: 37 },
+            supportedMeasuredMaximum: {
+                jobs: limits?.maxJobsPerAtomicBatch,
+                totalClaims: limits?.maxOutputClaimsPerAtomicBatch,
+            },
+            pass: true,
+        })
+        expect(limits?.evidenceId).toBe(
+            `benchmark:android:${evidence.device.model}-api${evidence.device.sdkInt}#${evidencePath}`,
+        )
     })
 
     it('binds Windows publication limits to tracked clean WebView2 evidence', async () => {

@@ -20,6 +20,7 @@ import {
     type CaretTokenContext,
 } from '@/domain/autocomplete/tag-index'
 import { tokenizePromptSyntax } from '@/domain/workbench/prompt-syntax-highlight'
+import { isMobileRuntime } from '@/platform/runtime'
 import { isSuggestTagsDegraded, subscribeSuggestTagsStatus } from '@/services/nai/client'
 import { getCaretCoordinates } from '@/utils/caret-coords'
 
@@ -160,31 +161,96 @@ export function PromptSyntaxTextarea({
     const positionPopupAtCaret = useCallback((el: HTMLTextAreaElement, caretPos: number) => {
         const rect = el.getBoundingClientRect()
         const caret = getCaretCoordinates(el, caretPos)
+        const vv = window.visualViewport
+        const vpTop = vv ? vv.offsetTop : 0
+        const vpLeft = vv ? vv.offsetLeft : 0
+        const vpWidth = vv ? vv.width : window.innerWidth
+        const vpHeight = vv ? vv.height : window.innerHeight
         const caretLineTop = rect.top + caret.top - el.scrollTop
         const caretLineBottom = caretLineTop + Math.max(22, caret.height + 4)
         const rawLeft = rect.left + caret.left - el.scrollLeft
-        const popupW = 290
-        // Reserve bottom margin (bottom queue bar / footer buttons) so popup never overlaps action bars.
-        const bottomSafeEdge = window.innerHeight - 68
+        const popupW = Math.min(290, Math.max(200, vpWidth - 24))
+        // Keep popup inside the live visual viewport (above soft keyboard on mobile, above queue bar on desktop).
+        const topSafeEdge = vpTop + 12
+        const bottomSafeEdge = vpTop + vpHeight - (isMobileRuntime ? 12 : 68)
         const spaceBelow = bottomSafeEdge - caretLineBottom
-        const spaceAbove = caretLineTop - 60
-        const clampedLeft = Math.min(Math.max(12, rawLeft), Math.max(12, window.innerWidth - popupW - 12))
+        const spaceAbove = caretLineTop - topSafeEdge
+        const minLeft = vpLeft + 12
+        const maxLeft = Math.max(minLeft, vpLeft + vpWidth - popupW - 12)
+        const clampedLeft = Math.min(Math.max(minLeft, rawLeft), maxLeft)
 
         if (spaceBelow >= 136 || spaceBelow >= spaceAbove) {
+            const top = Math.min(Math.max(topSafeEdge, caretLineBottom), Math.max(topSafeEdge, bottomSafeEdge - 96))
             setPopupPos({
-                top: Math.max(12, caretLineBottom),
+                top,
                 left: clampedLeft,
-                maxHeight: Math.max(120, Math.min(240, spaceBelow)),
+                maxHeight: Math.max(96, Math.min(240, bottomSafeEdge - top)),
             })
         } else {
-            // Anchor by `bottom` right above the active caret line so it never covers the text being typed.
+            const desiredBottom = Math.max(12, window.innerHeight - caretLineTop + 6)
             setPopupPos({
-                bottom: Math.max(68, window.innerHeight - caretLineTop + 6),
+                bottom: desiredBottom,
                 left: clampedLeft,
-                maxHeight: Math.max(120, Math.min(220, spaceAbove)),
+                maxHeight: Math.max(96, Math.min(220, spaceAbove - 6)),
             })
         }
     }, [])
+
+    // Reposition or dismiss popup when an external container or visualViewport scrolls/resizes.
+    useEffect(() => {
+        if (!popupOpen) return
+        let rafId: number | null = null
+        const repositionOrDismiss = () => {
+            const el = innerRef.current
+            if (!el) {
+                closePopup(false)
+                return
+            }
+            const rect = el.getBoundingClientRect()
+            const vv = window.visualViewport
+            const vpTop = vv ? vv.offsetTop : 0
+            const vpBottom = vpTop + (vv ? vv.height : window.innerHeight)
+            if (rect.bottom < vpTop + 8 || rect.top > vpBottom - 8) {
+                closePopup(false)
+                return
+            }
+            positionPopupAtCaret(el, el.selectionEnd ?? el.value.length)
+        }
+        const handleExternalScroll = (event: Event) => {
+            const target = event.target as Node | null
+            if (
+                target
+                && (
+                    popupRef.current?.contains(target)
+                    || innerRef.current === target
+                    || mirrorRef.current === target
+                )
+            ) {
+                return
+            }
+            if (isMobileRuntime) {
+                closePopup(false)
+                return
+            }
+            if (rafId !== null) cancelAnimationFrame(rafId)
+            rafId = requestAnimationFrame(repositionOrDismiss)
+        }
+        const handleViewportChange = () => {
+            if (rafId !== null) cancelAnimationFrame(rafId)
+            rafId = requestAnimationFrame(repositionOrDismiss)
+        }
+        window.addEventListener('scroll', handleExternalScroll, true)
+        window.addEventListener('resize', handleViewportChange)
+        window.visualViewport?.addEventListener('resize', handleViewportChange)
+        window.visualViewport?.addEventListener('scroll', handleViewportChange)
+        return () => {
+            if (rafId !== null) cancelAnimationFrame(rafId)
+            window.removeEventListener('scroll', handleExternalScroll, true)
+            window.removeEventListener('resize', handleViewportChange)
+            window.visualViewport?.removeEventListener('resize', handleViewportChange)
+            window.visualViewport?.removeEventListener('scroll', handleViewportChange)
+        }
+    }, [popupOpen, closePopup, positionPopupAtCaret])
 
     const triggerAutocomplete = useCallback((nextText: string, el: HTMLTextAreaElement) => {
         if (!autocompletePort || composingRef.current) {

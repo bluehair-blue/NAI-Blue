@@ -454,7 +454,7 @@ export default function Settings() {
                             <section className="nb-ds-sect">
                                 <h3 className="nb-ds-sect-title">{t('settingsPage.generation.title', '생성')}</h3>
 
-                                <div className="nb-ds-row">
+                                <div className="nb-ds-row nb-ds-toggle-row">
                                     <div>
                                         <div className="nb-ds-field-label">
                                             {t('settingsPage.generation.streaming', '만드는 중인 그림 미리 보기 (Streaming)')}
@@ -464,6 +464,7 @@ export default function Settings() {
                                         </p>
                                     </div>
                                     <Switch
+                                        className="shrink-0"
                                         checked={useStreaming}
                                         onChange={event => setUseStreaming(event.target.checked)}
                                         aria-label={t('settingsPage.generation.streaming', '만드는 중인 그림 미리 보기 (Streaming)')}
@@ -491,7 +492,7 @@ export default function Settings() {
                                     </p>
                                 </div>
 
-                                <div className="nb-ds-row">
+                                <div className="nb-ds-row nb-ds-toggle-row">
                                     <div>
                                         <div className="nb-ds-field-label">
                                             {t('settingsPage.generation.remoteTagAutocomplete', '원격 태그 자동 완성 (NovelAI suggest-tags)')}
@@ -501,6 +502,7 @@ export default function Settings() {
                                         </p>
                                     </div>
                                     <Switch
+                                        className="shrink-0"
                                         checked={remoteTagAutocompleteEnabled}
                                         onChange={event => setRemoteTagAutocompleteEnabled(event.target.checked)}
                                         aria-label={t('settingsPage.generation.remoteTagAutocomplete', '원격 태그 자동 완성')}
@@ -508,7 +510,7 @@ export default function Settings() {
                                 </div>
 
                                 {isMobileRuntime && (
-                                    <div className="nb-ds-row" data-testid="settings-mobile-keep-screen-on">
+                                    <div className="nb-ds-row nb-ds-toggle-row" data-testid="settings-mobile-keep-screen-on">
                                         <div>
                                             <div className="nb-ds-field-label">
                                                 {t('settingsPage.generation.mobileKeepScreenOn', '생성 중 화면 켜짐 유지')}
@@ -521,6 +523,7 @@ export default function Settings() {
                                             </p>
                                         </div>
                                         <Switch
+                                            className="shrink-0"
                                             checked={mobileKeepScreenOn}
                                             onChange={event => setMobileKeepScreenOn(event.target.checked)}
                                             aria-label={t('settingsPage.generation.mobileKeepScreenOn', '생성 중 화면 켜짐 유지')}
@@ -785,7 +788,7 @@ export default function Settings() {
                             <section className="nb-ds-sect">
                                 <h3 className="nb-ds-sect-title">{t('settingsPage.save.filesTitle', '파일')}</h3>
 
-                                <div className="nb-ds-row">
+                                <div className="nb-ds-row nb-ds-toggle-row">
                                     <div>
                                         <div className="nb-ds-field-label">{t('settingsPage.save.autoSave', '자동 저장')}</div>
                                         <p className="nb-ds-note">
@@ -793,6 +796,7 @@ export default function Settings() {
                                         </p>
                                     </div>
                                     <Switch
+                                        className="shrink-0"
                                         checked={autoSave}
                                         onChange={event => setAutoSave(event.target.checked)}
                                         aria-label={t('settingsPage.save.autoSave', '자동 저장')}

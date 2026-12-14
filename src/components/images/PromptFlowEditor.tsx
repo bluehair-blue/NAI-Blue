@@ -16,7 +16,11 @@ import type {
     FlowEntry,
     PromptPresetRecord,
 } from '@/domain/workbench/types'
-import { getFlowSlots, type FlowContext } from '@/domain/workbench/prompt-flow'
+import {
+    getFlowSlots,
+    shouldSyncSlotDraftFromExternal,
+    type FlowContext,
+} from '@/domain/workbench/prompt-flow'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { isMobileRuntime } from '@/platform/runtime'
@@ -88,6 +92,92 @@ function autoSizeTextarea(el: HTMLTextAreaElement | null): void {
     el.style.height = `${Math.max(48, el.scrollHeight)}px`
 }
 
+interface FlowSlotTextareaProps {
+    readonly externalText: string
+    readonly slotIndex: number
+    readonly isMulti: boolean
+    readonly placeholder: string
+    readonly modelId: string
+    readonly autocompletePort: TagAutocompletePort | null
+    readonly textareaRef?: React.MutableRefObject<HTMLTextAreaElement | null>
+    readonly onFocusSlot: (slotIndex: number) => void
+    readonly onBlurSlot: (slotIndex: number, dirty: boolean, latestText: string) => void
+    readonly onCommitText: (slotIndex: number, nextVal: string) => void
+    readonly onCompositionStateChange?: (composing: boolean, el: HTMLTextAreaElement | null) => void
+    readonly onKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void
+}
+
+function FlowSlotTextarea({
+    externalText,
+    slotIndex,
+    isMulti,
+    placeholder,
+    modelId,
+    autocompletePort,
+    textareaRef,
+    onFocusSlot,
+    onBlurSlot,
+    onCommitText,
+    onCompositionStateChange,
+    onKeyDown,
+}: FlowSlotTextareaProps) {
+    const [draft, setDraft] = useState(externalText)
+    const draftRef = useRef(externalText)
+    const composingRef = useRef(false)
+    const dirtyRef = useRef(false)
+
+    // Only overwrite the live draft when the store diverges semantically (undo, preset unpack,
+    // external edit) so trailing commas, spaces, and Android IME buffers are never stripped mid-typing.
+    useEffect(() => {
+        if (composingRef.current) return
+        if (shouldSyncSlotDraftFromExternal(draftRef.current, externalText)) {
+            draftRef.current = externalText
+            dirtyRef.current = false
+            setDraft(externalText)
+        }
+    }, [externalText])
+
+    return (
+        <PromptSyntaxTextarea
+            textareaRef={textareaRef}
+            data-fp-node="seg"
+            data-flow-seg={slotIndex}
+            data-multi={isMulti ? 'true' : undefined}
+            rows={2}
+            placeholder={placeholder}
+            value={draft}
+            modelId={modelId}
+            autocompletePort={autocompletePort}
+            className="nb-fp-seg"
+            onFocus={() => onFocusSlot(slotIndex)}
+            onBlur={() => {
+                composingRef.current = false
+                const wasDirty = dirtyRef.current
+                dirtyRef.current = false
+                onBlurSlot(slotIndex, wasDirty, draftRef.current)
+            }}
+            onCompositionStateChange={(composing, el) => {
+                composingRef.current = composing
+                onCompositionStateChange?.(composing, el)
+                if (!composing && el) {
+                    const finalVal = el.value
+                    draftRef.current = finalVal
+                    dirtyRef.current = false
+                    setDraft(finalVal)
+                    onCommitText(slotIndex, finalVal)
+                }
+            }}
+            onValueChange={(nextVal) => {
+                draftRef.current = nextVal
+                dirtyRef.current = true
+                setDraft(nextVal)
+                onCommitText(slotIndex, nextVal)
+            }}
+            onKeyDown={onKeyDown}
+        />
+    )
+}
+
 export function PromptFlowEditor({
     id,
     title,
@@ -122,6 +212,7 @@ export function PromptFlowEditor({
     const globalWord = isUc ? '글로벌 UC' : '베이스'
     const boxRef = useRef<HTMLDivElement | null>(null)
     const [mode, setMode] = useState<FlowMode>('write')
+    const [focusedSlot, setFocusedSlot] = useState<number>(-1)
     const [orderCursor, setOrderCursor] = useState(0)
     const [orderChipSelected, setOrderChipSelected] = useState(false)
     const [dragFrom, setDragFrom] = useState<number | null>(null)
@@ -177,9 +268,9 @@ export function PromptFlowEditor({
             },
             channel,
             flowCtx,
-            -1,
+            focusedSlot,
         ),
-        [entries, channel, isUc, flowCtx],
+        [entries, channel, isUc, flowCtx, focusedSlot],
     )
     const slotCount = useMemo(() => blocks.filter(b => b.kind === 'slot').length, [blocks])
 
@@ -480,20 +571,22 @@ export function PromptFlowEditor({
                                 const isFirstSlot = !assignedPrimaryRef
                                 assignedPrimaryRef = true
                                 return (
-                                    <PromptSyntaxTextarea
-                                        key={`slot-${row.slotIndex}`}
+                                    <FlowSlotTextarea
+                                        key={`${id}:slot-${row.slotIndex}`}
                                         textareaRef={isFirstSlot ? primaryTextareaRef : undefined}
-                                        data-fp-node="seg"
-                                        data-flow-seg={row.slotIndex}
-                                        data-multi={slotCount > 1 ? 'true' : undefined}
-                                        rows={2}
+                                        slotIndex={row.slotIndex}
+                                        isMulti={slotCount > 1}
                                         placeholder={placeholder}
-                                        value={row.text}
+                                        externalText={row.text}
                                         modelId={modelId}
                                         autocompletePort={autocompletePort}
-                                        className="nb-fp-seg"
+                                        onFocusSlot={setFocusedSlot}
+                                        onBlurSlot={(slotIdx, dirty, latestText) => {
+                                            setFocusedSlot(prev => (prev === slotIdx ? -1 : prev))
+                                            if (dirty) onSetSlot(slotIdx, latestText)
+                                        }}
                                         onCompositionStateChange={onCompositionChange}
-                                        onValueChange={(nextVal) => onSetSlot(row.slotIndex, nextVal)}
+                                        onCommitText={onSetSlot}
                                         onKeyDown={(event) => {
                                             if (event.nativeEvent.isComposing || event.keyCode === 229) return
                                             const key = event.key

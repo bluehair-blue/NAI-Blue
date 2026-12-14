@@ -117,6 +117,18 @@ export function serializeOwnFlow(entries: readonly FlowEntry[]): string {
     return lines.map(parts => parts.join(', ')).join('\n')
 }
 
+/**
+ * Determines whether an external serialized slot string should overwrite the
+ * textarea's live editing draft. Keeps trailing commas/spaces/IME buffers intact
+ * while still syncing undo, preset unpack, suggestion commit, or owner changes.
+ */
+export function shouldSyncSlotDraftFromExternal(
+    draftText: string,
+    externalSerialized: string,
+): boolean {
+    return serializeOwnFlow(parsePromptToFlow(draftText)) !== externalSerialized
+}
+
 export function isVisibleFlowEntry(
     entry: FlowEntry,
     channel: FlowChannel,

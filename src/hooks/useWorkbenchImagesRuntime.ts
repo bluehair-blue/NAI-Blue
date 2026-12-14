@@ -17,7 +17,10 @@ import {
     NAI_MODEL_CAPABILITY_TABLE,
 } from '@/domain/generation/model-capability-table'
 import {
-    THUMB_TIER_LG,
+    resolveGalleryPageSize,
+    resolveThumbTierForView,
+} from '@/domain/image-index/pagination'
+import {
     THUMB_TIER_SM,
     type FileRenameSpec,
     type ImageDetailRecord,
@@ -1051,9 +1054,9 @@ export function useWorkbenchImagesRuntime() {
         return () => { cancelled = true }
     }, [folderList, state.galleryMode, indexRevision])
 
-    // Phase 6: 1-IPC-per-page Gallery Images mode query + incremental thumbnail fill
-    const imagesPageSize = state.view === 'list' ? 24 : (state.galleryCols === 2 ? 12 : state.galleryCols === 8 ? 48 : 24)
-    const activeThumbTier = state.galleryCols === 2 ? THUMB_TIER_LG : THUMB_TIER_SM
+    // Phase 6 / Decision 30: 1-IPC-per-page Gallery Images mode query + incremental thumbnail fill
+    const imagesPageSize = resolveGalleryPageSize(state.view, state.galleryCols, isMobileRuntime)
+    const activeThumbTier = resolveThumbTierForView(state.view, state.galleryCols, isMobileRuntime)
 
     useEffect(() => {
         if (state.galleryMode !== 'images') return
@@ -2292,6 +2295,8 @@ export function useWorkbenchImagesRuntime() {
                                         ? `${guidance.cause}${guidance.steps[0]?.text ? ` ${guidance.steps[0].text}` : ''}`
                                         : '데이터 > 진단 기록에서 상세 원인을 확인해 주세요.',
                                     variant: 'destructive',
+                                    actionLabel: '진단 보기',
+                                    onAction: () => useDiagnosticsStore.getState().openDrawer(diagEvent?.eventId),
                                 })
                             }
                         })).finally(() => {
@@ -2305,10 +2310,23 @@ export function useWorkbenchImagesRuntime() {
                 }
             }
         } catch (error) {
+            const event = reportDiagnostic(error, {
+                operation: 'workbench.generate',
+                stage: 'enqueue',
+                severity: 'error',
+                recoverable: true,
+                sceneId: plan.sceneId,
+            })
+            const rawMessage = error instanceof Error ? error.message.trim() : ''
+            const summary = event.code === 'UNKNOWN_FAILURE' && rawMessage
+                ? `${rawMessage} (${event.code})`
+                : `${event.userSummary} (${event.code})`
             toast({
                 title: '생성을 시작하지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
+                description: summary,
                 variant: 'destructive',
+                actionLabel: '진단 보기',
+                onAction: () => useDiagnosticsStore.getState().openDrawer(event.eventId),
             })
         } finally {
             setGeneratingSceneIds(prev => {
@@ -2396,10 +2414,23 @@ export function useWorkbenchImagesRuntime() {
 
             await executePlan(plan, 0, new Date().toISOString())
         } catch (error) {
+            const event = reportDiagnostic(error, {
+                operation: 'workbench.generate',
+                stage: 'plan',
+                severity: 'error',
+                recoverable: true,
+                sceneId: activeSceneId ?? undefined,
+            })
+            const rawMessage = error instanceof Error ? error.message.trim() : ''
+            const summary = event.code === 'UNKNOWN_FAILURE' && rawMessage
+                ? `${rawMessage} (${event.code})`
+                : `${event.userSummary} (${event.code})`
             toast({
                 title: '생성 준비에 실패했어요',
-                description: error instanceof Error ? error.message : String(error),
+                description: summary,
                 variant: 'destructive',
+                actionLabel: '진단 보기',
+                onAction: () => useDiagnosticsStore.getState().openDrawer(event.eventId),
             })
         }
     }, [
