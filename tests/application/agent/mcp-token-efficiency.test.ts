@@ -471,8 +471,9 @@ describe('MCP adapter default view for agents', () => {
         await f.call('generation.run', { requestId: 'usage', input: planInput })
         await f.client.readResource({ uri: 'nai-blue://guides/recovery' })
         await f.client.readResource({ uri: 'nai-blue://guides/v5-prompting' })
+        await f.client.readResource({ uri: 'nai-blue://guides/v5-reference' })
         expect(f.usage.map(entry => [entry.kind, entry.name])).toEqual([['instructions', 'initialize'], ['tools-list', 'tools/list'],
-            ['tool', 'generation.run'], ['resource', 'nai-blue://guides/recovery'], ['resource', 'nai-blue://guides/v5-prompting']])
+            ['tool', 'generation.run'], ['resource', 'nai-blue://guides/recovery'], ['resource', 'nai-blue://guides/v5-prompting'], ['resource', 'nai-blue://guides/v5-reference']])
         expect(f.usage.every(entry => Number.isSafeInteger(entry.chars) && Object.keys(entry).sort().join() === 'chars,images,kind,name')).toBe(true)
         expect(f.usage[2].chars).toBeLessThan(760)
     })

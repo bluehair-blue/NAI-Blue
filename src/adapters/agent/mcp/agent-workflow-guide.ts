@@ -2,6 +2,7 @@
 export const AGENT_GUIDE_URI_PREFIX = 'nai-blue://guides/'
 export const AGENT_WORKFLOW_GUIDE_URI = `${AGENT_GUIDE_URI_PREFIX}agent-workflow/v1`
 export const AGENT_V5_PROMPTING_GUIDE_URI = `${AGENT_GUIDE_URI_PREFIX}v5-prompting`
+export const AGENT_V5_REFERENCE_GUIDE_URI = `${AGENT_GUIDE_URI_PREFIX}v5-reference`
 
 // Hosts place this in every session, so it holds only rules whose violation the application cannot catch.
 export const AGENT_MCP_INSTRUCTIONS = `Tools work directly; no guide read is required. Rules: 1) Never operate NAI Blue via Computer Use, CDP, private APIs, token extraction or approval clicks; report blockers. 2) Generation finishes only when complete:true. 3) If an outcome is unknown or cut off, never generate again with a new requestId; repeat the same call, requestId and input, or read nai-blue://requests/{requestId}. 4) Human approves in the app when requested; active always-approve needs no extra confirmation. 5) V5 Scenes use promptTextMode standard (V5 guide: ${AGENT_V5_PROMPTING_GUIDE_URI}); finished V4.5 prompt text uses verbatim with ucPreset 4, qualityToggle false. Help: ${AGENT_WORKFLOW_GUIDE_URI}`
@@ -37,15 +38,16 @@ Facts that prevent mistakes
 - Results are summaries. detail:"full" returns the whole receipt (prompts, hashes, attempt history).
 - Saved results name fileName and directory {root, segments}: root "pictures" is the user's Pictures folder, "bookmark" a folder the human chose in NAI Blue. No disk search is needed.
 - To iterate on one Scene, put {seed} or {timestamp} in filenameTemplate (default name collides as output-destination-occupied). Do not create a preset per attempt.
-- Archive a finished throw-away preset: scene.patch_many presetArchived:true, changes []. No Scene or result changes; false restores; include:["archived"] lists them. Only the human deletes.
-- A completed command is not a completed generation. Report generated, stored, uploaded and fulfilled counts separately.
+- Archive throw-away preset: scene.patch_many presetArchived:true, changes [] (no Scene/result changes; false restores; include:["archived"] lists). Only human deletes.
+- Completed command != completed generation. Report generated, stored, uploaded and fulfilled counts separately.
 - The application decides approval. If a result asks for it, the human approves in NAI Blue and you read nai-blue://requests/{requestId}. With always-approve consent active, add no confirmation, preview gate or self-imposed time, count, cost or concurrency quota.
 - V5 Scenes: promptTextMode "standard". Finished V4.5 prompt text: "verbatim" with generation.ucPreset 4 and qualityToggle false.
 - The NAI Blue process must be running; window focus, visibility and topmost position do not matter. Reads never start a closed app; plan and edit calls do.
 - Never put credentials, binary image data or absolute private paths in tool input.
 
 Topics
-- ${AGENT_V5_PROMPTING_GUIDE_URI}: V5 prompt authoring, slot mapping, eye/style rules and visual debugging
+- ${AGENT_V5_PROMPTING_GUIDE_URI}: V5 prompting, slots, eye/style rules, debugging
+- ${AGENT_V5_REFERENCE_GUIDE_URI}: V5 Precise Reference anti-overfit, cropping & sheets
 - ${AGENT_GUIDE_URI_PREFIX}recovery: incomplete runs, unconfirmed submissions, unknown outcomes, storage retry, cancel
 - ${AGENT_GUIDE_URI_PREFIX}production: saved production requests above 100 images
 - ${AGENT_GUIDE_URI_PREFIX}image-source: Image2Image, Precise Reference, local image import, previews, verbatim prompts, workflow drafts, R2
@@ -95,9 +97,9 @@ const IMAGE_SOURCE = `# Image2Image, Precise Reference, local images, previews, 
 - A local image (for example one the human edited outside NAI Blue): you or the human put the .png or .webp in Pictures/NAI_Blue_Import. Call artifact.import {fileName} with the bare file name, then use the returned artifactId and contentChecksum in imageSource or preciseReferences. Keep the file there while Scenes use it. It needs active editing consent; importing the same bytes again returns the same artifact.
 - scene.patch_many imageSource: {mode:"img2img", artifactId, contentChecksum, strength, noise}, with strength and noise in [0,1]. null clears it. It binds the original bytes, not the preview. This is Image2Image.
 - scene.patch_many preciseReferences (Precise Reference; V5 Full, V5 Curated, V4.5 and V4, not V5 Full Medium): 1-10 distinct {artifactId, contentChecksum, referenceType "character"|"style"|"character&style"|"outfit", strength, fidelity?, preferSameOutfit?}. Any generated artifact or one registered with artifact.import works.
-- V5 references: strength 0-5 and no fidelity (a value is ignored). "outfit" copies only the clothing. preferSameOutfit, on "character" and "character&style" only, keeps the reference's outfit; left out it is false for "character" and true for "character&style". The image is centre-cropped to the nearest aspect ratio, never padded.
+- V5 references: strength 0-5 and no fidelity (a value is ignored). "outfit" copies only the clothing. preferSameOutfit, on "character" and "character&style" only, keeps the reference's outfit; left out it is false for "character" and true for "character&style". The image is centre-cropped to the nearest aspect ratio, never padded. For V5 anti-overfit prompting, dynamic cropping and character-sheet workflow read ${AGENT_V5_REFERENCE_GUIDE_URI}.
 - V4.5 and V4 references: strength and fidelity 0-1 (fidelity 0.6 when left out). "outfit" or a strength above 1 is rejected at plan time (fieldPath preciseReferences); preferSameOutfit is ignored.
-- NovelAI charges 5 Anlas per reference per image on every model. The plan's estimate and budget.maxAnlas do not count it, so the real spend is higher by that amount.
+- NovelAI charges 5 Anlas per reference per image on every model; NAI Blue includes this in estimatedAnlas and budget.maxAnlas (budget at least 5 * references * images on top of base cost).
 - Without preciseReferences a Scene uses the character references the human enabled in NAI Blue. With a list, or null for none, it uses exactly that and inherits nothing. Vibe Transfer cannot be set here; the app's enabled vibes still apply.
 - promptTextMode "verbatim" (V4.5, with generation.ucPreset 4 and qualityToggle false) sends each positive, negative and character segment exactly as written: spacing, order, repeats, comments and literal wildcard text, with no fragment expansion. Folder common prompts and connected contributions still combine in the normal order, so keep additional and common text empty when the caption must equal one supplied string. "standard" restores default processing. The mode is bound into plan hashes; nothing changes it automatically.
 - Workflow-draft source: count must equal the draft's imageCount from the snapshot. Draft overwrite, R2 delivery and pinned credentials are not supported through this adapter; use an auto credential and fail-only local destination, or Scene targets.
@@ -144,11 +146,11 @@ const V5_PROMPTING = `# NovelAI Diffusion V5 prompting guide (NAI Blue MCP)
   - prompts.character (slot 1): skin color, eyes/hair/age-build-vibe (if needed), outfit+wear state, props, pose (if needed). No global style, unneeded background/pose, or invisible/contradicted tags.
   - prompts.characterNegative (Character UC, soft ban): minimal unweighted tags for drifting parts only. No weights (::), global tags, or target/parent nouns.
 - Models:
-  - nai-diffusion-5-full (1471 tok) / nai-diffusion-5-curated (703 tok): baseline sampler:"k_euler", steps:24-28, cfgScale:5.5-6.0, cfgRescale:0, scheduler:"karras" (omitted Scene defaults: k_euler_ancestral, 28 steps, cfgScale 5, cfgRescale 0, ucPreset 0, qualityToggle true). Fix 1 baseline/project. No variety/vibeTransfer; Precise Reference 0-5 (${AGENT_GUIDE_URI_PREFIX}image-source).
-  - nai-diffusion-5-full-medium (1471 tok): no Scene auto-adjust; set steps:14 (default 28 fails plan), k_euler_ancestral, cfgRescale:0, ucPreset:0 (Heavy), empty negatives, preciseReferences:null.
+  - nai-diffusion-5-full (1471 tok) / nai-diffusion-5-curated (703 tok): baseline sampler:"k_euler", steps:24-28, cfgScale:5.5-6.0, cfgRescale:0, scheduler:"karras" (Scene defaults: k_euler_ancestral, 28 steps, cfgScale 5, cfgRescale 0, ucPreset 0, qualityToggle true). Fix 1 baseline/project. No variety/vibeTransfer; Precise Reference: ${AGENT_V5_REFERENCE_GUIDE_URI}, ${AGENT_GUIDE_URI_PREFIX}image-source.
+  - nai-diffusion-5-full-medium (1471 tok): no Scene auto-adjust; set steps:14 (28 fails plan), k_euler_ancestral, cfgRescale:0, ucPreset:0 (Heavy), empty negatives, preciseReferences:null.
 
 ## 3. 15-layer checklist (internal; do not print)
-1) Frame/crop 2) Medium 3) Viewpoint 4) Space/depth 5) Layout/overlap 6) Lineart 7) Forms (identity, face, hair, body, pose/hands/props/looking direction/expression, outfit outer->inner, accessories, shoes; contact direction) 8) Light/weather/time 9) Color 10) Surface 11) Atmosphere 12) Focus 13) Motion 14) Density 15) Overlays/text. Turn unrenderables (sound/smell/time/feelings/exact numbers) into visible cues.
+1) Frame/crop 2) Medium 3) Viewpoint 4) Space/depth 5) Layout/overlap 6) Lineart 7) Forms (identity, face, hair, body, pose/hands/props/looking direction/expression, outfit outer->inner, accessories, shoes; contact direction) 8) Light/weather/time 9) Color 10) Surface 11) Atmosphere 12) Focus 13) Motion 14) Density 15) Overlays/text. Map unrenderables (sound/smell/time/feelings/numbers) to visible cues.
 
 ## 4. Prompt engineering
 - Hierarchy: token strength > relative order >= numeric weight > string labels.
@@ -194,12 +196,50 @@ Verify key edits on 2+ independent seeds, 1 variable/step (intent/prompt/model/s
 9) Wear/fastening participles over bare prepositions.
 `
 
+const V5_REFERENCE = `# NovelAI Diffusion V5 Precise Reference guide (NAI Blue MCP)
+
+## 1. When & how to use
+- When: attaching preciseReferences (style, character, character&style, outfit) on V5 Full/Curated, or building character sheets & cropped reference assets. Skip for text-only V5 runs (use ${AGENT_V5_PROMPTING_GUIDE_URI}); V5 Full Medium and V5 inpainting do not support Precise Reference.
+- API schema, artifact.import, bucket center-crop and billing details: ${AGENT_GUIDE_URI_PREFIX}image-source.
+- Workflow: 1) Prepare high-res character sheet (§4) and crop only parts visible in the target shot; 2) Switch prompts to subtractive bridge mode (§2) to prevent V5 overfitting; 3) Start strength at 1, tune in 0.5 steps (§3), and verify via artifact.get_images.
+
+## 2. Subtractive prompting (preventing V5 overfitting)
+V5 Precise Reference is much stronger than V4.5; repeating style or fine character details in both prompts and references causes overfitting and mushy output.
+- Precedence over ${AGENT_V5_PROMPTING_GUIDE_URI}: when preciseReferences are attached, this guide overrides text-only detail rules (mandatory skin HEX, detailed outfit/ornament specs, base style/artist blocks) for anything already covered by references.
+- Prompts as a bridge: write only which high-level elements belong in the shot (pose, action, expression, looking direction, visible garments/items); delegate fine shapes, colors/HEX, textures and ornament details to the references. Never duplicate details already visible in a reference.
+- Style references (style / character&style):
+  - Set generation.qualityToggle:false (mandatory; Scene defaults to true).
+  - Strip style prompts from prompts.base so base style never collides with a similar style reference.
+  - Forbidden: artist: tags, quality tags, lineart/shading/medium style tags, and lighting/state tags used only to steer style.
+  - Allowed: scene-defining content only (background, framing, placement, pose, scene-inherent lighting/time/weather/state).
+- Character / Outfit references (character / character&style / outfit):
+  - Never rely on one full-body reference alone; split into part-cropped references from the character sheet (e.g. face, upper body, hips/lower body).
+  - Dynamic visible-only cropping (same rule as stripping invisible tags): omit references for parts hidden in the shot; crop only parts visible in this composition (e.g. face + upper body + hips for thigh-up framing).
+  - Add extra crops for intricate details (accessories, emblems, ornaments) when prominent in the shot.
+  - Match viewing angle: generating a side profile requires a side-profile sheet/crop in the references.
+
+## 3. Strength, framing & cost bounds
+- Strength (V5 range 0-5, no fidelity): start at 1 and adjust in 0.5 increments (0.5, 1, 1.5, 2...). Set preferSameOutfit explicitly if overriding type defaults (character: false, character&style: true).
+- Center-crop fit: V5 scales references to cover the nearest of 97 buckets (<=1MP) and center-crops with zero padding. Center each cropped part with breathing room near standard aspect ratios.
+- Budget & cap: max 10 distinct artifactIds per Scene. NovelAI adds 5 Anlas per reference per image, which NAI Blue includes in estimatedAnlas and budget.maxAnlas—crop only needed parts to limit both overfitting and spend.
+
+## 4. Character-sheet asset pipeline (6 steps)
+High-resolution source crops keep small details (face, accessories) sharp:
+1) Author design prompt using text-only V5 rules (${AGENT_V5_PROMPTING_GUIDE_URI}, preciseReferences:null).
+2) Generate clean source views showing side profile, back view and key details via NAI Blue MCP (scene.patch_many -> generation.run -> artifact.get_images).
+3) Upscale selected sources. Note: NAI Blue implements NovelAI /ai/upscale internally (PNG only, <=3MP; 1 Anlas <=1MP, 1-3MP app upper bound ceil(px/1MP*7), >3MP rejected), but no MCP upscale command exists yet—never automate UI or extract tokens; ask the human to run NAI Blue Upscale (or an approved external upscaler).
+4) Merge sources into a multi-angle character sheet using a high-fidelity image editor (e.g. nanobanana / Google Flow), iterating while visually checking that original art style stays intact.
+5) Upscale the completed character sheet again (same tool boundary as step 3).
+6) Crop visible parts for each target shot from the high-res sheet, save .png/.webp into Pictures/NAI_Blue_Import, call artifact.import {fileName}, and bind artifactId + contentChecksum in scene.patch_many preciseReferences (keep files in the import folder while Scenes use them).
+`
+
 export const AGENT_GUIDE_TOPICS: Readonly<Record<string, string>> = {
-    'agent-workflow/v1': INDEX, 'v5-prompting': V5_PROMPTING, recovery: RECOVERY, production: PRODUCTION,
+    'agent-workflow/v1': INDEX, 'v5-prompting': V5_PROMPTING, 'v5-reference': V5_REFERENCE, recovery: RECOVERY, production: PRODUCTION,
     'image-source': IMAGE_SOURCE, consent: CONSENT, runtime: RUNTIME,
 }
 export const AGENT_WORKFLOW_GUIDE = INDEX
 export const AGENT_V5_PROMPTING_GUIDE = V5_PROMPTING
+export const AGENT_V5_REFERENCE_GUIDE = V5_REFERENCE
 
 const RECOVERY_URI = `${AGENT_GUIDE_URI_PREFIX}recovery`
 const RUNTIME_URI = `${AGENT_GUIDE_URI_PREFIX}runtime`

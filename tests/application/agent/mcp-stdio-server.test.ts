@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { createAgentMcpServer, type McpAgentInbox } from '@/adapters/agent/mcp/mcp-stdio-server'
-import { AGENT_MCP_INSTRUCTIONS, AGENT_V5_PROMPTING_GUIDE, AGENT_V5_PROMPTING_GUIDE_URI, AGENT_WORKFLOW_GUIDE, AGENT_WORKFLOW_GUIDE_URI } from '@/adapters/agent/mcp/agent-workflow-guide'
+import { AGENT_MCP_INSTRUCTIONS, AGENT_V5_PROMPTING_GUIDE, AGENT_V5_PROMPTING_GUIDE_URI, AGENT_V5_REFERENCE_GUIDE, AGENT_V5_REFERENCE_GUIDE_URI, AGENT_WORKFLOW_GUIDE, AGENT_WORKFLOW_GUIDE_URI } from '@/adapters/agent/mcp/agent-workflow-guide'
 import { AGENT_COMMAND_NAMES, AgentCommandError, type AgentCommand, type AgentCommandName } from '@/application/agent/agent-command-contract'
 import { getAgentCommandInputContract } from '@/application/agent/agent-command-input'
 import { AGENT_COMMAND_EFFECTS, describeAgentCommandCapabilities, type AgentCommandHandler } from '@/application/agent/runtime-capability-registry'
@@ -202,6 +202,7 @@ describe('Phase 10 official SDK server with simulated inbox', () => {
         const listed = await f.client.listResources()
         expect(listed.resources).toContainEqual(expect.objectContaining({ uri: AGENT_WORKFLOW_GUIDE_URI, mimeType: 'text/markdown' }))
         expect(listed.resources).toContainEqual(expect.objectContaining({ uri: AGENT_V5_PROMPTING_GUIDE_URI, mimeType: 'text/markdown' }))
+        expect(listed.resources).toContainEqual(expect.objectContaining({ uri: AGENT_V5_REFERENCE_GUIDE_URI, mimeType: 'text/markdown' }))
         expect(JSON.stringify(listed).length).toBeLessThan(1200)
         const guide = await f.client.readResource({ uri: AGENT_WORKFLOW_GUIDE_URI })
         expect(guide.contents).toEqual([{ uri: AGENT_WORKFLOW_GUIDE_URI, mimeType: 'text/markdown', text: AGENT_WORKFLOW_GUIDE }])
@@ -221,6 +222,14 @@ describe('Phase 10 official SDK server with simulated inbox', () => {
         expect(AGENT_V5_PROMPTING_GUIDE).toContain('droopy narrow half-closed eyes')
         expect(AGENT_V5_PROMPTING_GUIDE).toContain('left side')
         expect(AGENT_V5_PROMPTING_GUIDE).toContain('physically contradicted')
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain(AGENT_V5_REFERENCE_GUIDE_URI)
+        const v5RefGuide = await f.client.readResource({ uri: AGENT_V5_REFERENCE_GUIDE_URI })
+        expect(v5RefGuide.contents).toEqual([{ uri: AGENT_V5_REFERENCE_GUIDE_URI, mimeType: 'text/markdown', text: AGENT_V5_REFERENCE_GUIDE }])
+        expect(AGENT_V5_REFERENCE_GUIDE.length).toBeLessThan(5000)
+        expect(AGENT_V5_REFERENCE_GUIDE).toContain('qualityToggle:false')
+        expect(AGENT_V5_REFERENCE_GUIDE).toContain('start at 1 and adjust in 0.5')
+        expect(AGENT_V5_REFERENCE_GUIDE).toContain('side profile')
+        expect(AGENT_V5_REFERENCE_GUIDE).toContain('/ai/upscale')
         const topic = async (name: string) => String((await f.client.readResource({ uri: `nai-blue://guides/${name}` })).contents[0].text)
         expect(await topic('recovery')).toContain('COMMAND_OUTCOME_UNKNOWN')
         expect(await topic('production')).toContain('production.plan_next')

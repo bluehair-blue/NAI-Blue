@@ -52,7 +52,7 @@
 | `nai-diffusion-5-full-medium` | 1,471 | **필수 명시 제약** *(Scene 경로는 자동 보정되지 않으며 plan 단계에서 거절)*: `steps: 14` 명시 필수(기본 28이라 미지정 시 거절), `sampler: "k_euler_ancestral"`, `cfgRescale: 0`, `ucPreset: 0`(Heavy) | **커스텀 네거티브(`negative`, `characterNegative`) 금지**, Precise Reference 미지원(전역 레퍼런스 상속을 막으려면 `preciseReferences: null` 명시) |
 
 - V5 공통 미지원: `variety`, `vibeTransfer`.
-- V5 Full / Curated의 Precise Reference(`strength` 0~5, `fidelity` 없음, `outfit`·`preferSameOutfit`, 장당 5 Anlas 추가)는 `nai-blue://guides/image-source`를 참고한다.
+- V5 Full / Curated의 Precise Reference(`strength` 0~5, `fidelity` 없음, `outfit`·`preferSameOutfit`, 장당 5 Anlas 추가) 사용 시에는 [v5-reference.md](./v5-reference.md)(`nai-blue://guides/v5-reference`, 프롬프트 감산 모드 우선)와 `nai-blue://guides/image-source`를 함께 참고한다.
 
 ---
 
