@@ -118,20 +118,26 @@
 
 ### 4) 필수 고정 요소 및 생략 원칙
 - **피부색 직접 지정(필수)**: `pale skin`, `fair skin`, `tan`, `dark skin`처럼 학습량이 많은 태그는 피부 색조가 아니라 하나의 '상태'로 수렴해 시드마다 피부색이 표류한다. 색을 직접 고정할 때는 반드시 **`{색상명} (#HEX) skin`** 형식으로 명시한다(예: `light ivory (#F4E4D7) skin`, `light beige (#DFC2A9) skin`). `pale skin` 같은 상태 태그는 '아파서 창백해 보이는 상태'처럼 실제 상태를 묘사할 때만 사용한다(다른 색·상태 태그에도 같은 원리 적용).
-- **대표 어휘 + 상세 위치 (`left side` / `right side`)**: 헤어·액세서리·의상 장식은 고빈도 명칭과 부착 지점을 함께 적는다. 좌우 위치 태그는 학습량이 적어 100% 고정이 아니라 **확률을 높이는 힌트**이며, 단독 `left`/`right`보다 **`left side` / `right side`**처럼 `side`를 붙이는 편이 위치 적중률을 높인다.
+- **대표 어휘 + 부착 위치 & 좌우 구분의 한계**: 헤어핀·귀걸이·슬릿·장식은 고빈도 명칭과 **부착 부위**(`at temple`, `at front collar`, `at outer ankles`) 및 **단수/비대칭 여부**(`single`, `asymmetrical`)를 함께 적는다. 단, 실측 결과 V5 텍스트 프롬프트는 **좌우 구분을 사실상 안정적으로 인식하지 못한다**(`left`/`right`는 물론 `left side`/`right side`를 써도 성공률이 약 6:4 수준으로 포즈·장식 모두 일관성이 없다). 좌우 위치가 반드시 고정되어야 하면 텍스트로 억지 고정하려 하지 말고 **생성 후 좌우 반전**이나 **Precise Reference / Image2Image**로 고정한다.
   - `[X] hairpin, earring, ribbon`
-  - `[O] silver hairpin on left side bangs, single cross earring on right side ear, black bow ribbon at front collar`
+  - `[O] single silver hairpin on bangs, single small cross earring, black bow ribbon at front collar` *(특정 좌우가 필수면 후처리 반전 또는 레퍼런스 사용)*
 - **착용·고정 방식 구체화**: `around`, `on`, `at` 같은 전치사 단독 표기는 시드마다 형태가 갈린다. 감김·묶임·매달림·걸침·여밈·넣어 입기·걷기 등 물리 상태를 명시한다.
-  - `[X] sheer red hip scarf around waist` → `[O] 감김: sheer red hip scarf wrapped around waist, tied at right side hip` / `[O] 매달림: sheer red hip scarf hanging from left side of belt`
+  - `[X] sheer red hip scarf around waist` → `[O] 감김: sheer red hip scarf wrapped around waist, tied at hip` / `[O] 매달림: sheer red hip scarf hanging from belt`
   - `[X] black jacket on shoulders` → `[O] open black jacket draped over shoulders, empty sleeves`
   - `[X] white shirt, black skirt` → `[O] white shirt tucked into high-waist black skirt` *(또는 `untucked white shirt over black skirt`)*
   - `[X] dress shirt` → `[O] white dress shirt, top button undone, rolled up sleeves`
-- **요소 형태의 세부 구조화 (헤어·의상·사물 공통)**: 뭉뚱그린 인상어(`messy short`, `long coat` 등)만 쓰면 시드마다 해석이 크게 엇나간다. 일관성이 중요한 요소는 **실루엣을 결정하는 전체 스타일 + 앞/옆/끝 같은 세부 파츠의 길이·형태**까지 구체화한다 *(단, Precise Reference로 덮는 부위는 [v5-reference.md](./v5-reference.md)의 감산 원칙을 우선한다)*.
-  - **헤어스타일 필수 분해**: 전체 컷/스타일(`bob cut`, `mullet`, `wolf cut`, `hime cut` 등) + 길이·질감 + **앞머리 형태**(가르마 `parted bangs`/`center part`/`side part`, 내린머리 `blunt bangs`/`swept bangs` 등) + **세부 부위 길이·형태**(`long sidelocks`, `short tapered sidelocks`, `ahoge`, `hair intakes`, 묶음 위치/형태 등) + 색.
-    - `[X] messy short black hair`
-    - `[O] short black wolf cut, messy hair, parted bangs, long sidelocks` / `[O] short black bob cut, blunt bangs, short straight sidelocks`
-  - **의상·사물 적용**: 칼라·소매·밑단·단추·기하 부품·개폐 구조 등 외형을 좌우하는 핵심 파츠를 함께 적는다.
-- **불필요 배경·포즈 생략**: 컷 의도상 필요하지 않으면 `pose:`·`background:`는 아예 생략한다.
+- **요소 형태의 세부 구조화 (헤어·의상·사물 공통)**: 뭉뚱그린 인상어(`messy short`, `parted bangs`, `long coat` 등)만 쓰면 시드마다 해석이 크게 엇나간다. 일관성이 중요한 요소는 **실루엣·볼륨 성향 + 구체 세부 파츠의 길이·형태**까지 분해한다 *(단, Precise Reference로 덮는 부위는 [v5-reference.md](./v5-reference.md)의 감산 원칙을 우선한다)*.
+  - **헤어스타일 5요소 분해**:
+    1. **전체 컷 유형**: `bob cut`, `mullet`, `wolf cut`, `hime cut`, `pixie cut` 등
+    2. **볼륨·실루엣 성향**: 같은 단발이라도 여성적인 풍성한 단발(`voluminous bob cut`, `fluffy rounded bob`, `inward curled ends`)인지, 가벼운 톰보이 숏컷(`tomboyish short hair`, `cropped nape`, `flat layered cut`)인지 명시
+    3. **앞머리 구체 유형**: `parted bangs`만 적으면 '가르마' 여부만 전달될 뿐 어떤 가르마인지 갈린다. 가르마는 `center part` / `side part` / `curtain bangs`(+ 이마 노출 여부)까지, 내린 앞머리는 `blunt bangs` / `wispy bangs` / `heavy bangs` / `swept bangs`까지 구체화
+    4. **세부 파츠 길이·형태**: `long layered sidelocks`, `short straight sidelocks`, `ahoge`, `hair intakes`, 묶음 위치/형태 등
+    5. **머리색·질감**: `straight`, `wavy`, `messy hair` 등
+    - `[X] messy short black hair` / `[X] short black wolf cut, parted bangs`
+    - `[O] short black wolf cut, tomboyish flat layered hair, center part, curtain bangs, long layered sidelocks`
+    - `[O] short black voluminous rounded bob cut, messy hair, side part, swept bangs, short straight sidelocks`
+  - **의상·사물 적용 및 희소 복합 사물 한계**: 의상은 칼라·소매·밑단·단추 구조를 명시한다. `mechanical heart`처럼 학습량이 낮은 복합/창작 사물은 이름만 적으면 고빈도 인접 개념(상자·오르골, 위로 열리는 뚜껑 등)으로 끌려가므로 **외형 실루엣 자체를 고빈도 형상으로 먼저 고정**(`heart-shaped brass case`, `vertically split shell`)하되, 텍스트만으로 특이 개폐 방향·복잡한 소품 형태가 안 잡히면 별도 생성·편집 후 **Precise Reference**로 고정한다.
+- **포즈 단순화 및 불필요 배경·포즈 생략**: 컷 의도상 필요하지 않으면 `pose:`·`background:`는 생략한다. 포즈가 필요할 때도 한 줄에 양팔의 서로 다른 동작과 사물 접촉(`left elbow on X, right hand beside Y`)을 복합 지시하면 팔 할당이 무너진다(턱 괴기, 한 손 쏠림 등). 포즈는 고빈도 단일 동작 앵커로 단순화하고, 정밀한 양팔 배치·상호작용이 필요하면 **Image2Image 또는 레퍼런스**를 사용한다.
 
 ---
 
@@ -152,6 +158,7 @@
    - 목표 화풍을 `lineart:`, `shading:`, `surface:`, `color:`, `meta:`로 구조화한다.
      - *고밀도 광택 예*: `lineart: thin lineart, sharp focus, detailed` / `shading: high contrast, soft shading, rim lighting` / `surface: shiny skin, glossy, highlights` / `color: vibrant colors, dark shadows`
      - *매트 파스텔 수채 예*: `lineart: thin brown lineart, delicate lines` / `shading: soft shading, low contrast` / `surface: matte, paper texture, watercolor (medium)` / `color: pastel colors, muted color`
+   - `prompts.base`의 `surface:`는 **화풍 전역의 렌더링 마감**(예: `matte, paper texture` 또는 `shiny skin, glossy`)에만 쓴다. 개별 사물·배경 요소의 재질·표면 상태(`weathered wood`, `wet glass`, `oil stains` 등)는 `surface:`에 흩어놓지 말고 반드시 **해당 대상 줄(`workbench:`, `window:` 등) 안에 직접 통합**한다.
    - **Global UC 원칙**: UC는 특정 속성을 완전히 차단하는 스위치가 아니라 **의도하지 않은 방향이 나올 확률을 낮추는 conditioning 입력**이다. V5에서는 UC의 영향력이 상당히 커져 **화풍·색감·밀도·마감까지 통째로 흔들 수 있으므로**, 반대 렌더링어를 기계적으로 많이 채우지 말고 실제로 원치 않는 경향(예: 광택 목표인데 `flat color`가 섞이거나, 수채 목표인데 `glossy`·`neon`이 튈 때)만 **소수로 섬세하게** 넣는다.
 
 ---
@@ -178,8 +185,8 @@
 ## 7. V5 KV 문법 & UC(소프트 밴) · 역가중치(하드 밴)
 
 ### A. KV 5대 문법 및 구문 주의
-1. **형태·색상 한 줄 통합(분리 금지)**: `[X] top: jacket \n top color: black` → `[O] outer: matte black leather jacket, open, rolled up sleeves,`
-   - 단일 명사구 구성: `[색상 (+ #HEX) + 재질 + 크기(5단계) + 대표 명칭 + 착용·고정 방식 + 상세 위치/세부 파츠]`
+1. **형태·색상·표면의 대상별 한 줄 통합(분리 금지)**: `[X] top: jacket \n top color: black` 또는 `[X] workbench: ... \n surface: matte weathered wood, wet glass reflections`처럼 한 대상의 색상·표면·질감을 별도 줄로 떼어놓지 않는다. 각 대상의 재질·표면 상태·오염까지 **해당 대상의 줄(`coat:`, `workbench:`, `window:` 등)에 직접 귀속**한다(`surface:`는 Base Prompt의 전역 화풍 마감에만 사용).
+   - 단일 명사구 구성: `[색상 (+ #HEX) + 재질/표면 상태 + 크기(5단계) + 대표 명칭 + 착용·고정/작동 방식 + 부착 위치/세부 파츠]`
 2. **Hex 표준 표기 & 중복 금지**: `{색상명} (#HEX) {대상}` 형식으로 통일한다(예: `light ivory (#F4E4D7) skin`, `deep blue (#1B3B6F) eyes`). HEX는 정확한 픽셀 RGB 보증이 아니라 색상 앵커이며, 피부색은 상시 병기하고 의상·소품은 고유 색조가 필요한 핵심 부위에만 쓴다. 동일 색상이 여러 파츠에 반복되면 Hex는 중복 기입하지 않고 색명만 쓴다.
 3. **구체 대상 1단어 Key & 금지 구문**: `Facial Proportions:`, `Note - ...` 같은 다단어 주석 금지. 정식 **1단어 Key**만 줄바꿈 배치한다. **대괄호 `[]`와 중괄호 `{}`는 가중치 문법이므로 구조 제목으로 쓰지 않는다.**
    - **구체 대상 1단어 Key 평탄화 (권장)**: 한 영역에 여러 대상이 들어가거나 상태 묘사(`top button undone`, `rolled up sleeves`, `wrapped around waist`, `half-open` 등)가 어느 대상에 속하는지 헷갈릴 때는 포괄 Key(`top:`, `bottom:`, `face:`, `props:`) 대신 **구체 대상 1단어 Key(`shirt:`, `vest:`, `tie:`, `skirt:`, `scarf:`, `eyes:`, `expression:`, `goggles:`, `heart:` 등)**로 줄을 나눠 해당 대상의 재질·형태·상태 태그를 그 줄에 몰아 넣는다.
@@ -215,17 +222,18 @@
 ### B. 시각 디버깅 9대 패턴
 1. **1부위 = 1확정 구조 & 과적합 제거**: 양립 불가 중복 태그와 의미가 겹치는 고빈도 동의어를 제거한다 (`[X] tailcoat, cropped jacket` → `[O] cropped jacket`, `[X] jitome, half-closed eyes` → 하나만 앵커로).
 2. **물리적 상충·비가시 태그 제거**: 눈 감음(`closed eyes`) 시 눈매·홍채·동공 삭제, 뒷모습(`from behind`) 시 눈·얼굴·앞머리·가슴·앞면 장식 삭제.
-3. **비대칭 좌우·부착 위치 확률 높이기**: 방향 없는 표현은 매 시드 반전·이동한다. `left side`/`right side`와 부착 지점을 명시해 위치 적중 확률을 높인다(대칭이면 `symmetrical`; 확률 힌트이므로 결과로 확인).
-   - `[X] side slit, hairpin on one side` → `[O] high slit on left side thigh, silver hairpin on right side temple`
+3. **비대칭·부착 위치 명시 (좌우 한계 인지)**: 부착 지점과 단수/비대칭 여부(`single`, `asymmetrical`, `at outer ankles` 등; 대칭이면 `symmetrical`)를 명시한다. 단, 좌우 방향 자체(`left`/`right`, `left side`/`right side`)는 V5 텍스트만으로는 약 6:4 수준이라 고정되지 않으므로, 정확한 좌우가 필수이면 **좌우 반전·Precise Reference·Image2Image**로 해결한다.
+   - `[X] side slit, hairpin on one side` → `[O] single high side slit on thigh, single silver hairpin at temple` *(좌우 고정 필요 시 후처리/레퍼런스)*
 4. **해석 분기·수량 오해석 확률 낮추기**: 복제·파생되는 경쟁 태그를 Character UC에 무가중치로 소수 배치해 확률을 낮추고, 안 잡히면 역가중치를 시험한다 (`1쌍 뿔 증식` → `Character UC: multiple horns, four horns`).
 5. **인접 파츠 속성 번짐 방화벽**: 한쪽에만 `sheer`·`glossy`·패턴이 있으면 인접 파츠에 `opaque`·`matte`·`plain`으로 격리한다. `glowing`은 핵심 소수 지점에만 제한하고, 올블랙/올화이트 인접 부위는 서로 다른 재질어(`matte leather`, `glossy latex`, `knit`)로 분리한다.
 6. **동족 포식 차단**: 목표 파츠와 같은 명사·상위 개념을 UC·역가중치에서 즉시 제거한다.
 7. **노출 태그 경계 한정**: `bare midriff`, `bare shoulders` 단독 선언은 인접 벨트·하의·끈을 밀어낸다. 노출 구간을 물리적으로 한정한다.
    - `[X] crop top, high-waist belt, bare midriff` → `[O] crop top, high-waist belt, narrow bare midriff above belt`
-8. **추상 명사의 기하학적 부품화**: 명칭 + 크기(5단계) + 형태 + 결합 부품 + 위치 + 마감 + 색상으로 분해한다.
+8. **추상·희소 사물의 외형 실루엣 및 기하학적 부품화**: 학습량이 낮은 복합 사물(`mechanical heart` 등)은 이름만 적으면 고빈도 인접 개념(상자·오르골 등)으로 끌려간다. **외형 실루엣을 고빈도 형상으로 먼저 못 박고**, 명칭 + 크기(5단계) + 형태 + 결합 부품 + 위치 + 마감 + 색상으로 분해한다(텍스트로 안 잡히는 특이 개폐 구조·복잡한 소품은 별도 제작 후 Precise Reference로 고정).
    - `[X] ring halo` → `[O] small matte black (#0A0A0C) sphere above head, glowing white horizontal spikes` (+ `Character UC: hollow ring halo`)
    - `[X] boot straps` → `[O] white criss-cross ankle straps, small silver (#C0C5CE) buckles at outer ankles`
    - `[X] railgun` → `[O] large angular matte black railgun, carrying handle, pistol grip, split barrel` (+ `Character UC: cylindrical barrel, small rifle`)
+   - `[X] mechanical heart, hinged shell half-open` → `[O] medium heart-shaped rusted matte brass mechanical case, vertically split shell, exposed small copper gears inside` *(정밀 구조 고정 시 레퍼런스 권장)*
 9. **착용·고정 방식 잠금**: 위치 전치사만 쓴 모호한 착장을 물리 상태 분사로 단일화한다.
 
 ### C. 적용 전 검열 체크리스트
@@ -234,8 +242,9 @@
 - [ ] 현재 컷의 각도·표정(눈 감음, 뒷모습 등)과 **물리적으로 상충하거나 보이지 않는 태그**를 지웠는가?
 - [ ] 눈매에 유사 고빈도 태그를 중복 나열하지 않았고, `gaze`·`warm`·`cold`·약한 부사를 배제했는가?
 - [ ] 사물·부위 크기가 **`small | medium | large | huge | gigantic`** 5단계로 통일되었는가?
-- [ ] 헤어스타일(컷 유형·앞머리·`sidelocks` 등)과 핵심 의상·사물의 **형태가 뭉뚱그려지지 않고 세부 파츠까지 구체화**되었는가?
-- [ ] 의상·천·장식의 **착용·고정 방식**과 **상세 위치(`left side`/`right side` 포함)**가 모호하지 않고, 상태 묘사가 **구체 대상 1단어 Key**(`shirt:`, `scarf:` 등)에 묶여 있는가?
+- [ ] 헤어스타일(컷 유형·**볼륨/실루엣 성향**·**앞머리 구체 유형**·`sidelocks` 등)과 핵심 의상·사물의 외형 실루엣이 뭉뚱그려지지 않고 세부 파츠까지 구체화되었는가?
+- [ ] 의상·천·장식의 **착용·고정 방식**과 **부착 지점**이 모호하지 않고, 상태·표면 묘사가 **해당 구체 대상 1단어 Key**(`shirt:`, `scarf:`, `workbench:`, `window:` 등)에 직접 귀속되어 있는가? (`surface:`에 사물별 표면을 흩어놓지 않았는가?)
+- [ ] V5 텍스트의 한계(좌우 방향 고정, 복합 양팔 포즈, 희소 복합 사물의 특이 개폐)를 억지 장문으로 밀어붙이지 않고 단순화하거나 레퍼런스/i2i/반전으로 분리했는가?
 - [ ] 금지 어휘, 중복 Hex, `1.0::`, 숫자 끝 닫는 `::` 공백 누락, 점 결합 Key(`top.shirt:` 등)·들여쓰기 중첩·`[]`/`{}` 제목, `Text:`/`"..."`(비텍스트 컷), 불필요 배경/포즈가 제거되었는가?
 - [ ] Global UC / Character UC가 과도한 일괄 나열 없이 **의도치 않은 확률을 낮추는 최소 선별 무가중치 태그**로 구성되었고, 역가중치·동족 포식 혼선이 없는가?
 - [ ] V5 Full Medium 사용 시 커스텀 네거티브가 비어 있고 `steps: 14`·`k_euler_ancestral`·`cfgRescale: 0`·`ucPreset: 0`·`preciseReferences: null` 조건을 만족하는가?
@@ -244,13 +253,13 @@
 ```text
 # prompts.character
 subject: 1girl, light ivory (#F4E4D7) skin, tall, cool,
-eyes: droopy narrow half-closed eyes, deep blue (#1B3B6F) eyes, small pupils, long eyelashes, mole under left side eye,
+eyes: droopy narrow half-closed eyes, deep blue (#1B3B6F) eyes, small pupils, long eyelashes, small mole under eye,
 expression: closed mouth, relaxed eyebrows,
-hair: short black bob cut, messy hair, parted bangs, long straight sidelocks, silver hairpin on left side bangs,
+hair: short black voluminous rounded bob cut, messy hair, side part, swept bangs, long straight sidelocks, single silver hairpin on bangs,
 coat: open dark navy coat draped over shoulders, empty sleeves,
-shirt: opaque white dress shirt tucked into skirt, top button undone, rolled up sleeves,
-skirt: tight matte black high-waist pencil skirt, high slit on left side thigh,
-scarf: sheer red (#A81C24) hip scarf wrapped around waist, tied at right side hip,
+shirt: opaque white dress shirt tucked into skirt, pointed collar, top button undone, rolled up sleeves,
+skirt: tight matte black high-waist pencil skirt, single high side slit on thigh,
+scarf: sheer red (#A81C24) hip scarf wrapped around waist, tied at hip,
 legs: opaque black pantyhose,
 boots: glossy black heeled ankle boots, small silver buckles at outer ankles,
 ```

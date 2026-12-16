@@ -136,52 +136,53 @@ const V5_PROMPTING = `# NovelAI Diffusion V5 prompting guide (NAI Blue MCP)
 
 ## 1. When & how to use
 - When: authoring/editing V5 Scenes via scene.patch_many or debugging after artifact.get_images. Skip V4.5 verbatim/reads.
-- Flow: 1) Map slots/limits (§2) & layers (§3); 2) Apply rules (§4-§5); 3) Inspect via artifact.get_images (maxSide <=1536, region), 1 variable/step (§6).
-- Core: genre/subject agnostic; examples non-prescriptive. Keep user tags/order/weights/styles verbatim (suggest edits with reasons); apply V5 rules to authored text. Fill obvious layers (framing/camera/lighting); never invent artists/styles (leave open/ask), missing settings, or filler. Outputs beat assumptions; separate seed luck/wording/settings.
+- Flow: 1) Map slots/limits (§2) & layers (§3); 2) Apply rules (§4-§5); 3) Check artifact.get_images (maxSide <=1536, region), 1 variable/step (§6).
+- Core: genre/subject agnostic; examples non-prescriptive. Keep user tags/order/weights/styles verbatim (suggest edits with reasons); apply rules to authored text. Fill obvious layers (framing/camera/lighting); never invent artists/styles (ask/leave open), missing settings, or filler. Outputs beat assumptions; separate seed luck/wording/settings.
 
 ## 2. MCP slots & V5 models
 - scene.patch_many (promptTextMode:"standard"; "verbatim"=V4.5):
   - prompts.base (+ additional): shared style (artists, medium, lineart/shading/surface/color/meta), setting, camera, lighting, relations. No per-character look/outfit.
-  - prompts.negative (Global UC): minimal unweighted tags lowering unwanted style/rendering/era/defect odds. No character parts.
-  - prompts.character (slot 1): skin color, eyes/hair/age-build-vibe, outfit+wear, props, pose. No global style or unneeded background/pose.
-  - prompts.characterNegative (Character UC): minimal unweighted tags for drifting parts only. No weights (::), global tags, or target/parent nouns.
+  - prompts.negative (Global UC): minimal unweighted tags lowering unwanted style/era/defect odds. No character parts.
+  - prompts.character (slot 1): skin color, eyes/hair/vibe, outfit+wear, props, pose. No global style/unneeded bg.
+  - prompts.characterNegative (Character UC): minimal unweighted tags for drifting parts. No ::, global tags, or target/parent nouns.
 - Models:
   - nai-diffusion-5-full (1471 tok) / nai-diffusion-5-curated (703 tok): sampler:"k_euler", steps:24-28, cfgScale:5.5-6.0, cfgRescale:0, scheduler:"karras" (defaults: k_euler_ancestral, 28, cfgScale 5, ucPreset 0, qualityToggle true). Fix 1 baseline/project. No variety/vibeTransfer; Precise Reference: ${AGENT_V5_REFERENCE_GUIDE_URI}, ${AGENT_GUIDE_URI_PREFIX}image-source.
   - nai-diffusion-5-full-medium (1471 tok): no auto-adjust; steps:14 (28 fails), k_euler_ancestral, cfgRescale:0, ucPreset:0, empty negatives, preciseReferences:null.
 
 ## 3. 16-layer checklist (internal; do not print)
-1) Frame/crop 2) Medium 3) Viewpoint 4) Space/depth 5) Layout/overlap 6) Lineart 7) Subjects (humans/clothes/props/non-humans are equal: parts/attachments + shape/proportions/stylization) 8) Pose & state (pose/hands/looking/expression/contact direction; object placement/open-closed/damage/operation) 9) Light/weather/time 10) Color 11) Surface & texture (materials + wetness/gloss/rust/blush) 12) Atmosphere 13) Focus 14) Motion 15) Density 16) Overlays/text.
-- Sub-breakdowns: Human (identity, face, hair [cut+bangs+sidelocks+ties+color], body/skin, garments+wear, accessories, shoes); Object (body+size, geometry/joints, attachments, material/finish/color, state). Map unrenderables (sound/smell/time/feelings/numbers) to visible cues.
+1) Frame/crop 2) Medium 3) Viewpoint 4) Space/depth 5) Layout/overlap 6) Lineart 7) Subjects (humans/clothes/props/non-humans are equal: parts + shape/proportions) 8) Pose & state (pose/hands/looking/expression/contact; object placement/open-closed/damage/operation) 9) Light/weather/time 10) Color 11) Surface & texture (materials + wetness/gloss/rust/blush) 12) Atmosphere 13) Focus 14) Motion 15) Density 16) Overlays/text.
+- Sub-breakdowns: Human (identity, face, hair [cut+volume+specific bangs+sidelocks+ties+color], body/skin, garments+wear, accessories, shoes); Object (body+size, outer silhouette+joints, attachments, material/surface/color, state). Map unrenderables to cues.
 
 ## 4. Prompt engineering
 - Hierarchy: token strength > order >= numeric weight > labels.
-- Anti-overfit & trait vs state: V5 tokens are strong. Never stack overlapping high-freq tags (jitome [trait]+half-closed eyes [state] destabilizes); avoid extreme-distortion tags (skinny on normal builds). Pair 1 anchor + everyday words/short phrases (no rare/literary words).
+- Anti-overfit & trait vs state: V5 tokens are strong. Don't stack overlapping high-freq tags (jitome [trait]+half-closed eyes [state] destabilizes); avoid extreme tags (skinny on normal builds). Pair 1 anchor + everyday words/phrases (no rare/literary words).
 - Strip physically contradicted/invisible tags: closed eyes -> drop iris/pupil/eye-shape; from behind -> drop eyes/face/bangs/chest/front ornaments; omit occluded/cropped parts.
 - Hygiene:
-  - Avoid fluff/weak adverbs: minimalist, subtle, sleek, refined, modern, stylish, sophisticated, clean, intricate, crisp, gentle, gently, slightly, softly, faintly, barely, gaze (weak). muted works (muted color). Avoid warm/cold if lighting precision matters (shifts color temp).
+  - Avoid fluff/weak adverbs: minimalist, subtle, sleek, refined, modern, stylish, sophisticated, clean, intricate, crisp, gentle, gently, slightly, softly, faintly, barely, gaze (weak). muted works (muted color). Avoid warm/cold if lighting precision matters (shifts temp).
   - Avoid glue/possessives: and, or, a, an, the, very, featuring, wearing, showing, having, made of, decorated with, adorned with (use commas).
   - Non-standard hyphens/prose: chin-length->short hair, bob cut; waist-length->very long hair; form-fitting->tight; matte-black->matte black; drop tailored/sculpted/flowing/cascading.
   - Abstract nouns: build, aesthetic, vibe, design, style, look, appearance, elements, features, details, finish, palette, aura, silhouette -> visual tags (matte, pastel colors, detailed).
-  - Exceptions: (a) short V5 pose/interaction/cause phrases; (b) optional age/build/vibe (tall, petite, stern, cool); (c) wear/placement (wrapped, tied, hanging, draped, tucked, unbuttoned, rolled up; with/on/at/over/under/above/around/from/into).
-- Size: small | medium | large | huge | gigantic (replace tiny/miniature/massive/enormous/colossal/oversized/giant unless compound; baggy for loose fit).
-- Anchors:
-  - Skin (mandatory): pale/fair/tan/dark skin drift as states. Use "{color name} (#HEX) skin" (e.g. light ivory (#RRGGBB) skin). Keep pale skin for real states (sick); same for other color/state tags.
-  - Placement: pair nouns with anchors. Left/right are probabilistic; "left side"/"right side" beats bare left/right.
-  - Wear state: state attachment over bare prepositions ("wrapped around waist, tied at right side hip", "draped over shoulders, empty sleeves", "tucked into skirt, top button undone, rolled up sleeves").
-  - Form specificity: avoid vague impressions ("messy short hair"). Specify cut/silhouette + sub-parts: hair = cut (bob cut, mullet, wolf cut) + bangs (parted/blunt/swept, center/side part) + sub-parts (long/short sidelocks, ahoge, ties). Same for garment collars/sleeves/hems & object parts unless Precise Reference covers them.
+  - Exceptions: (a) short V5 pose/cause phrases; (b) optional age/build/vibe (tall, petite, stern, cool); (c) wear/placement (wrapped, tied, hanging, draped, tucked, unbuttoned, rolled up; with/on/at/over/under/above/around/from/into).
+- Size: small | medium | large | huge | gigantic (replace tiny/miniature/massive/enormous/colossal/oversized/giant; baggy for loose fit).
+- Anchors & V5 limits:
+  - Skin (mandatory): pale/fair/tan/dark skin drift as states. Use "{color name} (#HEX) skin" (e.g. light ivory (#RRGGBB) skin). Keep pale skin for real states; same for other color/state tags.
+  - Placement & left/right: anchor nouns to body parts & asymmetry (single, asymmetrical, at temple). V5 text cannot fix left/right (even "left side"/"right side" hits ~6:4); use flip, img2img, or Precise Reference when exact side matters.
+  - Wear state: state attachment ("wrapped around waist, tied at hip", "draped over shoulders, empty sleeves", "tucked into skirt, top button undone, rolled up sleeves").
+  - Form specificity: avoid vague tags ("messy short", bare "parted bangs"). Hair = 5 axes: cut (bob/mullet/wolf) + volume (voluminous rounded bob vs tomboyish flat/cropped nape) + specific bangs (center/side part, curtain/blunt/swept/wispy) + sub-parts (long/short sidelocks, ahoge, ties) + color. Same for garments/objects unless Precise Reference covers them.
+  - Pose & rare objects: split-arm poses ("left elbow on X, right hand beside Y") fail; use simple single pose anchors (img2img/reference for complex contact). Rare items ("mechanical heart") drift to top-lid boxes—anchor outer silhouette ("heart-shaped brass case") or lock via Precise Reference.
 
 ## 5. Style, eyes & KV syntax
-- Style & UC: prefix Danbooru artists with artist:. artist: is global; 1-word keys aid structure, not masking. Order biases zones: first->face/overall, middle->outfit/props/lineart, last->background/finish. Top/middle artists: "render face/coloring by artist:<name>" ("by">"like"); steer lineart/lighting directly. Use lineart:/shading:/surface:/color:/meta:. UC lowers unwanted odds (not hard-block) and strongly shifts V5 style/palette/finish—keep minimal.
-- Eyes: top of eyes:/face: (unweighted; 1.05-1.2:: if drifting). Light modifiers before 1 anchor lock style (verified: "droopy narrow half-closed eyes" works as "narrow" avoids heavy "narrowed eyes"; "droopy jitome"/"jitome, droopy eyes"/"droopy narrowed eyes" fail—test independent seeds). Add "{color} (#HEX) eyes", pupils, lashes, placed marks. Steer emotion via eyebrows+mouth+looking direction, not angry/happy/sad.
+- Style & UC: prefix Danbooru artists with artist: (global; 1-word keys aid structure, not masking). Order: first->face/overall, middle->outfit/props/lineart, last->background/finish. Top/middle: "render face/coloring by artist:<name>" ("by">"like"). lineart:/shading:/surface:/color:/meta: = global style only. UC lowers odds & strongly shifts V5 style/palette—keep minimal.
+- Eyes: top of eyes:/face: (unweighted; 1.05-1.2:: if drifting). Verified: "droopy narrow half-closed eyes" works; "droopy jitome"/"jitome, droopy eyes"/"droopy narrowed eyes" fail—test seeds. Add "{color} (#HEX) eyes", pupils, lashes, marks. Steer emotion via eyebrows+mouth+looking direction, not angry/happy/sad.
 - KV syntax:
-  - 1 line/object: [color (+ #HEX)+material+size+noun+wear+placement]. HEX "{color name} (#HEX) {target}" (anchor, not RGB): mandatory on skin, selective elsewhere, no duplicates.
-  - Concrete 1-word object keys (newline-separated): split into concrete keys (shirt:, vest:, skirt:, scarf:, eyes:, expression:, hair:, coat:, boots:, heart:) so states bind to each item (beats umbrella keys). Never use dot-chained keys (top.shirt:, face.eyes: — cause style jumps), YAML indentation (broken by comma-trim), multi-word labels, or []/{} headers.
+  - Bind traits/surfaces to owner: 1 line/object = [color (+ #HEX)+material/surface+size+noun+wear/state+anchor]. Put wood/glass/oil on workbench:/window:, never in surface:. HEX "{color name} (#HEX) {target}": mandatory on skin, selective elsewhere, no duplicates.
+  - Concrete 1-word object keys: shirt:, vest:, skirt:, scarf:, eyes:, expression:, hair:, coat:, boots:, workbench:, window:, heart: (beats umbrella keys). Never use dot-chained keys (top.shirt:, face.eyes: — style jumps), YAML indent (broken by comma-trim), multi-word labels, or []/{}.
   - Weights in values only ("eyes: 1.15::...::,"), never 1.0::, minimal (1.05-1.2:: or 0.7-0.9::; ~0.5-0.65:: artists; <=3); space before :: after digits ("2::year 2026 ::"). No Text:/"..." unless rendering text.
-- Soft ban (UC) vs Hard ban (-weight): Character UC = minimal unweighted tags (hood up, neckerchief, ponytail, braid, thighhighs). Hard ban only if UC fails: unlabeled at positive bottom ("-0.5::hollow ring halo::"); never add a key (flips positive); test 1 path. No target/parent nouns in either.
+- Soft ban (UC) vs Hard ban (-weight): Character UC = minimal unweighted tags (hood up, neckerchief, ponytail, braid, thighhighs). Hard ban only if UC fails: unlabeled at positive bottom ("-0.5::hollow ring halo::"); never add a key (flips positive); test 1 path. No target/parent nouns.
 
 ## 6. Visual debugging (9 patterns)
-Verify key edits on 2+ independent seeds, 1 variable/step (intent/prompt/model/settings):
-1) 1 structure/part; drop overlapping synonyms. 2) Strip physically contradicted/invisible tags. 3) Left side/right side+anchor (symmetrical if mirrored). 4) Count/branch drift: UC, then hard ban. 5) Bleed firewall: opaque/matte/plain neighbors, distinct monochrome materials, sparse glowing. 6) Drop cannibalizing nouns from UC/-weights. 7) Bound exposure ("narrow bare midriff above belt"). 8) Decompose items: noun+size+shape+joints+placement+finish+color. 9) Wear participles over bare prepositions.
+Verify on 2+ seeds, 1 variable/step (intent/prompt/model/settings):
+1) 1 structure/part; drop overlapping synonyms. 2) Strip physically contradicted/invisible tags. 3) Anchor asymmetry/part (flip/reference for left/right). 4) Count/branch drift: UC -> hard ban. 5) Bleed firewall: opaque/matte/plain neighbors, distinct monochrome materials, sparse glowing. 6) Drop cannibalizing nouns. 7) Bound exposure ("narrow bare midriff above belt"). 8) Anchor outer silhouette+parts on rare items (or Precise Reference). 9) Wear participles over bare prepositions.
 `
 
 const V5_REFERENCE = `# NovelAI Diffusion V5 Precise Reference guide (NAI Blue MCP)
