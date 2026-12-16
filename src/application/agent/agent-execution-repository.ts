@@ -6,6 +6,7 @@ import type { Sha256Digest } from '@/application/generation/generation-plan-cont
 import { AgentCommandError, agentRequestHash, assertAgentPublicValue, assertAgentRequestId, parseAgentCommandEnvelope, type AgentCommandEnvelope } from './agent-command-contract'
 import { assertAgentCancellationTarget, isAgentCancellationResult, sameAgentCancellationTarget, type AgentCancellationGrant, type AgentCancellationTarget } from './agent-cancellation-contract'
 import { assertAgentStorageRetryTarget, isAgentStorageRetryResult, type AgentStorageRetryGrant, type AgentStorageRetryTarget } from './agent-storage-retry-contract'
+import { assertAgentUpscaleTarget, isAgentUpscaleResult, type AgentUpscaleGrant, type AgentUpscaleStage, type AgentUpscaleTarget } from './agent-upscale-contract'
 
 export const MAX_AGENT_CANARY_ANLAS = 17
 
@@ -64,7 +65,15 @@ export interface AgentAuthoringRecord extends Omit<AgentCancellationRecord, 'com
     readonly target: AgentAuthoringTarget
     readonly grant: AgentAuthoringGrant | null
 }
-export type AgentExecutionRecord = AgentGenerationExecutionRecord | AgentQueueRepairRecord | AgentAuthoringRecord
+export interface AgentUpscaleRecord extends Omit<AgentCancellationRecord, 'command' | 'target' | 'grant'> {
+    readonly command: 'artifact.upscale'
+    readonly consentRevision?: number
+    readonly target: AgentUpscaleTarget
+    readonly grant: AgentUpscaleGrant | null
+    readonly stage?: AgentUpscaleStage
+    readonly receivedChecksum?: Sha256Digest
+}
+export type AgentExecutionRecord = AgentGenerationExecutionRecord | AgentQueueRepairRecord | AgentAuthoringRecord | AgentUpscaleRecord
 export function isAgentAuthoringRecord(record: AgentExecutionRecord): record is AgentAuthoringRecord {
     return 'command' in record && ['scene.patch_many', 'folder.apply_changes'].includes(record.command)
 }
@@ -76,6 +85,9 @@ export function isAgentGenerationRecord(record: AgentExecutionRecord): record is
 }
 export function isAgentStorageRetryRecord(record: AgentExecutionRecord): record is AgentStorageRetryRecord {
     return 'command' in record && record.command === 'generation.retry_storage'
+}
+export function isAgentUpscaleRecord(record: AgentExecutionRecord): record is AgentUpscaleRecord {
+    return 'command' in record && record.command === 'artifact.upscale'
 }
 /** Operation identity of a terminal record whose full body left the ledger after its final receipt was saved. */
 export interface AgentCompactedRequest {
@@ -136,6 +148,12 @@ export function parseAgentExecutionLedger(value: unknown, workspaceId: string): 
             const envelope = parseAgentCommandEnvelope(record.envelope)
             if (isAgentAuthoringRecord(record)) {
                 validateAuthoringRecord(record, envelope, workspaceId)
+                if (ids.has(envelope.requestId)) throw new Error()
+                ids.add(envelope.requestId)
+                continue
+            }
+            if (isAgentUpscaleRecord(record)) {
+                validateUpscaleRecord(record, envelope, workspaceId)
                 if (ids.has(envelope.requestId)) throw new Error()
                 ids.add(envelope.requestId)
                 continue
@@ -272,4 +290,48 @@ function validateAuthoringRecord(record: AgentAuthoringRecord, envelope: AgentCo
         || !Number.isFinite(Date.parse(grant.consentedAt)) || new Date(grant.consentedAt).toISOString() !== grant.consentedAt
         || grant.consentedAt < envelope.submittedAt || grant.consentedAt >= record.expiresAt
         || (record.state === 'completed' && !isAgentAuthoringResult(record.result, grant))) throw new Error()
+}
+
+/** Upscale history binds verified source checksum, Anlas budget, durable dispatch stage, and saved output. */
+function validateUpscaleRecord(record: AgentUpscaleRecord, envelope: AgentCommandEnvelope, workspaceId: string): void {
+    const optionalKeys = new Set(['consentRevision', 'stage', 'receivedChecksum'])
+    if (Object.keys(record).filter(key => !optionalKeys.has(key)).sort().join() !== 'command,envelope,expiresAt,grant,originalPolicyRevision,policyRevision,result,state,target'
+        || envelope.command.name !== 'artifact.upscale' || envelope.context.workspaceId !== workspaceId
+        || agentRequestHash(envelope) !== envelope.requestHash
+        || !Number.isSafeInteger(record.policyRevision) || record.policyRevision < 0
+        || !Number.isSafeInteger(record.originalPolicyRevision) || record.originalPolicyRevision < 0
+        || record.originalPolicyRevision > record.policyRevision || record.expiresAt !== envelope.expiresAt
+        || (record.consentRevision !== undefined && (!Number.isSafeInteger(record.consentRevision) || record.consentRevision < 1))
+        || (record.stage !== undefined && !['reserved', 'dispatched', 'received'].includes(record.stage))
+        || (record.receivedChecksum !== undefined && !/^sha256:[a-f0-9]{64}$/.test(record.receivedChecksum))
+        || (record.stage === 'received' ? record.receivedChecksum === undefined : record.receivedChecksum !== undefined)
+        || !Number.isFinite(Date.parse(record.expiresAt)) || new Date(record.expiresAt).toISOString() !== record.expiresAt
+        || !['pending', 'reserved', 'unknown', 'completed', 'rejected'].includes(record.state)) throw new Error()
+    getAgentCommandInputContract('artifact.upscale')!.validate(envelope.command.input)
+    assertAgentUpscaleTarget(record.target)
+    if (record.target.artifactId !== envelope.command.input.artifactId
+        || record.target.contentChecksum !== envelope.command.input.contentChecksum
+        || record.target.maxAnlas !== envelope.command.input.maxAnlas) throw new Error()
+    assertAgentPublicValue(record.result)
+    if (record.state === 'pending' && (record.grant !== null || record.stage !== undefined || record.result.code !== 'AGENT_APPROVAL_REQUIRED')) throw new Error()
+    if (record.state === 'reserved' && (record.stage === undefined || record.result.code !== 'AGENT_EXECUTION_UNKNOWN')) throw new Error()
+    if (record.state === 'unknown' && !['AGENT_EXECUTION_UNKNOWN', 'UPSCALE_STORAGE_FAILED'].includes(String(record.result.code))) throw new Error()
+    if (['reserved', 'unknown', 'completed'].includes(record.state) && !record.grant) throw new Error()
+    const grant = record.grant
+    if (!grant) return
+    assertAgentUpscaleTarget(grant.target)
+    const alwaysGenerate = grant.authorization === 'client-always-generate'
+    const grantKeys = alwaysGenerate
+        ? 'actorKind,authorization,clientId,consentRevision,consentedAt,expiresAt,policyRevision,requestHash,requestId,target,workspaceId'
+        : 'actorKind,authorization,clientId,consentedAt,expiresAt,policyRevision,requestHash,requestId,target,workspaceId'
+    if (Object.keys(grant).sort().join() !== grantKeys
+        || (alwaysGenerate && (!Number.isSafeInteger(grant.consentRevision) || grant.consentRevision !== record.consentRevision))
+        || grant.requestId !== envelope.requestId || grant.requestHash !== envelope.requestHash
+        || grant.workspaceId !== workspaceId || grant.clientId !== envelope.context.clientId
+        || grant.actorKind !== envelope.context.actor.kind || !['human', 'bounded-auto', 'client-always-generate'].includes(grant.authorization)
+        || grant.policyRevision !== record.policyRevision || grant.expiresAt !== record.expiresAt
+        || canonicalSerialize(grant.target) !== canonicalSerialize(record.target)
+        || !Number.isFinite(Date.parse(grant.consentedAt)) || new Date(grant.consentedAt).toISOString() !== grant.consentedAt
+        || grant.consentedAt < envelope.submittedAt || grant.consentedAt >= record.expiresAt
+        || (record.state === 'completed' && !isAgentUpscaleResult(record.result, grant))) throw new Error()
 }

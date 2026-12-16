@@ -929,6 +929,7 @@ mod native {
                     | "production.plan_next"
                     | "artifact.get_image"
                     | "artifact.import"
+                    | "artifact.upscale"
             )
             || envelope.authentication.scheme != "hmac-sha256"
         {
@@ -1107,6 +1108,7 @@ assert result["accepted"] is False and result["status"] == "submitted-to-inbox"
                 "production.plan_next",
                 "artifact.get_image",
                 "artifact.import",
+                "artifact.upscale",
             ] {
                 let mut payload = signed();
                 payload["command"]["name"] = json!(name);

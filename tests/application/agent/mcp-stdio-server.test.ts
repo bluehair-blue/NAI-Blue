@@ -238,7 +238,7 @@ describe('Phase 10 official SDK server with simulated inbox', () => {
         expect(await topic('consent')).toContain('allowsSyntheticOnly')
         expect(await topic('runtime')).toContain('APP_RUNTIME_RESTART_REQUIRED')
         const advanced = await topic('advanced')
-        for (const command of ['folder.plan_changes', 'folder.apply_changes', 'production.create', 'production.get']) expect(advanced).toContain(`## ${command}`)
+        for (const command of ['folder.plan_changes', 'folder.apply_changes', 'production.create', 'production.get', 'artifact.upscale']) expect(advanced).toContain(`## ${command}`)
         expect(listed.resources.find(resource => resource.uri === 'nai-blue://capabilities')?.name).toBe('Current application capabilities')
         expect(f.invokes).toEqual([])
         expect(f.inspections).toEqual([])
@@ -309,10 +309,10 @@ describe('Phase 10 official SDK server with simulated inbox', () => {
     })
 
     it('accepts an installed build one command older without loosening the other capability checks', async () => {
-        // That build lacks artifact.import and still has the { artifactId }-only artifact.get_image contract.
+        // That build lacks artifact.upscale and still has the { artifactId }-only artifact.get_image contract.
         const previousImageHash = `sha256:${hashCanonicalValue({ $schema: 'https://json-schema.org/draft/2020-12/schema',
             ...{ type: 'object', properties: { artifactId: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$' } }, required: ['artifactId'], additionalProperties: false } })}`
-        const previous = descriptors().filter(item => item.command !== 'artifact.import')
+        const previous = descriptors().filter(item => item.command !== 'artifact.upscale')
             .map(item => item.command === 'artifact.get_image' ? { ...item, inputSchemaHash: previousImageHash } : item)
         let current: unknown[] = previous
         const f = await fixture({ invoke: async (command, requestId) => observed(requestId, command.name, { capabilities: current } as unknown as JsonObject) })
@@ -321,7 +321,7 @@ describe('Phase 10 official SDK server with simulated inbox', () => {
         expect(older).toMatchObject({ status: 'fresh-application-capabilities', schemaMismatches: [] })
         expect(older.capabilities).toHaveLength(AGENT_COMMAND_NAMES.length)
         expect(older.capabilities.find((item: { command: string }) => item.command === 'artifact.get_image')).toMatchObject({ available: true })
-        expect(older.capabilities.find((item: { command: string }) => item.command === 'artifact.import'))
+        expect(older.capabilities.find((item: { command: string }) => item.command === 'artifact.upscale'))
             .toMatchObject({ available: false, reason: 'app-build-without-command' })
         for (const invalid of [previous.slice(1), descriptors().filter(item => item.command !== 'generation.plan'),
             [...previous.slice(1), previous[0]].slice(0, -2), [...descriptors(), descriptors()[0]]]) {

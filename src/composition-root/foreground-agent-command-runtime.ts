@@ -210,6 +210,7 @@ export class ForegroundAgentCommandRuntime {
                             handlers: [...handlers, ...(this.execution === null ? [] : [this.execution.handler]),
                                 ...(this.execution?.cancelHandler === undefined ? [] : [this.execution.cancelHandler]),
                                 ...(this.execution?.storageRetryHandler === undefined ? [] : [this.execution.storageRetryHandler]),
+                                ...(this.execution?.upscaleHandler === undefined ? [] : [this.execution.upscaleHandler]),
                                 ...(this.execution?.authoringHandlers ?? [])],
                             authentication, receipts: this.dependencies.receipts, runtime: () => this.runtimeState(),
                             runtimeIdentity: () => this.runtimeIdentity,

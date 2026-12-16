@@ -1,5 +1,6 @@
 import { assertAgentAuthoringTarget, isAgentAuthoringRefusal, isAgentAuthoringResult, type AgentAuthoringCommand, type AgentAuthoringPort } from './agent-authoring-contract'
-import { isAgentAuthoringRecord, type AgentAuthoringRecord } from './agent-execution-repository'
+import { isAgentAuthoringRecord, isAgentUpscaleRecord, type AgentAuthoringRecord, type AgentUpscaleRecord } from './agent-execution-repository'
+import { assertAgentUpscaleTarget, isAgentUpscaleRefusal, isAgentUpscaleResult, sameAgentUpscaleTarget, type AgentUpscaleGrant, type AgentUpscaleInput, type AgentUpscalePorts, type AgentUpscaleResult } from './agent-upscale-contract'
 import { canonicalSerialize } from '@/domain/composition/canonical-serialize'
 import type { JsonObject, JsonValue } from '@/domain/composition/types'
 import type { GenerationPlan, Sha256Digest } from '@/application/generation/generation-plan-contract'
@@ -89,8 +90,26 @@ export interface AgentAuthoringReview extends AgentAuthoringApprovalBinding {
     readonly renamesPathSegments: boolean
     readonly reasons: readonly string[]
 }
-export type AgentExecutionApprovalBinding = AgentAuthoringApprovalBinding | AgentGenerationApprovalBinding | AgentCancellationApprovalBinding | AgentStorageRetryApprovalBinding
-export type AgentExecutionReview = AgentAuthoringReview | AgentGenerationExecutionReview | AgentCancellationReview | AgentStorageRetryReview
+export interface AgentUpscaleApprovalBinding {
+    readonly requestHash: Sha256Digest
+    readonly artifactId: string
+    readonly contentChecksum: Sha256Digest
+    readonly targetHash: Sha256Digest
+    readonly policyRevision: number
+}
+export interface AgentUpscaleReview extends AgentUpscaleApprovalBinding {
+    readonly command: 'artifact.upscale'
+    readonly requestId: string
+    readonly clientId: string
+    readonly expiresAt: string
+    readonly width: number
+    readonly height: number
+    readonly estimatedAnlas: number
+    readonly maxAnlas: number
+    readonly reasons: readonly string[]
+}
+export type AgentExecutionApprovalBinding = AgentAuthoringApprovalBinding | AgentGenerationApprovalBinding | AgentCancellationApprovalBinding | AgentStorageRetryApprovalBinding | AgentUpscaleApprovalBinding
+export type AgentExecutionReview = AgentAuthoringReview | AgentGenerationExecutionReview | AgentCancellationReview | AgentStorageRetryReview | AgentUpscaleReview
 export type AgentPendingApproval = AgentExecutionReview
 export type AgentApprovalExpectation = AgentExecutionApprovalBinding
 export interface AgentExecutionCoordinatorOptions {
@@ -106,6 +125,7 @@ export interface AgentExecutionCoordinatorOptions {
     readonly cancellation?: AgentCancellationPorts
     readonly storageRetry?: AgentStorageRetryPorts
     readonly authoring?: AgentAuthoringPort
+    readonly upscale?: AgentUpscalePorts
     readonly ports: {
         /** Replay source/output authority and current readiness without enqueueing. */
         readonly validate: (plan: GenerationPlan) => Promise<boolean>
@@ -132,8 +152,8 @@ const adjustablePolicyIssue = (code: string | null): boolean => code !== null
     && ['AGENT_COMPATIBILITY_DENIED', 'AGENT_R2_DENIED'].includes(code)
 
 function receiptState(result: JsonObject): 'completed' | 'needs-input' | 'rejected' {
-    return result.code === 'AGENT_APPROVAL_REQUIRED' || result.code === 'AGENT_EXECUTION_UNKNOWN' ? 'needs-input'
-        : ['ready', 'cancel-requested', 'storage-registered', 'authoring-committed'].includes(String(result.status)) ? 'completed' : 'rejected'
+    return result.code === 'AGENT_APPROVAL_REQUIRED' || result.code === 'AGENT_EXECUTION_UNKNOWN' || result.code === 'UPSCALE_STORAGE_FAILED' ? 'needs-input'
+        : ['ready', 'cancel-requested', 'storage-registered', 'authoring-committed', 'upscaled'].includes(String(result.status)) ? 'completed' : 'rejected'
 }
 
 /** One durable reservation precedes the only enqueue call. Recovery reads Queue facts and never re-enters enqueue. */
@@ -141,7 +161,7 @@ export function createAgentExecutionCoordinator(options: AgentExecutionCoordinat
     const now = options.now ?? (() => new Date().toISOString())
     const policy = () => effectiveAgentExecutionPolicy(normalizeAgentExecutionPolicy(options.getPolicy()), Date.parse(now()))
     const generationConsent = () => normalizeAgentGenerationConsent(options.getGenerationConsent?.())
-    const canAlwaysGenerate = (record: AgentGenerationExecutionRecord, consent = generationConsent()) =>
+    const canAlwaysGenerate = (record: Pick<AgentGenerationExecutionRecord, 'consentRevision' | 'envelope'>, consent = generationConsent()) =>
         record.consentRevision === consent.revision
         && hasAgentGenerationConsent(consent, options.workspaceId, record.envelope.context.clientId)
     // Last observed history size lets admission decide on compaction without another durable read.
@@ -216,7 +236,7 @@ export function createAgentExecutionCoordinator(options: AgentExecutionCoordinat
         if (saved.state === receiptState(record.result) && canonicalSerialize(saved.result) === canonicalSerialize(record.result)) return
         // Legacy accepted records without our durable execution record are never passed here.
         if (saved.state !== 'accepted' && !(saved.state === 'needs-input'
-            && (['AGENT_APPROVAL_REQUIRED', 'AGENT_EXECUTION_UNKNOWN'].includes(String(saved.result?.code))
+            && (['AGENT_APPROVAL_REQUIRED', 'AGENT_EXECUTION_UNKNOWN', 'UPSCALE_STORAGE_FAILED'].includes(String(saved.result?.code))
                 || (saved.result?.code === 'COMMAND_OUTCOME_UNKNOWN' && record.state === 'completed' && record.grant)))) return
         await options.receipts.finish(saved, { ...saved, state: receiptState(record.result),
             result: record.result, resultDigest: agentResultDigest(record.result) })
@@ -616,11 +636,202 @@ export function createAgentExecutionCoordinator(options: AgentExecutionCoordinat
     })) : []
     const cancelHandler = options.cancellation ? queueRepairHandler('generation.cancel') : undefined
     const storageRetryHandler = options.storageRetry ? queueRepairHandler('generation.retry_storage') : undefined
+    async function findCompletedUpscaleForSource(contentChecksum: string, excludeRequestId?: string): Promise<AgentUpscaleResult | null> {
+        const records = (await ledger())?.records ?? []
+        const matching = records.filter(isAgentUpscaleRecord).filter(item =>
+            item.target.contentChecksum === contentChecksum && item.envelope.requestId !== excludeRequestId)
+        for (const done of [...matching].reverse()) {
+            if (done.state !== 'completed' || !done.grant) continue
+            const checksum = typeof done.result.contentChecksum === 'string' ? done.result.contentChecksum as Sha256Digest : undefined
+            const verified = await options.upscale?.reconcile(structuredClone(done.grant), 'received', checksum, structuredClone(done.result)).catch(() => null)
+            if (verified && isAgentUpscaleResult(verified, done.grant)) return verified
+        }
+        return null
+    }
+    async function executeUpscale(record: AgentUpscaleRecord, human: boolean): Promise<JsonObject> {
+        const current = policy()
+        const consent = generationConsent()
+        const alwaysGenerate = !human && canAlwaysGenerate(record, consent)
+        if (record.policyRevision !== current.revision) {
+            const refreshed = { ...record, policyRevision: current.revision, result: approval(current.globalPause ? 'AGENT_GLOBAL_PAUSE' : undefined) }
+            if (await replace(record, refreshed)) await publish(refreshed)
+            return refreshed.result
+        }
+        if (current.mode === 'observe') return settle(record, failure('AGENT_OBSERVE_ONLY'), 'rejected')
+        if (current.globalPause) return settle(record, approval('AGENT_GLOBAL_PAUSE'), 'pending')
+        if (Date.parse(record.expiresAt) <= Date.parse(now())) return settle(record, failure('REQUEST_EXPIRED'), 'rejected')
+        if (!await authorized(record.envelope)) return settle(record, failure('AUTHENTICATION_FAILED'), 'rejected')
+        if (!human && !alwaysGenerate && current.mode !== 'bounded-auto') return record.result
+        const input = record.envelope.command.input as unknown as AgentUpscaleInput
+        const inspected = await options.upscale?.inspect(structuredClone(input))
+        if (!inspected) return settle(record, failure('UPSCALE_SOURCE_UNAVAILABLE'), 'rejected')
+        if (isAgentUpscaleRefusal(inspected)) {
+            if (human && inspected.refused === 'UPSCALE_PROVIDER_BUSY') {
+                return settle(record, approval('UPSCALE_PROVIDER_BUSY'), 'pending')
+            }
+            return settle(record, { code: inspected.refused, ...(inspected.estimatedAnlas === undefined ? {} : { estimatedAnlas: inspected.estimatedAnlas }) }, 'rejected')
+        }
+        assertAgentUpscaleTarget(inspected)
+        if (!sameAgentUpscaleTarget(record.target, inspected)) return settle(record, failure('UPSCALE_TARGET_CHANGED'), 'rejected')
+        const grant: AgentUpscaleGrant = Object.freeze({
+            requestId: record.envelope.requestId, requestHash: record.envelope.requestHash,
+            workspaceId: options.workspaceId, clientId: record.envelope.context.clientId,
+            actorKind: record.envelope.context.actor.kind, policyRevision: current.revision,
+            consentedAt: now(), expiresAt: record.expiresAt,
+            authorization: human ? 'human' : alwaysGenerate ? 'client-always-generate' : 'bounded-auto',
+            ...(alwaysGenerate ? { consentRevision: consent.revision } : {}),
+            target: structuredClone(inspected),
+        })
+        let active: AgentUpscaleRecord = { ...record, target: grant.target, grant, state: 'reserved', stage: 'reserved', result: unknown() }
+        let reserveBlock: 'authority' | 'source-unknown' | 'source-completed' | null = null
+        let completedMatch: AgentUpscaleRecord | null = null
+        const didReserve = await change(records => {
+            reserveBlock = null
+            completedMatch = null
+            const saved = records.find(item => item.envelope.requestId === record.envelope.requestId)
+            if (canonicalSerialize(saved ?? null) !== canonicalSerialize(record)) return null
+            if (canonicalSerialize(policy()) !== canonicalSerialize(current)
+                || (alwaysGenerate && !canAlwaysGenerate(record))
+                || Date.parse(record.expiresAt) <= Date.parse(now())) {
+                reserveBlock = 'authority'; return null
+            }
+            const siblings = records.filter(isAgentUpscaleRecord).filter(item =>
+                item.envelope.requestId !== record.envelope.requestId && item.target.contentChecksum === record.target.contentChecksum)
+            if (siblings.some(item => item.state === 'reserved' || item.state === 'unknown')) {
+                reserveBlock = 'source-unknown'; return null
+            }
+            const doneSibling = [...siblings].reverse().find(item => item.state === 'completed' && item.grant !== null)
+            if (doneSibling) {
+                reserveBlock = 'source-completed'
+                completedMatch = doneSibling
+                return null
+            }
+            return records.map(item => item === saved ? active : item)
+        })
+        if (!didReserve) {
+            if (reserveBlock === 'source-unknown') return settle(record, failure('UPSCALE_SOURCE_OUTCOME_UNKNOWN'), 'rejected')
+            if (reserveBlock === 'source-completed' && completedMatch !== null) {
+                const match = completedMatch as AgentUpscaleRecord
+                const checksum = typeof match.result.contentChecksum === 'string' ? match.result.contentChecksum as Sha256Digest : undefined
+                const verified = match.grant
+                    ? await options.upscale?.reconcile(structuredClone(match.grant), 'received', checksum, structuredClone(match.result)).catch(() => null)
+                    : null
+                if (verified && isAgentUpscaleResult(verified, match.grant!)) {
+                    const reused: JsonObject = { ...(verified as unknown as JsonObject), estimatedAnlas: 0 }
+                    assertAgentPublicValue(reused)
+                    const completedRecord: AgentUpscaleRecord = { ...record, target: grant.target, grant, state: 'completed', result: reused }
+                    if (await replace(record, completedRecord)) await publish(completedRecord)
+                    return reused
+                }
+                // Prior output file is missing on disk; reserve explicitly without blocking on that stale completed record.
+                const didRetryReserve = await change(records => {
+                    const saved = records.find(item => item.envelope.requestId === record.envelope.requestId)
+                    if (canonicalSerialize(saved ?? null) !== canonicalSerialize(record)
+                        || canonicalSerialize(policy()) !== canonicalSerialize(current)
+                        || (alwaysGenerate && !canAlwaysGenerate(record))
+                        || Date.parse(record.expiresAt) <= Date.parse(now())) return null
+                    const siblings = records.filter(isAgentUpscaleRecord).filter(item =>
+                        item.envelope.requestId !== record.envelope.requestId && item.target.contentChecksum === record.target.contentChecksum)
+                    if (siblings.some(item => item.state === 'reserved' || item.state === 'unknown')) return null
+                    return records.map(item => item === saved ? active : item)
+                })
+                if (!didRetryReserve) return settle(record, approval('AGENT_AUTHORITY_CHANGED'), 'pending')
+            } else {
+                return reserveBlock === 'authority'
+                    ? settle(record, approval('AGENT_AUTHORITY_CHANGED'), 'pending')
+                    : record.result
+            }
+        }
+        const stillValid = async () => {
+            const latest = policy()
+            return await authorized(record.envelope)
+                && canonicalSerialize(latest) === canonicalSerialize(current)
+                && !latest.globalPause && latest.mode !== 'observe'
+                && (!alwaysGenerate || canAlwaysGenerate(record))
+                && Date.parse(record.expiresAt) > Date.parse(now())
+        }
+        if (!await stillValid()) return settle(active, failure('AGENT_AUTHORITY_CHANGED'), 'rejected')
+        const advance = async (patch: Pick<AgentUpscaleRecord, 'stage' | 'receivedChecksum'>): Promise<void> => {
+            const next: AgentUpscaleRecord = { ...active, ...patch }
+            if (!await replace(active, next)) throw new AgentCommandError('EXECUTION_STORAGE_CONFLICT')
+            active = next
+        }
+        let outcome: Awaited<ReturnType<AgentUpscalePorts['execute']>>
+        try {
+            outcome = await options.upscale!.execute(structuredClone(active.target), structuredClone(grant), {
+                confirmDispatch: stillValid,
+                onDispatched: () => advance({ stage: 'dispatched' }),
+                onReceived: checksum => advance({ stage: 'received', receivedChecksum: checksum }),
+            })
+        } catch {
+            return active.stage === 'reserved'
+                ? settle(active, failure('UPSCALE_NOT_DISPATCHED'), 'rejected')
+                : settle(active, active.stage === 'received' ? failure('UPSCALE_STORAGE_FAILED') : unknown(), 'unknown')
+        }
+        if (outcome.kind === 'rejected') {
+            return settle(active, { code: outcome.code, ...(outcome.httpStatus === undefined ? {} : { httpStatus: outcome.httpStatus }),
+                ...(outcome.estimatedAnlas === undefined ? {} : { estimatedAnlas: outcome.estimatedAnlas }) }, 'rejected')
+        }
+        if (outcome.kind === 'unknown') {
+            const code = outcome.code === 'UPSCALE_STORAGE_FAILED' ? 'UPSCALE_STORAGE_FAILED' : 'AGENT_EXECUTION_UNKNOWN'
+            return settle(active, { code }, 'unknown')
+        }
+        try { assertAgentPublicValue(outcome.result as unknown as JsonObject) } catch { return settle(active, unknown(), 'unknown') }
+        return isAgentUpscaleResult(outcome.result, grant)
+            ? settle(active, outcome.result as unknown as JsonObject, 'completed')
+            : settle(active, unknown(), 'unknown')
+    }
+    const upscaleHandler: AgentCommandHandler | undefined = options.upscale ? {
+        command: 'artifact.upscale', effect: 'mutation', executionGate: 'durable-approval', receiptState,
+        validate: getAgentCommandInputContract('artifact.upscale')!.validate,
+        execute: async (_input, { envelope }) => {
+            const current = policy()
+            if (!envelope.expiresAt) return failure('AGENT_EXPIRY_REQUIRED')
+            if (Date.parse(envelope.expiresAt) <= Date.parse(now())) return failure('REQUEST_EXPIRED')
+            if (current.mode === 'observe') return failure('AGENT_OBSERVE_ONLY')
+            if (!await authorized(envelope)) return failure('AUTHENTICATION_FAILED')
+            const input = envelope.command.input as unknown as AgentUpscaleInput
+            // Same-source dedup: never spend again if an identical source already has an intact output or an unresolved call.
+            const records = (await ledger())?.records ?? []
+            const matching = records.filter(isAgentUpscaleRecord).filter(item => item.target.contentChecksum === input.contentChecksum)
+            if (matching.some(item => item.state === 'reserved' || item.state === 'unknown')) return failure('UPSCALE_SOURCE_OUTCOME_UNKNOWN')
+            const existingCompleted = await findCompletedUpscaleForSource(input.contentChecksum)
+            if (existingCompleted) {
+                const reused: JsonObject = { ...(existingCompleted as unknown as JsonObject), estimatedAnlas: 0 }
+                assertAgentPublicValue(reused)
+                return reused
+            }
+            const inspected = await options.upscale!.inspect(structuredClone(input))
+            if (!inspected) return failure('UPSCALE_SOURCE_UNAVAILABLE')
+            if (isAgentUpscaleRefusal(inspected)) {
+                return { code: inspected.refused, ...(inspected.estimatedAnlas === undefined ? {} : { estimatedAnlas: inspected.estimatedAnlas }) }
+            }
+            assertAgentUpscaleTarget(inspected)
+            if (inspected.artifactId !== input.artifactId || inspected.contentChecksum !== input.contentChecksum || inspected.maxAnlas !== input.maxAnlas) {
+                return failure('UPSCALE_TARGET_CHANGED')
+            }
+            const consent = generationConsent()
+            const alwaysGenerate = hasAgentGenerationConsent(consent, options.workspaceId, envelope.context.clientId)
+            const record: AgentUpscaleRecord = {
+                command: 'artifact.upscale', envelope: structuredClone(envelope), target: structuredClone(inspected),
+                originalPolicyRevision: current.revision, policyRevision: current.revision,
+                ...(alwaysGenerate ? { consentRevision: consent.revision } : {}),
+                expiresAt: envelope.expiresAt, state: 'pending', grant: null,
+                result: approval(current.globalPause ? 'AGENT_GLOBAL_PAUSE' : undefined),
+            }
+            const createIssue = await storePending(record)
+            if (createIssue) return failure(createIssue)
+            return !current.globalPause && (alwaysGenerate || current.mode === 'bounded-auto') ? executeUpscale(record, false) : record.result
+        },
+    } : undefined
     async function decisionRecord(requestId: string, expected: AgentExecutionApprovalBinding): Promise<AgentExecutionRecord | null> {
         const record = (await ledger())?.records.find(item => item.envelope.requestId === requestId)
         if (!record || record.state !== 'pending') return null
         const targetMatches = isAgentAuthoringRecord(record)
             ? 'resourceId' in expected && expected.resourceId === record.target.resourceId && expected.targetHash === record.target.targetHash
+            : isAgentUpscaleRecord(record)
+            ? 'artifactId' in expected && 'contentChecksum' in expected && expected.artifactId === record.target.artifactId
+                && expected.contentChecksum === record.target.contentChecksum && expected.targetHash === record.target.targetHash
             : isAgentCancellationRecord(record)
             ? 'runId' in expected && expected.runId === record.target.runId && expected.targetHash === record.target.targetHash
             : isAgentStorageRetryRecord(record)
@@ -633,7 +844,7 @@ export function createAgentExecutionCoordinator(options: AgentExecutionCoordinat
         return record
     }
     return {
-        handler, cancelHandler, storageRetryHandler, authoringHandlers,
+        handler, cancelHandler, storageRetryHandler, authoringHandlers, upscaleHandler,
         async pending(): Promise<readonly AgentExecutionReview[]> {
             const reviews: AgentExecutionReview[] = []
             for (const stored of (await ledger())?.records ?? []) {
@@ -653,6 +864,26 @@ export function createAgentExecutionCoordinator(options: AgentExecutionCoordinat
                         resourceId: record.target.resourceId, targetHash: record.target.targetHash, changeCount: record.target.changeCount,
                         createsFolders: record.target.createsFolders, renamesPathSegments: record.target.renamesPathSegments,
                         reasons: [Date.parse(record.expiresAt) <= Date.parse(now()) ? 'REQUEST_EXPIRED' : authoringIssue(record, current, true) ?? 'AGENT_APPROVAL_REQUIRED'] })
+                    continue
+                }
+                if (isAgentUpscaleRecord(stored)) {
+                    if (stored.state !== 'pending') continue
+                    let record = stored
+                    const current = policy()
+                    if (record.policyRevision !== current.revision && current.revision >= record.originalPolicyRevision
+                        && Date.parse(record.expiresAt) > Date.parse(now())) {
+                        const refreshed = { ...record, policyRevision: current.revision, result: approval(current.globalPause ? 'AGENT_GLOBAL_PAUSE' : undefined) }
+                        if (!await replace(record, refreshed)) continue
+                        record = refreshed
+                        await publish(record)
+                    }
+                    reviews.push({ command: 'artifact.upscale', requestId: record.envelope.requestId, requestHash: record.envelope.requestHash,
+                        clientId: record.envelope.context.clientId, policyRevision: record.policyRevision, expiresAt: record.expiresAt,
+                        artifactId: record.target.artifactId, contentChecksum: record.target.contentChecksum, targetHash: record.target.targetHash,
+                        width: record.target.width, height: record.target.height, estimatedAnlas: record.target.estimatedAnlas, maxAnlas: record.target.maxAnlas,
+                        reasons: [Date.parse(record.expiresAt) <= Date.parse(now()) ? 'REQUEST_EXPIRED'
+                            : current.mode === 'observe' ? 'AGENT_OBSERVE_ONLY'
+                            : current.globalPause ? 'AGENT_GLOBAL_PAUSE' : 'AGENT_APPROVAL_REQUIRED'] })
                     continue
                 }
                 if (!isAgentGenerationRecord(stored)) {
@@ -710,6 +941,7 @@ export function createAgentExecutionCoordinator(options: AgentExecutionCoordinat
         async approve(requestId: string, expected: AgentExecutionApprovalBinding): Promise<JsonObject> {
             const record = await decisionRecord(requestId, expected)
             return record ? isAgentAuthoringRecord(record) ? executeAuthoring(record, true)
+                : isAgentUpscaleRecord(record) ? executeUpscale(record, true)
                 : isAgentGenerationRecord(record) ? execute(record, true) : executeQueueRepair(record) : failure('AGENT_APPROVAL_UNAVAILABLE')
         },
         async approveCanary(requestId: string, expected: AgentGenerationApprovalBinding): Promise<JsonObject> {
@@ -729,6 +961,31 @@ export function createAgentExecutionCoordinator(options: AgentExecutionCoordinat
                         try { result = await options.authoring?.reconcile(structuredClone(record.grant), structuredClone(record.envelope.command.input)) ?? null; if (result) assertAgentPublicValue(result) } catch { result = null }
                         await settle(record, result && isAgentAuthoringResult(result, record.grant) ? result : unknown(),
                             result && isAgentAuthoringResult(result, record.grant) ? 'completed' : 'unknown')
+                    } else if (record.state === 'pending' && Date.parse(record.expiresAt) <= Date.parse(now())) {
+                        await settle(record, failure('REQUEST_EXPIRED'), 'rejected')
+                    } else await publish(record)
+                    continue
+                }
+                if (isAgentUpscaleRecord(record)) {
+                    if ((record.state === 'reserved' || record.state === 'unknown') && record.grant) {
+                        if (record.state === 'reserved' && record.stage === 'reserved') {
+                            // Never crossed the network boundary; fail closed as deterministically not dispatched.
+                            await settle(record, failure('UPSCALE_NOT_DISPATCHED'), 'rejected')
+                        } else {
+                            let result: JsonObject | null = null
+                            try {
+                                const reconciled = await options.upscale?.reconcile(structuredClone(record.grant), record.stage ?? 'dispatched', record.receivedChecksum) ?? null
+                                if (reconciled) {
+                                    assertAgentPublicValue(reconciled as unknown as JsonObject)
+                                    result = reconciled as unknown as JsonObject
+                                }
+                            } catch { result = null }
+                            if (result && isAgentUpscaleResult(result, record.grant)) {
+                                await settle(record, result, 'completed')
+                            } else {
+                                await settle(record, record.stage === 'received' ? failure('UPSCALE_STORAGE_FAILED') : unknown(), 'unknown')
+                            }
+                        }
                     } else if (record.state === 'pending' && Date.parse(record.expiresAt) <= Date.parse(now())) {
                         await settle(record, failure('REQUEST_EXPIRED'), 'rejected')
                     } else await publish(record)

@@ -112,7 +112,7 @@ const CONSENT = `# Consent
 
 - workspace.get_snapshot reports editingApproval and generationApproval for this client. Both are human-only checkboxes in NAI Blue (Data Hub, AI editing), off by default and kept across restarts. Never enable them for the human.
 - Active editing consent covers future scene.patch_many and folder.apply_changes. Observe mode, global pause and folder permissions still apply.
-- Active generation consent covers generation.enqueue for the human's directed work. It adds no image, Anlas or cumulative quota. generationApproval.allowsSyntheticOnly also permits supported synthetic-only routes, including new prompts, poses and random seeds, without a fresh one-image canary.
+- Active generation consent covers generation.enqueue and artifact.upscale for the human's directed work. It adds no image, Anlas or cumulative quota. generationApproval.allowsSyntheticOnly also permits supported synthetic-only routes, including new prompts, poses and random seeds, without a fresh one-image canary.
 - With consent active, continue from a valid plan to enqueue without asking. The general requiresHumanApproval capability flag does not override this client's active consent.
 - Editing consent never implies generation consent. Uploads, overwrite, deletion and Queue recovery keep their own authority. Toggling consent never replays pending or unknown requests.
 - Compatibility status synthetic-only is a label to keep in reports, never live or captured evidence. Unsupported and known-divergence routes stay blocked.
@@ -227,9 +227,9 @@ V5 Precise Reference is much stronger than V4.5; repeating style or fine charact
 High-resolution source crops keep small details (face, accessories) sharp:
 1) Author design prompt using text-only V5 rules (${AGENT_V5_PROMPTING_GUIDE_URI}, preciseReferences:null).
 2) Generate clean source views showing side profile, back view and key details via NAI Blue MCP (scene.patch_many -> generation.run -> artifact.get_images).
-3) Upscale selected sources. Note: NAI Blue implements NovelAI /ai/upscale internally (PNG only, <=3MP; 1 Anlas <=1MP, 1-3MP app upper bound ceil(px/1MP*7), >3MP rejected), but no MCP upscale command exists yet—never automate UI or extract tokens; ask the human to run NAI Blue Upscale (or an approved external upscaler).
+3) Upscale selected sources via advanced.call {command:"artifact.upscale", requestId, input:{artifactId, contentChecksum, maxAnlas}} (uses NovelAI /ai/upscale, <=3MP, saves PNG to Pictures/NAI_Blue_Upscale and returns a new artifactId; 1 Anlas <=1MP, 1-3MP app upper bound ceil(px/1MP*7), >3MP rejected; requires generation consent or in-app approval).
 4) Merge sources into a multi-angle character sheet using a high-fidelity image editor (e.g. nanobanana / Google Flow), iterating while visually checking that original art style stays intact.
-5) Upscale the completed character sheet again (same tool boundary as step 3).
+5) Import the merged character sheet via Pictures/NAI_Blue_Import -> artifact.import, then upscale it again via artifact.upscale (if <=3MP; outputs >25MB stay saved on disk with exceedsPreviewLimit:true).
 6) Crop visible parts for each target shot from the high-res sheet, save .png/.webp into Pictures/NAI_Blue_Import, call artifact.import {fileName}, and bind artifactId + contentChecksum in scene.patch_many preciseReferences (keep files in the import folder while Scenes use them).
 `
 
@@ -268,6 +268,16 @@ const CODE_HINTS: Readonly<Record<string, string>> = {
     AGENT_PRESET_ARCHIVED: 'That preset is archived. Restore it first (scene.patch_many presetArchived:false, changes [] or your edits), or use another preset. Archived presets: workspace.get_snapshot include:["archived"].',
     AGENT_PRESET_NOT_ARCHIVABLE: 'The default preset cannot be archived. Nothing changed.',
     AGENT_EDITING_CONSENT_REQUIRED: `Needs this client's active editing consent, which only the human turns on in NAI Blue. Nothing was read. ${AGENT_GUIDE_URI_PREFIX}consent`,
+    UPSCALE_PROVIDER_BUSY: 'NovelAI request gate is busy (active generation or cooldown). Nothing was sent or spent; wait and retry with a new requestId.',
+    UPSCALE_BUDGET_EXCEEDED: 'Estimated upscale Anlas exceeds input.maxAnlas. Nothing was sent or spent; raise maxAnlas or skip upscale.',
+    UPSCALE_TOO_LARGE: 'Source image exceeds NovelAI\'s 3MP upscale limit. Nothing was sent or spent.',
+    UPSCALE_SOURCE_UNAVAILABLE: 'Source artifact is missing, unreadable, or contentChecksum does not match. Nothing was sent or spent.',
+    UPSCALE_CREDENTIALS_MISSING: 'No active NovelAI API key in NAI Blue. Nothing was sent; ask the human to sign in.',
+    UPSCALE_PROVIDER_REJECTED: 'NovelAI refused the upscale request before execution. Fix the cause before retrying with a new requestId.',
+    UPSCALE_NOT_DISPATCHED: 'Upscale stopped before reaching NovelAI. Nothing was spent.',
+    UPSCALE_SOURCE_OUTCOME_UNKNOWN: `An earlier upscale for this exact source has an unknown outcome. Do not retry automatically; report to the human. ${RECOVERY_URI}`,
+    UPSCALE_STORAGE_FAILED: `NovelAI upscale succeeded but local saving failed; the temporary output is retained. Never call upscale with a new requestId—restart NAI Blue or ask the human to recover it. ${RECOVERY_URI}`,
+    UPSCALE_TARGET_CHANGED: 'Source artifact changed before execution. Nothing was sent; re-check the artifact and retry with a new requestId.',
 }
 const KEEP_WAITING = 'Repeat the same call with the same requestId and input to keep waiting; nothing is submitted twice. Or read nai-blue://requests/{requestId}.'
 const STATUS_HINTS: Readonly<Record<string, string>> = {

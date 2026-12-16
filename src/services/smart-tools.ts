@@ -103,6 +103,8 @@ export interface SmartToolBillingOptions {
     readonly requireExplicitConsent?: boolean
     readonly onRequestConsent?: (estimate: SmartToolCostEstimate) => boolean | Promise<boolean>
     readonly onBalanceRefresh?: () => void | Promise<void>
+    /** Gate-internal final check right before network dispatch; returning false aborts without spending Anlas. */
+    readonly beforeDispatch?: () => Promise<boolean>
 }
 
 export class SmartToolCostCancelledError extends Error {
@@ -116,6 +118,7 @@ export class SmartToolHttpError extends Error {
     constructor(
         message: string,
         readonly httpStatus?: number,
+        readonly notDispatched?: boolean,
     ) {
         super(message)
         this.name = 'SmartToolHttpError'
@@ -466,10 +469,10 @@ class SmartToolsService {
         )
 
         try {
-            const result = await upscaleImage(token, dataUrl, width, height, signal, estimatedAnlas)
+            const result = await upscaleImage(token, dataUrl, width, height, signal, estimatedAnlas, billing?.beforeDispatch)
 
             if (!result.success || !result.imageData) {
-                throw new SmartToolHttpError(result.error || 'Upscale failed', result.httpStatus)
+                throw new SmartToolHttpError(result.error || 'Upscale failed', result.httpStatus, result.notDispatched)
             }
 
             return `data:image/png;base64,${result.imageData}`

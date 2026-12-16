@@ -134,6 +134,18 @@ const artifactImport: AgentCommandInputContract = {
         return input
     },
 }
+const artifactUpscale: AgentCommandInputContract = {
+    schema: { $schema: dialect, ...object({ artifactId: identifier, contentChecksum: digest, maxAnlas: integer(100, 0) }) },
+    validate: input => {
+        const value = record(input, ['artifactId', 'contentChecksum', 'maxAnlas'])
+        if (typeof value.artifactId !== 'string' || !ID_PATTERN.test(value.artifactId)
+            || typeof value.contentChecksum !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(value.contentChecksum)
+            || !Number.isSafeInteger(value.maxAnlas) || Number(value.maxAnlas) < 0 || Number(value.maxAnlas) > 100) {
+            throw new AgentCommandError('INVALID_COMMAND_INPUT')
+        }
+        return input
+    },
+}
 const contracts: Partial<Record<AgentCommandName, AgentCommandInputContract>> = {
     'system.describe_capabilities': empty,
     'workspace.get_snapshot': workspaceSnapshotInputContract,
@@ -142,6 +154,7 @@ const contracts: Partial<Record<AgentCommandName, AgentCommandInputContract>> = 
     'generation.get_run': runInspection,
     'artifact.get_image': artifactImage,
     'artifact.import': artifactImport,
+    'artifact.upscale': artifactUpscale,
     'generation.cancel': run,
     'generation.retry_storage': referenceContract({ jobId: identifier, runId: identifier }, /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/),
     'generation.enqueue': referenceContract({ planId: digest, planHash: digest }, /^sha256:[a-f0-9]{64}$/),

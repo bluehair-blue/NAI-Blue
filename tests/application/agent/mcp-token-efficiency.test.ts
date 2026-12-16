@@ -478,6 +478,20 @@ describe('MCP adapter default view for agents', () => {
         expect(f.usage[2].chars).toBeLessThan(760)
     })
 
+    it('enforces requestId, 40s wait budget and older-build hints for artifact.upscale via advanced.call', async () => {
+        slowClock()
+        const upscaleInput = { artifactId: 'artifact:job-1', contentChecksum: planId, maxAnlas: 7 }
+        const f = await fixture({ 'artifact.upscale': (_command, id) => ({ status: 'inbox-rejection', code: 'AUTHENTICATION_FAILED', requestId: id, requiresAppProcess: true, accepted: false }) })
+        const missingId = await f.call('advanced.call', { command: 'artifact.upscale', input: upscaleInput })
+        expect(missingId).toMatchObject({ isError: true, body: { code: 'INVALID_COMMAND_INPUT', submissionAttempted: false } })
+        expect(missingId.body.hint).toContain('requestId')
+        expect(f.invokes).toEqual([])
+        const refused = await f.call('advanced.call', { command: 'artifact.upscale', requestId: 'upscale-1', input: upscaleInput })
+        expect(refused.isError).toBe(true)
+        expect(refused.body.hint).toContain('predate it')
+        expect(f.waits()[0]).toBe(40_000)
+    })
+
     it('names the committed file from the run row when no plan is in hand, and prefers it over the planned name', () => {
         const run = { found: true, runId: 'run-1', state: 'delivered', monitor: { complete: true, counts: { total: 2 } }, jobs: [
             { jobId: 'job-0', storageState: 'succeeded', artifactId: 'artifact:job-0', fileName: 'saved_0.png' },

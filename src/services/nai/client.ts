@@ -13,10 +13,11 @@ import {
 } from '@/services/nai/adapter'
 import { buildGenerateImagePayload } from '@/services/nai/payload'
 import { stripBase64Header } from '@/services/nai/refs'
-import { getNaiRequestGate } from '@/services/nai/request-gate'
+import { getNaiRequestGate, NaiGateWaitCancelledError } from '@/services/nai/request-gate'
 import { readNaiImageStream } from '@/services/nai/stream'
 import { NAI_ENDPOINTS } from '@/services/nai/endpoints'
 import {
+    NaiTransportBusyError,
     NaiTransportCancelledError,
     NaiTransportTimeoutError,
     getNaiReadOnlyFetch,
@@ -546,13 +547,14 @@ export async function upscaleImage(
     height: number,
     signal?: AbortSignal,
     estimatedAnlas?: number,
-): Promise<{ success: boolean; imageData?: string; httpStatus?: number; error?: string }> {
+    beforeDispatch?: () => Promise<boolean>,
+): Promise<{ success: boolean; imageData?: string; httpStatus?: number; notDispatched?: boolean; error?: string }> {
     try {
         if (width * height > 3_145_728) {
-            return { success: false, error: '업스케일 입력 이미지는 3MP 이하만 지원합니다.' }
+            return { success: false, notDispatched: true, error: '업스케일 입력 이미지는 3MP 이하만 지원합니다.' }
         }
         if (imageBase64.startsWith('data:') && !imageBase64.startsWith('data:image/png;base64,')) {
-            return { success: false, error: '업스케일 입력은 PNG 이미지만 지원합니다.' }
+            return { success: false, notDispatched: true, error: '업스케일 입력은 PNG 이미지만 지원합니다.' }
         }
 
         const rawBase64 = stripBase64Header(imageBase64)
@@ -570,6 +572,9 @@ export async function upscaleImage(
                 signal,
             },
             async (ticket, leaseSignal) => {
+                if (beforeDispatch !== undefined && !await beforeDispatch()) {
+                    throw new NaiTransportBusyError('업스케일 요청이 전송 전에 취소되었습니다.')
+                }
                 const response = await getRuntimeNaiTransport().request({
                     endpoint: 'upscale',
                     token,
@@ -602,9 +607,11 @@ export async function upscaleImage(
         }
     } catch (error) {
         const event = reportDiagnostic(error, { operation: 'nai.upscale', stage: 'request' })
+        const notDispatched = error instanceof NaiTransportBusyError || error instanceof NaiGateWaitCancelledError
         return {
             success: false,
             ...(error instanceof NovelAIHttpError ? { httpStatus: error.status } : {}),
+            ...(notDispatched ? { notDispatched: true } : {}),
             error: event.userSummary,
         }
     }

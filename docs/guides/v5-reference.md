@@ -65,11 +65,11 @@ V5에서는 Precise Reference의 성능과 개별 레퍼런스 영향력이 크�
 
 1. **디자인 프롬프트 작성**: [v5-prompting.md](./v5-prompting.md) 순수 텍스트 규칙으로 원하는 캐릭터 디자인을 완성한다 (`preciseReferences: null`).
 2. **다각도·세부 소스 이미지 생성**: NAI Blue MCP(`scene.patch_many` → `generation.run` → `artifact.get_images`)로 **옆모습, 뒷모습, 주요 세부 요소**가 선명하게 드러난 소스 이미지를 확보한다.
-3. **소스 업스케일링**: 확보한 소스 이미지를 업스케일해 세부 해상도를 끌어올린다.
-   - *도구 경계*: NAI Blue 앱 내부에 NovelAI Upscale API(`/ai/upscale`, PNG 전용, 입력 3MP 이하; 1MP 이하 1 Anlas, 1~3MP 앱 추정 상한 `ceil(px/1MP × 7)`, 3MP 초과 거절)가 구현되어 있으나 **현재 MCP 명령에는 노출되어 있지 않다.** 에이전트는 UI 자동화나 토큰 추출을 시도하지 말고 사용자에게 NAI Blue 앱 내 Upscale 실행(또는 허용된 외부 업스케일러 사용)을 요청한다.
+3. **소스 업스케일링**: `advanced.call { command: "artifact.upscale", requestId, input: { artifactId, contentChecksum, maxAnlas } }`로 선택한 소스 이미지를 업스케일해 세부 해상도를 끌어올린다.
+   - *동작·제약*: NovelAI `/ai/upscale`을 경유해 `Pictures/NAI_Blue_Upscale`에 비덮어쓰기 PNG로 저장하고 새 `artifactId`·`contentChecksum`을 반환한다. 입력은 3MP 이하(1MP 이하 1 Anlas, 1~3MP 앱 추정 상한 `ceil(px/1MP × 7)`, 3MP 초과 거절)이며, 활성 `generationApproval`(또는 앱 내 건별 승인)이 필요하다. 같은 원본 체크섬은 재호출 시 0 Anlas로 기존 결과를 재사용하며, `requestId`가 필수다(미상 결과 시 새 `requestId`로 재시도 금지).
 4. **캐릭터 시트로 합성**: `nanobanana`(Nano Banana 3 / Google Flow) 등 고성능 이미지 편집 모델을 사용해 다각도·세부 소스를 한 장의 캐릭터 시트로 합친다.
    - **원본 화풍이 유지되도록** 결과를 직접 눈으로 대조하며 반복 시도한다.
-5. **완성된 캐릭터 시트 재업스케일링**: 합쳐진 캐릭터 시트를 3단계와 동일한 방식으로 다시 업스케일해 부위 크롭 시 픽셀이 뭉개지지 않도록 고해상도화한다.
+5. **완성된 캐릭터 시트 재업스케일링**: 합쳐진 캐릭터 시트를 `Pictures/NAI_Blue_Import`에 두고 `artifact.import`로 등록한 뒤, 입력이 3MP 이하라면 3단계와 동일하게 `artifact.upscale`로 다시 업스케일해 고해상도화한다(출력 PNG가 25MB를 넘으면 디스크 저장은 완료되며 `exceedsPreviewLimit: true`가 반환된다).
 6. **구도별 부위 크롭 → 등록 → 레퍼런스 적용**:
    - 현재 생성할 컷에 실제로 보이는 부위(예: 얼굴·상체·골반 + 필요 시 액세서리·옆모습)만 고해상도 시트에서 중앙 정렬로 크롭해 PNG/WebP로 저장한다.
    - 크롭 파일을 `Pictures/NAI_Blue_Import`에 두고 `artifact.import { fileName }`으로 `artifactId`·`contentChecksum`을 발급받아 `scene.patch_many`의 `preciseReferences`에 연결한다(파일은 Scene이 쓰는 동안 해당 폴더에 유지).

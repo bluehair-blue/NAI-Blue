@@ -48,7 +48,8 @@ const maxRootRequestIdLength = 90
 // Raw preview bytes after which artifact.get_images stops adding images to one response.
 const maxPreviewBytesPerCall = 2_500_000
 // Newest command; an installed build one release older reports every command but this one.
-const LATEST_COMMAND: AgentCommandName = 'artifact.import'
+const LATEST_COMMAND: AgentCommandName = 'artifact.upscale'
+const olderBuildUpscaleHint = 'The installed NAI Blue build refused artifact.upscale and may predate it. Ask the human to update NAI Blue; other calls still work.'
 const PREVIOUS_SCHEMA_HASHES: Partial<Record<AgentCommandName, string>> = {
     // That older build's artifact.get_image took { artifactId } only, which still serves calls without maxSide and region.
     'artifact.get_image': `sha256:${hashCanonicalValue({
@@ -294,7 +295,10 @@ export function createAgentMcpServer(inbox: McpAgentInbox): Server {
         const newerField = command === 'scene.patch_many' && (input.changes as JsonObject[])
             .some(change => Array.isArray(change.preciseReferences) && (change.preciseReferences as JsonObject[]).some(usesV5ReferenceShape))
         const olderBuild = newerField && observed.status === 'inbox-rejection' && observed.code === 'INVALID_COMMAND_INPUT'
-        return respond(tool, olderBuild ? { ...compact, hint: olderBuildReferenceHint } : compact, isRejected(observed), attachments)
+        const olderUpscale = command === 'artifact.upscale' && observed.status === 'inbox-rejection'
+            && ['INVALID_COMMAND_INPUT', 'AUTHENTICATION_FAILED', 'E_AGENT_AUTHENTICATION_FAILED'].includes(String(observed.code))
+        return respond(tool, olderBuild ? { ...compact, hint: olderBuildReferenceHint }
+            : olderUpscale ? { ...compact, hint: olderBuildUpscaleHint } : compact, isRejected(observed), attachments)
     }
 
     /**
@@ -408,7 +412,8 @@ export function createAgentMcpServer(inbox: McpAgentInbox): Server {
             || ![undefined, 'summary', 'full'].includes(args.detail as string | undefined)
             || (args.command !== undefined && tool !== 'advanced.call')) throw new AgentCommandError('INVALID_COMMAND_INPUT')
         if (args.planOnly !== undefined && (tool !== 'generation.run' || typeof args.planOnly !== 'boolean')) throw new AgentCommandError('INVALID_COMMAND_INPUT')
-        const waits = tool === 'generation.run' || tool === 'generation.get_run'
+        const effectiveCommand = tool === 'advanced.call' && typeof args.command === 'string' ? args.command : tool
+        const waits = tool === 'generation.run' || tool === 'generation.get_run' || effectiveCommand === 'artifact.upscale'
         if (args.waitSeconds !== undefined && (!waits || !Number.isSafeInteger(args.waitSeconds)
             || Number(args.waitSeconds) < 0 || Number(args.waitSeconds) > MAX_WAIT_SECONDS)) throw new AgentCommandError('INVALID_COMMAND_INPUT')
         const include = args.include === undefined ? [] : args.include
@@ -417,7 +422,7 @@ export function createAgentMcpServer(inbox: McpAgentInbox): Server {
         if (args.requestId !== undefined) {
             assertAgentRequestId(args.requestId)
             assertAgentPublicValue({ requestId: args.requestId })
-        } else if (REQUEST_ID_REQUIRED.includes(tool) && args.planOnly !== true) {
+        } else if ((REQUEST_ID_REQUIRED.includes(tool) || REQUEST_ID_REQUIRED.includes(effectiveCommand)) && args.planOnly !== true) {
             state.hint = 'This tool needs a requestId you choose, so a cut-off call can be inspected instead of repeated. Nothing was submitted.'
             throw new AgentCommandError('INVALID_COMMAND_INPUT')
         }
@@ -437,7 +442,8 @@ export function createAgentMcpServer(inbox: McpAgentInbox): Server {
         try {
             const args = parseArguments(state, tool, request.params.arguments)
             // Only the upper limit gives way to the reserve; a short requested wait is honoured in full.
-            const budgetSeconds = tool === 'generation.run' ? args.waitSeconds ?? defaultRunWaitSeconds
+            const effectiveCommand = tool === 'advanced.call' && args.command ? args.command : tool
+            const budgetSeconds = tool === 'generation.run' || effectiveCommand === 'artifact.upscale' ? args.waitSeconds ?? defaultRunWaitSeconds
                 : tool === 'generation.get_run' && args.waitSeconds !== undefined ? args.waitSeconds : defaultCallWaitSeconds
             state.deadline = startedAt + Math.min(budgetSeconds * 1000, hardLimitMs)
             if (tool === 'generation.run') return await runGeneration(state, args)

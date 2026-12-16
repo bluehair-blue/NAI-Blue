@@ -34,6 +34,7 @@ const RECENT_STATE_FALLBACKS: Readonly<Record<string, string>> = {
 const CAPABILITY_FALLBACKS: Readonly<Record<string, string>> = {
     'artifact.get_image': '생성 이미지 조회',
     'artifact.import': '이미지 가져오기',
+    'artifact.upscale': '이미지 업스케일',
     'folder.apply_changes': '생성 폴더 변경 적용',
     'folder.plan_changes': '생성 폴더 변경 계획',
     'generation.cancel': '진행 중 작업 중단',
@@ -151,6 +152,8 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
                 ? { requestHash: item.requestHash, runId: item.runId, jobId: item.jobId, targetHash: item.targetHash, policyRevision: item.policyRevision }
                 : item.command === 'generation.cancel'
                 ? { requestHash: item.requestHash, runId: item.runId, targetHash: item.targetHash, policyRevision: item.policyRevision }
+                : item.command === 'artifact.upscale'
+                ? { requestHash: item.requestHash, artifactId: item.artifactId, contentChecksum: item.contentChecksum, targetHash: item.targetHash, policyRevision: item.policyRevision }
                 : 'input' in item
                 ? { requestHash: item.requestHash, resourceId: item.resourceId, targetHash: item.targetHash, policyRevision: item.policyRevision }
                 : { requestHash: item.requestHash, planHash: item.planHash, policyRevision: item.policyRevision }
@@ -250,6 +253,10 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
                     <p className="break-all">{t('agentInbox.storageJob')}: {item.jobId}</p>
                     <p className="break-all">{t('agentInbox.storageArtifact')}: {item.artifactId}</p>
                     <p className="text-muted-foreground">{t('agentInbox.storageEffect')}</p>
+                </> : item.command === 'artifact.upscale' ? <>
+                    <p className="text-sm font-medium">{t('agentInbox.upscaleAction')} · {item.estimatedAnlas} Anlas</p>
+                    <p className="break-all text-muted-foreground">{item.artifactId} · {item.width} × {item.height} ({t('agentInbox.upscaleBudgetCap', { maxAnlas: item.maxAnlas })})</p>
+                    <p className="text-muted-foreground">{t('agentInbox.upscaleEffect')}</p>
                 </> : 'input' in item ? <>
                     <p className="text-sm font-medium">{item.command === 'scene.patch_many' ? t('agentInbox.sceneAuthoringAction', '에셋 설정 편집') : t('agentInbox.folderAuthoringAction', '생성 폴더 설정 편집')}</p>
                     <p className="break-all text-muted-foreground">{item.resourceId} · {t('agentInbox.authoringChangeCount', '{{count}}개 항목', { count: item.changeCount })}</p>

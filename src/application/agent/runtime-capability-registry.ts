@@ -28,6 +28,7 @@ export const AGENT_COMMAND_EFFECTS: Readonly<Record<AgentCommandName, 'read' | '
     // Indexes a file placed in the dedicated import folder (creating that empty folder if missing); it changes
     // no Scene, prompt, Queue entry or image file. The handler additionally requires active editing consent.
     'artifact.import': 'plan',
+    'artifact.upscale': 'mutation',
 })
 
 export interface AgentCommandHandler {
@@ -84,6 +85,8 @@ export function describeAgentCommandCapabilities(
             && handler.executionGate === 'durable-approval'
         const managedAuthoring = ['scene.patch_many', 'folder.apply_changes'].includes(command)
             && handler?.effect === effect && handler.executionGate === 'durable-approval'
+        const managedUpscale = command === 'artifact.upscale' && handler?.effect === effect
+            && handler.executionGate === 'durable-approval'
         const automaticAuthoring = managedAuthoring
             && (command === 'folder.apply_changes' || state.allowSceneChanges === true)
         // Effective runtime policy controls the general approval requirement;
@@ -91,7 +94,7 @@ export function describeAgentCommandCapabilities(
         const reason = !state.ready ? 'app-unavailable'
             : handler === undefined ? 'handler-not-registered'
                 : handler.effect !== effect ? 'invalid-command-registration'
-                    : effect === 'mutation' && !managedEnqueue && !managedCancellation && !managedStorageRetry && !managedAuthoring ? 'human-approval-unavailable'
+                    : effect === 'mutation' && !managedEnqueue && !managedCancellation && !managedStorageRetry && !managedAuthoring && !managedUpscale ? 'human-approval-unavailable'
                     : state.mode === 'observe' && effect !== 'read' ? 'observe-only'
                         : undefined
         return {
@@ -102,7 +105,7 @@ export function describeAgentCommandCapabilities(
             ...(reason === undefined ? {} : { reason }),
             requiresAppProcess: true, canExecuteWhileAppClosed: false,
             requiresHumanApproval: effect === 'mutation'
-                && !((managedEnqueue || automaticAuthoring) && state.mode === 'bounded-auto' && !state.globalPause),
+                && !((managedEnqueue || managedUpscale || automaticAuthoring) && state.mode === 'bounded-auto' && !state.globalPause),
         }
     })
 }

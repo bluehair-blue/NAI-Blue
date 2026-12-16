@@ -30,6 +30,7 @@ import { hasAgentAuthoringConsent } from '@/application/agent/agent-authoring-co
 import { hasAgentGenerationConsent } from '@/application/agent/agent-generation-consent'
 import { inspectGenerationRecovery, publicFileName, publicPortableDirectory } from './agent-generation-recovery-inspection'
 import { createAgentArtifactImportHandler } from './agent-artifact-import'
+import { createAgentArtifactUpscalePort } from './agent-artifact-upscale'
 import { getRuntimeArtifactRepository } from '@/services/organizer/runtime'
 
 const receipts = new IndexedDbCommandReceiptRepository()
@@ -145,6 +146,7 @@ export const runtimeAgentCommands = new ForegroundAgentCommandRuntime({
         cancellation: createAgentGenerationCancellationPort(),
         storageRetry: createAgentGenerationStorageRetryPort(),
         authoring: createRuntimeAgentAuthoring(),
+        upscale: createAgentArtifactUpscalePort(),
     }),
 })
 

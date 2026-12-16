@@ -12,7 +12,7 @@ export const MAX_WAIT_SECONDS = 50
 // Each preview is at most 1 MiB (JPEG; a 480px one is far smaller); four keep one response bounded.
 export const MAX_IMAGES_PER_CALL = 4
 export const ADVANCED_COMMANDS: readonly AgentCommandName[] = ['folder.plan_changes', 'folder.apply_changes',
-    'production.create', 'production.list', 'production.get', 'production.plan_next']
+    'production.create', 'production.list', 'production.get', 'production.plan_next', 'artifact.upscale']
 
 // Contract validators enforce these; repeating them in every advertised schema only costs context.
 const FORMAT_KEYS = new Set(['$schema', 'pattern', 'not', 'minLength', 'maxLength', 'minItems', 'additionalProperties', 'x-maxUtf16Length'])
@@ -75,8 +75,8 @@ function snapshotInput(): JsonObject {
     delete (input.properties as JsonObject).includeArchived
     return input
 }
-// A lost response leaves the caller nothing to inspect unless it chose the ID of a generation request itself.
-export const REQUEST_ID_REQUIRED: readonly string[] = ['generation.run', 'generation.enqueue']
+// A lost response leaves the caller nothing to inspect unless it chose the ID of a paid request itself.
+export const REQUEST_ID_REQUIRED: readonly string[] = ['generation.run', 'generation.enqueue', 'artifact.upscale']
 
 function tool(name: AgentMcpToolName, input: JsonObject, options: Option[] = [], extra: JsonObject = {}) {
     const hasRequired = Array.isArray(input.required) && input.required.length > 0
@@ -100,7 +100,7 @@ export function listAgentMcpTools() {
             maxSide: integer, region: { type: 'object' } }, ['artifactIds'])),
         tool('artifact.import', contractInput('artifact.import')),
         tool('r2.get_readiness', contractInput('r2.get_readiness')),
-        tool('advanced.call', { type: 'object' }, [], { command: { enum: [...ADVANCED_COMMANDS] } }),
+        tool('advanced.call', { type: 'object' }, ['waitSeconds'], { command: { enum: [...ADVANCED_COMMANDS] } }),
     ]
 }
 
@@ -111,6 +111,7 @@ const ADVANCED_NOTES: Partial<Record<AgentCommandName, string>> = {
     'production.list': 'List saved production requests.',
     'production.get': 'Latest revision, budget use, children and nextAction of one request.',
     'production.plan_next': 'Preview the next child of at most 100 images at expectedRevision; enqueue it with generation.enqueue.',
+    'artifact.upscale': 'Upscale a saved artifact (<=3MP) via NovelAI /ai/upscale into Pictures/NAI_Blue_Upscale. Requires requestId, maxAnlas, and generation consent (or in-app approval). Repeating the same requestId only replays/observes it; never use a new requestId on unknown outcomes.',
 }
 
 export function advancedCommandGuide(): string {
