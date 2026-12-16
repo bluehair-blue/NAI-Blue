@@ -9,8 +9,8 @@
   - 생성된 V5 이미지를 `artifact.get_images`로 확인한 뒤 화풍 이탈, 피부색·눈매 표류, 속성 번짐, 좌우·착용 오작동 등을 디버깅할 때
   - *(V4.5 `verbatim` 원문 그대로 전송하는 작업이나 단순 조회·상태 확인에는 적용하지 않는다.)*
 - **어떻게 활용하는가**
-  1. **작성 전**: 2절(MCP 슬롯·모델 제약)과 3절(15층 분해 참고표)로 빠진 시각 요소와 들어갈 슬롯을 정한다.
-  2. **작성 시**: 4~7절(어휘 위생·과적합 방지·물리적 상충 제거·화풍/눈매·KV/UC 문법)을 적용해 `scene.patch_many`에 반영한다.
+  1. **작성 전**: 2절(MCP 슬롯·모델 제약)과 3절(요청 분해 참고표: 대분류 16층 + 대상 소분류)로 빠진 시각 요소와 들어갈 슬롯을 정한다.
+  2. **작성 시**: 4~7절(어휘 위생·과적합 방지·물리적 상충 제거·요소 형태 세부 구조화·화풍/눈매·구체 대상 1단어 Key KV/UC 문법)을 적용해 `scene.patch_many`에 반영한다.
   3. **생성 후**: `artifact.get_images`(`maxSide`·`region` 확대)로 실제 결과를 보고 8절(원인 4분류·시각 디버깅 9대 패턴·체크리스트)에 따라 한 번에 변수 하나씩 교정한다.
 
 ---
@@ -56,9 +56,9 @@
 
 ---
 
-## 3. 요청 분해 참고표 (15층)
+## 3. 요청 분해 참고표 (대분류 16층 · 대상 소분류)
 
-추상적이거나 감정적인 요청을 시각 요소로 옮길 때 머릿속 점검표로 쓴다(출력에 나열하지 않는다). 각 층에는 '무엇이 있나'와 '어떻게 그렸나'가 있고, 그림체는 각 층의 '어떻게'를 모은 것이다.
+추상적이거나 감정적인 요청을 시각 요소로 옮길 때 머릿속 점검표로 쓴다(출력에 나열하지 않는다). 각 층에는 '무엇이 있나'와 '어떻게 그렸나'가 있고, 그림체는 각 층의 '어떻게'를 모은 것이다. **인간·의상·소품·사물·비인간은 모두 동등한 '대상'**이며, 대분류 표에서는 대상·자세·표면/질감을 범용 축으로 분리하고, 한 대상 안에 덧입혀지는 세부 항목은 아래 소분류 예시로 분해한다.
 
 1. **화면**: 비율, 실제 크기(해상도), 화질 인상, 프레이밍(얼굴~전신·넓게)
 2. **매체**: 실사, 3D, 셀화, 수채, 유화, 연필 등 재료의 결
@@ -66,15 +66,20 @@
 4. **공간**: 깊이(앞·중간·뒤), 장소
 5. **배치**: 화면 위치(좌우·상하·크기), 공간 위치(무엇의 앞·뒤·옆·거리), 겹침
 6. **선**: 외곽선 유무, 굵기, 거칠기
-7. **형태**: 대상의 모양·비례·과장·단순화. 인물은 정체(성별·나이대·역할·종족), 얼굴(형·눈·눈썹·코·입·점·화장), 머리(길이·앞머리·질감·묶음·색), 몸(체형·피부색), 지금의 몸(자세·동작·손과 물건·시선·표정), 옷(겉옷>상의>원피스>하의>레그웨어·색·상태), 장신구, 신발. 닿는 행동은 누가 누구에게인지 방향을 쓴다.
-8. **빛**: 광원·방향·세기, 시간·날씨 / 명암 단계, 그림자 색
-9. **색**: 색감, 채도, 대비 / 팔레트 범위
-10. **표면**: 피부, 천, 금속, 땀, 젖음, 홍조 / 묘사 정도
-11. **공기**: 안개, 연기, 비, 먼지
-12. **초점**: 선명한 곳과 흐린 곳
-13. **움직임**: 흩날림, 잔상, 속도선
-14. **밀도**: 디테일이 몰린 곳
-15. **덧그림**: 효과선, 빛 입자, 만화 기호, 글자
+7. **대상**: 무엇이 있는가(인물·의상·사물·장비·크리처 등 각 대상의 구성 요소와 결합·부착 관계) / 모양·비례·과장·단순화
+8. **자세·상태**: 인물의 자세·동작·손과 물건·시선·표정(닿는 행동은 누가 누구에게인지 방향 명시) / 사물의 놓임·열림·닫힘·변형·작동 상태
+9. **빛**: 광원·방향·세기, 시간·날씨 / 명암 단계, 그림자 색
+10. **색**: 색감, 채도, 대비 / 팔레트 범위
+11. **표면·질감**: 재질·촉감(피부, 천, 가죽, 금속, 나무 등)과 표면 상태(땀, 젖음, 광택, 녹, 오염, 홍조) / 묘사 정도
+12. **공기**: 안개, 연기, 비, 먼지
+13. **초점**: 선명한 곳과 흐린 곳
+14. **움직임**: 흩날림, 잔상, 속도선
+15. **밀도**: 디테일이 몰린 곳
+16. **덧그림**: 효과선, 빛 입자, 만화 기호, 글자
+
+### 대상 소분류 예시 (한 대상 안에 덧입히는 하위 요소)
+- **인물 대상**: 정체(성별·나이대·역할·종족) · 얼굴(형·눈매·눈썹·코·입·점·화장) · 머리(전체 컷 스타일·길이·질감·앞머리 형태·`sidelocks` 등 세부 부위·묶음·색) · 몸(체형·피부색) · 의상 대상(겉옷·상의·원피스·하의·레그웨어·착용 방식) · 장신구·신발
+- **사물·장비·비인간 대상**: 본체와 크기(5단계) · 기하학적 형태와 세부 부품 · 결합/부착 지점 · 재질·마감·색상 · 현재 상태(놓임·열림·손상·작동)
 
 - **직접 못 옮기는 것**: 소리, 냄새, 시간의 흐름, 속마음, 정확한 수치 → 반드시 눈에 보이는 단서로 번역한다.
   - 예: "비 오는 밤 쓸쓸하게" → `solo, looking down, wet hair, wet clothes, night, rain, wide shot, backlighting`
@@ -121,6 +126,11 @@
   - `[X] black jacket on shoulders` → `[O] open black jacket draped over shoulders, empty sleeves`
   - `[X] white shirt, black skirt` → `[O] white shirt tucked into high-waist black skirt` *(또는 `untucked white shirt over black skirt`)*
   - `[X] dress shirt` → `[O] white dress shirt, top button undone, rolled up sleeves`
+- **요소 형태의 세부 구조화 (헤어·의상·사물 공통)**: 뭉뚱그린 인상어(`messy short`, `long coat` 등)만 쓰면 시드마다 해석이 크게 엇나간다. 일관성이 중요한 요소는 **실루엣을 결정하는 전체 스타일 + 앞/옆/끝 같은 세부 파츠의 길이·형태**까지 구체화한다 *(단, Precise Reference로 덮는 부위는 [v5-reference.md](./v5-reference.md)의 감산 원칙을 우선한다)*.
+  - **헤어스타일 필수 분해**: 전체 컷/스타일(`bob cut`, `mullet`, `wolf cut`, `hime cut` 등) + 길이·질감 + **앞머리 형태**(가르마 `parted bangs`/`center part`/`side part`, 내린머리 `blunt bangs`/`swept bangs` 등) + **세부 부위 길이·형태**(`long sidelocks`, `short tapered sidelocks`, `ahoge`, `hair intakes`, 묶음 위치/형태 등) + 색.
+    - `[X] messy short black hair`
+    - `[O] short black wolf cut, messy hair, parted bangs, long sidelocks` / `[O] short black bob cut, blunt bangs, short straight sidelocks`
+  - **의상·사물 적용**: 칼라·소매·밑단·단추·기하 부품·개폐 구조 등 외형을 좌우하는 핵심 파츠를 함께 적는다.
 - **불필요 배경·포즈 생략**: 컷 의도상 필요하지 않으면 `pose:`·`background:`는 아예 생략한다.
 
 ---
@@ -171,8 +181,11 @@
 1. **형태·색상 한 줄 통합(분리 금지)**: `[X] top: jacket \n top color: black` → `[O] outer: matte black leather jacket, open, rolled up sleeves,`
    - 단일 명사구 구성: `[색상 (+ #HEX) + 재질 + 크기(5단계) + 대표 명칭 + 착용·고정 방식 + 상세 위치/세부 파츠]`
 2. **Hex 표준 표기 & 중복 금지**: `{색상명} (#HEX) {대상}` 형식으로 통일한다(예: `light ivory (#F4E4D7) skin`, `deep blue (#1B3B6F) eyes`). HEX는 정확한 픽셀 RGB 보증이 아니라 색상 앵커이며, 피부색은 상시 병기하고 의상·소품은 고유 색조가 필요한 핵심 부위에만 쓴다. 동일 색상이 여러 파츠에 반복되면 Hex는 중복 기입하지 않고 색명만 쓴다.
-3. **1단어 Key & 순서**: `Facial Proportions:`, `Note - ...` 같은 다단어 주석 금지. 정식 1단어 Key만 줄바꿈 배치한다. **대괄호 `[]`와 중괄호 `{}`는 가중치 문법이므로 구조 제목으로 쓰지 않는다.**
-   - *Character 순서 예*: `subject:` *(성별 · **피부색 `{색명} (#HEX) skin` (필수)** · 필요 시 나이/체구/분위기)* → `face:` → `hair:` → `head:` → `accessories:` → `outer:` → `top:` → `bottom:`(또는 `dress:`) → `legs:` → `arms:` → `shoes:` → `props:` → *(필요 시)* `pose:` / `scene:`
+3. **구체 대상 1단어 Key & 금지 구문**: `Facial Proportions:`, `Note - ...` 같은 다단어 주석 금지. 정식 **1단어 Key**만 줄바꿈 배치한다. **대괄호 `[]`와 중괄호 `{}`는 가중치 문법이므로 구조 제목으로 쓰지 않는다.**
+   - **구체 대상 1단어 Key 평탄화 (권장)**: 한 영역에 여러 대상이 들어가거나 상태 묘사(`top button undone`, `rolled up sleeves`, `wrapped around waist`, `half-open` 등)가 어느 대상에 속하는지 헷갈릴 때는 포괄 Key(`top:`, `bottom:`, `face:`, `props:`) 대신 **구체 대상 1단어 Key(`shirt:`, `vest:`, `tie:`, `skirt:`, `scarf:`, `eyes:`, `expression:`, `goggles:`, `heart:` 등)**로 줄을 나눠 해당 대상의 재질·형태·상태 태그를 그 줄에 몰아 넣는다.
+   - **점 결합 계층 Key 금지 (`top.shirt:`, `face.eyes:` 등)**: 실측 테스트(각 10장 비교)에서 점(`.`) 결합 Key는 구체 1단어 Key 대비 일관성·퀄리티가 떨어지고 간헐적으로 **그림체 자체가 다른 화풍으로 튀는 부작용**이 확인되었다.
+   - **YAML식 들여쓰기 중첩 금지**: NAI Blue `standard` 전처리가 `,` 기준 분할·`.trim()`을 수행하므로 들여쓰기 중첩은 둘째 줄부터 계층이 깨진다.
+   - *Character 순서 예*: `subject:` *(성별 · **피부색 `{색명} (#HEX) skin` (필수)** · 필요 시 나이/체구/분위기)* → `eyes:` → `expression:` *(또는 통합 `face:`)* → `hair:` → `head:` → `accessories:` *(또는 `earrings:`, `goggles:` 등)* → `coat:`/`outer:` → `shirt:`/`vest:`/`top:` → `skirt:`/`pants:`/`scarf:`/`dress:` → `legs:` → `arms:` → `boots:`/`shoes:` → `heart:`/`props:` → *(필요 시)* `pose:` / `scene:`
 4. **가중치 규격**:
    - Value 내부에만 적용 (`[O] face: 1.15::...::,` / `[X] 1.15::face: ...::,`).
    - **`1.0::` 금지.** 기본 무가중치가 원칙이며, 발현 보강(`1.05~1.2::`)이나 일반 모듈 점유 조절(`0.7~0.9::`, 다수 작가 배합 시에는 `0.5~0.65::`처럼 더 낮은 상대 가중치 가능)에만 최소 사용한다(강한 실험도 가중치 값 `3` 이하).
@@ -221,8 +234,9 @@
 - [ ] 현재 컷의 각도·표정(눈 감음, 뒷모습 등)과 **물리적으로 상충하거나 보이지 않는 태그**를 지웠는가?
 - [ ] 눈매에 유사 고빈도 태그를 중복 나열하지 않았고, `gaze`·`warm`·`cold`·약한 부사를 배제했는가?
 - [ ] 사물·부위 크기가 **`small | medium | large | huge | gigantic`** 5단계로 통일되었는가?
-- [ ] 의상·천·장식의 **착용·고정 방식**과 **상세 위치(`left side`/`right side` 포함)**가 모호하지 않은가?
-- [ ] 금지 어휘, 중복 Hex, `1.0::`, 숫자 끝 닫는 `::` 공백 누락, `[]`/`{}` 제목, `Text:`/`"..."`(비텍스트 컷), 불필요 배경/포즈가 제거되었는가?
+- [ ] 헤어스타일(컷 유형·앞머리·`sidelocks` 등)과 핵심 의상·사물의 **형태가 뭉뚱그려지지 않고 세부 파츠까지 구체화**되었는가?
+- [ ] 의상·천·장식의 **착용·고정 방식**과 **상세 위치(`left side`/`right side` 포함)**가 모호하지 않고, 상태 묘사가 **구체 대상 1단어 Key**(`shirt:`, `scarf:` 등)에 묶여 있는가?
+- [ ] 금지 어휘, 중복 Hex, `1.0::`, 숫자 끝 닫는 `::` 공백 누락, 점 결합 Key(`top.shirt:` 등)·들여쓰기 중첩·`[]`/`{}` 제목, `Text:`/`"..."`(비텍스트 컷), 불필요 배경/포즈가 제거되었는가?
 - [ ] Global UC / Character UC가 과도한 일괄 나열 없이 **의도치 않은 확률을 낮추는 최소 선별 무가중치 태그**로 구성되었고, 역가중치·동족 포식 혼선이 없는가?
 - [ ] V5 Full Medium 사용 시 커스텀 네거티브가 비어 있고 `steps: 14`·`k_euler_ancestral`·`cfgRescale: 0`·`ucPreset: 0`·`preciseReferences: null` 조건을 만족하는가?
 
@@ -230,13 +244,15 @@
 ```text
 # prompts.character
 subject: 1girl, light ivory (#F4E4D7) skin, tall, cool,
-face: droopy narrow half-closed eyes, deep blue (#1B3B6F) eyes, small pupils, long eyelashes, mole under left side eye, closed mouth,
-hair: long straight black hair, blunt bangs, silver hairpin on left side bangs,
-outer: open dark navy coat draped over shoulders, empty sleeves,
-top: opaque white dress shirt tucked into skirt, top button undone, rolled up sleeves,
-bottom: tight matte black high-waist pencil skirt, high slit on left side thigh, sheer red (#A81C24) hip scarf wrapped around waist, tied at right side hip,
+eyes: droopy narrow half-closed eyes, deep blue (#1B3B6F) eyes, small pupils, long eyelashes, mole under left side eye,
+expression: closed mouth, relaxed eyebrows,
+hair: short black bob cut, messy hair, parted bangs, long straight sidelocks, silver hairpin on left side bangs,
+coat: open dark navy coat draped over shoulders, empty sleeves,
+shirt: opaque white dress shirt tucked into skirt, top button undone, rolled up sleeves,
+skirt: tight matte black high-waist pencil skirt, high slit on left side thigh,
+scarf: sheer red (#A81C24) hip scarf wrapped around waist, tied at right side hip,
 legs: opaque black pantyhose,
-shoes: glossy black heeled ankle boots, small silver buckles at outer ankles,
+boots: glossy black heeled ankle boots, small silver buckles at outer ankles,
 ```
 ```text
 # prompts.characterNegative (Soft Ban)
