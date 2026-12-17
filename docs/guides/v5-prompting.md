@@ -35,10 +35,10 @@
 
 | 영역 | `scene.patch_many` 필드 | 넣을 것 | 절대 금지 |
 | :--- | :--- | :--- | :--- |
-| **Base Prompt** | `prompts.base` (+ 장면별 차이는 `prompts.additional`) | 공통 화풍(작가, 매체, 선화·명암·질감·색감, 메타), 배경, 카메라, 조명, 인물 관계 | 특정 캐릭터의 개별 외형·의상 디자인 |
-| **Global UC** | `prompts.negative` | 의도하지 않은 화풍·렌더링·연도·품질·인체 결함의 확률을 낮추는 최소 선별 태그 | 과도한 일괄 나열, 캐릭터 개별 파츠 억제 |
-| **Character Prompt** | `prompts.character` | 피부색(필수), 눈매·헤어·체형/분위기(필요 시), 의상(착용 방식 포함), 소품, (필요 시) 포즈 | 전역 화풍 태그, 불필요 배경·포즈, 현재 컷과 물리적으로 상충하는 비가시 태그 |
-| **Character UC** | `prompts.characterNegative` | 매 생성 시 해석이 갈리는 요소의 확률을 낮추는 무가중치 선별 태그 (소프트 밴) | 가중치(`::`), 전역 품질·화풍 태그, 목표 명사 자체(동족 포식) |
+| **Base Prompt** | `prompts.base` *(다인물 컷의 공유 배경·조명 등 씬별 전역 델타만 필요 시 `prompts.additional`)* | **늘 고정되는 전역 기준선**: 공통 화풍(작가, 매체, 전역 선화·명암·표면 마감·색감, 메타) | 컷마다 바뀌는 캐릭터 개별 외형·의상, 사물별 표면 흩어놓기 |
+| **Global UC** | `prompts.negative` | 고정 화풍·렌더링·연도·품질·인체 결함 방어용 기준선 태그 | 컷마다 추측성 반의어 임의 덧붙이기, 캐릭터 개별 파츠 억제 |
+| **Character Prompt** | `prompts.character` | **일러스트마다 유동적으로 변하는 구성 요소 전체**: 프레이밍, 배경/공간 대상(`room:`, `workbench:` 등), 조명, 피부색(필수), 눈매·헤어·연령/체형/분위기, 의상(지지·착용 구조 포함), 소품, 포즈 | 전역 화풍 태그, 불필요 배경·포즈, 현재 컷과 물리적으로 상충하는 비가시 태그 |
+| **Character UC** | `prompts.characterNegative` | **초안(1차 생성)은 빈 칸(`""`) 출발 원칙.** 빈 UC로 생성해 실제로 반복 관측된 이탈 요소만 무가중치로 1~2개씩 최소 추가 (소프트 밴) | **생성 전 예방적·추측성 반의어 도배**, 가중치(`::`), 전역 품질·화풍 태그, 목표 명사 자체(동족 포식) |
 
 - V5 Scene은 반드시 `promptTextMode: "standard"`를 사용한다 (`"verbatim"`은 V4.5 전용).
 - `scene.patch_many`의 `prompts.character` / `prompts.characterNegative`는 첫 번째 캐릭터 슬롯에 대응한다.
@@ -107,7 +107,7 @@
 | **금지 ③ 비정규 하이픈·소설식 치수/핏** | `chin-length`, `shoulder-length`, `waist-length`, `floor-length`, `form-fitting`, `tailored`, `sculpted`, `flowing`, `cascading`, `matte-black` | 고빈도 정규 태그로 치환<br>`[X] chin-length hair` → `[O] short hair, bob cut`<br>`[X] waist-length hair` → `[O] very long hair`<br>`[X] form-fitting` → `[O] tight` / `[X] matte-black` → `[O] matte black` |
 | **금지 ④ 추상·포괄 명사** | `build`, `aesthetic`, `vibe`, `design`, `style`, `look`, `appearance`, `elements`, `features`, `details`, `finish`, `palette`, `aura`, `silhouette` | 구체적 시각 태그로 치환<br>`[X] matte finish` → `[O] matte`<br>`[X] pastel palette` → `[O] pastel colors`<br>`[X] intricate details` → `[O] detailed` |
 | **예외 ① 포즈·행동·공간 관계 자연어 (V5 한정)** | `leaning forward on desk, resting chin on right hand`, `pulling hood down with left hand` | V5에서 포즈·상호작용·환경 인과·세부 뉘앙스 보강 시 짧은 일상 자연어 허용(금지 ① 수식어·고급 어휘 혼입 금지). **V4.5 이하는 Danbooru 정규 태그**(`leaning forward`, `head rest` 등) 사용 |
-| **예외 ② 외관상 나이·체구·분위기 (선택)** | 나이/체구: `mature female`, `mature male`, `old man`, `tall`, `short`, `muscular`, `curvy`, `petite`, `plump` 등<br>분위기: `elegant`, `noble`, `cute`, `cool` *(효과가 크지 않으나 텍스트로 다 못 담는 미묘한 뉘앙스에 선택 사용)*, `stern`, `aloof`, `delicate`, `tomboy`, `regal`, `gloomy` 등 | **지정이 필요할 때만** `subject:`/`face:` 등에 선택 사용(기본 체형이면 생략). 의상·소품의 구체 묘사를 분위기 단어로 대체 금지 |
+| **예외 ② 외관상 나이·체구·분위기 (선택)** | 나이/체구: `mature female`, `mature male`, `older woman` *(60~70대 노년층 전용)*, `old man`, `tall`, `short`, `muscular`, `curvy`, `petite`, `plump` 등<br>분위기: `elegant`, `noble`, `cute`, `cool` *(효과가 크지 않으나 텍스트로 다 못 담는 미묘한 뉘앙스에 선택 사용)*, `stern`, `aloof`, `delicate`, `tomboy`, `regal`, `gloomy` 등 | **지정이 필요할 때만** `subject:`/`face:` 등에 선택 사용(기본 체형이면 생략). **30~40대 성숙한 여성**은 `older woman`(노년층으로 쏠림)을 쓰지 말고 **`mature female` 단독**으로 먼저 생성한 뒤, 미소녀로 쏠리는 것이 확인되면 Character UC(`youthful`, `teenager` 등)를 점진 추가한다. 의상·소품의 구체 묘사를 분위기 단어로 대체 금지 |
 | **예외 ③ 물리 상태 분사·공간 전치사** | `wrapped`, `tied`, `hanging`, `draped`, `tucked`, `unbuttoned`, `rolled up` / `with`, `on`, `at`, `over`, `under`, `above`, `around`, `from`, `into` | 의상·장식의 **착용·고정 방식과 상세 위치**를 확정하는 최소 범위로 허용 |
 
 ### 3) 사물·부위 크기 5단계 표준
@@ -121,21 +121,24 @@
 - **대표 어휘 + 부착 위치 & 좌우 구분의 한계**: 헤어핀·귀걸이·슬릿·장식은 고빈도 명칭과 **부착 부위**(`at temple`, `at front collar`, `at outer ankles`) 및 **단수/비대칭 여부**(`single`, `asymmetrical`)를 함께 적는다. 단, 실측 결과 V5 텍스트 프롬프트는 **좌우 구분을 사실상 안정적으로 인식하지 못한다**(`left`/`right`는 물론 `left side`/`right side`를 써도 성공률이 약 6:4 수준으로 포즈·장식 모두 일관성이 없다). 좌우 위치가 반드시 고정되어야 하면 텍스트로 억지 고정하려 하지 말고 **생성 후 좌우 반전**이나 **Precise Reference / Image2Image**로 고정한다.
   - `[X] hairpin, earring, ribbon`
   - `[O] single silver hairpin on bangs, single small cross earring, black bow ribbon at front collar` *(특정 좌우가 필수면 후처리 반전 또는 레퍼런스 사용)*
-- **착용·고정 방식 구체화**: `around`, `on`, `at` 같은 전치사 단독 표기는 시드마다 형태가 갈린다. 감김·묶임·매달림·걸침·여밈·넣어 입기·걷기 등 물리 상태를 명시한다.
+- **착용·고정 방식 및 상·하부 지지 구조 구체화**: `around`, `on`, `at` 같은 전치사 단독 표기나 지지 구조 생략은 시드마다 형태가 갈린다. 감김·묶임·매달림·걸침·여밈·넣어 입기·걷기 등 물리 상태와 **어깨끈·가슴받이·허리끈 같은 상·하부 지지 구조**를 함께 명시한다.
   - `[X] sheer red hip scarf around waist` → `[O] 감김: sheer red hip scarf wrapped around waist, tied at hip` / `[O] 매달림: sheer red hip scarf hanging from belt`
+  - `[X] leather apron tied at waist` *(실측 2/10 가슴받이 없는 허리 앞치마로 이탈)* → `[O] 풀 앞치마: full brown leather bib apron, shoulder straps, tied at waist` / `[O] 허리 앞치마: brown leather waist apron tied at waist`
   - `[X] black jacket on shoulders` → `[O] open black jacket draped over shoulders, empty sleeves`
   - `[X] white shirt, black skirt` → `[O] white shirt tucked into high-waist black skirt` *(또는 `untucked white shirt over black skirt`)*
   - `[X] dress shirt` → `[O] white dress shirt, top button undone, rolled up sleeves`
-- **요소 형태의 세부 구조화 (헤어·의상·사물 공통)**: 뭉뚱그린 인상어(`messy short`, `parted bangs`, `long coat` 등)만 쓰면 시드마다 해석이 크게 엇나간다. 일관성이 중요한 요소는 **실루엣·볼륨 성향 + 구체 세부 파츠의 길이·형태**까지 분해한다 *(단, Precise Reference로 덮는 부위는 [v5-reference.md](./v5-reference.md)의 감산 원칙을 우선한다)*.
+- **요소 형태의 세부 구조화 (헤어·의상·사물 공통)**: 뭉뚱그린 인상어(`messy short`, `parted bangs`, `swept bangs` 단독, `long coat` 등)만 쓰면 시드마다 해석이 크게 엇나간다. 일관성이 중요한 요소는 **실루엣·볼륨 성향 + 구체 세부 파츠의 길이·형태·노출 정도**까지 분해한다 *(단, Precise Reference로 덮는 부위는 [v5-reference.md](./v5-reference.md)의 감산 원칙을 우선한다)*.
   - **헤어스타일 5요소 분해**:
     1. **전체 컷 유형**: `bob cut`, `mullet`, `wolf cut`, `hime cut`, `pixie cut` 등
     2. **볼륨·실루엣 성향**: 같은 단발이라도 여성적인 풍성한 단발(`voluminous bob cut`, `fluffy rounded bob`, `inward curled ends`)인지, 가벼운 톰보이 숏컷(`tomboyish short hair`, `cropped nape`, `flat layered cut`)인지 명시
-    3. **앞머리 구체 유형**: `parted bangs`만 적으면 '가르마' 여부만 전달될 뿐 어떤 가르마인지 갈린다. 가르마는 `center part` / `side part` / `curtain bangs`(+ 이마 노출 여부)까지, 내린 앞머리는 `blunt bangs` / `wispy bangs` / `heavy bangs` / `swept bangs`까지 구체화
+    3. **앞머리 구체 유형 + 이마 노출 정도 (필수)**: `parted bangs` 단독은 어떤 가르마인지 갈리고, `swept bangs` 단독도 '이마를 덮은 비스듬한 앞머리'와 '이마가 훤히 드러나게 넘긴 머리'가 약 50:50으로 갈린다(실측 10장 확인). **① 가르마/방향 유형 + ② 이마 덮음/드러냄 여부**를 반드시 함께 쓴다.
+       - *이마 덮음*: `diagonal bangs covering forehead`, `heavy side-swept bangs covering forehead`, `blunt bangs`, `wispy bangs covering forehead`
+       - *이마 드러냄*: `hair swept back, bare forehead`, `center part, curtain bangs, visible forehead`
     4. **세부 파츠 길이·형태**: `long layered sidelocks`, `short straight sidelocks`, `ahoge`, `hair intakes`, 묶음 위치/형태 등
     5. **머리색·질감**: `straight`, `wavy`, `messy hair` 등
-    - `[X] messy short black hair` / `[X] short black wolf cut, parted bangs`
-    - `[O] short black wolf cut, tomboyish flat layered hair, center part, curtain bangs, long layered sidelocks`
-    - `[O] short black voluminous rounded bob cut, messy hair, side part, swept bangs, short straight sidelocks`
+    - `[X] messy short black hair` / `[X] short black wolf cut, parted bangs` / `[X] side part, swept bangs` *(이마 노출 50:50 표류)*
+    - `[O] short black wolf cut, tomboyish flat layered hair, center part, curtain bangs, visible forehead, long layered sidelocks`
+    - `[O] short black voluminous rounded bob cut, messy hair, side part, heavy diagonal bangs covering forehead, short straight sidelocks`
   - **의상·사물 적용 및 희소 복합 사물 한계**: 의상은 칼라·소매·밑단·단추 구조를 명시한다. `mechanical heart`처럼 학습량이 낮은 복합/창작 사물은 이름만 적으면 고빈도 인접 개념(상자·오르골, 위로 열리는 뚜껑 등)으로 끌려가므로 **외형 실루엣 자체를 고빈도 형상으로 먼저 고정**(`heart-shaped brass case`, `vertically split shell`)하되, 텍스트만으로 특이 개폐 방향·복잡한 소품 형태가 안 잡히면 별도 생성·편집 후 **Precise Reference**로 고정한다.
 - **포즈 단순화 및 불필요 배경·포즈 생략**: 컷 의도상 필요하지 않으면 `pose:`·`background:`는 생략한다. 포즈가 필요할 때도 한 줄에 양팔의 서로 다른 동작과 사물 접촉(`left elbow on X, right hand beside Y`)을 복합 지시하면 팔 할당이 무너진다(턱 괴기, 한 손 쏠림 등). 포즈는 고빈도 단일 동작 앵커로 단순화하고, 정밀한 양팔 배치·상호작용이 필요하면 **Image2Image 또는 레퍼런스**를 사용한다.
 
@@ -192,7 +195,7 @@
    - **구체 대상 1단어 Key 평탄화 (권장)**: 한 영역에 여러 대상이 들어가거나 상태 묘사(`top button undone`, `rolled up sleeves`, `wrapped around waist`, `half-open` 등)가 어느 대상에 속하는지 헷갈릴 때는 포괄 Key(`top:`, `bottom:`, `face:`, `props:`) 대신 **구체 대상 1단어 Key(`shirt:`, `vest:`, `tie:`, `skirt:`, `scarf:`, `eyes:`, `expression:`, `goggles:`, `heart:` 등)**로 줄을 나눠 해당 대상의 재질·형태·상태 태그를 그 줄에 몰아 넣는다.
    - **점 결합 계층 Key 금지 (`top.shirt:`, `face.eyes:` 등)**: 실측 테스트(각 10장 비교)에서 점(`.`) 결합 Key는 구체 1단어 Key 대비 일관성·퀄리티가 떨어지고 간헐적으로 **그림체 자체가 다른 화풍으로 튀는 부작용**이 확인되었다.
    - **YAML식 들여쓰기 중첩 금지**: NAI Blue `standard` 전처리가 `,` 기준 분할·`.trim()`을 수행하므로 들여쓰기 중첩은 둘째 줄부터 계층이 깨진다.
-   - *Character 순서 예*: `subject:` *(성별 · **피부색 `{색명} (#HEX) skin` (필수)** · 필요 시 나이/체구/분위기)* → `eyes:` → `expression:` *(또는 통합 `face:`)* → `hair:` → `head:` → `accessories:` *(또는 `earrings:`, `goggles:` 등)* → `coat:`/`outer:` → `shirt:`/`vest:`/`top:` → `skirt:`/`pants:`/`scarf:`/`dress:` → `legs:` → `arms:` → `boots:`/`shoes:` → `heart:`/`props:` → *(필요 시)* `pose:` / `scene:`
+   - *Character 순서 예 (유동 구성 요소 전체)*: *(필요 시)* `framing:` → `room:`/`workbench:`/`window:` → `lighting:` → `subject:` *(성별 · **피부색 `{색명} (#HEX) skin` (필수)** · 필요 시 나이/체구/분위기)* → `eyes:` → `expression:` → `hair:` → `head:` → `accessories:` *(또는 `earrings:`, `goggles:` 등)* → `coat:`/`apron:` → `shirt:`/`vest:` → `skirt:`/`pants:`/`scarf:`/`dress:` → `legs:` → `arms:` → `boots:`/`shoes:` → `heart:`/`props:` → *(필요 시)* `pose:`
 4. **가중치 규격**:
    - Value 내부에만 적용 (`[O] face: 1.15::...::,` / `[X] 1.15::face: ...::,`).
    - **`1.0::` 금지.** 기본 무가중치가 원칙이며, 발현 보강(`1.05~1.2::`)이나 일반 모듈 점유 조절(`0.7~0.9::`, 다수 작가 배합 시에는 `0.5~0.65::`처럼 더 낮은 상대 가중치 가능)에만 최소 사용한다(강한 실험도 가중치 값 `3` 이하).
@@ -203,7 +206,7 @@
 
 | 구분 | 역할 | 작성 규칙 및 사용 기준 | 예시 |
 | :--- | :--- | :--- | :--- |
-| **Character UC (소프트 밴)** | 의도하지 않은 해석이 나올 **확률을 낮추는** 부드러운 제어 | **무가중치 순수 태그만 `,`로 최소 선별 나열.** V5에서는 UC 영향력이 크므로 화풍·인접 요소가 흔들리지 않게 섬세하게 조절 | `hoodie` 후드 갈림 → `hood up`<br>`sailor collar` 스카프 딸려옴 → `neckerchief`<br>풀머리가 묶임 → `ponytail, braid, twintails`<br>`single thighhigh` 양쪽 복제 → `thighhighs` |
+| **Character UC (소프트 밴)** | **실제로 관측된** 의도치 않은 이탈의 **확률을 낮추는** 부드러운 제어 | **초안 빈 칸(`""`) 출발 원칙(Zero-UC First).** 양수 태그의 반의어를 생성 전에 미리 추측해 채우지 않는다(V5에서는 불필요한 UC가 일관성을 오히려 떨어뜨림). 빈 UC로 2장 이상 생성해 **실제 반복 관측된 이탈 항목만** 무가중치 순수 태그로 1~2개씩 점진 추가하고, 효과가 없거나 역효과면 즉시 제거 | 빈 UC 생성 후 `hoodie` 후드가 자꾸 올라오면 → `hood up`<br>30~40대(`mature female`)가 미소녀로 쏠리면 → `youthful, teenager` 순으로 소수 시험<br>풀머리가 반복 묶이면 → `ponytail, braid` |
 | **역가중치 (하드 밴)** | 소프트 밴으로 확률이 충분히 안 내려가는 요소의 강한 억제 | **양수 슬롯 최하단, Key 없이 무라벨 음수 가중치**(`-0.5::...::`). `exclude:` 등 Key 부착 시 양수로 오작동하므로 절대 금지. 같은 개념을 UC와 동시 중복하지 말고 한 경로씩 비교 | UC에 `hollow ring halo`를 넣어도 링이 계속 생길 때 → 최하단 `-0.5::hollow ring halo::` |
 
 - **동족 포식 금지(양쪽 공통)**: 살려야 할 목표 명사 자체나 상위 개념을 넣지 않는다. 소프트 밴(UC)은 정상 파츠를 약화·왜곡하고, 하드 밴(역가중치)은 파츠 전체를 지운다.
@@ -242,20 +245,27 @@
 - [ ] 현재 컷의 각도·표정(눈 감음, 뒷모습 등)과 **물리적으로 상충하거나 보이지 않는 태그**를 지웠는가?
 - [ ] 눈매에 유사 고빈도 태그를 중복 나열하지 않았고, `gaze`·`warm`·`cold`·약한 부사를 배제했는가?
 - [ ] 사물·부위 크기가 **`small | medium | large | huge | gigantic`** 5단계로 통일되었는가?
-- [ ] 헤어스타일(컷 유형·**볼륨/실루엣 성향**·**앞머리 구체 유형**·`sidelocks` 등)과 핵심 의상·사물의 외형 실루엣이 뭉뚱그려지지 않고 세부 파츠까지 구체화되었는가?
-- [ ] 의상·천·장식의 **착용·고정 방식**과 **부착 지점**이 모호하지 않고, 상태·표면 묘사가 **해당 구체 대상 1단어 Key**(`shirt:`, `scarf:`, `workbench:`, `window:` 등)에 직접 귀속되어 있는가? (`surface:`에 사물별 표면을 흩어놓지 않았는가?)
+- [ ] `prompts.base`에 늘 고정되는 전역 화풍만 두고, 컷마다 바뀌는 프레이밍·배경·조명·인물·소품·포즈는 `prompts.character`에 배치했는가? (다인물 공유 배경만 `prompts.additional` 분리)
+- [ ] 헤어스타일(컷 유형·**볼륨/실루엣 성향**·**앞머리 구체 유형 + 이마 덮음/노출 여부**·`sidelocks` 등)과 핵심 의상(어깨끈·가슴받이·허리끈 등 **지지 구조 포함**)·사물의 외형 실루엣이 구체화되었는가?
+- [ ] 30~40대 성숙한 여성 목표 시 `older woman`(노년층용)을 넣지 않고 `mature female` 단독으로 출발했는가?
+- [ ] 의상·천·장식의 **착용·고정 방식**과 **부착 지점**이 모호하지 않고, 상태·표면 묘사가 **해당 구체 대상 1단어 Key**(`shirt:`, `apron:`, `scarf:`, `workbench:`, `window:` 등)에 직접 귀속되어 있는가? (`surface:`에 사물별 표면을 흩어놓지 않았는가?)
 - [ ] V5 텍스트의 한계(좌우 방향 고정, 복합 양팔 포즈, 희소 복합 사물의 특이 개폐)를 억지 장문으로 밀어붙이지 않고 단순화하거나 레퍼런스/i2i/반전으로 분리했는가?
 - [ ] 금지 어휘, 중복 Hex, `1.0::`, 숫자 끝 닫는 `::` 공백 누락, 점 결합 Key(`top.shirt:` 등)·들여쓰기 중첩·`[]`/`{}` 제목, `Text:`/`"..."`(비텍스트 컷), 불필요 배경/포즈가 제거되었는가?
-- [ ] Global UC / Character UC가 과도한 일괄 나열 없이 **의도치 않은 확률을 낮추는 최소 선별 무가중치 태그**로 구성되었고, 역가중치·동족 포식 혼선이 없는가?
+- [ ] **초안(생성 전) `prompts.characterNegative`가 비어 있는가?** UC에 들어간 태그가 있다면 모두 실제 생성 결과에서 반복 관측된 이탈에 근거한 최소 선별 무가중치 태그이며, 양수 반의어를 예방적으로 미리 채워 넣거나 동족 포식을 일으키지 않았는가?
 - [ ] V5 Full Medium 사용 시 커스텀 네거티브가 비어 있고 `steps: 14`·`k_euler_ancestral`·`cfgRescale: 0`·`ucPreset: 0`·`preciseReferences: null` 조건을 만족하는가?
 
 ### D. 종합 예시 (참고용 — 비강제)
 ```text
-# prompts.character
+# prompts.base (프로젝트·프리셋 고정 화풍/렌더링 블록만 유지)
+
+# prompts.character (컷마다 유동적으로 변하는 일러스트 구성 요소 전체)
+framing: cowboy shot, eye level,
+courtyard: quiet pale stone courtyard, overcast sky,
+lighting: diffused daylight, soft shadows,
 subject: 1girl, light ivory (#F4E4D7) skin, tall, cool,
 eyes: droopy narrow half-closed eyes, deep blue (#1B3B6F) eyes, small pupils, long eyelashes, small mole under eye,
 expression: closed mouth, relaxed eyebrows,
-hair: short black voluminous rounded bob cut, messy hair, side part, swept bangs, long straight sidelocks, single silver hairpin on bangs,
+hair: short black voluminous rounded bob cut, messy hair, side part, heavy diagonal bangs covering forehead, long straight sidelocks, single silver hairpin on bangs,
 coat: open dark navy coat draped over shoulders, empty sleeves,
 shirt: opaque white dress shirt tucked into skirt, pointed collar, top button undone, rolled up sleeves,
 skirt: tight matte black high-waist pencil skirt, single high side slit on thigh,
@@ -264,6 +274,5 @@ legs: opaque black pantyhose,
 boots: glossy black heeled ankle boots, small silver buckles at outer ankles,
 ```
 ```text
-# prompts.characterNegative (Soft Ban)
-round eyes, wide-eyed, ponytail, braid, buttoned, untucked shirt, hanging scarf
+# prompts.characterNegative (초안은 비워 두고 시작 → 2장 이상에서 반복 이탈 관측 시에만 1~2개씩 최소 추가)
 ```
