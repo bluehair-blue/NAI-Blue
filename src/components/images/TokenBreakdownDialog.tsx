@@ -128,7 +128,11 @@ export function TokenBreakdownDialog({
                 {(channel.hasRandomizer || channel.hasComment) && (
                     <p className="text-xs text-muted-foreground">
                         {channel.hasRandomizer && '랜덤 그룹(||a|b||)은 생성 시 한 갈래만 선택되므로 실제 토큰 수가 달라질 수 있어요. '}
-                        {channel.hasComment && '공식 웹 토크나이저와 맞추기 위해 # 주석 줄도 현재 계산에 포함되며, 생성 전송 시에는 주석 줄이 제거돼요.'}
+                        {channel.hasComment && (
+                            breakdown?.tokenizer === 'qwen35'
+                                ? 'V5에서는 # 줄이 주석으로 제거되지 않고 마크다운 제목 그대로 전송되어 토큰에 포함돼요.'
+                                : '공식 웹 토크나이저와 맞추기 위해 # 주석 줄도 현재 계산에 포함되며, 생성 전송 시에는 주석 줄이 제거돼요.'
+                        )}
                     </p>
                 )}
 

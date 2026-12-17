@@ -305,6 +305,20 @@ describe('Phase 6 — Weight Syntax Highlighting (Lossless Backdrop Mirror)', ()
         expect(spans.some(s => s.kind === 'randomizer' && s.text === 'red|blue')).toBe(true)
         expect(spans.some(s => s.kind === 'weight-neutral' && s.text === 'neutral')).toBe(true)
     })
+
+    it('highlights leading # lines as Markdown headings on V5 while keeping comment styling by default', () => {
+        const prompt = '# character appearance\n## hair style\n- front hair: parted bangs,'
+        const v5Spans = tokenizePromptSyntax(prompt, { preserveMarkdownHeadings: true })
+        expect(v5Spans.map(s => s.text).join('')).toBe(prompt)
+        expect(v5Spans.some(s => s.kind === 'heading' && s.text === '# character appearance')).toBe(true)
+        expect(v5Spans.some(s => s.kind === 'heading' && s.text === '## hair style')).toBe(true)
+        expect(v5Spans.some(s => s.kind === 'comment')).toBe(false)
+
+        const v4Spans = tokenizePromptSyntax(prompt)
+        expect(v4Spans.map(s => s.text).join('')).toBe(prompt)
+        expect(v4Spans.some(s => s.kind === 'comment' && s.text === '# character appearance')).toBe(true)
+        expect(v4Spans.some(s => s.kind === 'heading')).toBe(false)
+    })
 })
 
 describe('Phase 6 — Unified 11-Item Context Menu & Rename Template Planner', () => {

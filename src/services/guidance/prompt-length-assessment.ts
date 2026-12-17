@@ -88,17 +88,17 @@ function sectionLengths(base: string, characters: readonly string[]): PromptSect
 function expandPromptSections(input: PromptLengthAssessmentInput) {
     const enabledCharacters = input.characters.filter(character => character.enabled)
     const positiveBase = mergeQualityTags(
-        removeComments(input.positivePrompt),
+        removeComments(input.positivePrompt, input.model),
         input.qualityToggle,
         input.model,
     )
     const negativeBase = mergeUcPreset(
-        removeComments(input.negativePrompt),
+        removeComments(input.negativePrompt, input.model),
         input.ucPreset,
         input.model,
     )
-    const positiveCharacters = enabledCharacters.map(character => removeComments(character.positive))
-    const negativeCharacters = enabledCharacters.map(character => removeComments(character.negative))
+    const positiveCharacters = enabledCharacters.map(character => removeComments(character.positive, input.model))
+    const negativeCharacters = enabledCharacters.map(character => removeComments(character.negative, input.model))
     const expandedPositiveBase = assembleV5TextPrompt({
         model: input.model,
         basePrompt: positiveBase,

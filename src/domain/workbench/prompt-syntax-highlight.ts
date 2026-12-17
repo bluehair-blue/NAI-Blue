@@ -9,11 +9,17 @@
 export type PromptSyntaxKind =
     | 'plain'
     | 'comment'
+    | 'heading'
     | 'randomizer'
     | 'weight-up'
     | 'weight-down'
     | 'weight-neutral'
     | 'delim'
+
+export interface TokenizePromptSyntaxOptions {
+    /** When true (V5 models), lines starting with `#` are Markdown headings rather than comments. */
+    readonly preserveMarkdownHeadings?: boolean
+}
 
 export interface PromptSyntaxSpan {
     readonly kind: PromptSyntaxKind
@@ -32,9 +38,13 @@ function pushSpan(out: PromptSyntaxSpan[], kind: PromptSyntaxKind, text: string)
 
 const NUMERIC_WEIGHT_RE = /^(-?\d+(?:\.\d+)?)(::)/
 
-function tokenizeLine(line: string, out: PromptSyntaxSpan[]): void {
+function tokenizeLine(
+    line: string,
+    out: PromptSyntaxSpan[],
+    preserveMarkdownHeadings: boolean,
+): void {
     if (line.trimStart().startsWith('#')) {
-        pushSpan(out, 'comment', line)
+        pushSpan(out, preserveMarkdownHeadings ? 'heading' : 'comment', line)
         return
     }
 
@@ -134,13 +144,17 @@ function tokenizeLine(line: string, out: PromptSyntaxSpan[]): void {
 }
 
 /** Tokenizes a full multi-line prompt string into lossless syntax highlight spans. */
-export function tokenizePromptSyntax(text: string): PromptSyntaxSpan[] {
+export function tokenizePromptSyntax(
+    text: string,
+    options?: TokenizePromptSyntaxOptions,
+): PromptSyntaxSpan[] {
     if (!text) return []
+    const preserveMarkdownHeadings = options?.preserveMarkdownHeadings === true
     const out: PromptSyntaxSpan[] = []
     const lines = text.split('\n')
     for (let idx = 0; idx < lines.length; idx += 1) {
         if (idx > 0) pushSpan(out, 'plain', '\n')
-        tokenizeLine(lines[idx], out)
+        tokenizeLine(lines[idx], out, preserveMarkdownHeadings)
     }
     return out
 }

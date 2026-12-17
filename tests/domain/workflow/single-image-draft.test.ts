@@ -196,6 +196,32 @@ describe('single-image workflow draft', () => {
         expect(listSingleImageDraftIssues(draft)).toContain('character-prompt-invalid')
         expect(isSingleImageDraftReady(draft)).toBe(false)
     })
+
+    it('accepts Markdown # headings in enabled character prompts for V5 drafts', () => {
+        const created = createSingleImageDraft({ id: 'draft:v5-markdown', now: NOW, seed: 42 })
+        const draft = reviseSingleImageDraft(created, {
+            updatedAt: LATER,
+            payload: {
+                ...created.payload,
+                model: 'nai-diffusion-5-full',
+                prompt: { positive: '# composition\n- shot: portrait', negative: '' },
+                resolution: { width: 832, height: 1216 },
+                characterPrompts: {
+                    positionEnabled: false,
+                    items: [{
+                        id: 'character:1',
+                        prompt: '# character appearance',
+                        negative: '',
+                        enabled: true,
+                        position: { x: 0.5, y: 0.5 },
+                    }],
+                },
+            },
+        })
+
+        expect(listSingleImageDraftIssues(draft)).not.toContain('character-prompt-invalid')
+        expect(isSingleImageDraftReady(draft)).toBe(true)
+    })
 })
 
 describe('batch-image workflow draft', () => {

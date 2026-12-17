@@ -31,6 +31,7 @@ import {
     prepareMainGeneration,
     type PreparedMainGeneration,
 } from '@/services/generation/main-generation-plan'
+import { joinStructuredPromptParts } from '@/domain/composition/prompt-normalizer'
 import { removeComments } from '@/services/nai/presets'
 import {
     CURRENT_NAI_PAYLOAD_BUILDER_REVISION,
@@ -112,7 +113,8 @@ function batchPromptInputs(
     materializedSeeds?: readonly number[],
 ): readonly BatchPromptInput[] {
     const commonPrompt = draft.payload.output.folderCommonPrompt?.trim() ?? ''
-    const withCommonPrompt = (prompt: string) => [commonPrompt, prompt].filter(Boolean).join(', ')
+    const preserveMarkdown = draft.payload.model?.startsWith('nai-diffusion-5-') === true
+    const withCommonPrompt = (prompt: string) => joinStructuredPromptParts([commonPrompt, prompt], preserveMarkdown)
     if (draft.kind === 'single-image') {
         const inputs = [{
             positive: withCommonPrompt(draft.payload.prompt.positive),
@@ -243,14 +245,15 @@ export function createWorkflowDraftMainBatchPlanner(
                 let positive: string
                 let negative: string
                 const characterPrompts: NonNullable<GenerationParams['characterPrompts']> = []
+                const draftModel = captured.payload.model ?? undefined
                 try {
-                    positive = (await fragments.process(removeComments(input.positive))).trim()
-                    negative = (await fragments.process(removeComments(input.negative))).trim()
+                    positive = (await fragments.process(removeComments(input.positive, draftModel))).trim()
+                    negative = (await fragments.process(removeComments(input.negative, draftModel))).trim()
                     for (const character of captured.payload.characterPrompts.items) {
                         if (!character.enabled) continue
-                        const prompt = (await fragments.process(removeComments(character.prompt))).trim()
+                        const prompt = (await fragments.process(removeComments(character.prompt, draftModel))).trim()
                         const characterNegative = (
-                            await fragments.process(removeComments(character.negative))
+                            await fragments.process(removeComments(character.negative, draftModel))
                         ).trim()
                         if (!prompt) throw new WorkflowDraftCharacterPromptValidationError()
                         characterPrompts.push({

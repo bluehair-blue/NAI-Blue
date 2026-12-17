@@ -60,12 +60,16 @@ export type PromptDraftTarget =
 
 export interface FinalizePromptOptions {
     dedupe?: PromptDedupePolicy
+    /** Preserve Markdown headings, blank lines, and bullet/indent structure (used for V5 standard prompts). */
+    preserveLineStructure?: boolean
 }
 
 export interface ComposePromptOptions {
     /** Preserve text when the caller already ran the pipeline's comment stage. */
     comments?: 'remove-full-line' | 'preserve'
     whitespace?: 'trim' | 'preserve'
+    /** When true (V5 standard mode), join Markdown headings/bullets/multiline blocks with `\n` instead of `, `. */
+    preserveLineStructure?: boolean
 }
 
 const SEPARATORS = {
@@ -131,9 +135,44 @@ function separatorFor(contribution: PromptContribution): string {
     return SEPARATORS[contribution.separator ?? 'comma-space']
 }
 
-function joinOperationText(left: string, right: string, separator: string): string {
+function needsLineBreakBetween(left: string, right: string): boolean {
+    if (left.includes('\n') || right.includes('\n')) return true
+    if (/^\s*(?:#|-\s)/.test(right)) return true
+    const lastLeftLine = left.slice(left.lastIndexOf('\n') + 1)
+    return /^\s*#/.test(lastLeftLine)
+}
+
+/**
+ * Joins non-empty prompt segments. When `preserveLineStructure` is true (V5),
+ * switches from `', '` to `'\n'` whenever either side is multiline, the right
+ * side begins a Markdown heading (`#`) or bullet (`- `), or the left ends on a heading.
+ */
+export function joinStructuredPromptParts(
+    parts: readonly string[],
+    preserveLineStructure = false,
+): string {
+    const nonEmpty = parts.filter(part => part.length > 0)
+    if (nonEmpty.length === 0) return ''
+    if (!preserveLineStructure || nonEmpty.length === 1) return nonEmpty.join(', ')
+    let joined = nonEmpty[0]
+    for (let index = 1; index < nonEmpty.length; index += 1) {
+        const next = nonEmpty[index]
+        joined = needsLineBreakBetween(joined, next) ? `${joined}\n${next}` : `${joined}, ${next}`
+    }
+    return joined
+}
+
+function joinOperationText(
+    left: string,
+    right: string,
+    separator: string,
+    preserveLineStructure = false,
+): string {
     if (left.length === 0) return right
     if (right.length === 0) return left
+    if (preserveLineStructure && separator === ', ' && needsLineBreakBetween(left, right)) {
+        return `${left}\n${right}`
+    }
     return `${left}${separator}${right}`
 }
 
@@ -146,12 +185,13 @@ function applyContribution(
         ? contribution.text
         : removePromptCommentLines(contribution.text))
     const text = options.whitespace === 'preserve' ? cleaned : cleaned.trim()
+    const preserveLines = options.preserveLineStructure === true
 
     switch (contribution.merge) {
         case 'append':
-            return joinOperationText(current, text, separatorFor(contribution))
+            return joinOperationText(current, text, separatorFor(contribution), preserveLines)
         case 'prepend':
-            return joinOperationText(text, current, separatorFor(contribution))
+            return joinOperationText(text, current, separatorFor(contribution), preserveLines)
         case 'replace':
             return text
     }
@@ -169,8 +209,57 @@ function mergeContributionGroup(
     return result
 }
 
-function finalizeText(text: string, policy: PromptDedupePolicy, seen?: Set<string>): string {
+function finalizeLineStructuredText(text: string, policy: PromptDedupePolicy): string {
+    const rawLines = text.split(/\r\n|\n|\r/)
+    const outputLines: string[] = []
+
+    for (const line of rawLines) {
+        if (line.trim().length === 0) {
+            if (outputLines.length > 0 && outputLines[outputLines.length - 1] !== '') {
+                outputLines.push('')
+            }
+            continue
+        }
+        // Keep Markdown section headings (`# ...`, `## ...`) intact without comma-splitting.
+        if (/^\s*#{1,6}(?:\s|$)/.test(line)) {
+            outputLines.push(line.trimEnd())
+            continue
+        }
+        const prefixMatch = /^(\s*(?:-\s+)?)/.exec(line)
+        const prefix = prefixMatch ? prefixMatch[1] : ''
+        const body = line.slice(prefix.length)
+        const hadTrailingComma = /,\s*$/.test(body)
+        // Dedupe per line only so distinct object/attribute keys (e.g. outer wear vs boots) never erase shared values.
+        const lineSeen = new Set<string>()
+        const tokens: string[] = []
+
+        for (const rawToken of body.split(',')) {
+            const token = rawToken.trim()
+            if (token.length === 0) continue
+            if (policy === 'exact-token' && lineSeen.has(token)) continue
+            if (policy === 'exact-token') lineSeen.add(token)
+            tokens.push(token)
+        }
+        if (tokens.length === 0) continue
+        outputLines.push(`${prefix}${tokens.join(', ')}${hadTrailingComma ? ',' : ''}`)
+    }
+
+    while (outputLines.length > 0 && outputLines[outputLines.length - 1] === '') {
+        outputLines.pop()
+    }
+    return outputLines.join('\n')
+}
+
+function finalizeText(
+    text: string,
+    policy: PromptDedupePolicy,
+    seen?: Set<string>,
+    preserveLineStructure = false,
+): string {
     if (policy === 'verbatim') return text
+    if (preserveLineStructure && (/[\r\n]/.test(text) || /^\s*(?:#|-\s)/.test(text))) {
+        return finalizeLineStructuredText(text, policy)
+    }
     const knownTokens = seen ?? new Set<string>()
     const result: string[] = []
 
@@ -185,11 +274,11 @@ function finalizeText(text: string, policy: PromptDedupePolicy, seen?: Set<strin
     return result.join(', ')
 }
 
-function joinMainPrompt(main: MainPromptText): string {
-    return CANONICAL_MAIN_PROMPT_SLOT_ORDER
-        .map(slot => main[slot])
-        .filter(text => text.length > 0)
-        .join(', ')
+function joinMainPrompt(main: MainPromptText, preserveLineStructure = false): string {
+    return joinStructuredPromptParts(
+        CANONICAL_MAIN_PROMPT_SLOT_ORDER.map(slot => main[slot]),
+        preserveLineStructure,
+    )
 }
 
 /** Remove only lines whose first non-whitespace character is `#`. */
@@ -342,11 +431,12 @@ export function finalizePromptComposition(
     options: FinalizePromptOptions = {},
 ): FinalizedPromptComposition {
     const dedupePolicy = options.dedupe ?? 'exact-token'
+    const preserveLineStructure = options.preserveLineStructure === true
     const positiveTokens = new Set<string>()
     const main = emptyMainPromptText()
 
     for (const slot of CANONICAL_MAIN_PROMPT_SLOT_ORDER) {
-        main[slot] = finalizeText(draft.main[slot], dedupePolicy, positiveTokens)
+        main[slot] = finalizeText(draft.main[slot], dedupePolicy, positiveTokens, preserveLineStructure)
     }
 
     const characters = [...draft.characters]
@@ -354,14 +444,14 @@ export function finalizePromptComposition(
         .map(character => ({
             characterId: character.characterId,
             // Each character and polarity owns an independent dedupe scope.
-            positive: finalizeText(character.positive, dedupePolicy),
-            negative: finalizeText(character.negative, dedupePolicy),
+            positive: finalizeText(character.positive, dedupePolicy, undefined, preserveLineStructure),
+            negative: finalizeText(character.negative, dedupePolicy, undefined, preserveLineStructure),
         }))
 
     return {
         main,
-        positive: joinMainPrompt(main),
-        negative: finalizeText(draft.negative, dedupePolicy),
+        positive: joinMainPrompt(main, preserveLineStructure),
+        negative: finalizeText(draft.negative, dedupePolicy, undefined, preserveLineStructure),
         characters,
         dedupePolicy,
     }

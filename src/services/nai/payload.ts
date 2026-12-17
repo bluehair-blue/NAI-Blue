@@ -127,7 +127,7 @@ export function buildGenerateImagePayload(
     const allowTransparentBackground = capabilities ? capabilities.transparentBackground : isV5
     const skipCfgAboveSigma = allowVariety ? varietySigma({ ...req, model: presetModel }) : null
     const prompt = verbatim ? req.prompt : mergeQualityTags(
-        removeComments(req.prompt),
+        removeComments(req.prompt, presetModel),
         req.qualityToggle,
         presetModel,
         allowTransparentBackground ? req.transparentBackground : false,
@@ -138,7 +138,7 @@ export function buildGenerateImagePayload(
             }
             : undefined,
     )
-    const negative = verbatim ? req.negativePrompt : mergeUcPreset(removeComments(req.negativePrompt), req.ucPreset, presetModel)
+    const negative = verbatim ? req.negativePrompt : mergeUcPreset(removeComments(req.negativePrompt, presetModel), req.ucPreset, presetModel)
     const activeChars = req.characterPrompts.filter(char => char.enabled && char.prompt.trim())
     const center = (char: CharacterPromptInput) =>
         req.useCoords ? (char.center ?? { x: 0.5, y: 0.5 }) : { x: 0.5, y: 0.5 }
@@ -146,7 +146,7 @@ export function buildGenerateImagePayload(
         model: presetModel,
         basePrompt: prompt,
         characterPrompts: activeChars.map(char => ({
-            prompt: verbatim ? char.prompt : removeComments(char.prompt),
+            prompt: verbatim ? char.prompt : removeComments(char.prompt, presetModel),
             center: center(char),
         })),
         useCoords: req.useCoords,
@@ -220,7 +220,7 @@ export function buildGenerateImagePayload(
                 caption: {
                     base_caption: expandedPrompt,
                     char_captions: activeChars.map(char => ({
-                        char_caption: verbatim ? char.prompt : removeComments(char.prompt),
+                        char_caption: verbatim ? char.prompt : removeComments(char.prompt, presetModel),
                         centers: [center(char)],
                     })),
                 },
@@ -231,14 +231,14 @@ export function buildGenerateImagePayload(
                 caption: {
                     base_caption: negative,
                     char_captions: activeChars.map(char => ({
-                        char_caption: verbatim ? char.negativePrompt : removeComments(char.negativePrompt),
+                        char_caption: verbatim ? char.negativePrompt : removeComments(char.negativePrompt, presetModel),
                         centers: [center(char)],
                     })),
                 },
             },
             characterPrompts: activeChars.map(char => ({
-                prompt: verbatim ? char.prompt : removeComments(char.prompt),
-                uc: verbatim ? char.negativePrompt : removeComments(char.negativePrompt),
+                prompt: verbatim ? char.prompt : removeComments(char.prompt, presetModel),
+                uc: verbatim ? char.negativePrompt : removeComments(char.negativePrompt, presetModel),
                 center: center(char),
                 enabled: true,
             })),

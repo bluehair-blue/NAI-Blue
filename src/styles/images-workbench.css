@@ -1424,6 +1424,12 @@
   border-radius: 2px;
 }
 
+.nb-syn-heading {
+  color: oklch(var(--primary));
+  background: oklch(var(--primary) / 0.08);
+  border-radius: 2px;
+}
+
 .nb-syn-randomizer {
   color: oklch(var(--primary));
   background: oklch(var(--primary) / 0.12);

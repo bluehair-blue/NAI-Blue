@@ -9,6 +9,7 @@
  * one exact assembly order and flow mutation contract.
  */
 
+import { joinStructuredPromptParts } from '@/domain/composition/prompt-normalizer'
 import {
     getNaiModelCapabilityEntry,
     isNovelAiV5ModelId,
@@ -689,6 +690,7 @@ export function assembleFlow(
         readonly suffix?: readonly string[]
         readonly rawLegacyBlock?: boolean
         readonly preserveVerbatim?: boolean
+        readonly preserveMarkdown?: boolean
     } = {},
 ): string {
     const prefix = options.prefix ?? []
@@ -747,7 +749,7 @@ export function assembleFlow(
             if (piece.trim()) lines[lines.length - 1].push(piece.trim())
         }
         return lines
-            .map(line => line.join(', '))
+            .map(line => joinStructuredPromptParts(line, options.preserveMarkdown === true))
             .filter(line => line.length > 0)
             .join('\n')
     }
@@ -780,7 +782,9 @@ export function assembleFlow(
         const cleaned = trimTrailingComma(piece)
         if (cleaned) lines[lines.length - 1].push(cleaned)
     }
-    return lines.map(parts => parts.filter(Boolean).join(', ')).join('\n')
+    return lines
+        .map(parts => joinStructuredPromptParts(parts.filter(Boolean), options.preserveMarkdown === true))
+        .join('\n')
 }
 
 /** Resolves effective settings/refs/size parts for a scene respecting shared `pins`. */
@@ -857,17 +861,20 @@ export function assembleScenePrompts(input: {
         ? resolveUcPresetText(settings.model, settings.ucPreset)
         : ''
 
+    const preserveMarkdown = !verbatim && isNovelAiV5ModelId(settings.model)
     const prompt = assembleFlow(input.scene.flow, 'prompt', ctx, {
         prefix: prefixPrompt,
         suffix: suffixPrompt,
         rawLegacyBlock: input.scene.rawLegacyBlock,
         preserveVerbatim: verbatim,
+        preserveMarkdown,
     })
 
     const uc = assembleFlow(input.scene.ucFlow, 'uc', ctx, {
         prefix: ucPresetText ? [ucPresetText] : [],
         rawLegacyBlock: input.scene.rawLegacyBlock,
         preserveVerbatim: verbatim,
+        preserveMarkdown,
     })
 
     return {

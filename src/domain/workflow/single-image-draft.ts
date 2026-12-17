@@ -381,10 +381,12 @@ function isWorkflowCharacterPrompts(value: unknown): value is WorkflowCharacterP
     return new Set(value.items.map(character => character.id)).size === value.items.length
 }
 
-function hasUsablePromptText(value: string): boolean {
+function hasUsablePromptText(value: string, model?: string | null): boolean {
+    // V5 models treat leading `#` lines as Markdown section headings rather than comments.
+    const preserveMarkdown = typeof model === 'string' && model.startsWith('nai-diffusion-5-')
     return value.split(/\r?\n/).some(line => {
         const trimmed = line.trim()
-        return trimmed.length > 0 && !trimmed.startsWith('#')
+        return trimmed.length > 0 && (preserveMarkdown || !trimmed.startsWith('#'))
     })
 }
 
@@ -484,7 +486,7 @@ export function listSingleImageDraftIssues(draft: SingleImageDraft): SingleImage
     if (draft.payload.model === null || draft.payload.model.trim().length === 0) issues.push('model-required')
     if (draft.payload.prompt.positive.trim().length === 0) issues.push('prompt-required')
     if (draft.payload.characterPrompts.items.some(character => (
-        character.enabled && !hasUsablePromptText(character.prompt)
+        character.enabled && !hasUsablePromptText(character.prompt, draft.payload.model)
     ))) issues.push('character-prompt-invalid')
     if (draft.payload.resolution === null) issues.push('resolution-required')
     else if (!isResolution(draft.payload.resolution)) issues.push('resolution-invalid')

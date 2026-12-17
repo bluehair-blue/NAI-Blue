@@ -9,6 +9,7 @@ import {
     UC_PRESETS_V5,
     type UcPresetIndex,
 } from '@/lib/nai-preset-text'
+import { joinStructuredPromptParts } from '@/domain/composition/prompt-normalizer'
 import { splitManualTextPrompt } from '@/services/nai/text-assembly'
 
 export {
@@ -23,7 +24,9 @@ export {
     type UcPresetIndex,
 }
 
-export function removeComments(prompt: string): string {
+export function removeComments(prompt: string, model?: string): string {
+    // V5 uses Markdown headings (`#`, `##`) as structural prompt cues rather than stripped comments.
+    if (model !== undefined && isV5Model(model)) return prompt
     return prompt
         .split('\n')
         .filter(line => !line.trimStart().startsWith('#'))
@@ -34,16 +37,26 @@ function isV5Model(model: string): boolean {
     return model.startsWith('nai-diffusion-5-')
 }
 
-function appendPromptPart(prompt: string, part: string): string {
+function appendPromptPart(prompt: string, part: string, isV5 = false): string {
     if (!part) return prompt
-    return prompt.trim().length > 0 ? `${prompt}, ${part}` : part
+    if (prompt.trim().length === 0) return part
+    if (isV5) {
+        // Avoid emitting `,,` when a V5 Markdown line already ends with a trailing comma.
+        const body = prompt.replace(/[\s,]+$/u, '')
+        if (body.length === 0) return part
+        const lastLine = body.slice(body.lastIndexOf('\n') + 1)
+        return /^\s*#/.test(lastLine) ? `${body}\n${part}` : `${body}, ${part}`
+    }
+    return `${prompt}, ${part}`
 }
 
 const V5_LIGHT_QUALITY_TAGS = 'very aesthetic, amazing quality, no text'
 
-function prependPromptPart(prompt: string, prefix: string): string {
+function prependPromptPart(prompt: string, prefix: string, isV5 = false): string {
     if (!prefix) return prompt
-    return prompt.trim().length > 0 ? `${prefix}, ${prompt}` : prefix
+    if (prompt.trim().length === 0) return prefix
+    if (isV5) return joinStructuredPromptParts([prefix, prompt], true)
+    return `${prefix}, ${prompt}`
 }
 
 export function mergeQualityTags(
@@ -56,23 +69,24 @@ export function mergeQualityTags(
         readonly promptMode?: 'anime' | 'furry'
     },
 ): string {
-    const manualText = isV5Model(model) ? splitManualTextPrompt(prompt) : null
+    const v5 = isV5Model(model)
+    const manualText = v5 ? splitManualTextPrompt(prompt) : null
     let merged = manualText?.beforeMarker ?? prompt
     if (options?.promptMode === 'furry') {
-        merged = prependPromptPart(merged, 'fur dataset')
+        merged = prependPromptPart(merged, 'fur dataset', v5)
     }
-    if (transparentBackground && isV5Model(model)) {
-        merged = appendPromptPart(merged, 'transparent background')
+    if (transparentBackground && v5) {
+        merged = appendPromptPart(merged, 'transparent background', true)
     }
     const effectivePreset = options?.qualityPreset ?? (qualityToggle ? 'standard' : 'none')
-    if (effectivePreset === 'light' && isV5Model(model)) {
-        merged = appendPromptPart(merged, V5_LIGHT_QUALITY_TAGS)
-    } else if (effectivePreset === 'standard' || (effectivePreset === 'light' && !isV5Model(model))) {
+    if (effectivePreset === 'light' && v5) {
+        merged = appendPromptPart(merged, V5_LIGHT_QUALITY_TAGS, true)
+    } else if (effectivePreset === 'standard' || (effectivePreset === 'light' && !v5)) {
         const suffix = QUALITY_TAGS_BY_SELECTABLE_MODEL[model]
             ?? QUALITY_TAGS_SUFFIX.replace(/^,\s*/, '')
-        merged = appendPromptPart(merged, suffix)
+        merged = appendPromptPart(merged, suffix, v5)
     }
-    return manualText === null ? merged : appendPromptPart(merged, manualText.manualText)
+    return manualText === null ? merged : appendPromptPart(merged, manualText.manualText, v5)
 }
 
 export function mergeUcPreset(

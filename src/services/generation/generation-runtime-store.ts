@@ -32,6 +32,7 @@ import {
     type MainCompositionMode,
 } from '@/lib/composition/main-adapter'
 import type { FragmentSequenceCommitProposal } from '@/domain/composition/fragment-resolver'
+import { joinStructuredPromptParts } from '@/domain/composition/prompt-normalizer'
 import { DEFAULT_GENERATION_FOLDER_ID } from '@/domain/generation-folders'
 import { resolveGenerationFolderAuthority } from '@/lib/generation-folder-authority-runtime'
 import { DEFAULT_R2_PROFILE_ID } from '@/domain/r2/types'
@@ -931,9 +932,10 @@ export const useGenerationStore = create<GenerationState>()(
                 // Folder preference is request meaning. Credential readiness is
                 // checked by the delivery plan/dispatch, never used to erase it.
                 const generationFolder = resolvedFolder
-                const effectiveBasePrompt = [generationFolder?.commonPrompt.trim(), basePrompt]
-                    .filter(Boolean)
-                    .join(', ')
+                const effectiveBasePrompt = joinStructuredPromptParts(
+                    [generationFolder?.commonPrompt.trim() ?? '', basePrompt],
+                    generationDraft.model.startsWith('nai-diffusion-5-'),
+                )
                 // Prepare owns no UI lifecycle. Execute keeps the existing session
                 // mutations and cancellation checks around the shared materializer.
                 const abortController = new AbortController()

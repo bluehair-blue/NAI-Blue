@@ -324,4 +324,107 @@ describe('Composition Domain v2 prompt normalizer', () => {
             'character:a:negative',
         ])
     })
+
+    it('preserves Markdown headings, section breaks, and bullet lines for V5 line-structured prompts while deduping only within each line', () => {
+        const baseMarkdown = [
+            '# composition',
+            '- shot: medium shot, eye level, eye level,',
+            '',
+            '# background',
+            '- location: rain-streaked glass window,',
+        ].join('\n')
+        const characterMarkdown = [
+            '# character appearance',
+            '## hair style',
+            '- back hair: short black wolf cut, messy hair, messy hair,',
+            '- front hair: parted bangs, messy hair,',
+            '- sidelocks: short cropped, asymmetrical, single thin, single thick,',
+            '## tops',
+            '- outer wear: matte black coat, black,',
+            '## footwear',
+            '- boots: glossy leather boots, black,',
+        ].join('\n')
+
+        const draft = composePromptContributions([
+            contribution({
+                id: 'c:base',
+                orderKey: '01',
+                target: positive('base'),
+                text: baseMarkdown,
+            }),
+            contribution({
+                id: 'c:prepend',
+                orderKey: '02',
+                target: positive('base'),
+                text: 'masterpiece',
+                merge: 'prepend',
+            }),
+            contribution({
+                id: 'c:detail',
+                orderKey: '01',
+                target: positive('detail'),
+                text: '- lighting: dramatic shadows,',
+            }),
+            contribution({
+                id: 'c:char-pos',
+                orderKey: '01',
+                target: { kind: 'character', characterId: 'character:a', polarity: 'positive' },
+                text: characterMarkdown,
+            }),
+        ], {}, { comments: 'preserve', preserveLineStructure: true })
+
+        const finalized = finalizePromptComposition(draft, { preserveLineStructure: true })
+
+        expect(finalized.main.base).toBe([
+            'masterpiece',
+            '# composition',
+            '- shot: medium shot, eye level,',
+            '',
+            '# background',
+            '- location: rain-streaked glass window,',
+        ].join('\n'))
+        expect(finalized.positive).toBe([
+            'masterpiece',
+            '# composition',
+            '- shot: medium shot, eye level,',
+            '',
+            '# background',
+            '- location: rain-streaked glass window,',
+            '- lighting: dramatic shadows,',
+        ].join('\n'))
+        expect(finalized.characters).toEqual([{
+            characterId: 'character:a',
+            positive: [
+                '# character appearance',
+                '## hair style',
+                '- back hair: short black wolf cut, messy hair,',
+                '- front hair: parted bangs, messy hair,',
+                '- sidelocks: short cropped, asymmetrical, single thin, single thick,',
+                '## tops',
+                '- outer wear: matte black coat, black,',
+                '## footwear',
+                '- boots: glossy leather boots, black,',
+            ].join('\n'),
+            negative: '',
+        }])
+
+        // Heading-only base slot followed by a plain additional slot separates with newline, never `, `.
+        const headingOnlyDraft = composePromptContributions([
+            contribution({ id: 'c:h', orderKey: '01', target: positive('base'), text: '# style' }),
+            contribution({ id: 'c:a', orderKey: '01', target: positive('additional'), text: '1girl' }),
+        ], {}, { comments: 'preserve', preserveLineStructure: true })
+        expect(finalizePromptComposition(headingOnlyDraft, { preserveLineStructure: true }).positive)
+            .toBe('# style\n1girl')
+
+        // Default (non-V5) behavior remains unchanged: strips # lines and flattens to commas.
+        const v4Normalized = normalizePromptContributions([
+            contribution({
+                id: 'c:base',
+                orderKey: '01',
+                target: positive('base'),
+                text: baseMarkdown,
+            }),
+        ])
+        expect(v4Normalized.positive).toBe('- shot: medium shot, eye level, - location: rain-streaked glass window')
+    })
 })

@@ -5,6 +5,7 @@ import type {
     CompositionEnginePlan,
 } from '@/domain/composition/engine'
 import type { FragmentSequenceCommitProposal } from '@/domain/composition/fragment-resolver'
+import { joinStructuredPromptParts } from '@/domain/composition/prompt-normalizer'
 import type { DeepReadonly } from '@/domain/composition/provenance'
 import type { GenerationParams } from '@/services/novelai-api'
 import type { ResolvedGenerationFolder } from '@/domain/generation-folders'
@@ -633,11 +634,12 @@ function applyGenerationFolderPolicy(
         : capturedFolder
     if (!folder) return scene
     const prompts = resolveScenePrompts(scene)
+    const preserveMarkdown = resolveSceneGeneration(scene).model.startsWith('nai-diffusion-5-')
     return {
         ...scene,
         prompts: {
             ...prompts,
-            base: [folder.commonPrompt.trim(), prompts.base].filter(Boolean).join(', '),
+            base: joinStructuredPromptParts([folder.commonPrompt.trim(), prompts.base], preserveMarkdown),
         },
         ...(capturedFolder !== undefined && folder.r2.autoUpload
             ? { metadataMode: 'strip-and-sidecar' as const }

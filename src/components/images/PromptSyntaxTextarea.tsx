@@ -107,7 +107,10 @@ export function PromptSyntaxTextarea({
         if (textareaRef) textareaRef.current = el
     }, [textareaRef])
 
-    const spans = useMemo(() => tokenizePromptSyntax(value), [value])
+    const spans = useMemo(
+        () => tokenizePromptSyntax(value, { preserveMarkdownHeadings: modelId.startsWith('nai-diffusion-5-') }),
+        [value, modelId],
+    )
 
     const syncHeightAndScroll = useCallback(() => {
         const ta = innerRef.current

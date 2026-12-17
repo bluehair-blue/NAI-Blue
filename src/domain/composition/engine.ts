@@ -849,6 +849,26 @@ function aggregateParamsLayer(candidates: readonly ParamsCandidate[]): ParamsPre
     }
 }
 
+/** Resolve only the model ID early so V5 Markdown structure preservation runs during prompt assembly. */
+function resolveGenerationModel(
+    candidates: readonly ParamsCandidate[],
+    fallbackModel: string,
+): string {
+    let model = fallbackModel
+    for (const layer of PARAMS_PRECEDENCE_ORDER) {
+        for (const candidate of candidates) {
+            if (candidate.layer === layer && candidate.params?.model !== undefined) {
+                model = candidate.params.model
+            }
+        }
+    }
+    return model
+}
+
+function isV5ModelId(model: string): boolean {
+    return model.startsWith('nai-diffusion-5-')
+}
+
 /** Resolve only the RNG input; the full typed params merge remains stage 11. */
 function resolveGenerationSeed(
     candidates: readonly ParamsCandidate[],
@@ -1671,6 +1691,10 @@ export function resolveComposition(
 
     const fragmentSession = new FragmentResolutionSession(input, generationSeed, warnings, errors)
     const verbatim = input.promptTextMode === 'verbatim'
+    const preserveMarkdown = !verbatim && isV5ModelId(resolveGenerationModel(effectiveParamsCandidates, input.engineDefaults.model))
+    const cleanPromptText = (text: string): string => (
+        preserveMarkdown ? text.trim() : removePromptCommentLines(text).trim()
+    )
 
     const sortedCharacterStates = [...characters.values()]
         .sort((left, right) => compareOrdered(left.definition, right.definition))
@@ -1683,7 +1707,7 @@ export function resolveComposition(
         }
         const contributionRef = createEntityProvenanceRef('prompt-contribution', collected.contribution)
         const sourceChain = dedupeProvenanceChain([contributionRef, ...collected.sourceChain])
-        const cleanedText = removePromptCommentLines(collected.contribution.text).trim()
+        const cleanedText = cleanPromptText(collected.contribution.text)
         resolvedContributionText.set(collected.contribution.id, fragmentSession.resolve(
             cleanedText,
             `${randomScope}/contribution:${collected.contribution.id}`,
@@ -1706,12 +1730,12 @@ export function resolveComposition(
             continue
         }
         if (!character.enabled) {
-            character.positive = removePromptCommentLines(character.positive).trim()
-            character.negative = removePromptCommentLines(character.negative).trim()
+            character.positive = cleanPromptText(character.positive)
+            character.negative = cleanPromptText(character.negative)
             continue
         }
         character.positive = fragmentSession.resolve(
-            removePromptCommentLines(character.positive).trim(),
+            cleanPromptText(character.positive),
             `${randomScope}/character:${character.definition.id}:positive`,
             character.positiveSources,
             character.positiveSources[character.positiveSources.length - 1],
@@ -1722,7 +1746,7 @@ export function resolveComposition(
             && collected.contribution.target.polarity === 'positive'
         )).forEach(resolveContribution)
         character.negative = fragmentSession.resolve(
-            removePromptCommentLines(character.negative).trim(),
+            cleanPromptText(character.negative),
             `${randomScope}/character:${character.definition.id}:negative`,
             character.negativeSources,
             character.negativeSources[character.negativeSources.length - 1],
@@ -1750,10 +1774,15 @@ export function resolveComposition(
     const draft = composePromptContributions(
         resolvedCollected.map(collected => collected.contribution),
         { characters: initialCharacterText },
-        { comments: 'preserve', ...(verbatim ? { whitespace: 'preserve' as const } : {}) },
+        {
+            comments: 'preserve',
+            ...(verbatim ? { whitespace: 'preserve' as const } : {}),
+            ...(preserveMarkdown ? { preserveLineStructure: true } : {}),
+        },
     )
     const finalized = finalizePromptComposition(draft, {
         dedupe: verbatim ? 'verbatim' : input.dedupePolicy ?? 'exact-token',
+        preserveLineStructure: preserveMarkdown,
     })
     const finalizedCharactersById = new Map(
         finalized.characters.map(character => [character.characterId, character]),

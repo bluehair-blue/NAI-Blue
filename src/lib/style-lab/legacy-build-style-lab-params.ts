@@ -23,10 +23,14 @@ export interface LegacyStyleLabGenerationBuildOptions {
     seed?: number
 }
 
-const removeComments = (text: string): string => text
-    .split('\n')
-    .filter(line => !line.trimStart().startsWith('#'))
-    .join('\n')
+const removeComments = (text: string, model?: string): string => (
+    model?.startsWith('nai-diffusion-5-')
+        ? text
+        : text
+            .split('\n')
+            .filter(line => !line.trimStart().startsWith('#'))
+            .join('\n')
+)
 
 const roundTo64 = (value: number): number => Math.round(value / 64) * 64
 
@@ -68,10 +72,10 @@ export async function buildLegacyStyleLabGenerationParams(
 
     const artistTags = formatWeightedPromptTags(combo.tags)
     const templatedPrompt = buildStyleLabPrompt(styleState.settings.promptTemplate, artistTags, {
-        basePrompt: removeComments(genState.basePrompt),
-        additionalPrompt: removeComments(genState.additionalPrompt),
-        detailPrompt: removeComments(genState.detailPrompt),
-        inpaintingPrompt: genState.i2iMode === 'inpaint' ? removeComments(genState.inpaintingPrompt) : '',
+        basePrompt: removeComments(genState.basePrompt, genState.model),
+        additionalPrompt: removeComments(genState.additionalPrompt, genState.model),
+        detailPrompt: removeComments(genState.detailPrompt, genState.model),
+        inpaintingPrompt: genState.i2iMode === 'inpaint' ? removeComments(genState.inpaintingPrompt, genState.model) : '',
     })
     const finalPrompt = await fragmentSession.process(templatedPrompt)
 
@@ -110,7 +114,7 @@ export async function buildLegacyStyleLabGenerationParams(
         sequenceCommitProposal: fragmentSession.sequenceCommitProposal,
         params: {
             prompt: finalPrompt,
-            negative_prompt: removeComments(genState.negativePrompt),
+            negative_prompt: removeComments(genState.negativePrompt, genState.model),
             model: genState.model,
             width,
             height,

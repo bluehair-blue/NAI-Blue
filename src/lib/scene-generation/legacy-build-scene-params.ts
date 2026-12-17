@@ -26,10 +26,14 @@ export interface SceneGenerationBuildResult {
 
 const roundTo64 = (value: number): number => Math.round(value / 64) * 64
 
-const removeComments = (text: string) => text
-    .split('\n')
-    .filter(line => !line.trimStart().startsWith('#'))
-    .join('\n')
+const removeComments = (text: string, model?: string) => (
+    model?.startsWith('nai-diffusion-5-')
+        ? text
+        : text
+            .split('\n')
+            .filter(line => !line.trimStart().startsWith('#'))
+            .join('\n')
+)
 
 export async function resolveLegacySceneAssetModulePlan(
     scene: SceneCard,
@@ -111,11 +115,16 @@ export async function buildLegacySceneGenerationParams(
     // Scene is the prompt-module authority. Asset recipes and Main prompt-panel
     // values are intentionally excluded from Scene generation.
     const parts = [
-        removeComments(scenePrompts.base),
-        removeComments(scenePrompts.additional),
+        removeComments(scenePrompts.base, sceneGeneration.model),
+        removeComments(scenePrompts.additional, sceneGeneration.model),
     ].filter(p => p && p.trim())
-    const finalPrompt = await fragmentSession.process(parts.join(', '))
-    const finalNegativePrompt = removeComments(scenePrompts.negative)
+    const finalPrompt = await fragmentSession.process(
+        sceneGeneration.model.startsWith('nai-diffusion-5-')
+            && parts.some(part => part.includes('\n') || part.trimStart().startsWith('#'))
+            ? parts.join('\n')
+            : parts.join(', '),
+    )
+    const finalNegativePrompt = removeComments(scenePrompts.negative, sceneGeneration.model)
 
     // CharacterStore owns lazy file-backed image loading. Workers must force
     // this load before building char/vibe arrays, and useSceneGeneration later

@@ -935,6 +935,52 @@ describe('CompositionEngine random, output, hash, and diagnostics', () => {
         }
         expect(referencedFirst.plan.planHash.digest).not.toBe(referencedSecond.plan.planHash.digest)
     })
+
+    it('preserves Markdown headings and line structure for V5 standard mode while stripping # comments on V4.5', () => {
+        const v5Fixture = baseFixture()
+        v5Fixture.request.paramsOverride = { model: 'nai-diffusion-5-full' }
+        v5Fixture.document.profiles[0].contributions = []
+        v5Fixture.document.modules[0].contributions = []
+        v5Fixture.document.characters[0].positivePrompt = [
+            '# character appearance',
+            '## hair style',
+            '- back hair: short black wolf cut,',
+            '- front hair: parted bangs,',
+        ].join('\n')
+        v5Fixture.request.contributions = [
+            contribution(
+                'c:v5-base',
+                { kind: 'positive', slot: 'base' },
+                '# composition\n- shot: medium shot,\n\n# background\n- location: studio,',
+                '10',
+            ),
+        ]
+
+        const v5Result = CompositionEngine.resolve(v5Fixture.input)
+        expect(v5Result.success).toBe(true)
+        if (!v5Result.success) throw new Error('Expected V5 resolution to succeed')
+        expect(v5Result.plan.positivePrompt).toBe(
+            '# composition\n- shot: medium shot,\n\n# background\n- location: studio,',
+        )
+        expect(v5Result.plan.characters[0]?.positive).toBe(
+            '# character appearance\n## hair style\n- back hair: short black wolf cut,\n- front hair: parted bangs,',
+        )
+
+        const v45Fixture = baseFixture()
+        v45Fixture.request.paramsOverride = { model: 'nai-diffusion-4-5-full' }
+        v45Fixture.document.profiles[0].contributions = []
+        v45Fixture.document.modules[0].contributions = []
+        v45Fixture.document.characters[0].positivePrompt = '# comment\nblue hair'
+        v45Fixture.request.contributions = [
+            contribution('c:v45-base', { kind: 'positive', slot: 'base' }, '# comment\n1girl, solo', '10'),
+        ]
+
+        const v45Result = CompositionEngine.resolve(v45Fixture.input)
+        expect(v45Result.success).toBe(true)
+        if (!v45Result.success) throw new Error('Expected V4.5 resolution to succeed')
+        expect(v45Result.plan.positivePrompt).toBe('1girl, solo')
+        expect(v45Result.plan.characters[0]?.positive).toBe('blue hair')
+    })
 })
 
 describe('CompositionEngine platform contract', () => {
