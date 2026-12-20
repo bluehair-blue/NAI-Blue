@@ -191,39 +191,42 @@ const V5_PROMPTING = `# NovelAI Diffusion V5 prompting guide (NAI Blue MCP)
 
 const V5_REFERENCE = `# NovelAI Diffusion V5 Precise Reference guide (NAI Blue MCP)
 
-## 1. When & how to use
-- When: attaching preciseReferences (style, character, character&style, outfit) on V5 Full/Curated, or building character sheets & cropped refs. Skip for text-only V5 (${AGENT_V5_PROMPTING_GUIDE_URI}); V5 Full Medium & V5 inpaint unsupported.
-- Schema, artifact.import, bucket center-crop & billing: ${AGENT_GUIDE_URI_PREFIX}image-source.
-- Flow: 1) Prepare high-res sheet (§4) and crop visible parts; 2) Use subtractive bridge prompts (§2); 3) Tune strengths asymmetrically (§3) and verify via artifact.get_images.
+## 1. Use & flow
+- When: preciseReferences (style, character, character&style, outfit) on V5 Full/Curated, or char sheets/crops. Skip text-only V5 (${AGENT_V5_PROMPTING_GUIDE_URI}); V5 Full Medium & inpaint unsupported. Schema/billing: ${AGENT_GUIDE_URI_PREFIX}image-source.
+- Flow: 1) Prepare sheet (§4) & crop visible parts; 2) Subtractive bridge prompts (§2); 3) Asymmetric strengths (§3); verify via artifact.get_images.
 
-## 2. Subtractive prompting (anti-overfit & anti-mutation)
-Both over-prompting and under-prompting fail on V5 Precise Reference.
-- Precedence over ${AGENT_V5_PROMPTING_GUIDE_URI}: for ref-covered parts, this overrides text-only detail rules (skin HEX, fine outfit specs, base style/artist blocks).
-- Bridge prompt: name every visible garment/accessory category & placement (pose, expression, direction, e.g. "unbuttoned white collared shirt, black pants, white wired earphone in ear, single wristwatch on one wrist"), but omit ornate adjectives, fine shapes, HEX or textures in refs. Dropping categories mutates props (earphone->necklace, watch->cuff); duplicating specs causes hypertrophy & stiffness.
-- Style refs (style / character&style):
-  - Set generation.qualityToggle:false (mandatory; Scene defaults true; true adds noise at style>=2).
-  - Strip style tags from prompts.base (no artist:, quality, lineart/shading/medium, or style-steering lighting). Scene-defining only (framing, bg, pose, scene lighting—daytime anchors adapt cleanly to night/neon).
-  - Unoccupied-slot & bg leaks: opening a feature absent in char ref (open mouth from closed-mouth crop) lets style traits (fang, ahoge) leak; at style>=2.5 on solid bg, faint style-bg patterns (curtains) can ghost. Start characterNegative:""; add 1-3 unweighted tags ("fang, fangs, skin fang") only for observed leaks, or drop style to 2.0 on plain bg.
+## 2. Subtractive prompting & style-anchor calibration
+- Precedence over ${AGENT_V5_PROMPTING_GUIDE_URI}: for ref-covered parts, overrides text-only detail rules (skin HEX, fine specs, base style/artist blocks).
+- Bridge prompt: name visible garment/accessory categories & placement (pose, expression, eye shape, build, e.g. "unbuttoned white shirt, black pants, white wired earphone in ear, single wristwatch on one wrist"); omit ornate adjectives, fine shapes, HEX, ref textures. Missing categories/placement mutate or clone props; duplicated specs cause hypertrophy/stiffness.
+- Style anchors:
+  - Set generation.qualityToggle:false (mandatory; Scene defaults true; adds noise at style>=2).
+  - Strip base style tags (no artist:, quality, lineart/shading/medium, style-steering light). Keep scene-only (framing, bg, pose, scene lighting—daytime anchors adapt to night/neon).
+  - Never reuse target's SAME image as style/character&style (even 1.0 overfits thick ink/gloss/texture) or stack style+face+outfit from one image.
+  - Multi-style blend (preferred): combine 2-3 OTHER chars of the same style & gender/shading grammar (e.g. 1.0+1.0 or 1.0+1.0+0.75) to cancel quirks and extract pure style without single-anchor >=3.0 overfit.
+  - Cross-gender/shading mismatch (e.g. muscular sharp male vs soft female cast): female anchors alone soften anatomy & flatten shading even with UC. Use target's DIFFERENT pose/image as primary style (1.0) + optional light shared-cast anchors (0.5 each).
+- Anchor-leak guards (start characterNegative:"", add unweighted tags only for observed leaks):
+  - Color/tint: state target hair color ("black hair") & block anchor color/cast ("blue hair", "green hair, green tint, green cord"; beats crop clamping).
+  - Eyes/impression: anchor unweighted in character ("droopy narrowed eyes", "tsurime", "tareme", "unsmiling, cold stoic expression"; :: boosts split prop lines). Never put ref's natural eyelid height ("narrowed eyes", "half-closed eyes") in characterNegative—forces eyes wide.
+  - Body/gender/slots: state build ("small breasts", "medium breasts", "broad shoulders, flat masculine chest"); block leaks ("large breasts, huge breasts, busty", "blush, feminine", "smile, smirk", "fang, fangs, skin fang", "gloves").
 - Character / Outfit refs:
-  - Same-source vs Cross-style: to keep a character image's own art style, use ONE character&style ref at 1.0 (preferSameOutfit:true, or false for outfit swap; 5 Anlas/img)—do not stack style+face+outfit from the same image (additive overfit: double props, edge sawtooth noise). For a DIFFERENT style anchor, split into face crop (character, preferSameOutfit:false, 1.0) + outfit crop (outfit, 0.5) so source ink/gloss cannot override target style.
-  - Visible-only crops: omit hidden parts; cross-style outfit swaps use style + face crop only. Small detail crops (watch/emblems): add only when needed, keep at 0.5 + singular wording ("single wristwatch on one wrist") to stop cloning onto both wrists.
-  - Bg vs tint: black ref bg does not bleed into white scenes, but subject color casts (hair/cord tint) transfer; unweighted characterNegative tags ("green hair, green tint, green cord") clear casts better than crop clamping.
-  - Angle: V5 Full generalizes side profile, over-shoulder, full body & closed-eyes from a frontal crop, but left/right can flip—use side profile/multi-angle crops for strict lock.
+  - Split face crop (character, preferSameOutfit:false, 1.0) + outfit crop (outfit, 0.5) so source ink/gloss cannot fight target style. Omit hidden parts; outfit swaps use style + face only (preferSameOutfit:false drops coats/snow).
+  - Detail crops (watch/emblems): only if needed, 0.5 + singular placement ("single wristwatch on one wrist").
+  - Angle: V5 Full generalizes side profile, over-shoulder, full body & closed-eyes from frontal crop, but left/right can flip—add side profile/multi-angle crops to lock.
 
 ## 3. Strength, settings & cost bounds
 - Strength (V5 0-5, no fidelity): start at 1 and adjust in 0.5 increments.
-  - Same-source (native style): 1 character&style ref at 1.0 (preferSameOutfit true/false; >=1.5-2.0 overfits edges & duplicates props).
-  - Cross-style (style != char source): asymmetric weights—style 2.0-2.5 (1.0 yields to char style; >=3.0 overfits), face crop (character, preferSameOutfit:false) 1.0 (0.5 vs style>=1.5 causes face takeover), outfit crop 0.5, small detail crop 0.5 (<=0.75 single-slot).
-- V5 Full ref settings: sampler:"k_euler", scheduler:"karras", steps:28, cfgScale:6.5-7.0, cfgRescale:0, qualityToggle:false, ucPreset:4 (cfg 6.5-7.0 sharpens detail crops & reduces leaks; ucPreset:0 softens small props).
-- Bucket fit: V5 cover-scales to nearest of 97 buckets (<=1MP) and center-crops with zero padding; center subjects near standard ratios.
-- Budget: max 10 distinct artifactIds/Scene; +5 Anlas/ref/image (included in estimatedAnlas & maxAnlas).
+  - Multi-style (2-3 other chars): 0.75-1.0 each (sum 2.0-2.75). Hybrid solo-archetype: target's different-pose 1.0 + shared-cast 0.5 each. Single style fallback: 2.0-2.5 (>=3.0 overfits; 2.0 on plain bg avoids ghosting).
+  - Face crop (character, preferSameOutfit:false): 1.0 (0.5 -> face takeover; >=1.5 -> dup props). Outfit/detail: 0.5 (<=0.75 single-slot).
+- V5 Full ref settings: sampler:"k_euler", scheduler:"karras", steps:28, cfgScale:6.5-7.0, cfgRescale:0, qualityToggle:false, ucPreset:4 (ucPreset:0 softens props).
+- Bucket fit: cover-scales to nearest of 97 buckets (<=1MP) & center-crops with no padding; center subjects near standard ratios (clean >=832x1216/1024x1024 sources crop directly).
+- Budget: max 10 distinct artifactIds/Scene; +5 Anlas/ref/image (in estimatedAnlas & maxAnlas).
 
-## 4. Character-sheet asset pipeline (6 steps)
-1) Author design via text-only V5 (${AGENT_V5_PROMPTING_GUIDE_URI}, preciseReferences:null).
+## 4. Character-sheet pipeline (6 steps)
+1) Design via text-only V5 (${AGENT_V5_PROMPTING_GUIDE_URI}, preciseReferences:null).
 2) Generate multi-angle views (side profile, back, key details) via MCP.
-3) Upscale sources via advanced.call {command:"artifact.upscale", requestId, input:{artifactId, contentChecksum, maxAnlas}} (NovelAI /ai/upscale, <=3MP -> Pictures/NAI_Blue_Upscale; 1 Anlas <=1MP, ceil(px/1MP*7) for 1-3MP).
-4) Merge into a character sheet with a high-fidelity editor (nanobanana/Google Flow), preserving art style.
-5) Import sheet via Pictures/NAI_Blue_Import -> artifact.import, then upscale again if <=3MP (>25MB stays saved with exceedsPreviewLimit:true).
+3) Upscale via advanced.call {command:"artifact.upscale", requestId, input:{artifactId, contentChecksum, maxAnlas}} (NovelAI /ai/upscale, <=3MP -> Pictures/NAI_Blue_Upscale; 1 Anlas <=1MP, ceil(px/1MP*7) for 1-3MP).
+4) Merge into a sheet with nanobanana/Google Flow preserving art style.
+5) Import via Pictures/NAI_Blue_Import -> artifact.import; upscale again if <=3MP (>25MB saves with exceedsPreviewLimit:true).
 6) Crop visible parts -> Pictures/NAI_Blue_Import -> artifact.import -> bind in scene.patch_many preciseReferences (keep files while used).
 `
 
