@@ -203,12 +203,12 @@ Both over-prompting and under-prompting fail on V5 Precise Reference.
 - Style refs (style / character&style):
   - Set generation.qualityToggle:false (mandatory; Scene defaults true; true adds noise at style>=2).
   - Strip style tags from prompts.base (no artist:, quality, lineart/shading/medium, or style-steering lighting). Scene-defining content only (framing, bg, pose, scene lighting/weather—daytime style anchors adapt cleanly to night/neon).
-  - Unoccupied-slot leaks: opening a feature absent in the char ref (e.g. open mouth from closed-mouth face crop) lets style-ref traits (fang, ahoge) fill the gap. Start characterNegative:""; add 1-2 unweighted tags ("fang, fangs") only for observed leaks.
+  - Unoccupied-slot & bg leaks: opening a feature absent in the char ref (e.g. open mouth from closed-mouth face crop) lets style-ref traits (fang, ahoge) leak; at style>=2.5 on solid bg, faint style-bg patterns (curtains) can ghost. Start characterNegative:""; add 1-3 unweighted tags ("fang, fangs, skin fang") only for observed leaks, or drop style to 2.0 on plain bg.
 - Character / Outfit refs (character / character&style / outfit):
   - Split full-body refs into face crop (character, preferSameOutfit:false) + outfit crop (outfit) so lower outfit strength prevents the character source's ink/gloss from overriding the target style ref.
   - Dynamic visible-only crops: omit hidden parts; for outfit swaps use style + face crop only (preferSameOutfit:false, no outfit crop).
   - Small-detail crops (watch/emblems): keep at 0.5 + singular wording ("single wristwatch on one wrist") to prevent cloning onto both wrists/hands.
-  - Bg vs tint: solid dark/black ref backgrounds do not bleed into bright scenes, but color casts on subject pixels (hair/cord tint) transfer.
+  - Bg vs tint: dark/black ref bg does not bleed into white studio scenes, but subject color casts (hair/cord tint) transfer; unweighted characterNegative cast tags ("green hair, green tint, green cord") clear casts better than mild crop clamping.
   - Angle: V5 Full generalizes side profile, back-over-shoulder, full body & closed-eyes from a frontal face crop, but left/right asymmetry can flip—use side profile/multi-angle crops when strict anatomical lock is needed.
 
 ## 3. Strength, settings & cost bounds
