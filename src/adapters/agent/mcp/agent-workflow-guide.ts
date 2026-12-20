@@ -199,23 +199,21 @@ const V5_REFERENCE = `# NovelAI Diffusion V5 Precise Reference guide (NAI Blue M
 ## 2. Subtractive prompting (anti-overfit & anti-mutation)
 Both over-prompting and under-prompting fail on V5 Precise Reference.
 - Precedence over ${AGENT_V5_PROMPTING_GUIDE_URI}: for ref-covered parts, this overrides text-only detail rules (skin HEX, fine outfit specs, base style/artist blocks).
-- Bridge prompt: name every visible garment/accessory category & placement (pose, expression, direction, e.g. "unbuttoned white collared shirt, black pants, white wired earphone in ear, single wristwatch on one wrist"), but omit ornate adjectives, fine shapes, colors/HEX or textures in refs. Omitting item categories mutates accessories (earphone->necklace, watch->cuff); duplicating specs causes hypertrophy & stiffness.
+- Bridge prompt: name every visible garment/accessory category & placement (pose, expression, direction, e.g. "unbuttoned white collared shirt, black pants, white wired earphone in ear, single wristwatch on one wrist"), but omit ornate adjectives, fine shapes, HEX or textures in refs. Dropping categories mutates props (earphone->necklace, watch->cuff); duplicating specs causes hypertrophy & stiffness.
 - Style refs (style / character&style):
   - Set generation.qualityToggle:false (mandatory; Scene defaults true; true adds noise at style>=2).
-  - Strip style tags from prompts.base (no artist:, quality, lineart/shading/medium, or style-steering lighting). Scene-defining content only (framing, bg, pose, scene lighting/weather—daytime style anchors adapt cleanly to night/neon).
-  - Unoccupied-slot & bg leaks: opening a feature absent in the char ref (e.g. open mouth from closed-mouth face crop) lets style-ref traits (fang, ahoge) leak; at style>=2.5 on solid bg, faint style-bg patterns (curtains) can ghost. Start characterNegative:""; add 1-3 unweighted tags ("fang, fangs, skin fang") only for observed leaks, or drop style to 2.0 on plain bg.
-- Character / Outfit refs (character / character&style / outfit):
-  - Split full-body refs into face crop (character, preferSameOutfit:false) + outfit crop (outfit) so lower outfit strength prevents the character source's ink/gloss from overriding the target style ref.
-  - Dynamic visible-only crops: omit hidden parts; for outfit swaps use style + face crop only (preferSameOutfit:false, no outfit crop).
-  - Small-detail crops (watch/emblems): keep at 0.5 + singular wording ("single wristwatch on one wrist") to prevent cloning onto both wrists/hands.
-  - Bg vs tint: dark/black ref bg does not bleed into white studio scenes, but subject color casts (hair/cord tint) transfer; unweighted characterNegative cast tags ("green hair, green tint, green cord") clear casts better than mild crop clamping.
-  - Angle: V5 Full generalizes side profile, back-over-shoulder, full body & closed-eyes from a frontal face crop, but left/right asymmetry can flip—use side profile/multi-angle crops when strict anatomical lock is needed.
+  - Strip style tags from prompts.base (no artist:, quality, lineart/shading/medium, or style-steering lighting). Scene-defining only (framing, bg, pose, scene lighting—daytime anchors adapt cleanly to night/neon).
+  - Unoccupied-slot & bg leaks: opening a feature absent in char ref (open mouth from closed-mouth crop) lets style traits (fang, ahoge) leak; at style>=2.5 on solid bg, faint style-bg patterns (curtains) can ghost. Start characterNegative:""; add 1-3 unweighted tags ("fang, fangs, skin fang") only for observed leaks, or drop style to 2.0 on plain bg.
+- Character / Outfit refs:
+  - Same-source vs Cross-style: to keep a character image's own art style, use ONE character&style ref at 1.0 (preferSameOutfit:true, or false for outfit swap; 5 Anlas/img)—do not stack style+face+outfit from the same image (additive overfit: double props, edge sawtooth noise). For a DIFFERENT style anchor, split into face crop (character, preferSameOutfit:false, 1.0) + outfit crop (outfit, 0.5) so source ink/gloss cannot override target style.
+  - Visible-only crops: omit hidden parts; cross-style outfit swaps use style + face crop only. Small detail crops (watch/emblems): add only when needed, keep at 0.5 + singular wording ("single wristwatch on one wrist") to stop cloning onto both wrists.
+  - Bg vs tint: black ref bg does not bleed into white scenes, but subject color casts (hair/cord tint) transfer; unweighted characterNegative tags ("green hair, green tint, green cord") clear casts better than crop clamping.
+  - Angle: V5 Full generalizes side profile, over-shoulder, full body & closed-eyes from a frontal crop, but left/right can flip—use side profile/multi-angle crops for strict lock.
 
 ## 3. Strength, settings & cost bounds
-- Strength (V5 0-5, no fidelity): for single refs start at 1 and adjust in 0.5 increments. Combining style + character/outfit on V5 Full uses asymmetric weights:
-  - style: 2.0-2.5 (1.0 yields to char-source rendering; >=3.0 causes shadow/color overfit).
-  - character (face crop, preferSameOutfit:false): keep 1.0 (0.5 vs style>=1.5 causes style-ref face/eye takeover; >=1.5 duplicates props).
-  - outfit (garment crop): 0.5 (copies cut without source ink/gloss). Small detail crop: 0.5 (<=0.75 on single-slot focus).
+- Strength (V5 0-5, no fidelity): start at 1 and adjust in 0.5 increments.
+  - Same-source (native style): 1 character&style ref at 1.0 (preferSameOutfit true/false; >=1.5-2.0 overfits edges & duplicates props).
+  - Cross-style (style != char source): asymmetric weights—style 2.0-2.5 (1.0 yields to char style; >=3.0 overfits), face crop (character, preferSameOutfit:false) 1.0 (0.5 vs style>=1.5 causes face takeover), outfit crop 0.5, small detail crop 0.5 (<=0.75 single-slot).
 - V5 Full ref settings: sampler:"k_euler", scheduler:"karras", steps:28, cfgScale:6.5-7.0, cfgRescale:0, qualityToggle:false, ucPreset:4 (cfg 6.5-7.0 sharpens detail crops & reduces leaks; ucPreset:0 softens small props).
 - Bucket fit: V5 cover-scales to nearest of 97 buckets (<=1MP) and center-crops with zero padding; center subjects near standard ratios.
 - Budget: max 10 distinct artifactIds/Scene; +5 Anlas/ref/image (included in estimatedAnlas & maxAnlas).
