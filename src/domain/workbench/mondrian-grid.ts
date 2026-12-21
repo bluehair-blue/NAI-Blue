@@ -216,9 +216,23 @@ export function computeMondrianLayout<T extends MondrianInputItem>(
     const visualItems: MondrianCell<T>[] = []
     let visualIndex = 0
 
-    for (let i = 0; i < draftModules.length; i += modulesPerBand) {
+    // Group modules into bands of at most `modulesPerBand` while keeping tall composite modules
+    // separated from half-height non-composite pairs so 4-column grids never show a mid-grid hole.
+    let cursor = 0
+    while (cursor < draftModules.length) {
         const bandIndex = bands.length
-        const slice = draftModules.slice(i, i + modulesPerBand)
+        const first = draftModules[cursor]
+        const slice: DraftModule<T>[] = [first]
+        cursor += 1
+        if (modulesPerBand === 2 && cursor < draftModules.length) {
+            const second = draftModules[cursor]
+            const compatibleHeights = first.isComposite === second.isComposite
+                || (first.isComposite && second.kind === 'single-cell' && second.rawCells[0]?.entry.orientation === 'portrait')
+            if (compatibleHeights) {
+                slice.push(second)
+                cursor += 1
+            }
+        }
         const materializedModules: MondrianModule<T>[] = slice.map((mod, moduleIndexInBand) => {
             const cells: MondrianCell<T>[] = mod.rawCells.map(raw => {
                 const cell: MondrianCell<T> = {
@@ -247,14 +261,14 @@ export function computeMondrianLayout<T extends MondrianInputItem>(
 
         bands.push({
             bandIndex,
-            isUniform: !canFormComposite,
+            isUniform: allSameOrientation,
             modules: materializedModules,
         })
     }
 
     return {
         cols,
-        isUniform: !canFormComposite,
+        isUniform: allSameOrientation,
         uniformOrientation: allSameOrientation ? firstOrientation : null,
         bands,
         visualItems,

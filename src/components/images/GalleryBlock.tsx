@@ -449,6 +449,20 @@ export function GalleryBlock({
         )
     }, [viewMode, galleryMode, images, effectiveCols])
 
+    const orderedScenes = useMemo(
+        () => (viewMode === 'grid' && sceneMondrianLayout.visualItems.length > 0
+            ? sceneMondrianLayout.visualItems.map(c => c.item.scene)
+            : sceneSlice.items),
+        [viewMode, sceneMondrianLayout.visualItems, sceneSlice.items],
+    )
+
+    const orderedImages = useMemo(
+        () => (viewMode === 'grid' && imageMondrianLayout.visualItems.length > 0
+            ? imageMondrianLayout.visualItems.map(c => c.item.image)
+            : images),
+        [viewMode, imageMondrianLayout.visualItems, images],
+    )
+
     useEffect(() => {
         if (scenePage !== sceneSlice.page) setScenePage(sceneSlice.page)
     }, [scenePage, sceneSlice.page])
@@ -689,12 +703,12 @@ export function GalleryBlock({
             return
         }
         if (event.shiftKey && lastSelectedAnchorRef.current) {
-            const anchorIdx = images.findIndex(i => i.id === lastSelectedAnchorRef.current)
+            const anchorIdx = orderedImages.findIndex(i => i.id === lastSelectedAnchorRef.current)
             if (anchorIdx >= 0) {
                 const start = Math.min(anchorIdx, index)
                 const end = Math.max(anchorIdx, index)
                 const next = new Set(selectedImageIds)
-                for (let i = start; i <= end; i += 1) next.add(images[i].id)
+                for (let i = start; i <= end; i += 1) next.add(orderedImages[i].id)
                 onSelectedImageIdsChange?.(next)
                 return
             }
@@ -718,9 +732,6 @@ export function GalleryBlock({
         if (galleryMode === 'scenes') {
             if (sceneSlice.items.length === 0) return
             if (event.target instanceof Element && event.target.closest('input, textarea, select')) return
-            const orderedScenes = viewMode === 'grid' && sceneMondrianLayout.visualItems.length > 0
-                ? sceneMondrianLayout.visualItems.map(c => c.item.scene)
-                : sceneSlice.items
             const currentIdx = Math.max(0, orderedScenes.findIndex(item => item.id === activeSceneId))
             const stepCols = viewMode === 'list' ? 1 : effectiveCols
 
@@ -792,9 +803,6 @@ export function GalleryBlock({
 
         // Images mode keyboard navigation
         if (images.length === 0) return
-        const orderedImages = viewMode === 'grid' && imageMondrianLayout.visualItems.length > 0
-            ? imageMondrianLayout.visualItems.map(c => c.item.image)
-            : images
         const currentIdx = Math.max(0, orderedImages.findIndex(i => i.id === focusedImageId))
         const stepCols = viewMode === 'list' ? 1 : effectiveCols
 
@@ -841,15 +849,15 @@ export function GalleryBlock({
             }
         } else if (event.key === 'Enter') {
             event.preventDefault()
-            const target = images[currentIdx]
+            const target = orderedImages[currentIdx]
             if (target) onOpenImageInHistory?.(target.id)
         } else if (event.key === 'F2') {
             event.preventDefault()
-            const ids = selectedImageIds.size > 0 ? [...selectedImageIds] : (images[currentIdx] ? [images[currentIdx].id] : [])
+            const ids = selectedImageIds.size > 0 ? [...selectedImageIds] : (orderedImages[currentIdx] ? [orderedImages[currentIdx].id] : [])
             if (ids.length > 0) onBatchRenameImages?.(ids)
         } else if (event.key === 'Delete') {
             event.preventDefault()
-            const ids = selectedImageIds.size > 0 ? [...selectedImageIds] : (images[currentIdx] ? [images[currentIdx].id] : [])
+            const ids = selectedImageIds.size > 0 ? [...selectedImageIds] : (orderedImages[currentIdx] ? [orderedImages[currentIdx].id] : [])
             if (ids.length > 0) onBatchTrashImages?.(ids)
         }
     }
@@ -958,11 +966,11 @@ export function GalleryBlock({
 
         const handleSceneCardClick = (event: React.MouseEvent) => {
             if (event.shiftKey && lastScenePickAnchorRef.current && onToggleScenesQueued) {
-                const anchorIdx = sceneSlice.items.findIndex(s => s.id === lastScenePickAnchorRef.current)
+                const anchorIdx = orderedScenes.findIndex(s => s.id === lastScenePickAnchorRef.current)
                 if (anchorIdx >= 0) {
                     const start = Math.min(anchorIdx, idx)
                     const end = Math.max(anchorIdx, idx)
-                    const rangeIds = sceneSlice.items.slice(start, end + 1).map(s => s.id)
+                    const rangeIds = orderedScenes.slice(start, end + 1).map(s => s.id)
                     onToggleScenesQueued(rangeIds)
                     onSelectScene(scene.id, false)
                     return
@@ -1631,7 +1639,7 @@ export function GalleryBlock({
                                                         data-mondrian-role={cell.role}
                                                         data-orientation={cell.orientation}
                                                     >
-                                                        {renderImageCard(cell.item.image, cell.sourceIndex)}
+                                                        {renderImageCard(cell.item.image, cell.visualIndex)}
                                                     </div>
                                                 ))}
                                             </div>
@@ -1720,7 +1728,7 @@ export function GalleryBlock({
                                                     data-mondrian-role={cell.role}
                                                     data-orientation={cell.orientation}
                                                 >
-                                                    {renderSceneCard(cell.item.scene, cell.sourceIndex)}
+                                                    {renderSceneCard(cell.item.scene, cell.visualIndex)}
                                                 </div>
                                             ))}
                                         </div>

@@ -433,14 +433,16 @@ export function LibraryListBlock({
                 nextIdx = safeIndex + 1
             } else if (event.key === 'ArrowLeft') {
                 nextIdx = safeIndex - 1
-            } else if (combinedLayout.visualItems.length > 0) {
+            } else if (!isPreset && combinedLayout.visualItems.length > 0) {
                 nextIdx = findNextMondrianIndex(
                     combinedLayout,
                     safeIndex,
                     event.key === 'ArrowDown' ? 'down' : 'up',
                 )
             } else {
-                nextIdx = safeIndex + (event.key === 'ArrowDown' ? cardEvenCols : -cardEvenCols)
+                const cardsEl = mainRef.current?.querySelector<HTMLElement>('.nb-lib-cards')
+                const cols = cardsEl ? Math.max(1, Math.floor((cardsEl.clientWidth + 14) / 190)) : cardEvenCols
+                nextIdx = safeIndex + (event.key === 'ArrowDown' ? cols : -cols)
             }
             nextIdx = Math.max(0, Math.min(visualOrderItems.length - 1, nextIdx))
             const nextItem = visualOrderItems[nextIdx]

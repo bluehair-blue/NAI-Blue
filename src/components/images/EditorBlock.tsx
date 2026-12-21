@@ -545,11 +545,14 @@ export function EditorBlock({
                                                         <button
                                                             type="button"
                                                             aria-pressed={normalizedSettings.transparent}
-                                                            className="nb-act w-full min-h-10 px-3"
+                                                            className="nb-act w-full min-h-10 justify-between px-3.5"
                                                             data-current={normalizedSettings.transparent ? 'true' : undefined}
                                                             onClick={() => onPatchSettings({ transparent: !normalizedSettings.transparent })}
                                                         >
-                                                            <span>{normalizedSettings.transparent ? '투명 배경 켜짐' : '투명 배경 끄기 (불투명)'}</span>
+                                                            <span>투명 배경</span>
+                                                            <span className="text-muted-foreground">
+                                                                {normalizedSettings.transparent ? '켜짐' : '꺼짐'}
+                                                            </span>
                                                         </button>
                                                     </div>
                                                 )}

@@ -1083,8 +1083,8 @@ export const PAGE_LABELS: Readonly<Record<WorkbenchPageId | '*', { readonly key:
     images: { key: 'nav.images', fallback: '이미지' },
     presets: { key: 'nav.presets', fallback: '프리셋' },
     characters: { key: 'nav.characters', fallback: '캐릭터' },
-    tools: { key: 'smartTools.title', fallback: '스마트 툴' },
-    stylelab: { key: 'nav.styleLab', fallback: '그림체 연구소' },
+    tools: { key: 'nav.workbenchTools', fallback: '스마트 툴' },
+    stylelab: { key: 'nav.workbenchStyleLab', fallback: '그림체 연구소' },
     data: { key: 'nav.data', fallback: '데이터' },
     settings: { key: 'nav.settings', fallback: '설정' },
 })

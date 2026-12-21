@@ -75,6 +75,27 @@ describe('mondrian-grid (2D De Stijl Composite Bento)', () => {
         expect(new Set(layout4.visualItems.map(c => c.item.id)).size).toBe(items.length)
     })
 
+    it('separates an odd composite module from half-height leftover landscape pairs and marks mixed non-portrait collections non-uniform', () => {
+        const items = [
+            { id: 'p1', aspectRatio: 832 / 1216 },
+            { id: 'l1', aspectRatio: 1216 / 832 },
+            { id: 'l2', aspectRatio: 1216 / 832 },
+            { id: 'l3', aspectRatio: 1216 / 832 },
+            { id: 'l4', aspectRatio: 1216 / 832 },
+        ]
+        const layout4 = computeMondrianLayout(items, 4)
+        expect(layout4.bands).toHaveLength(2)
+        expect(layout4.bands[0].modules).toHaveLength(1)
+        expect(layout4.bands[0].modules[0].isComposite).toBe(true)
+        expect(layout4.bands[1].modules[0].isComposite).toBe(false)
+
+        const landAndSquare = computeMondrianLayout([
+            { id: 'a', aspectRatio: 1216 / 832 },
+            { id: 'b', aspectRatio: 1 },
+        ], 4)
+        expect(landAndSquare.isUniform).toBe(false)
+    })
+
     it('navigates spatially in 2D across stacked cells and composite bands', () => {
         const items = [
             { id: 'p1', aspectRatio: 832 / 1216 },

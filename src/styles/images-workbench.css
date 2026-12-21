@@ -387,6 +387,10 @@
   min-width: 0;
 }
 
+.nb-mondrian-module[data-composite="false"] {
+  align-items: start;
+}
+
 .nb-mondrian-module[data-composite="true"] {
   grid-template-rows: repeat(2, minmax(0, 1fr));
   align-items: stretch;
@@ -1186,7 +1190,7 @@
 
 .nb-model-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
   align-items: stretch;
   gap: 16px 14px;
   padding: 18px 20px;
@@ -1211,11 +1215,16 @@
 
 .nb-model-scope .nb-switch,
 .nb-model-cell .nb-switch {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  display: flex;
+  align-items: stretch;
   width: 100%;
   min-height: 40px;
+}
+
+.nb-model-scope .nb-switch-opt,
+.nb-model-cell .nb-switch-opt {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .nb-model-row-full {
@@ -1230,6 +1239,14 @@
   font-size: var(--text-meta);
   line-height: 1.45;
   color: oklch(var(--muted-foreground));
+}
+
+@container (max-width: 400px) {
+  .nb-model-grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px 16px;
+    gap: 12px;
+  }
 }
 
 .nb-editor-grid {
@@ -1276,12 +1293,6 @@
 
 .nb-step-wrap[data-current="true"] .nb-step-line b {
   color: oklch(var(--primary));
-}
-
-.nb-step-wrap[data-current="true"] {
-  flex: 1 0 auto;
-  display: flex;
-  flex-direction: column;
 }
 
 .nb-step-body {
@@ -1362,6 +1373,12 @@
   .nb-step-wrap:not([data-current="true"]) {
     display: none;
   }
+
+  .nb-step-wrap[data-current="true"] {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
 }
 
 @container (max-width: 660px) {
@@ -1393,7 +1410,8 @@
     padding-top: 6px;
   }
 
-  .nb-step-wrap {
+  .nb-step-wrap,
+  .nb-step-wrap[data-current="true"] {
     display: contents;
   }
 
@@ -2631,7 +2649,10 @@
   .nb-rec-head .nb-act,
   .nb-rec-info .nb-act,
   .nb-folders-head .nb-act,
-  .nb-sheet-head .nb-act {
+  .nb-sheet-head .nb-act,
+  .nb-model-select,
+  .nb-model-grid .nb-switch-opt,
+  .nb-model-row-full .nb-act {
     min-height: var(--touch-target, 44px);
   }
 
