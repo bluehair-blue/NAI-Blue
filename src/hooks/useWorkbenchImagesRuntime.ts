@@ -3484,11 +3484,16 @@ export function useWorkbenchImagesRuntime() {
                 productionSnap.plan.freshBySceneId[meta.id] ?? 0,
                 unseenBySceneId[meta.id] ?? 0,
             )
+            const coverShot = shots[0]
+            const rawWidth = coverShot?.width && coverShot.width > 0 ? coverShot.width : effective.size.width
+            const rawHeight = coverShot?.height && coverShot.height > 0 ? coverShot.height : effective.size.height
+            const aspectRatio = rawWidth > 0 && rawHeight > 0 ? rawWidth / rawHeight : (832 / 1216)
             return {
                 id: meta.id,
                 name: meta.name,
                 folderName: folderNameById.get(meta.folderId) ?? '기본 출력',
-                coverUrl: resolveSceneCoverUrl(shots[0], thumbFailedIds, resolveImageDisplayUrl),
+                coverUrl: resolveSceneCoverUrl(coverShot, thumbFailedIds, resolveImageDisplayUrl),
+                aspectRatio,
                 livePreviewUrl: live?.preview ?? null,
                 isGenerating: Boolean(live) || generatingSceneIds.has(meta.id),
                 shotCount: sceneShotTotals[meta.id] ?? shots.length,

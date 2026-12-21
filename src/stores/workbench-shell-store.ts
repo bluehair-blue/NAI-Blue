@@ -2,6 +2,25 @@ import { create } from 'zustand'
 import type { DataSectionId, SettingsSectionId } from '@/domain/workbench/section-routes'
 
 const SPLIT_STORAGE_KEY = 'nai-blue-workbench-splits-v1'
+const FOLDERS_COLLAPSED_STORAGE_KEY = 'nai-blue-folders-collapsed-v1'
+
+function readFoldersCollapsed(): boolean {
+    if (typeof window === 'undefined') return false
+    try {
+        return window.localStorage.getItem(FOLDERS_COLLAPSED_STORAGE_KEY) === '1'
+    } catch {
+        return false
+    }
+}
+
+function writeFoldersCollapsed(collapsed: boolean): void {
+    if (typeof window === 'undefined') return
+    try {
+        window.localStorage.setItem(FOLDERS_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0')
+    } catch {
+        // Ignore storage restrictions.
+    }
+}
 
 interface SavedSplits {
     treeWidth: number | null
@@ -63,6 +82,10 @@ export interface WorkbenchShellState extends SavedSplits {
     /** Ref-counted mounted PageSide / PageLeft slots so AppShell aligns bottom chrome across all tabs. */
     sidePaneCount: number
     leftPaneCount: number
+    /** User-toggled collapse state of the desktop folder rail on `/` (1-A + 1-B unified). */
+    foldersCollapsed: boolean
+    setFoldersCollapsed: (collapsed: boolean) => void
+    toggleFoldersCollapsed: () => void
     /** Last visited sections on Settings & Data tabs when navigated without explicit `?section=`. */
     lastSettingsSection: SettingsSectionId
     lastDataSection: DataSectionId
@@ -99,8 +122,18 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
     pendingHistoryRequest: null,
     sidePaneCount: 0,
     leftPaneCount: 0,
+    foldersCollapsed: readFoldersCollapsed(),
     lastSettingsSection: 'general',
     lastDataSection: 'info',
+    setFoldersCollapsed: (collapsed) => {
+        set({ foldersCollapsed: collapsed })
+        writeFoldersCollapsed(collapsed)
+    },
+    toggleFoldersCollapsed: () => {
+        const next = !get().foldersCollapsed
+        set({ foldersCollapsed: next })
+        writeFoldersCollapsed(next)
+    },
     setLastSettingsSection: (section) => set({ lastSettingsSection: section }),
     setLastDataSection: (section) => set({ lastDataSection: section }),
 

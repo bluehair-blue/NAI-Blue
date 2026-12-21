@@ -137,6 +137,12 @@
   gap: 8px;
 }
 
+.nb-m-density-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
 .nb-m-remote-btn {
   position: relative;
   display: inline-flex;

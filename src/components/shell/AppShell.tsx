@@ -1040,6 +1040,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     const pageId = resolvePageIdFromPathname(pathname)
     const { scheduler, snapshot: productionSnap } = useProductionRuntime()
     const sheetOpen = useWorkbenchShellStore(state => state.sheetOpen)
+    const foldersCollapsed = useWorkbenchShellStore(state => state.foldersCollapsed)
     const sidePaneCount = useWorkbenchShellStore(state => state.sidePaneCount)
     const leftPaneCount = useWorkbenchShellStore(state => state.leftPaneCount)
     const openProduction = useWorkbenchShellStore(state => state.openProduction)
@@ -1243,6 +1244,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             )}
             data-page={pageId}
             data-sheet-open={isImagesSheetOpen ? 'true' : undefined}
+            data-folders-collapsed={pageId === 'images' && foldersCollapsed ? 'true' : undefined}
             data-side-open={!isImagesSheetOpen && sidePaneCount > 0 ? 'true' : undefined}
             data-has-left={leftPaneCount > 0 ? 'true' : undefined}
             style={isMobileRuntime ? {

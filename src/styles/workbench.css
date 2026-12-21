@@ -352,6 +352,22 @@
   min-height: 0;
 }
 
+/* Desktop user-collapsed folder rail (1-A + 1-B unified) */
+@media (min-width: 901px) {
+  .nb-app[data-folders-collapsed="true"] .nb-images-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nb-app[data-folders-collapsed="true"] .nb-images-grid > [data-block="folders"],
+  .nb-app[data-folders-collapsed="true"] .nb-images-grid > [data-split="tree"] {
+    display: none;
+  }
+
+  .nb-app[data-folders-collapsed="true"] .nb-images-grid > [data-block="gallery"] {
+    grid-column: 1;
+  }
+}
+
 .nb-images-grid > [data-block="history"] {
   display: none;
   position: absolute;

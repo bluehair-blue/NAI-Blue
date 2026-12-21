@@ -7,9 +7,12 @@ import {
     ImageDown,
     Layers,
     LayoutGrid,
+    List,
     SlidersHorizontal,
+    Upload,
 } from 'lucide-react'
 import '@/styles/images-workbench.css'
+import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 import { SplitHandle } from '@/components/workbench/SplitHandle'
 import { EditModal } from '@/components/workbench/WorkbenchModals'
 import { useWorkbenchAction } from '@/components/workbench/PageFrame'
@@ -123,7 +126,13 @@ export function ImagesPage() {
     const [globalDragOver, setGlobalDragOver] = useState(false)
     // Phase 13 mobile overlays & gallery export states
     const [mobileFoldersOpen, setMobileFoldersOpen] = useState(false)
+    const [mobileRemoteOpen, setMobileRemoteOpen] = useState(false)
+    const [mobileCols, setMobileCols] = useState<1 | 2 | 4>(2)
+    const mobileMoreTriggerRef = useRef<HTMLButtonElement | null>(null)
     const [sceneSelectMode, setSceneSelectMode] = useState(false)
+    const foldersCollapsed = useWorkbenchShellStore(state => state.foldersCollapsed)
+    const setFoldersCollapsed = useWorkbenchShellStore(state => state.setFoldersCollapsed)
+    const toggleFoldersCollapsed = useWorkbenchShellStore(state => state.toggleFoldersCollapsed)
     const [galleryExportState, setGalleryExportState] = useState<{
         readonly items: readonly GalleryExportItemSpec[]
         readonly defaultAlbumSubdir: string
@@ -172,6 +181,36 @@ export function ImagesPage() {
         rt.openHistory()
         requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
     }, [rt])
+
+    // Alt+A on Images Screen: expand + focus folders when collapsed, focus folders when open, or collapse when already in folders.
+    useWorkbenchAction({
+        actionId: 'zone.left',
+        blockId: '*',
+        page: 'images',
+        when: () => !workbenchFocusRegistry.hasOpenOverlay(),
+        run: () => {
+            if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+                setMobileFoldersOpen(prev => {
+                    const next = !prev
+                    if (!next) workbenchFocusRegistry.goToZone('gallery', false)
+                    return next
+                })
+                return true
+            }
+            if (foldersCollapsed) {
+                setFoldersCollapsed(false)
+                requestAnimationFrame(() => workbenchFocusRegistry.goToZone('folders', false))
+                return true
+            }
+            if (workbenchFocusRegistry.getActiveZone()?.id === 'folders') {
+                setFoldersCollapsed(true)
+                workbenchFocusRegistry.goToZone('gallery', false)
+                return true
+            }
+            workbenchFocusRegistry.goToZone('folders', false)
+            return true
+        },
+    })
 
     // Alt+V toggles Production Popup cleanly on Images Screen.
     useWorkbenchAction({
@@ -850,6 +889,12 @@ export function ImagesPage() {
                     if (mobileFoldersOpen) closeMobileFolders()
                     else setMobileFoldersOpen(true)
                 }}
+                foldersCollapsed={foldersCollapsed}
+                onToggleFoldersCollapsed={toggleFoldersCollapsed}
+                mobileCols={mobileCols}
+                mobileRemoteOpen={mobileRemoteOpen}
+                onToggleMobileRemote={() => setMobileRemoteOpen(prev => !prev)}
+                mobileMoreTriggerRef={mobileMoreTriggerRef}
             />
 
             <HistoryBlock
@@ -1155,9 +1200,77 @@ export function ImagesPage() {
 
             <div className="nb-images-mobile-remote">
                 <MobileFloatingRemote
+                    variant="sheet"
+                    open={mobileRemoteOpen}
+                    onOpenChange={setMobileRemoteOpen}
+                    triggerRef={mobileMoreTriggerRef}
                     title="이미지"
                     blocks={mobileRemoteBlocks}
-                    actions={mobileRemoteActions}
+                    actions={[
+                        ...mobileRemoteActions,
+                        ...(rt.state.galleryMode === 'images' ? [{
+                            id: 'import-images',
+                            label: '이미지 가져오기',
+                            icon: <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />,
+                            onTrigger: () => {
+                                const input = document.createElement('input')
+                                input.type = 'file'
+                                input.multiple = true
+                                input.accept = 'image/png,image/webp,image/jpeg'
+                                input.onchange = () => {
+                                    const picked = Array.from(input.files ?? [])
+                                    if (picked.length > 0) setDropImportFiles(picked)
+                                }
+                                input.click()
+                            },
+                        }] : []),
+                    ]}
+                    extraSections={(
+                        <div className="nb-m-remote-section">
+                            <span className="nb-m-remote-label">보기 · 밀도</span>
+                            <div className="nb-m-remote-grid">
+                                <button
+                                    type="button"
+                                    className="nb-m-remote-btn"
+                                    data-active={rt.state.view === 'grid' ? 'true' : undefined}
+                                    onClick={() => rt.setGalleryView('grid')}
+                                >
+                                    <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    <span>카드 보기</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className="nb-m-remote-btn"
+                                    data-active={rt.state.view === 'list' ? 'true' : undefined}
+                                    onClick={() => rt.setGalleryView('list')}
+                                >
+                                    <List className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    <span>목록 보기</span>
+                                </button>
+                            </div>
+                            {rt.state.view === 'grid' && (
+                                <div className="nb-m-density-row" role="radiogroup" aria-label="카드 밀도">
+                                    {([
+                                        { value: 1 as const, label: '넓게 (1)' },
+                                        { value: 2 as const, label: '표준 (2)' },
+                                        { value: 4 as const, label: '촘촘 (4)' },
+                                    ]).map(opt => (
+                                        <button
+                                            key={opt.value}
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={mobileCols === opt.value}
+                                            className="nb-m-remote-btn"
+                                            data-active={mobileCols === opt.value ? 'true' : undefined}
+                                            onClick={() => setMobileCols(opt.value)}
+                                        >
+                                            <span>{opt.label}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
                     testId="images-mobile-remote"
                 />
             </div>

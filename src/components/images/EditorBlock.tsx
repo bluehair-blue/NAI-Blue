@@ -454,7 +454,7 @@ export function EditorBlock({
             onKeyDown={handleEditorKeyDown}
         >
             <div className="nb-editor-head">
-                <ZoneHead title="편집" zoneId="editor" slot="edit" />
+                <ZoneHead title="편집" zoneId="editor" slot="edit" className="nb-editor-zone-head" />
                 <div className="nb-editor-mobile-steps" role="tablist" aria-label="편집 단계">
                     {stepMeta.map(meta => {
                         const isCurrent = activeStep === meta.step
@@ -497,76 +497,61 @@ export function EditorBlock({
                                     {/* ---- STEP 1: 프롬프트 ---- */}
                                     {meta.step === 1 && (
                                         <>
-                                            <div className="nb-part-head">
-                                                <span>모델 · 옵션</span>
-                                                {renderScopeToggle('settings', '모델·옵션')}
+                                            <div className="nb-model-strip" aria-label="모델 및 옵션">
+                                                <select
+                                                    aria-label="이미지 모델"
+                                                    className="nb-field-input nb-model-select"
+                                                    value={normalizedSettings.model}
+                                                    onChange={event => onPatchSettings({ model: event.target.value })}
+                                                >
+                                                    {NAI_MODEL_CAPABILITY_TABLE.map(model => (
+                                                        <option key={model.id} value={model.id}>
+                                                            {model.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+
+                                                <SwitchControl<NaiPromptMode>
+                                                    ariaLabel="프롬프트 Mode"
+                                                    value={normalizedSettings.mode}
+                                                    onChange={mode => onPatchSettings({ mode })}
+                                                    options={[
+                                                        { value: 'anime', label: 'Anime' },
+                                                        { value: 'furry', label: 'Furry' },
+                                                    ]}
+                                                />
+
+                                                <SwitchControl<NaiQualityPresetId>
+                                                    ariaLabel="Quality Tags"
+                                                    value={normalizedSettings.quality}
+                                                    onChange={quality => onPatchSettings({ quality })}
+                                                    options={caps.qualityPresets.map(q => ({
+                                                        value: q,
+                                                        label: QUALITY_LABELS[q],
+                                                    }))}
+                                                />
+
+                                                {caps.transparentBackground && (
+                                                    <button
+                                                        type="button"
+                                                        aria-pressed={normalizedSettings.transparent}
+                                                        className="nb-act min-h-8 px-2.5 text-xs"
+                                                        data-current={normalizedSettings.transparent ? 'true' : undefined}
+                                                        onClick={() => onPatchSettings({ transparent: !normalizedSettings.transparent })}
+                                                    >
+                                                        <span>{normalizedSettings.transparent ? '투명 BG' : '불투명'}</span>
+                                                    </button>
+                                                )}
+
+                                                <div className="nb-model-scope">
+                                                    {renderScopeToggle('settings', '모델·옵션')}
+                                                </div>
                                             </div>
                                             {isShared('settings') && (
-                                                <p className="-mt-4 text-xs text-muted-foreground">
+                                                <p className="nb-model-shared-note">
                                                     공통 범위가 켜져 있어 모델·옵션 변경이 공통 핀을 쓰는 씬에 함께 적용돼요.
                                                 </p>
                                             )}
-
-                                            <div className="nb-field-pair nb-field-pair-model">
-                                                <label className="nb-field">
-                                                    <span className="nb-field-label">모델</span>
-                                                    <select
-                                                        aria-label="이미지 모델"
-                                                        className="nb-field-input"
-                                                        value={normalizedSettings.model}
-                                                        onChange={event => onPatchSettings({ model: event.target.value })}
-                                                    >
-                                                        {NAI_MODEL_CAPABILITY_TABLE.map(model => (
-                                                            <option key={model.id} value={model.id}>
-                                                                {model.name}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                </label>
-
-                                                <div className="nb-field">
-                                                    <span className="nb-field-label">Mode</span>
-                                                    <SwitchControl<NaiPromptMode>
-                                                        ariaLabel="프롬프트 Mode"
-                                                        value={normalizedSettings.mode}
-                                                        onChange={mode => onPatchSettings({ mode })}
-                                                        options={[
-                                                            { value: 'anime', label: 'Anime' },
-                                                            { value: 'furry', label: 'Furry' },
-                                                        ]}
-                                                    />
-                                                </div>
-                                            </div>
-
-                                            <div className="flex flex-wrap items-end gap-5">
-                                                <div className="nb-field">
-                                                    <span className="nb-field-label">Quality Tags</span>
-                                                    <SwitchControl<NaiQualityPresetId>
-                                                        ariaLabel="Quality Tags"
-                                                        value={normalizedSettings.quality}
-                                                        onChange={quality => onPatchSettings({ quality })}
-                                                        options={caps.qualityPresets.map(q => ({
-                                                            value: q,
-                                                            label: QUALITY_LABELS[q],
-                                                        }))}
-                                                    />
-                                                </div>
-
-                                                {caps.transparentBackground && (
-                                                    <div className="nb-field">
-                                                        <span className="nb-field-label">Transparent BG</span>
-                                                        <button
-                                                            type="button"
-                                                            aria-pressed={normalizedSettings.transparent}
-                                                            className="nb-act min-h-9 px-3 text-sm"
-                                                            data-current={normalizedSettings.transparent ? 'true' : undefined}
-                                                            onClick={() => onPatchSettings({ transparent: !normalizedSettings.transparent })}
-                                                        >
-                                                            <span>{normalizedSettings.transparent ? '투명 배경 켜짐' : '투명 배경 꺼짐'}</span>
-                                                        </button>
-                                                    </div>
-                                                )}
-                                            </div>
 
                                             <PromptFlowEditor
                                                 id="scene-prompt"

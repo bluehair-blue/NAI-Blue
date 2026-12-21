@@ -73,22 +73,33 @@
 /* ---- Gallery Scene Selection Mode & Fresh Result Badges ---- */
 .nb-scene-pick-btn {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 4px;
+  left: 4px;
   z-index: 3;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  cursor: pointer;
+}
+
+.nb-scene-pick-visual {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
   border: 2px solid oklch(var(--on-scrim) / 0.85);
   border-radius: 999px;
-  background: oklch(var(--scrim) / 0.55);
+  background: oklch(var(--scrim) / 0.56);
   color: oklch(var(--on-scrim));
-  font-size: 13px;
+  font-size: var(--text-meta);
   font-weight: 700;
-  opacity: 0;
-  transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease;
-  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .nb-scene-card:hover .nb-scene-pick-btn,
@@ -98,21 +109,16 @@
   opacity: 1;
 }
 
-.nb-scene-pick-btn[data-picked="true"] {
+.nb-scene-pick-btn[data-picked="true"] .nb-scene-pick-visual {
   border-color: oklch(var(--primary));
   background: oklch(var(--primary));
   color: oklch(var(--primary-foreground));
 }
 
-.nb-scene-pick-btn[data-picked="some"] {
+.nb-scene-pick-btn[data-picked="some"] .nb-scene-pick-visual {
   border-color: oklch(var(--primary));
   background: oklch(var(--card) / 0.92);
   color: oklch(var(--primary));
-}
-
-.nb-scene-card[data-queued="true"] {
-  outline: 2px solid oklch(var(--primary) / 0.72);
-  outline-offset: -2px;
 }
 
 .nb-scene-fresh-badge {
@@ -1173,7 +1179,7 @@
   padding: 0 5px;
   border-radius: 999px;
   background: oklch(var(--foreground) / 0.14);
-  font: 700 11px / 1 var(--font-mono);
+  font: 700 var(--text-meta) / 1 var(--font-mono);
   font-style: normal;
 }
 
@@ -1285,8 +1291,10 @@
 @media (hover: none), (pointer: coarse) {
   .nb-scene-pick-btn {
     opacity: 1;
-    width: 34px;
-    height: 34px;
+    top: 0;
+    left: 0;
+    width: var(--touch-target, 44px);
+    height: var(--touch-target, 44px);
   }
 
   .nb-scene-stepper > button {
