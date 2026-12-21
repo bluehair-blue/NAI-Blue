@@ -1,3 +1,7 @@
+import { applyBootThemeFromMirror } from './lib/theme-sync'
+
+applyBootThemeFromMirror()
+
 const BOOT_TIMEOUT_MS = 8000
 
 function setSplashStage(message: string) {

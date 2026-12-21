@@ -59,6 +59,7 @@ async function rehydrateCompositionConnectedStores(): Promise<void> {
         { useAssetModuleStore },
         { useCharacterStore },
         { useSettingsStore, initializeGenerationFolderAuthority },
+        { useThemeStore },
     ] = await Promise.all([
         import('./stores/generation-store'),
         import('./stores/scene-store'),
@@ -68,6 +69,7 @@ async function rehydrateCompositionConnectedStores(): Promise<void> {
         import('./stores/asset-module-store'),
         import('./stores/character-store'),
         import('./stores/settings-store'),
+        import('./stores/theme-store'),
     ])
     await Promise.all([
         useGenerationStore.persist.rehydrate(),
@@ -78,6 +80,7 @@ async function rehydrateCompositionConnectedStores(): Promise<void> {
         useAssetModuleStore.persist.rehydrate(),
         useCharacterStore.persist.rehydrate(),
         useSettingsStore.persist.rehydrate(),
+        useThemeStore.persist.rehydrate(),
     ])
     // Folder V2 projection must be ready before any rendered command can read
     // output paths or attempt a CAS mutation.

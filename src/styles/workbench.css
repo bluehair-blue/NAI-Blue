@@ -1365,8 +1365,7 @@
   overflow: auto;
   padding: 20px 24px 24px;
   --surface: var(--surface-edit);
-  background: oklch(var(--surface-edit) / 0.72);
-  backdrop-filter: blur(17px);
+  background: oklch(var(--surface-edit) / 0.97);
   outline: none;
 }
 

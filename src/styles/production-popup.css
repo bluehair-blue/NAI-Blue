@@ -166,8 +166,7 @@
   padding: 3px;
   border: 1px solid oklch(var(--primary) / 0.75);
   border-radius: var(--radius-control);
-  background: oklch(var(--card) / 0.94);
-  backdrop-filter: blur(6px);
+  background: oklch(var(--card));
   color: oklch(var(--foreground));
 }
 

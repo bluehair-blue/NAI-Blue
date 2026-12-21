@@ -38,6 +38,7 @@ const REQUIRED_CSS_TOKENS = [
     '--gap-group',
     '--radius-control',
     '--touch-target',
+    '--shadow-overlay',
     '--font-sans',
     '--font-mono',
 ]
@@ -126,6 +127,24 @@ describe('NAI Blue executable design & workspace contracts', () => {
         }
         expect(chromeViolations, `Decorative chrome in workbench components: ${chromeViolations.join(', ')}`).toEqual([])
         expect(keydownViolations, `Workbench keydown listener missing editable-target/IME guard: ${keydownViolations.join(', ')}`).toEqual([])
+    })
+
+    it('bans backdrop-filter blur and raw oklch(0 0 0) literals in src/styles CSS and Inter/glow/gradient in index.html', () => {
+        const cssFiles = walkSourceFiles(join(SRC_DIR, 'styles'), ['.css'])
+        const blurViolations: string[] = []
+        const rawBlackViolations: string[] = []
+        for (const file of cssFiles) {
+            const rel = relative(ROOT, file).replace(/\\/g, '/')
+            const stripped = stripCommentsPreservingStrings(readFileSync(file, 'utf8'))
+            if (/backdrop-filter\s*:\s*[^;]*blur\(/i.test(stripped)) blurViolations.push(rel)
+            if (/oklch\(\s*0\s+0\s+0\b/i.test(stripped)) rawBlackViolations.push(rel)
+        }
+        expect(blurViolations, `CSS backdrop-filter blur found: ${blurViolations.join(', ')}`).toEqual([])
+        expect(rawBlackViolations, `Raw oklch(0 0 0) literal found: ${rawBlackViolations.join(', ')}`).toEqual([])
+
+        const indexHtml = readFileSync(join(ROOT, 'index.html'), 'utf8')
+        expect(indexHtml).not.toMatch(/family=Inter|['"](?:Inter|Roboto)['"]/i)
+        expect(indexHtml).not.toMatch(/drop-shadow\(|linear-gradient\(/i)
     })
 
     it('ignores generated .vitest artifacts in .gitignore', () => {

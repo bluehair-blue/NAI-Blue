@@ -30,7 +30,7 @@ const TEXT_TOKENS = [
 ] as const
 
 describe('theme brightness token solver', () => {
-    it('co-varies L, C, and H in blue pastel (light) and deep navy (dark) with unified cobalt/ultramarine point', () => {
+    it('maintains ISO 12646 achromatic neutral surfaces (C <= 0.004) and Pure Cobalt Blue primary (H 258..264) across light and dark brightness', () => {
         const lightDim = computeThemeTokens('light', 0)
         const lightDef = computeThemeTokens('light', DEFAULT_THEME_BRIGHTNESS)
         const lightBright = computeThemeTokens('light', 100)
@@ -40,12 +40,6 @@ describe('theme brightness token solver', () => {
         const lightBrightBg = parseOklchChannel(lightBright.background)
         expect(lightDimBg.l).toBeLessThan(lightDefBg.l)
         expect(lightDefBg.l).toBeLessThan(lightBrightBg.l)
-        // Lower-L pastel raises chroma & deepens hue slightly to avoid muddy gray.
-        expect(lightDimBg.c).toBeGreaterThan(lightDefBg.c)
-        expect(lightDefBg.c).toBeGreaterThan(lightBrightBg.c)
-        expect(lightDimBg.h).toBeGreaterThan(lightBrightBg.h)
-        expect(lightDefBg.h).toBeGreaterThanOrEqual(244)
-        expect(lightDefBg.h).toBeLessThanOrEqual(255)
 
         const darkDim = computeThemeTokens('dark', 0)
         const darkDef = computeThemeTokens('dark', DEFAULT_THEME_BRIGHTNESS)
@@ -56,22 +50,21 @@ describe('theme brightness token solver', () => {
         const darkBrightBg = parseOklchChannel(darkBright.background)
         expect(darkDimBg.l).toBeLessThan(darkDefBg.l)
         expect(darkDefBg.l).toBeLessThan(darkBrightBg.l)
-        // Deeper dark scales chroma smoothly with L and shifts from abyssal ocean slate to steel-ocean.
-        expect(darkDimBg.c).toBeLessThan(darkDefBg.c)
-        expect(darkDefBg.c).toBeLessThan(darkBrightBg.c)
-        expect(darkDimBg.h).toBeGreaterThan(darkBrightBg.h)
-        expect(darkDefBg.h).toBeGreaterThanOrEqual(235)
-        expect(darkDefBg.h).toBeLessThanOrEqual(246)
 
-        // Light keeps Cobalt/Ultramarine point; Dark uses luminous Glacier/Cerulean Azure point.
         for (const b of [0, 50, 75, 100]) {
-            const lightPrimary = parseOklchChannel(computeThemeTokens('light', b).primary)
-            expect(lightPrimary.h, `light b=${b} primary hue`).toBeGreaterThanOrEqual(256)
-            expect(lightPrimary.h, `light b=${b} primary hue`).toBeLessThanOrEqual(261)
+            const lightTokens = computeThemeTokens('light', b)
+            const darkTokens = computeThemeTokens('dark', b)
+            for (const key of ['canvas', 'background', 'card', 'muted'] as const) {
+                expect(parseOklchChannel(lightTokens[key]).c, `light b=${b} --${key} neutral chroma`).toBeLessThanOrEqual(0.004)
+                expect(parseOklchChannel(darkTokens[key]).c, `dark b=${b} --${key} neutral chroma`).toBeLessThanOrEqual(0.004)
+            }
+            const lightPrimary = parseOklchChannel(lightTokens.primary)
+            expect(lightPrimary.h, `light b=${b} primary hue`).toBeGreaterThanOrEqual(258)
+            expect(lightPrimary.h, `light b=${b} primary hue`).toBeLessThanOrEqual(264)
 
-            const darkPrimary = parseOklchChannel(computeThemeTokens('dark', b).primary)
-            expect(darkPrimary.h, `dark b=${b} primary hue`).toBeGreaterThanOrEqual(228)
-            expect(darkPrimary.h, `dark b=${b} primary hue`).toBeLessThanOrEqual(238)
+            const darkPrimary = parseOklchChannel(darkTokens.primary)
+            expect(darkPrimary.h, `dark b=${b} primary hue`).toBeGreaterThanOrEqual(258)
+            expect(darkPrimary.h, `dark b=${b} primary hue`).toBeLessThanOrEqual(264)
         }
     })
 

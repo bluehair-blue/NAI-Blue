@@ -2,11 +2,10 @@
  * Pure OKLCH theme surface & contrast solver for the per-theme brightness slider.
  *
  * Dependencies: none (pure domain math).
- * Interacts with: theme-store.ts (DOM CSS custom property updates), globals.css defaults, and Settings UI.
- * Why: co-varies L, C, and H across the blue spectrum with sRGB gamut clamping and intrinsic
- * luminance awareness so light mode stays clear pastel blue (명청색), dark mode stays deep
- * cobalt/ultramarine navy (암청색), point color stays unified Cobalt/Ultramarine, and every
- * surface/box/text pair maintains WCAG >= 4.5:1 contrast across 0..100% (default 75%).
+ * Interacts with: theme-sync.ts / theme-store.ts, globals.css defaults, and Settings UI.
+ * Why: uses ISO 12646 color-critical achromatic neutrals (C <= 0.004) across light and dark
+ * surfaces with a unified Pure Cobalt Blue primary accent (H = 260deg) while guaranteeing
+ * sRGB gamut compliance and WCAG >= 4.5:1 contrast across 0..100% brightness (default 75%).
  */
 
 export type ResolvedThemeMode = 'light' | 'dark'
@@ -168,94 +167,93 @@ function adjustLightnessForContrast(
     return clampChromaToSrgbGamut({ l: direction === 'darker' ? 0.05 : 0.99, c: initial.c, h: initial.h })
 }
 
+const PURE_BLUE_HUE = 260
+
 /**
- * Light theme brightness mapping (0..100, default 75): 명청색 (clear pastel blue) + Cobalt/Ultramarine point.
- * - Higher brightness shifts cooler (H ~244-247) with airier low chroma to stay crisp rather than chalky cyan.
- * - Lower brightness gently deepens hue (H ~251-257) and raises chroma so surfaces remain pastel blue instead of muddy gray.
- * - Every surface, point, and text token moves coherently and stays inside sRGB gamut with WCAG >= 4.5:1.
+ * Light theme brightness mapping (0..100, default 75):
+ * ISO 12646 neutral white/gray 3-tier surfaces (C <= 0.004) + Pure Cobalt Blue (H = 260).
  */
 function computeLightTokens(brightness: number): ThemeTokenMap {
     const t = clampBrightness(brightness) / 100
 
     const card = clampChromaToSrgbGamut({
-        l: lerp(0.876, 0.972, t),
-        c: lerp(0.028, 0.010, t),
-        h: lerp(251, 244, t),
+        l: lerp(0.910, 0.988, t),
+        c: 0.001,
+        h: PURE_BLUE_HUE,
     })
     const background = clampChromaToSrgbGamut({
-        l: card.l - lerp(0.030, 0.024, t),
-        c: lerp(0.038, 0.017, t),
-        h: lerp(252, 245, t),
+        l: card.l - lerp(0.032, 0.026, t),
+        c: 0.002,
+        h: PURE_BLUE_HUE,
     })
     const canvas = clampChromaToSrgbGamut({
-        l: card.l - lerp(0.056, 0.048, t),
-        c: lerp(0.024, 0.011, t),
-        h: lerp(251, 245, t),
+        l: card.l - lerp(0.064, 0.052, t),
+        c: 0.003,
+        h: PURE_BLUE_HUE,
     })
     const muted = clampChromaToSrgbGamut({
-        l: canvas.l - lerp(0.026, 0.024, t),
-        c: lerp(0.046, 0.024, t),
-        h: lerp(254, 247, t),
+        l: canvas.l - lerp(0.032, 0.028, t),
+        c: 0.003,
+        h: PURE_BLUE_HUE,
     })
     const accent = clampChromaToSrgbGamut({
-        l: canvas.l - lerp(0.048, 0.042, t),
-        c: lerp(0.072, 0.046, t),
-        h: lerp(257, 252, t),
+        l: canvas.l - lerp(0.036, 0.030, t),
+        c: lerp(0.044, 0.034, t),
+        h: PURE_BLUE_HUE,
     })
     const border = clampChromaToSrgbGamut({
-        l: canvas.l - lerp(0.100, 0.088, t),
-        c: lerp(0.044, 0.026, t),
-        h: lerp(254, 248, t),
+        l: canvas.l - lerp(0.105, 0.090, t),
+        c: 0.003,
+        h: PURE_BLUE_HUE,
     })
     const input = clampChromaToSrgbGamut({
-        l: canvas.l - lerp(0.165, 0.155, t),
-        c: lerp(0.054, 0.034, t),
-        h: lerp(256, 250, t),
+        l: canvas.l - lerp(0.175, 0.160, t),
+        c: 0.004,
+        h: PURE_BLUE_HUE,
     })
 
     const surfaces = [card, background, canvas, muted, accent] as const
 
-    // Light polarity fixed to crisp icy white so button text never flips polarity mid-slider.
-    const primaryForeground = clampChromaToSrgbGamut({ l: 0.985, c: 0.005, h: 248 })
+    const primaryForeground = clampChromaToSrgbGamut({ l: 0.990, c: 0.002, h: PURE_BLUE_HUE })
     const primary = adjustLightnessForContrast(
-        { l: lerp(0.415, 0.475, t), c: lerp(0.205, 0.218, t), h: lerp(261, 258, t) },
+        { l: lerp(0.450, 0.495, t), c: 0.210, h: PURE_BLUE_HUE },
         [...surfaces, primaryForeground],
         4.6,
         'darker',
     )
 
     const foreground = adjustLightnessForContrast(
-        { l: lerp(0.220, 0.255, t), c: lerp(0.056, 0.044, t), h: 258 },
+        { l: lerp(0.165, 0.195, t), c: 0.003, h: PURE_BLUE_HUE },
         surfaces,
-        7.0,
+        8.0,
         'darker',
     )
     const secondaryFg = adjustLightnessForContrast(
-        { l: lerp(0.295, 0.330, t), c: lerp(0.058, 0.046, t), h: 258 },
+        { l: lerp(0.275, 0.305, t), c: 0.003, h: PURE_BLUE_HUE },
         surfaces,
-        5.5,
+        6.0,
         'darker',
     )
     const mutedFg = adjustLightnessForContrast(
-        { l: lerp(0.390, 0.445, t), c: lerp(0.048, 0.038, t), h: 255 },
+        { l: lerp(0.405, 0.455, t), c: 0.004, h: PURE_BLUE_HUE },
         surfaces,
         4.6,
         'darker',
     )
     const accentFg = adjustLightnessForContrast(
-        { l: lerp(0.315, 0.365, t), c: lerp(0.145, 0.135, t), h: 259 },
+        { l: lerp(0.320, 0.370, t), c: 0.155, h: PURE_BLUE_HUE },
         surfaces,
         5.0,
         'darker',
     )
 
-    const destructiveText = adjustLightnessForContrast({ l: lerp(0.410, 0.455, t), c: 0.205, h: 26 }, surfaces, 4.6, 'darker')
-    const warningText = adjustLightnessForContrast({ l: lerp(0.405, 0.450, t), c: 0.105, h: 72 }, surfaces, 4.6, 'darker')
-    const successText = adjustLightnessForContrast({ l: lerp(0.405, 0.450, t), c: 0.115, h: 152 }, surfaces, 4.6, 'darker')
-    const infoText = adjustLightnessForContrast({ l: lerp(0.405, 0.460, t), c: 0.165, h: 254 }, surfaces, 4.6, 'darker')
+    const destructiveText = adjustLightnessForContrast({ l: lerp(0.420, 0.465, t), c: 0.205, h: 26 }, surfaces, 4.6, 'darker')
+    const warningText = adjustLightnessForContrast({ l: lerp(0.415, 0.460, t), c: 0.105, h: 72 }, surfaces, 4.6, 'darker')
+    const successText = adjustLightnessForContrast({ l: lerp(0.415, 0.460, t), c: 0.115, h: 152 }, surfaces, 4.6, 'darker')
+    const infoText = adjustLightnessForContrast({ l: lerp(0.420, 0.470, t), c: 0.185, h: PURE_BLUE_HUE }, surfaces, 4.6, 'darker')
 
-    const guideStrong = adjustLightnessForContrast({ l: lerp(0.185, 0.215, t), c: 0.050, h: 259 }, surfaces, 8.0, 'darker')
-    const guideText = adjustLightnessForContrast({ l: lerp(0.355, 0.395, t), c: 0.046, h: 256 }, surfaces, 4.6, 'darker')
+    const guideStrong = adjustLightnessForContrast({ l: lerp(0.155, 0.185, t), c: 0.003, h: PURE_BLUE_HUE }, surfaces, 8.5, 'darker')
+    const guideText = adjustLightnessForContrast({ l: lerp(0.355, 0.400, t), c: 0.004, h: PURE_BLUE_HUE }, surfaces, 4.6, 'darker')
     const guideMark = primary
 
     return {
@@ -288,98 +286,92 @@ function computeLightTokens(brightness: number): ThemeTokenMap {
 }
 
 /**
- * Dark theme brightness mapping (0..100, default 75): Deep Ocean Slate + Glacier/Cerulean Azure.
- * Calmer cool oceanic slate surfaces (H 235–246, restrained matte chroma) give crisp
- * tonal depth behind artwork and lower eye strain, paired with a clear cerulean-azure
- * accent (H 230–236) and ice-silver typography.
- *
- * Brightness 0%   -> abyssal midnight ocean (canvas L 0.116)
- * Brightness 75%  -> default deep ocean slate (canvas L 0.175)
- * Brightness 100% -> luminous steel-ocean slate (canvas L 0.194)
+ * Dark theme brightness mapping (0..100, default 75):
+ * ISO 12646 achromatic obsidian/charcoal/graphite 3-tier surfaces (C <= 0.004)
+ * paired with Pure Cobalt Blue accent (H = 260) and crisp neutral ink typography.
  */
 function computeDarkTokens(brightness: number): ThemeTokenMap {
     const t = clampBrightness(brightness) / 100
 
     const canvas = clampChromaToSrgbGamut({
-        l: lerp(0.116, 0.194, t),
-        c: lerp(0.015, 0.023, t),
-        h: lerp(246, 238, t),
+        l: lerp(0.085, 0.160, t),
+        c: 0.002,
+        h: PURE_BLUE_HUE,
     })
     const background = clampChromaToSrgbGamut({
-        l: canvas.l + lerp(0.024, 0.030, t),
-        c: lerp(0.018, 0.027, t),
-        h: lerp(245, 237, t),
+        l: canvas.l + lerp(0.036, 0.042, t),
+        c: 0.002,
+        h: PURE_BLUE_HUE,
     })
     const card = clampChromaToSrgbGamut({
-        l: canvas.l + lerp(0.056, 0.068, t),
-        c: lerp(0.021, 0.032, t),
-        h: lerp(243, 236, t),
+        l: canvas.l + lerp(0.072, 0.082, t),
+        c: 0.003,
+        h: PURE_BLUE_HUE,
     })
     const muted = clampChromaToSrgbGamut({
-        l: card.l + lerp(0.028, 0.034, t),
-        c: lerp(0.024, 0.035, t),
-        h: lerp(242, 235, t),
+        l: card.l + lerp(0.028, 0.032, t),
+        c: 0.003,
+        h: PURE_BLUE_HUE,
     })
     const accent = clampChromaToSrgbGamut({
-        l: card.l + lerp(0.048, 0.058, t),
-        c: lerp(0.046, 0.064, t),
-        h: lerp(236, 230, t),
+        l: card.l + lerp(0.034, 0.040, t),
+        c: lerp(0.042, 0.048, t),
+        h: PURE_BLUE_HUE,
     })
     const border = clampChromaToSrgbGamut({
-        l: card.l + lerp(0.082, 0.094, t),
-        c: lerp(0.022, 0.031, t),
-        h: lerp(241, 235, t),
+        l: card.l + lerp(0.075, 0.085, t),
+        c: 0.003,
+        h: PURE_BLUE_HUE,
     })
     const input = clampChromaToSrgbGamut({
-        l: card.l + lerp(0.140, 0.160, t),
-        c: lerp(0.026, 0.036, t),
-        h: lerp(240, 234, t),
+        l: card.l + lerp(0.145, 0.155, t),
+        c: 0.004,
+        h: PURE_BLUE_HUE,
     })
 
     const surfaces = [canvas, background, card, muted, accent] as const
 
-    // Dark polarity fixed to deep abyssal ink on luminous cerulean-azure primary (>= 4.5:1 everywhere).
-    const primaryForeground = clampChromaToSrgbGamut({ l: 0.138, c: 0.026, h: 244 })
+    const primaryForeground = clampChromaToSrgbGamut({ l: 0.115, c: 0.002, h: PURE_BLUE_HUE })
     const primary = adjustLightnessForContrast(
-        { l: lerp(0.715, 0.770, t), c: lerp(0.145, 0.132, t), h: lerp(236, 230, t) },
+        { l: lerp(0.610, 0.665, t), c: 0.205, h: PURE_BLUE_HUE },
         [...surfaces, primaryForeground],
         4.6,
         'lighter',
     )
 
     const foreground = adjustLightnessForContrast(
-        { l: lerp(0.935, 0.962, t), c: 0.008, h: 235 },
+        { l: lerp(0.935, 0.960, t), c: 0.002, h: PURE_BLUE_HUE },
         surfaces,
-        7.0,
+        8.0,
         'lighter',
     )
     const secondaryFg = adjustLightnessForContrast(
-        { l: lerp(0.880, 0.918, t), c: 0.014, h: 236 },
+        { l: lerp(0.865, 0.900, t), c: 0.003, h: PURE_BLUE_HUE },
         surfaces,
         6.0,
         'lighter',
     )
     const mutedFg = adjustLightnessForContrast(
-        { l: lerp(0.720, 0.790, t), c: lerp(0.022, 0.026, t), h: 236 },
+        { l: lerp(0.715, 0.775, t), c: 0.004, h: PURE_BLUE_HUE },
         surfaces,
         4.6,
         'lighter',
     )
     const accentFg = adjustLightnessForContrast(
-        { l: lerp(0.900, 0.945, t), c: 0.034, h: 232 },
+        { l: lerp(0.895, 0.935, t), c: 0.045, h: PURE_BLUE_HUE },
         surfaces,
         5.5,
         'lighter',
     )
 
-    const destructiveText = adjustLightnessForContrast({ l: lerp(0.725, 0.780, t), c: 0.155, h: 24 }, surfaces, 4.6, 'lighter')
-    const warningText = adjustLightnessForContrast({ l: lerp(0.765, 0.815, t), c: 0.140, h: 78 }, surfaces, 4.6, 'lighter')
-    const successText = adjustLightnessForContrast({ l: lerp(0.705, 0.760, t), c: 0.145, h: 158 }, surfaces, 4.6, 'lighter')
-    const infoText = adjustLightnessForContrast({ l: lerp(0.725, 0.780, t), c: 0.135, h: 226 }, surfaces, 4.6, 'lighter')
+    const destructiveText = adjustLightnessForContrast({ l: lerp(0.715, 0.770, t), c: 0.160, h: 24 }, surfaces, 4.6, 'lighter')
+    const warningText = adjustLightnessForContrast({ l: lerp(0.755, 0.805, t), c: 0.145, h: 78 }, surfaces, 4.6, 'lighter')
+    const successText = adjustLightnessForContrast({ l: lerp(0.700, 0.755, t), c: 0.145, h: 158 }, surfaces, 4.6, 'lighter')
+    const infoText = adjustLightnessForContrast({ l: lerp(0.650, 0.710, t), c: 0.165, h: PURE_BLUE_HUE }, surfaces, 4.6, 'lighter')
 
-    const guideStrong = adjustLightnessForContrast({ l: lerp(0.968, 0.986, t), c: 0.006, h: 235 }, surfaces, 8.0, 'lighter')
-    const guideText = adjustLightnessForContrast({ l: lerp(0.845, 0.892, t), c: 0.016, h: 236 }, surfaces, 5.5, 'lighter')
-    const guideMark = adjustLightnessForContrast({ l: lerp(0.745, 0.805, t), c: 0.125, h: 232 }, surfaces, 5.0, 'lighter')
+    const guideStrong = adjustLightnessForContrast({ l: lerp(0.960, 0.985, t), c: 0.002, h: PURE_BLUE_HUE }, surfaces, 8.5, 'lighter')
+    const guideText = adjustLightnessForContrast({ l: lerp(0.835, 0.885, t), c: 0.003, h: PURE_BLUE_HUE }, surfaces, 5.5, 'lighter')
+    const guideMark = primary
 
     return {
         background: formatOklchChannel(background.l, background.c, background.h),

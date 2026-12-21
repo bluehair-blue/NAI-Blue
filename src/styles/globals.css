@@ -40,37 +40,38 @@
 @layer base {
   :root {
     color-scheme: light;
-    --brand-core: 0.316 0.122 259;
-    /* Light theme default (brightness 75%): clear pastel blue (명청색) + Cobalt/Ultramarine point */
-    --background: 0.922 0.022 247;
-    --foreground: 0.246 0.047 258;
-    --canvas: 0.898 0.014 247;
-    --card: 0.948 0.014 246;
-    --card-foreground: 0.246 0.047 258;
-    --popover: 0.948 0.014 246;
-    --popover-foreground: 0.246 0.047 258;
-    --primary: 0.460 0.178 259;
-    --primary-foreground: 0.985 0.005 248;
-    --secondary: 0.874 0.029 249;
-    --secondary-foreground: 0.321 0.049 258;
-    --muted: 0.874 0.029 249;
-    --muted-foreground: 0.431 0.041 255;
-    --accent: 0.855 0.052 253;
-    --accent-foreground: 0.352 0.136 259;
+    --brand-core: 0.484 0.197 260;
+    /* Light theme default (brightness 75%): ISO 12646 neutral white/gray (C <= 0.004) + Pure Cobalt Blue (H = 260) */
+    --background: 0.942 0.002 260;
+    --foreground: 0.188 0.003 260;
+    --canvas: 0.914 0.003 260;
+    --card: 0.969 0.001 260;
+    --card-foreground: 0.188 0.003 260;
+    --popover: 0.969 0.001 260;
+    --popover-foreground: 0.188 0.003 260;
+    --primary: 0.484 0.197 260;
+    --primary-foreground: 0.990 0.002 260;
+    --secondary: 0.885 0.003 260;
+    --secondary-foreground: 0.297 0.003 260;
+    --muted: 0.885 0.003 260;
+    --muted-foreground: 0.443 0.004 260;
+    --accent: 0.883 0.037 260;
+    --accent-foreground: 0.357 0.145 260;
     --destructive: 0.550 0.215 26;
-    --destructive-text: 0.444 0.180 26;
-    --destructive-foreground: 0.985 0.005 260;
-    --border: 0.807 0.030 250;
-    --input: 0.741 0.039 252;
-    --ring: 0.460 0.178 259;
+    --destructive-text: 0.454 0.184 26;
+    --destructive-foreground: 0.990 0.002 260;
+    --border: 0.820 0.003 260;
+    --input: 0.750 0.004 260;
+    --ring: 0.484 0.197 260;
     --success: 0.520 0.136 152;
-    --success-text: 0.439 0.115 152;
+    --success-text: 0.449 0.115 152;
     --warning: 0.700 0.140 72;
-    --warning-text: 0.439 0.094 72;
-    --info: 0.520 0.160 254;
-    --info-text: 0.446 0.141 254;
-    --scrim: 0.100 0.012 260;
-    --on-scrim: 0.955 0.008 248;
+    --warning-text: 0.449 0.096 72;
+    --info: 0.484 0.197 260;
+    --info-text: 0.457 0.185 260;
+    --scrim: 0.090 0.002 260;
+    --on-scrim: 0.965 0.002 260;
+    --shadow-overlay: 0 12px 32px oklch(var(--scrim) / 0.22);
     --surface-view: var(--canvas);
     --surface-edit: var(--card);
     --head-row: 36px;
@@ -79,9 +80,9 @@
     --more: 44px;
     --key-idle: 0.6;
     --key-ghost: 0.14;
-    --guide-strong: 0.207 0.050 259;
-    --guide-text: 0.385 0.046 256;
-    --guide-mark: 0.460 0.178 259;
+    --guide-strong: 0.177 0.003 260;
+    --guide-text: 0.389 0.004 260;
+    --guide-mark: 0.484 0.197 260;
     --text-meta: 13px;
     --text-label: 14px;
     --text-body: 16px;
@@ -96,6 +97,8 @@
     --font-mono: 'JetBrains Mono', D2Coding, Consolas, monospace;
     --radius: 0.75rem;
     --radius-control: 4px;
+    --radius-card: 6px;
+    --radius-surface: 8px;
     --radius-panel: 0.875rem;
     --touch-target: 2.75rem;
     --space-1: 0.25rem;
@@ -110,7 +113,7 @@
     --space-control: 0.75rem;
     --space-panel: 1.25rem;
     --space-section: 2rem;
-    --chart-1: 0.460 0.178 259;
+    --chart-1: 0.484 0.197 260;
     --chart-2: 0.620 0.130 165;
     --chart-3: 0.650 0.150 75;
     --chart-4: 0.580 0.180 310;
@@ -119,41 +122,42 @@
 
   .dark {
     color-scheme: dark;
-    /* Dark theme default (brightness 75%): deep ocean slate + glacier cerulean azure */
-    --background: 0.202 0.025 239;
-    --foreground: 0.955 0.008 235;
-    --canvas: 0.174 0.021 240;
-    --card: 0.239 0.029 238;
-    --card-foreground: 0.955 0.008 235;
-    --popover: 0.239 0.029 238;
-    --popover-foreground: 0.955 0.008 235;
-    --primary: 0.756 0.135 232;
-    --primary-foreground: 0.138 0.026 244;
-    --secondary: 0.271 0.032 237;
-    --secondary-foreground: 0.909 0.014 236;
-    --muted: 0.271 0.032 237;
-    --muted-foreground: 0.772 0.025 236;
-    --accent: 0.294 0.059 232;
-    --accent-foreground: 0.934 0.034 232;
+    /* Dark theme default (brightness 75%): ISO 12646 achromatic obsidian/charcoal/graphite (C <= 0.004) + Pure Cobalt Blue (H = 260) */
+    --background: 0.181 0.002 260;
+    --foreground: 0.954 0.002 260;
+    --canvas: 0.141 0.002 260;
+    --card: 0.220 0.003 260;
+    --card-foreground: 0.954 0.002 260;
+    --popover: 0.220 0.003 260;
+    --popover-foreground: 0.954 0.002 260;
+    --primary: 0.651 0.186 260;
+    --primary-foreground: 0.115 0.002 260;
+    --secondary: 0.251 0.003 260;
+    --secondary-foreground: 0.891 0.003 260;
+    --muted: 0.251 0.003 260;
+    --muted-foreground: 0.760 0.004 260;
+    --accent: 0.259 0.046 260;
+    --accent-foreground: 0.925 0.036 260;
     --destructive: 0.560 0.200 24;
-    --destructive-text: 0.766 0.138 24;
-    --destructive-foreground: 0.985 0.005 240;
-    --border: 0.330 0.029 237;
-    --input: 0.394 0.033 236;
-    --ring: 0.756 0.135 232;
+    --destructive-text: 0.756 0.145 24;
+    --destructive-foreground: 0.990 0.002 260;
+    --border: 0.302 0.003 260;
+    --input: 0.372 0.004 260;
+    --ring: 0.651 0.186 260;
     --success: 0.700 0.150 158;
-    --success-text: 0.746 0.145 158;
+    --success-text: 0.741 0.145 158;
     --warning: 0.785 0.140 78;
-    --warning-text: 0.802 0.140 78;
-    --info: 0.740 0.135 226;
-    --info-text: 0.766 0.135 226;
-    --scrim: 0.090 0.012 242;
-    --on-scrim: 0.955 0.008 235;
+    --warning-text: 0.792 0.145 78;
+    --info: 0.651 0.186 260;
+    --info-text: 0.695 0.160 260;
+    --scrim: 0.070 0.002 260;
+    --on-scrim: 0.965 0.002 260;
+    --shadow-overlay: 0 16px 40px oklch(var(--scrim) / 0.52);
     --key-idle: 0.45;
-    --guide-strong: 0.982 0.006 235;
-    --guide-text: 0.880 0.016 236;
-    --guide-mark: 0.790 0.125 232;
-    --chart-1: 0.756 0.135 232;
+    --guide-strong: 0.979 0.002 260;
+    --guide-text: 0.873 0.003 260;
+    --guide-mark: 0.651 0.186 260;
+    --chart-1: 0.651 0.186 260;
     --chart-2: 0.720 0.140 165;
     --chart-3: 0.785 0.140 78;
     --chart-4: 0.710 0.160 285;
@@ -223,14 +227,13 @@
     @apply text-primary;
   }
 
-  /* Shimmer effect for loading states */
-  .shimmer {
-    @apply animate-shimmer bg-gradient-to-r from-transparent via-white/10 to-transparent bg-[length:200%_100%];
-  }
-
   /* Focus ring */
   .focus-ring {
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 
 }
@@ -281,12 +284,16 @@ body {
   [role="button"],
   [role="tab"],
   [role="menuitem"],
-  [role="combobox"] {
+  [role="combobox"],
+  header a,
+  nav a,
+  [data-block="nav"] a {
     min-width: var(--touch-target);
     min-height: var(--touch-target);
   }
 
   input:not([type="checkbox"]):not([type="radio"]),
+  select,
   textarea {
     min-height: var(--touch-target);
   }
