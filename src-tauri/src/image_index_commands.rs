@@ -163,10 +163,10 @@ pub async fn image_index_cancel_background_work(
 #[tauri::command]
 pub async fn image_index_sync_folder_watches(
     state: State<'_, ManagedImageIndex>,
-    targets: Vec<FolderWatchTarget>,
+    folders: Vec<FolderWatchTarget>,
 ) -> Result<Vec<FolderWatchStatus>, String> {
     let idx = Arc::clone(&state.0);
-    tokio::task::spawn_blocking(move || Ok(idx.sync_folder_watches(&targets)))
+    tokio::task::spawn_blocking(move || Ok(idx.sync_folder_watches(&folders)))
         .await
         .map_err(|e| format!("Join error: {e}"))?
 }

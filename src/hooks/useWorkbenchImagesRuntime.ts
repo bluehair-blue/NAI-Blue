@@ -594,6 +594,7 @@ export function useWorkbenchImagesRuntime() {
         }
     }, [])
     const [realFolderDoc, setRealFolderDoc] = useState<GenerationFolderDocument | null>(null)
+    const [resolvedOutputRoot, setResolvedOutputRoot] = useState<string | null>(null)
 
     // UI transient state
     const [folderSearch, setFolderSearch] = useState('')
@@ -718,10 +719,29 @@ export function useWorkbenchImagesRuntime() {
         watchedSingleJobsRef.current.clear()
     }, [])
 
+    // Resolve the real platform output root so default/relative folders have canonical absolute paths
+    // for native folder watching, lazy scanning, and manual rescans (including QA AppData confinement).
+    useEffect(() => {
+        if (isMock || !isDesktopRuntime) {
+            setResolvedOutputRoot(null)
+            return
+        }
+        let cancelled = false
+        const customPath = settingsSceneSavePath?.trim() || settingsSavePath?.trim() || ''
+        const disk = createTauriWorkbenchDiskPort({
+            customOutputPath: customPath,
+            useAbsoluteOutputPath: ABSOLUTE_DISK_PATH_PATTERN.test(customPath),
+        })
+        void disk.getStorageRoots().then(roots => {
+            if (!cancelled && roots.outputRoot) setResolvedOutputRoot(roots.outputRoot)
+        }).catch(() => undefined)
+        return () => { cancelled = true }
+    }, [isMock, settingsSceneSavePath, settingsSavePath])
+
     // Unified read view across mock vs real mode
     const defaultOutputRoot = isMock
         ? (mockData?.defaultOutputRoot ?? 'E:/NAI_Blue_Mock')
-        : (settingsSceneSavePath?.trim() || settingsSavePath?.trim() || 'NAI_Blue_Output')
+        : (resolvedOutputRoot || settingsSceneSavePath?.trim() || settingsSavePath?.trim() || 'NAI_Blue_Output')
 
     const state: WorkbenchStateDocument = isMock
         ? (mockData?.state ?? createDefaultWorkbenchState())
@@ -1639,7 +1659,9 @@ export function useWorkbenchImagesRuntime() {
                     : `바뀐 이미지가 없어요 · ${result.scannedFiles}장 확인`,
             })
             if (result.pendingMetaCount > 0) void drainPendingMetadata(folderId)
-            const statuses = await index.getFolderWatchStatuses?.().catch(() => null)
+            const statuses = await (index.syncFolderWatches
+                ? index.syncFolderWatches(folderWatchTargets)
+                : index.getFolderWatchStatuses?.())?.catch(() => null)
             if (statuses) setFolderWatchStatuses(Object.fromEntries(statuses.map(status => [status.folderId, status])))
         } catch (error) {
             reportFolderScanFailure(error, 'manual-rescan', folderId)
@@ -1647,7 +1669,7 @@ export function useWorkbenchImagesRuntime() {
         } finally {
             rescanInFlightRef.current = false
         }
-    }, [isMock, activeFolderId, folderPathById, settingsSceneSavePath, settingsSavePath, drainPendingMetadata, reportFolderScanFailure])
+    }, [isMock, activeFolderId, folderPathById, folderWatchTargets, settingsSceneSavePath, settingsSavePath, drainPendingMetadata, reportFolderScanFailure])
 
     // `결과 보기` from the agent inbox or queue strip selects a batch; land once on its outputs in image view.
     useEffect(() => {
@@ -2831,6 +2853,12 @@ export function useWorkbenchImagesRuntime() {
     }, [pinnedHistoryItem, imagesPageResult, activeSceneShots, queueShots, sceneShotsMap])
 
     const resolveImageDisplayUrl = useCallback((item: ImageIndexItem): string | null => {
+        // Never request raw cloud placeholders over asset://; opening the file forces an OS cloud recall.
+        if (item.metaStatus === 'cloud_placeholder') {
+            if (item.thumbUrl) return item.thumbUrl
+            if (item.thumbPath && (isDesktopRuntime || isMobileRuntime)) return toNativeAssetUrl(item.thumbPath)
+            return null
+        }
         if ((isDesktopRuntime || isMobileRuntime) && item.filePath && !item.filePath.startsWith('memory:')) {
             return toNativeAssetUrl(item.filePath)
         }

@@ -230,10 +230,13 @@ fn parse_notify_records(buf: &[u8]) -> Vec<(u32, String)> {
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .collect();
         records.push((action, String::from_utf16_lossy(&units)));
-        if next == 0 {
+        if next == 0 || next < 12 {
             break;
         }
-        offset += next;
+        let Some(next_offset) = offset.checked_add(next) else {
+            break;
+        };
+        offset = next_offset;
     }
     records
 }
@@ -996,7 +999,9 @@ impl FolderWatchManager {
                 }
                 let previous = inner.entries.remove(id);
                 let previous_status = previous.as_ref().map(|entry| entry.status.clone());
-                drop(previous);
+                if let Some(prev) = previous {
+                    stopped.push(prev);
+                }
                 let suspended_by = inner
                     .suspensions
                     .iter()
