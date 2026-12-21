@@ -38,6 +38,14 @@ export function createNativeAgentCommands(call: typeof invoke = invoke) {
         publish: (ownerToken: string, requestId: string, serialized: string) => call<void>('agent_commands_publish_result', { ownerToken, requestId, serialized }),
         reject: (ownerToken: string, requestId: string, serialized: string) => call<void>('agent_commands_publish_rejection', { ownerToken, requestId, serialized }),
         retire: (ownerToken: string, requestId: string) => call<void>('agent_commands_retire_ready', { ownerToken, requestId }),
+        prunePollResults: async (ownerToken: string, maxKeep = 24): Promise<number> => {
+            try { return await call<number>('agent_commands_prune_poll_results', { ownerToken, maxKeep }) }
+            catch (error) {
+                // A native build without this command keeps working; pruning is housekeeping only.
+                if (/not found|not allowed|AGENT_PLATFORM_UNAVAILABLE/i.test(String(error))) return 0
+                throw error
+            }
+        },
         authentication: (owner: () => string): AgentCommandAuthenticator => ({
             authenticate: async (input, observedAt, options) => {
                 const envelope = parseAgentCommandEnvelope(input)
@@ -57,4 +65,7 @@ export function createNativeAgentCommands(call: typeof invoke = invoke) {
         }),
     }
 }
-export type NativeAgentCommands = ReturnType<typeof createNativeAgentCommands>
+/** Poll-result pruning is optional so injected inboxes without it stay valid. */
+export type NativeAgentCommands = Omit<ReturnType<typeof createNativeAgentCommands>, 'prunePollResults'> & {
+    prunePollResults?: (ownerToken: string, maxKeep?: number) => Promise<number>
+}

@@ -3,7 +3,7 @@ import { createZustandMainBatchPlanner } from '@/presentation/generation/zustand
 import { createZustandMainQueuePresentation } from '@/presentation/queue/zustand-main-queue-presentation'
 import { createZustandStyleLabQueuePresentation } from '@/presentation/queue/zustand-style-lab-queue-presentation'
 import { createZustandSceneResultPresentation } from '@/presentation/scene/zustand-scene-result-presentation'
-import { configureRuntimeQueueDependencies } from '@/services/queue/runtime'
+import { configureRuntimeQueueDependencies, getRuntimeDurableQueueCoordinator } from '@/services/queue/runtime'
 import { DesktopProviderResultSpool } from '@/adapters/generation/desktop-provider-result-spool'
 import { selectActiveCredentialsAreOpus, selectV5OpusAllowanceAvailable, useAuthStore } from '@/stores/auth-store'
 import { useSettingsStore } from '@/stores/settings-store'
@@ -42,6 +42,17 @@ import {
 } from '@/services/r2/generated-release'
 import { getR2ProfileReadiness } from '@/services/r2/readiness'
 import { getRuntimeR2UploadCoordinator, getRuntimeR2UploadRepository } from '@/services/r2/runtime'
+import { lifecycleFolderId, type QueueLifecycleEvent } from '@/services/queue/durable-queue-coordinator'
+import type { IndexedDBQueueRepository } from '@/services/queue/indexeddb-queue-repository'
+import { queueLivePreview, type LiveQueuePreview } from '@/services/queue/queue-live-preview'
+import type { GenerationBatch, GenerationJob } from '@/domain/queue/types'
+import { reportDiagnostic } from '@/services/diagnostics/error-registry'
+import {
+    nextAgentTelemetrySeq,
+    useAgentTelemetryStore,
+    type AgentTrackedRun,
+    type AgentTrackedRunState,
+} from '@/stores/agent-telemetry-store'
 
 function planningPathSegments(
     value: string,
@@ -267,6 +278,163 @@ const queueTokenProvider: QueueTokenProvider = {
     },
 }
 
+const AGENT_TELEMETRY_RECENT_BATCHES = 12
+const SETTLED_JOB_MEMORY = 256
+type AgentTelemetryQueueReader = Pick<IndexedDBQueueRepository, 'getBatch' | 'listBatches' | 'listJobs'>
+
+function isActiveRunState(state: AgentTrackedRunState): boolean {
+    return state === 'queued' || state === 'running'
+}
+
+/** Batch-level run state from the transactional Queue summary; per-job events alone cannot tell a batch is done. */
+export function agentRunStateFromBatch(batch: GenerationBatch): AgentTrackedRunState {
+    const states = batch.projectionSummary.states
+    if (states.leased + states.running + states.recovering > 0) return 'running'
+    if (states.queued > 0 && batch.state !== 'stopped') {
+        const started = states.succeeded + states.failed + states.cancelled + states.skipped + states.blocked > 0
+        return batch.state === 'active' && started ? 'running' : 'queued'
+    }
+    if (states.blocked > 0) return 'blocked'
+    if (states.failed > 0) return 'failed'
+    if (states.cancelled + states.skipped > 0 || states.succeeded === 0) return 'cancelled'
+    return 'persisted'
+}
+
+function batchCounts(batch: GenerationBatch) {
+    return {
+        totalJobs: batch.projectionSummary.total,
+        completedJobs: batch.projectionSummary.states.succeeded,
+        failedJobs: batch.projectionSummary.states.failed,
+    }
+}
+
+async function listAllBatchJobs(queue: AgentTelemetryQueueReader, batchId: string): Promise<GenerationJob[]> {
+    const jobs: GenerationJob[] = []
+    let cursor: string | null = null
+    do {
+        const page = await queue.listJobs({ batchId, cursor, limit: 1_000 })
+        jobs.push(...page.items)
+        cursor = page.nextCursor
+    } while (cursor !== null)
+    return jobs
+}
+
+/**
+ * One-shot read of active and recent Queue batches into the agent telemetry store. The seq is
+ * taken before reading, so any push that lands during the read outranks this snapshot.
+ */
+export async function hydrateAgentTelemetryFromQueueRepository(
+    queue: AgentTelemetryQueueReader = getRuntimeQueueRepository(),
+): Promise<void> {
+    const snapshotSeq = nextAgentTelemetrySeq()
+    const batches = await queue.listBatches()
+    const active = batches.filter(batch => isActiveRunState(agentRunStateFromBatch(batch)))
+    const recent = batches.filter(batch => !isActiveRunState(agentRunStateFromBatch(batch)))
+        .slice(0, AGENT_TELEMETRY_RECENT_BATCHES)
+    const runs = await Promise.all([...active, ...recent].map(async (batch): Promise<AgentTrackedRun> => {
+        const jobs = await listAllBatchJobs(queue, batch.id)
+        const state = agentRunStateFromBatch(batch)
+        const inFlight = jobs.find(job => job.state === 'running' || job.state === 'leased' || job.state === 'recovering')
+        const latestSucceeded = jobs.filter(job => job.state === 'succeeded' && job.artifactReference !== null)
+            .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0]
+        const representative = inFlight ?? jobs[0]
+        const lastActivityMs = Math.max(Date.parse(batch.updatedAt) || 0, ...jobs.map(job => Date.parse(job.updatedAt) || 0))
+        return {
+            batchId: batch.id,
+            requestId: null,
+            clientId: null,
+            clientLabel: null,
+            workflow: batch.workflow,
+            sceneId: representative?.sceneId ?? null,
+            folderId: representative === undefined ? null : lifecycleFolderId(representative),
+            state,
+            progress: inFlight === undefined || !isActiveRunState(state) ? null : { ...inFlight.progress },
+            previewUrl: null,
+            latestArtifactId: latestSucceeded?.artifactReference?.artifactId ?? null,
+            latestImageId: null,
+            ...batchCounts(batch),
+            errorMessage: state === 'blocked' ? jobs.find(job => job.state === 'blocked')?.blockReason ?? null : null,
+            seq: snapshotSeq,
+            updatedAtMs: lastActivityMs,
+        }
+    }))
+    useAgentTelemetryStore.getState().hydrateSnapshot({ snapshotSeq, runs })
+}
+
+// A provider frame timer can fire after a job's terminal write; it must not reopen that run.
+const settledJobs = new Set<string>()
+
+function rememberSettledJob(jobId: string): void {
+    settledJobs.delete(jobId)
+    settledJobs.add(jobId)
+    if (settledJobs.size > SETTLED_JOB_MEMORY) settledJobs.delete(settledJobs.values().next().value as string)
+}
+
+/** Progress is pushed as-is; every other transition re-reads the batch for counts and aggregate state. */
+export function applyQueueLifecycleToAgentTelemetry(
+    event: QueueLifecycleEvent,
+    queue: Pick<AgentTelemetryQueueReader, 'getBatch'> = getRuntimeQueueRepository(),
+): void {
+    if (event.jobId !== null) {
+        if (event.transition === 'leased' || event.transition === 'started') settledJobs.delete(event.jobId)
+        else if (event.transition !== 'progress') rememberSettledJob(event.jobId)
+        else if (settledJobs.has(event.jobId)) return
+    }
+    if (event.transition === 'progress' && event.jobId !== null && event.workflow !== null) {
+        useAgentTelemetryStore.getState().applyQueueEvent({
+            seq: nextAgentTelemetrySeq(), updatedAtMs: Date.now(), batchId: event.batchId, jobId: event.jobId,
+            workflow: event.workflow, sceneId: event.sceneId, folderId: event.folderId, state: 'running',
+            ...(event.progress === null ? {} : { progress: event.progress }),
+        })
+        return
+    }
+    const seq = nextAgentTelemetrySeq()
+    void queue.getBatch(event.batchId).then(batch => {
+        if (batch === null) return
+        const state = agentRunStateFromBatch(batch)
+        useAgentTelemetryStore.getState().applyQueueEvent({
+            seq, updatedAtMs: Date.now(), batchId: batch.id, jobId: event.jobId ?? '', workflow: batch.workflow,
+            sceneId: event.sceneId, folderId: event.folderId, state, ...batchCounts(batch),
+            ...(!isActiveRunState(state) ? { progress: null } : event.progress === null ? {} : { progress: event.progress }),
+            ...(event.artifactId === null ? {} : { artifactId: event.artifactId }),
+            ...(event.errorMessage !== null ? { errorMessage: event.errorMessage }
+                : state === 'persisted' ? { errorMessage: null } : {}),
+        })
+    }).catch(error => {
+        reportDiagnostic(error, { operation: 'agent-telemetry', stage: 'batch-read', severity: 'warning', recoverable: true })
+    })
+}
+
+/** Forwards only new provider frames; job start and progress already arrive as lifecycle events. */
+export function pushLivePreviewToAgentTelemetry(
+    previous: ReadonlyMap<string, LiveQueuePreview>,
+    snapshot: readonly LiveQueuePreview[],
+): Map<string, LiveQueuePreview> {
+    for (const item of snapshot) {
+        if (item.preview === null || previous.get(item.jobId)?.preview === item.preview || settledJobs.has(item.jobId)) continue
+        useAgentTelemetryStore.getState().applyQueueEvent({
+            seq: nextAgentTelemetrySeq(), updatedAtMs: Date.now(), batchId: item.batchId, jobId: item.jobId,
+            workflow: item.workflow, sceneId: item.sceneId, state: 'running',
+            progress: { ...item.progress }, previewUrl: item.preview,
+        })
+    }
+    return new Map(snapshot.map(item => [item.jobId, item]))
+}
+
+function wireAgentTelemetry(): void {
+    const coordinator = getRuntimeDurableQueueCoordinator()
+    coordinator.subscribeLifecycle(event => applyQueueLifecycleToAgentTelemetry(event))
+    let live = new Map<string, LiveQueuePreview>()
+    queueLivePreview.subscribe(() => { live = pushLivePreviewToAgentTelemetry(live, queueLivePreview.getSnapshot()) })
+    const hydrate = (): void => {
+        void hydrateAgentTelemetryFromQueueRepository().catch(error => {
+            reportDiagnostic(error, { operation: 'agent-telemetry', stage: 'hydrate', severity: 'warning', recoverable: true })
+        })
+    }
+    hydrate()
+    coordinator.onStartupSettled(hydrate)
+}
+
 let initialized = false
 
 export function initializeCoreRuntime(): void {
@@ -333,4 +501,10 @@ export function initializeCoreRuntime(): void {
         },
     })
     initialized = true
+    try {
+        wireAgentTelemetry()
+    } catch (error) {
+        // Telemetry is a projection; an unavailable Queue database must not block the app shell.
+        reportDiagnostic(error, { operation: 'agent-telemetry', stage: 'wire', severity: 'warning', recoverable: true })
+    }
 }

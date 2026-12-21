@@ -6,6 +6,7 @@ import {
     isQueueCancelReason,
     type GenerationAttempt,
     type GenerationJob,
+    type GenerationJobProgress,
     type GenerationWorkflow,
     type QueueArtifactReference,
     type QueueBlockReason,
@@ -81,6 +82,26 @@ export class QueueExecutionError extends Error {
     }
 }
 
+export type QueueLifecycleState = 'queued' | 'running' | 'persisted' | 'failed' | 'blocked' | 'cancelled'
+
+/**
+ * Emitted only after the durable write it describes has committed. `jobId: null` marks a
+ * batch-wide control change; listeners re-read the batch for counts and aggregate state.
+ */
+export interface QueueLifecycleEvent {
+    readonly transition: 'leased' | 'started' | 'progress' | 'succeeded' | 'settled' | 'skipped' | 'cancelled'
+    readonly batchId: string
+    readonly jobId: string | null
+    readonly workflow: GenerationWorkflow | null
+    readonly sceneId: string | null
+    readonly folderId: string | null
+    readonly state: QueueLifecycleState
+    readonly progress: GenerationJobProgress | null
+    readonly artifactId: string | null
+    readonly errorMessage: string | null
+    readonly occurredAt: string
+}
+
 export interface DurableQueueCoordinatorOptions {
     repository: IndexedDBQueueRepository
     tokenProvider: () => readonly QueueTokenSlot[]
@@ -125,6 +146,37 @@ function failureText(value: unknown, depth = 0, seen = new Set<object>()): strin
         .filter(Boolean)
         .join(' ')
     return `${own} ${nested}`.trim()
+}
+
+export function lifecycleFolderId(job: GenerationJob): string | null {
+    const parameters = job.snapshot.parameters
+    if (!isRecord(parameters)) return null
+    const output = job.workflow === 'main' && isRecord(parameters.mainWorkflow)
+        ? parameters.mainWorkflow.output
+        : job.workflow === 'scene' && isRecord(parameters.sceneWorkflow)
+            ? parameters.sceneWorkflow.outputContext
+            : undefined
+    return isRecord(output) && typeof output.generationFolderId === 'string' ? output.generationFolderId : null
+}
+
+function lifecycleState(state: GenerationJob['state']): QueueLifecycleState {
+    switch (state) {
+        case 'queued':
+        case 'leased':
+            return 'queued'
+        case 'running':
+        case 'recovering':
+            return 'running'
+        case 'succeeded':
+            return 'persisted'
+        case 'failed':
+            return 'failed'
+        case 'blocked':
+            return 'blocked'
+        case 'cancelled':
+        case 'skipped':
+            return 'cancelled'
+    }
 }
 
 function requiresPreviewStreamLock(job: GenerationJob): boolean {
@@ -228,6 +280,9 @@ export class DurableQueueCoordinator {
     private polling = false
     private stopped = false
     private pollTimer: ReturnType<typeof setTimeout> | null = null
+    private readonly lifecycleListeners = new Set<(event: QueueLifecycleEvent) => void>()
+    private readonly startupListeners = new Set<() => void>()
+    private startupSettled = false
 
     constructor(options: DurableQueueCoordinatorOptions) {
         this.repository = options.repository
@@ -244,18 +299,77 @@ export class DurableQueueCoordinator {
         return this.active.size
     }
 
+    /** Observers run synchronously after durable writes; a throwing observer never affects execution. */
+    subscribeLifecycle(listener: (event: QueueLifecycleEvent) => void): () => void {
+        this.lifecycleListeners.add(listener)
+        return () => { this.lifecycleListeners.delete(listener) }
+    }
+
+    /**
+     * Fires once after the first drain's restart recovery settles. Recovery rewrites prior-process
+     * leases without lifecycle events, so observers re-read Queue state here.
+     */
+    onStartupSettled(listener: () => void): () => void {
+        if (this.startupSettled) {
+            queueMicrotask(listener)
+            return () => undefined
+        }
+        this.startupListeners.add(listener)
+        return () => { this.startupListeners.delete(listener) }
+    }
+
+    private emitLifecycle(
+        job: GenerationJob,
+        transition: QueueLifecycleEvent['transition'],
+        state: QueueLifecycleState,
+        detail: { progress?: GenerationJobProgress; artifactId?: string; errorMessage?: string | null } = {},
+    ): void {
+        this.publishLifecycle({
+            transition,
+            batchId: job.batchId,
+            jobId: job.id,
+            workflow: job.workflow,
+            sceneId: job.sceneId,
+            folderId: lifecycleFolderId(job),
+            state,
+            progress: detail.progress ?? null,
+            artifactId: detail.artifactId ?? null,
+            errorMessage: detail.errorMessage ?? null,
+            occurredAt: this.now(),
+        })
+    }
+
+    private publishLifecycle(event: QueueLifecycleEvent): void {
+        for (const listener of [...this.lifecycleListeners]) {
+            try {
+                listener(event)
+            } catch (error) {
+                reportDiagnostic(error, {
+                    operation: 'queue.lifecycle', stage: 'listener', severity: 'warning', recoverable: true,
+                })
+            }
+        }
+    }
+
     async cancelJob(jobId: string, reason: QueueCancelReason = 'user'): Promise<void> {
         if (!isQueueCancelReason(reason)) throw new TypeError('Queue cancellation reason is invalid')
         // Decision 10 / Phase 1: persist the cancellation marker and cancel queued
         // work immediately, while letting an already-dispatched in-flight image finish
         // and save instead of aborting mid-flight.
-        await this.repository.requestCancel({ jobId, now: this.now(), reason })
+        const job = await this.repository.requestCancel({ jobId, now: this.now(), reason })
+        if (job.state === 'cancelled') this.emitLifecycle(job, 'cancelled', 'cancelled')
     }
 
     async cancelBatch(batchId: string, reason: QueueCancelReason = 'batch'): Promise<void> {
         if (!isQueueCancelReason(reason)) throw new TypeError('Queue cancellation reason is invalid')
         // Decision 10 / Phase 1: finish the single in-flight image and cancel remaining queued jobs.
-        await this.repository.requestCancelBatch({ batchId, now: this.now(), reason })
+        const changed = await this.repository.requestCancelBatch({ batchId, now: this.now(), reason })
+        if (changed > 0) {
+            this.publishLifecycle({
+                transition: 'cancelled', batchId, jobId: null, workflow: null, sceneId: null, folderId: null,
+                state: 'cancelled', progress: null, artifactId: null, errorMessage: null, occurredAt: this.now(),
+            })
+        }
     }
 
     async cancelWorkflow(workflow: GenerationWorkflow): Promise<void> {
@@ -265,7 +379,8 @@ export class DurableQueueCoordinator {
             const page = await this.repository.listJobs({ cursor, limit: 250 })
             for (const job of page.items) {
                 if (job.workflow !== workflow || isTerminalJobState(job.state)) continue
-                await this.repository.requestCancel({ jobId: job.id, now: this.now(), reason: 'user' })
+                const cancelled = await this.repository.requestCancel({ jobId: job.id, now: this.now(), reason: 'user' })
+                if (cancelled.state === 'cancelled') this.emitLifecycle(cancelled, 'cancelled', 'cancelled')
             }
             cursor = page.nextCursor
         } while (cursor !== null)
@@ -317,6 +432,20 @@ export class DurableQueueCoordinator {
 
     private async drainInternal(): Promise<void> {
         await this.startup()
+        if (!this.startupSettled) {
+            this.startupSettled = true
+            const listeners = [...this.startupListeners]
+            this.startupListeners.clear()
+            for (const listener of listeners) {
+                try {
+                    listener()
+                } catch (error) {
+                    reportDiagnostic(error, {
+                        operation: 'queue.lifecycle', stage: 'startup-listener', severity: 'warning', recoverable: true,
+                    })
+                }
+            }
+        }
         let cycles = 0
         while (cycles < 100_000) {
             if (this.stopped) return
@@ -357,12 +486,13 @@ export class DurableQueueCoordinator {
                     if (disposition === 'skip') {
                         // IndexedDB's queued->skipped transition terminalizes the dependent tail
                         // without leasing a provider token; later jobs observe the same failed ancestor.
-                        await this.repository.transitionJob({
+                        const skipped = await this.repository.transitionJob({
                             jobId: candidate.id,
                             to: 'skipped',
                             now: this.now(),
                             expectedVersion: candidate.version,
                         })
+                        this.emitLifecycle(skipped, 'skipped', 'cancelled')
                         continue
                     }
                 }
@@ -408,6 +538,7 @@ export class DurableQueueCoordinator {
                     ttlMs: this.leaseTtlMs,
                 })
                 if (leased === null) continue
+                this.emitLifecycle(leased, 'leased', lifecycleState(leased.state))
                 if (executionMode === 'provider') providerSlotIndex += 1
                 this.launch(leased, slot, owner, needsPreviewStreamLock, executionMode)
             }
@@ -477,6 +608,8 @@ export class DurableQueueCoordinator {
         const token = leased.leaseToken
         if (token === null) return
         let terminalCommitted = false
+        let persistedEmitted = false
+        let failureMessage: string | null = null
         const attemptsBeforeStart = await this.repository.listAttempts(leased.id)
         const resumableAttempt = attemptsBeforeStart.length === 0
             ? undefined
@@ -497,6 +630,7 @@ export class DurableQueueCoordinator {
                 leaseOwner: owner,
                 leaseToken: token,
             })
+        this.emitLifecycle(running, 'started', 'running', { progress: running.progress })
         const runningAttempts = await this.repository.listAttempts(running.id)
         const activeAttempt = runningAttempts.find(attempt => attempt.attemptNumber === running.attemptCount)
         if (activeAttempt === undefined) {
@@ -541,6 +675,7 @@ export class DurableQueueCoordinator {
                     progress: { stage, current, total },
                 })
                 queueLivePreview.progress(leased.id, { stage, current, total })
+                this.emitLifecycle(running, 'progress', 'running', { progress: { stage, current, total } })
             },
             bindOutput: async (transactionId, artifactReference) => {
                 await this.repository.bindOutputTransaction({
@@ -553,7 +688,7 @@ export class DurableQueueCoordinator {
                 })
             },
             commitOutput: async (transactionId, artifactReference) => {
-                await this.repository.completeSucceeded({
+                const committed = await this.repository.completeSucceeded({
                     jobId: leased.id,
                     leaseOwner: owner,
                     leaseToken: token,
@@ -562,6 +697,8 @@ export class DurableQueueCoordinator {
                     artifactReference,
                 })
                 terminalCommitted = true
+                persistedEmitted = true
+                this.emitLifecycle(committed, 'succeeded', 'persisted', { artifactId: artifactReference.artifactId })
             },
             getOutputReservation: reservationId => this.repository.getOutputReservation(reservationId),
             transitionOutputReservation: input => this.repository.transitionOutputReservation(input),
@@ -617,6 +754,7 @@ export class DurableQueueCoordinator {
             }
             throw new QueueExecutionError('fatal', 'Executor returned without an OutputWriter commit')
         } catch (error) {
+            failureMessage = classifyFailure(error).message
             const current = await this.repository.getJob(leased.id)
             if (current === null || isTerminalJobState(current.state) || current.state === 'blocked' || current.state === 'queued') return
             if (current.snapshot.providerExecutionEnvelope !== undefined) {
@@ -666,6 +804,7 @@ export class DurableQueueCoordinator {
                 }).eventId
             const blockReason = classifyBlockReason(error)
             if (blockReason !== null) {
+                failureMessage = blockReason
                 await this.repository.transitionJob({
                     jobId: current.id,
                     to: 'blocked',
@@ -689,10 +828,17 @@ export class DurableQueueCoordinator {
             queueLivePreview.finish(leased.id)
             // Provider failure/spool handling can leave running through its own durable transition.
             // Finish the pending scheduling cancellation only after that journal has settled.
-            const current = await this.repository.getJob(leased.id)
-            if (current !== null && current.cancelRequestedAt !== null
-                && current.state !== 'running' && !isTerminalJobState(current.state)) {
-                await this.repository.requestCancel({ jobId: current.id, now: this.now() })
+            let settled = await this.repository.getJob(leased.id)
+            if (settled !== null && settled.cancelRequestedAt !== null
+                && settled.state !== 'running' && !isTerminalJobState(settled.state)) {
+                settled = await this.repository.requestCancel({ jobId: settled.id, now: this.now() })
+            }
+            // One settle event covers every failure, block, requeue and cancel path after their writes.
+            if (settled !== null && settled.state !== 'running' && !(settled.state === 'succeeded' && persistedEmitted)) {
+                const state = lifecycleState(settled.state)
+                this.emitLifecycle(settled, 'settled', state, state === 'persisted'
+                    ? { artifactId: settled.artifactReference?.artifactId }
+                    : { errorMessage: state === 'cancelled' ? null : failureMessage })
             }
         }
     }

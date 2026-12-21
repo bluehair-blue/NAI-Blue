@@ -493,6 +493,9 @@ export class IndexedDbGenerationRunReader implements GenerationRunReadPort {
             return {
                 jobId: job.id,
                 queueState: job.state,
+                ...(job.progress ? {
+                    progress: { stage: job.progress.stage, current: job.progress.current, total: job.progress.total },
+                } : {}),
                 interpretation: job.snapshotHash.trim()
                     ? directFact('succeeded', 'queue-snapshot', `${job.id}:interpretation`, job.createdAt)
                     : undefined,

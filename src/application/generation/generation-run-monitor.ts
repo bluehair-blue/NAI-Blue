@@ -82,6 +82,7 @@ export function projectGenerationRunStatus(run: GenerationFulfillmentProjection,
         jobs: selected.slice(0, 100).map(job => ({ jobId: job.jobId, queueState: job.queue.state,
             providerState: job.provider.state, storageState: job.storage.state, releaseState: job.release.state,
             acceptanceState: job.acceptance.state,
+            ...(job.progress === undefined ? {} : { progress: job.progress as unknown as JsonObject }),
             ...(job.providerExecution === undefined ? {} : { providerExecution: job.providerExecution as unknown as JsonObject }),
         })) }
     return boundGenerationRunStatus(result, run.jobs.length)

@@ -16,6 +16,7 @@ import type { GenerationPlan } from '@/application/generation/generation-plan-co
 import type { JsonObject } from '@/domain/composition/types'
 import type { AgentCancellationGrant, AgentCancellationTarget } from '@/application/agent/agent-cancellation-contract'
 import type { AgentStorageRetryGrant, AgentStorageRetryTarget, AgentStorageRetryResult } from '@/application/agent/agent-storage-retry-contract'
+import { useAgentTelemetryStore } from '@/stores/agent-telemetry-store'
 
 const runtimes: ForegroundAgentCommandRuntime[] = []
 const subtle = webcrypto.subtle as unknown as SubtleCrypto
@@ -493,6 +494,98 @@ describe('foreground native inbox composition', () => {
         vi.mocked(f.native.initialize).mockRejectedValueOnce(new Error('ACL is not private'))
         const denied = f.createRuntime(); await denied.start(Promise.resolve({ inboxReady: true }))
         expect(denied.getSnapshot().status).toBe('app-unavailable'); expect(f.execute).not.toHaveBeenCalled()
+    })
+})
+
+describe('agent activity, telemetry and poll-receipt bounds', () => {
+    beforeEach(() => { useAgentTelemetryStore.getState().resetForTests() })
+
+    const getRunHandler = (execute = vi.fn(async () => ({ found: false }))) => ({
+        command: 'generation.get_run' as const, effect: 'read' as const, validate: (input: {}) => input, execute,
+    })
+
+    it('keeps read commands out of recent activity while recording mutations and registering the Queue batch', async () => {
+        const f = await executionFixture()
+        const runtime = f.createRuntime({ createHandlers: async () => [
+            { command: 'workspace.get_snapshot' as const, effect: 'read' as const, validate: (input: {}) => input, execute: f.execute },
+            getRunHandler(),
+        ] })
+        await runtime.start(Promise.resolve({ inboxReady: true }))
+        await runtime.changePolicy(0, { ...f.getPolicy(), mode: 'bounded-auto', boundedAutoExpiresAt: new Date(Date.now() + 3_600_000).toISOString() })
+        await f.submit('read-snapshot')
+        await f.submit('mcp-poll-read-run', { name: 'generation.get_run', input: { runId: 'batch-1' } })
+        await f.submitEnqueue('auto-enqueue')
+        await runtime.poll()
+
+        expect(f.results.get('read-snapshot')).toMatchObject({ state: 'completed' })
+        expect(f.results.get('mcp-poll-read-run')).toMatchObject({ state: 'completed', command: 'generation.get_run' })
+        const recent = runtime.getSnapshot().recent
+        expect(recent.map(item => item.requestId)).toEqual(['auto-enqueue'])
+        expect(recent[0].batchId).toMatch(/^main-batch-agent-/)
+        const batchId = recent[0].batchId!
+        expect(useAgentTelemetryStore.getState().activeRuns[batchId]).toMatchObject({
+            batchId, requestId: 'auto-enqueue', clientId: 'client-1', clientLabel: 'Local reviewer', state: 'queued', totalJobs: 1,
+        })
+        expect(useAgentTelemetryStore.getState().runtimeStatus).toBe('ready')
+    })
+
+    it('publishes pending approvals to the telemetry store with the client label', async () => {
+        const f = await executionFixture()
+        const runtime = f.createRuntime()
+        await f.submitEnqueue('awaiting-approval')
+        await runtime.start(Promise.resolve({ inboxReady: true }))
+        expect(useAgentTelemetryStore.getState().pendingApprovals).toEqual([expect.objectContaining({
+            requestId: 'awaiting-approval', command: 'generation.enqueue', clientId: 'client-1', clientLabel: 'Local reviewer',
+            imageCount: 1, estimatedAnlas: 7,
+        })])
+        const [review] = runtime.getSnapshot().pendingApprovals
+        await runtime.decideApproval(review.requestId, 'approve', review)
+        expect(useAgentTelemetryStore.getState().pendingApprovals).toEqual([])
+    })
+
+    it('prunes only mcp-poll receipts to the newest bound and never deletes mutation receipts', async () => {
+        const receipts = new IndexedDbCommandReceiptRepository()
+        const claim = (requestId: string, command: 'generation.get_run' | 'generation.enqueue', observedAt: string) => receipts.claim({
+            schemaVersion: 1, requestId, requestHash: `sha256:${'b'.repeat(64)}`, authenticatedClientId: 'client-1', command,
+            state: 'accepted', observedAt, resultSchemaVersion: 1, result: null, resultDigest: null,
+        })
+        const base = Date.parse('2026-12-21T00:00:00.000Z')
+        for (let index = 0; index < 30; index += 1) {
+            await claim(`mcp-poll-${String(index).padStart(2, '0')}`, 'generation.get_run', new Date(base + index * 1_000).toISOString())
+        }
+        await claim('enqueue-old', 'generation.enqueue', new Date(base - 60_000).toISOString())
+        await claim('first-poll-not-mcp', 'generation.get_run', new Date(base - 60_000).toISOString())
+
+        expect(await receipts.prunePollReceipts(24)).toBe(6)
+        for (let index = 0; index < 6; index += 1) expect(await receipts.get(`mcp-poll-0${index}`)).toBeNull()
+        for (let index = 6; index < 30; index += 1) {
+            expect(await receipts.get(`mcp-poll-${String(index).padStart(2, '0')}`)).toMatchObject({ schemaVersion: 1, command: 'generation.get_run' })
+        }
+        expect(await receipts.get('enqueue-old')).toMatchObject({ schemaVersion: 1, command: 'generation.enqueue', state: 'accepted' })
+        expect(await receipts.get('first-poll-not-mcp')).toMatchObject({ command: 'generation.get_run' })
+        expect(await receipts.prunePollReceipts(24)).toBe(0)
+    })
+
+    it('starts receipt and native result pruning from the inbox loop without waiting for it', async () => {
+        const f = await fixture()
+        const receipts = new IndexedDbCommandReceiptRepository()
+        let finishPrune!: (removed: number) => void
+        const prunePollReceipts = vi.spyOn(receipts, 'prunePollReceipts').mockImplementation(() => new Promise(resolve => { finishPrune = resolve }))
+        const prunePollResults = vi.fn(async () => { throw new Error('native prune failed') })
+        f.native.prunePollResults = prunePollResults
+        const runtime = f.createRuntime({ receipts, createHandlers: async () => [getRunHandler()] })
+        await runtime.start(Promise.resolve({ inboxReady: true }))
+        for (let index = 0; index < 21; index += 1) {
+            await f.submit(`mcp-poll-loop-${index}`, { name: 'generation.get_run', input: { runId: 'batch-1' } })
+            await runtime.poll()
+        }
+        expect(f.results.get('mcp-poll-loop-20')).toMatchObject({ state: 'completed' })
+        expect(prunePollReceipts).toHaveBeenCalledTimes(1)
+        expect(prunePollReceipts).toHaveBeenCalledWith(24)
+        expect(prunePollResults).toHaveBeenCalledWith('owner-1', 24)
+        expect(runtime.getSnapshot().recent).toEqual([])
+        finishPrune(0)
+        expect(runtime.getSnapshot().status).toBe('ready')
     })
 })
 

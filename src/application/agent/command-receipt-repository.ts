@@ -24,7 +24,12 @@ export interface CommandReceiptRepository {
         readonly receipt: AgentCommandReceipt
     }>
     finish(expected: AgentCommandReceipt, next: AgentCommandReceipt): Promise<AgentCommandReceipt>
+    /** Bounds MCP monitor-poll receipts (`mcp-poll-*`) to the newest `maxKeep`; every other receipt is untouched. */
+    prunePollReceipts?(maxKeep?: number): Promise<number>
 }
+
+/** Request-ID prefix the MCP bridge uses for repeated `generation.get_run` monitor polls. */
+export const MCP_POLL_REQUEST_ID_PREFIX = 'mcp-poll-'
 
 export function agentResultDigest(result: JsonObject): Sha256Digest {
     assertAgentPublicValue(result)

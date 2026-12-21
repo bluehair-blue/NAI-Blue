@@ -4,8 +4,8 @@ import type { AgentRuntimeIdentity } from '@/application/agent/runtime-capabilit
 import { AgentCommandDispatcher, configureAgentSpans } from '@/application/agent/agent-command-dispatcher'
 import { assertAgentRequestId } from '@/application/agent/agent-command-contract'
 import { markSpans, measureSpan, measureSpanSync, spansSince } from '@/lib/user-timing'
-import type { CommandReceiptRepository } from '@/application/agent/command-receipt-repository'
-import { describeAgentCommandCapabilities, type AgentCommandHandler, type RuntimeCapabilityDescriptor } from '@/application/agent/runtime-capability-registry'
+import { MCP_POLL_REQUEST_ID_PREFIX, type CommandReceiptRepository } from '@/application/agent/command-receipt-repository'
+import { AGENT_COMMAND_EFFECTS, describeAgentCommandCapabilities, type AgentCommandHandler, type RuntimeCapabilityDescriptor } from '@/application/agent/runtime-capability-registry'
 import { processAgentInboxFile } from '@/adapters/agent/inbox/process-agent-inbox-file'
 import type { AgentClientRegistration, NativeAgentCommands } from '@/adapters/agent/native-agent-commands'
 import { initializeAgentCommandRuntime } from './agent-command-runtime'
@@ -16,6 +16,7 @@ import type { AgentCommandReceipt } from '@/application/agent/command-receipt-re
 import { reportDiagnostic } from '@/services/diagnostics/error-registry'
 import { DEFAULT_AGENT_AUTHORING_CONSENT, type AgentAuthoringConsent } from '@/application/agent/agent-authoring-consent'
 import { DEFAULT_AGENT_GENERATION_CONSENT, type AgentGenerationConsent } from '@/application/agent/agent-generation-consent'
+import { nextAgentTelemetrySeq, useAgentTelemetryStore, type AgentPendingApprovalSummary } from '@/stores/agent-telemetry-store'
 
 export interface ForegroundAgentSnapshot {
     readonly status: 'unsupported' | 'starting' | 'ready' | 'busy' | 'app-unavailable' | 'stopping' | 'stopped'
@@ -41,7 +42,24 @@ export interface AgentCommandTimingStore {
 const TIMINGS_DIRECTORY = 'agent-commands/timings'
 const KEEP_TIMING_FILES = 500
 const PRUNE_EVERY_WRITES = 100
+const KEEP_POLL_RECORDS = 24
+const PRUNE_EVERY_POLL_RECORDS = 20
 const round = (value: number) => Math.round(value * 10) / 10
+
+function summarizeApproval(
+    review: AgentPendingApproval,
+    clients: readonly AgentClientRegistration[],
+): AgentPendingApprovalSummary {
+    return {
+        requestId: review.requestId,
+        command: review.command ?? 'generation.enqueue',
+        clientId: review.clientId,
+        clientLabel: clients.find(client => client.clientId === review.clientId)?.label ?? review.clientId,
+        ...('imageCount' in review ? { imageCount: review.imageCount } : {}),
+        ...('estimatedAnlas' in review ? { estimatedAnlas: review.estimatedAnlas } : {}),
+        expiresAt: review.expiresAt,
+    }
+}
 
 function createTauriTimingStore(): AgentCommandTimingStore {
     const baseDir = BaseDirectory.AppData
@@ -87,6 +105,9 @@ export class ForegroundAgentCommandRuntime {
     private unsubscribePolicy: (() => void) | null = null
     private readonly timings: AgentCommandTimingStore | null
     private timingWrites = 0
+    private pollRecords = 0
+    private pollPruning: Promise<void> | null = null
+    private telemetryKey = ''
 
     constructor(private readonly dependencies: {
         readonly native: NativeAgentCommands
@@ -125,6 +146,18 @@ export class ForegroundAgentCommandRuntime {
         this.snapshot = { ...this.snapshot, capabilities: this.dispatcher?.capabilities()
             ?? describeAgentCommandCapabilities([], { ready: false, mode: 'suggest', globalPause: false }) }
         for (const listener of this.listeners) listener()
+        this.publishTelemetry()
+    }
+
+    /** Approvals refresh every poll; only a changed projection reaches the shared store. */
+    private publishTelemetry(): void {
+        const pendingApprovals = this.snapshot.pendingApprovals.map(review => summarizeApproval(review, this.snapshot.clients))
+        const key = JSON.stringify([this.snapshot.status, pendingApprovals])
+        if (key === this.telemetryKey) return
+        this.telemetryKey = key
+        useAgentTelemetryStore.getState().syncAgentRuntime({
+            runtimeStatus: this.snapshot.status, pendingApprovals, seq: nextAgentTelemetrySeq(),
+        })
     }
 
     private runtimeState() {
@@ -151,7 +184,19 @@ export class ForegroundAgentCommandRuntime {
     }
 
     private recordActivity(requestId: string, state: string, receipt?: AgentCommandReceipt): void {
+        // Monitor reads (get_run polls every few seconds) would push real work out of the 20-row list.
+        if (receipt !== undefined && AGENT_COMMAND_EFFECTS[receipt.command] === 'read') return
         const batchId = receipt?.result?.batchId
+        if (receipt?.command === 'generation.enqueue' && typeof batchId === 'string') {
+            const clientId = receipt.authenticatedClientId
+            const jobIds = receipt.result?.jobIds
+            useAgentTelemetryStore.getState().registerAgentBatch({
+                batchId, requestId, clientId,
+                clientLabel: this.snapshot.clients.find(client => client.clientId === clientId)?.label ?? null,
+                ...(Array.isArray(jobIds) ? { totalJobs: jobIds.length } : {}),
+                updatedAtMs: Date.now(),
+            })
+        }
         this.update({ recent: [{ requestId, state, ...(typeof batchId === 'string' ? { batchId } : {}),
             ...(receipt?.result?.status === 'cancel-requested' ? { cancelRequested: true } : {}),
             ...(receipt?.result?.status === 'storage-registered' ? { storageRegistered: true } : {}) },
@@ -299,10 +344,20 @@ export class ForegroundAgentCommandRuntime {
                 } finally {
                     if (outcome !== 'ignored') this.recordTimings(file.slice(0, -'.ready.json'.length), startedAt, command, outcome)
                 }
+                if (outcome !== 'ignored' && file.startsWith(MCP_POLL_REQUEST_ID_PREFIX)) this.prunePollRecords(token)
             }
             await this.refreshApprovals()
         })().finally(() => { this.polling = null })
         return this.polling
+    }
+
+    /** Runs on the first poll record and then every N; never awaited by request processing. */
+    private prunePollRecords(ownerToken: string): void {
+        if (this.pollRecords++ % PRUNE_EVERY_POLL_RECORDS !== 0 || this.pollPruning !== null) return
+        this.pollPruning = Promise.allSettled([
+            this.dependencies.receipts.prunePollReceipts?.(KEEP_POLL_RECORDS),
+            this.dependencies.native.prunePollResults?.(ownerToken, KEEP_POLL_RECORDS),
+        ]).then(() => { this.pollPruning = null })
     }
 
     /** Writes after the result is published and never waits on the write: a slow or failing disk cannot hold the inbox. */

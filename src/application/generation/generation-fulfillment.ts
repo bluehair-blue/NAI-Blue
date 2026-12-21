@@ -60,9 +60,17 @@ export interface FulfillmentIssue {
     readonly action: RecoveryAction
 }
 
+/** Durable Queue progress row; it lags live preview frames but survives a renderer restart. */
+export interface GenerationJobProgressFact {
+    readonly stage: string
+    readonly current: number
+    readonly total: number
+}
+
 export interface GenerationJobFulfillmentProjection {
     readonly jobId: string
     readonly queue: { readonly state: string }
+    readonly progress?: GenerationJobProgressFact
     readonly interpretation: StageProjection
     readonly provider: StageProjection
     readonly storage: StageProjection
@@ -133,6 +141,7 @@ export interface GenerationAcceptanceFact {
 export interface GenerationFulfillmentJobFacts {
     readonly jobId: string
     readonly queueState: string
+    readonly progress?: GenerationJobProgressFact
     readonly interpretation?: ObservedTechnicalFact
     /** Phase 3 receipts can be supplied here without changing the public projection. */
     readonly provider?: ObservedTechnicalFact
@@ -294,6 +303,7 @@ export function deriveGenerationFulfillment(facts: GenerationFulfillmentFacts): 
     const jobs = facts.jobs.map((job): GenerationJobFulfillmentProjection => ({
         jobId: job.jobId,
         queue: { state: job.queueState },
+        ...(job.progress === undefined ? {} : { progress: { ...job.progress } }),
         interpretation: projectFact(job.interpretation),
         provider: projectProvider(job),
         ...(job.providerExecution === undefined ? {} : { providerExecution: job.providerExecution }),

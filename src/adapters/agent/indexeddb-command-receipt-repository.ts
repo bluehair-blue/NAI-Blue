@@ -1,11 +1,36 @@
 import { canonicalSerialize } from '@/domain/composition/canonical-serialize'
-import { compareAndSetIndexedDBItem, getIndexedDBItemStrict } from '@/lib/indexed-db'
+import { compareAndSetIndexedDBItem, getIndexedDBItemStrict, listRawIndexedDBKeys } from '@/lib/indexed-db'
 import { AgentCommandError, assertAgentRequestId } from '@/application/agent/agent-command-contract'
-import { parseAgentCommandReceipt, type AgentCommandReceipt, type CommandReceiptRepository } from '@/application/agent/command-receipt-repository'
+import {
+    MCP_POLL_REQUEST_ID_PREFIX,
+    parseAgentCommandReceipt,
+    type AgentCommandReceipt,
+    type CommandReceiptRepository,
+} from '@/application/agent/command-receipt-repository'
+
+const RECEIPT_KEY_PREFIX = 'nai-blue-agent-command-receipt:'
+const POLL_RECEIPT_KEY_PREFIX = `${RECEIPT_KEY_PREFIX}${MCP_POLL_REQUEST_ID_PREFIX}`
+const DEFAULT_KEPT_POLL_RECEIPTS = 24
 
 export function agentCommandReceiptKey(requestId: string): string {
     assertAgentRequestId(requestId)
-    return `nai-blue-agent-command-receipt:${requestId}`
+    return `${RECEIPT_KEY_PREFIX}${requestId}`
+}
+
+export interface CommandReceiptPersistence {
+    getItem(name: string): Promise<string | null>
+    compareAndSet(name: string, expected: string | null, next: string | null): Promise<boolean>
+    /** Without key listing (injected test stores) poll pruning is a no-op. */
+    listKeys?(): Promise<string[]>
+}
+
+function observedAtMs(serialized: string): number {
+    try {
+        const value = Date.parse((JSON.parse(serialized) as { observedAt?: unknown }).observedAt as string)
+        return Number.isFinite(value) ? value : 0
+    } catch {
+        return 0
+    }
 }
 
 function read(serialized: string, requestId: string): AgentCommandReceipt {
@@ -21,10 +46,33 @@ function read(serialized: string, requestId: string): AgentCommandReceipt {
 
 /** Native IndexedDB CAS commits the claim before execution, across repository instances. */
 export class IndexedDbCommandReceiptRepository implements CommandReceiptRepository {
-    constructor(private readonly persistence = {
+    constructor(private readonly persistence: CommandReceiptPersistence = {
         getItem: getIndexedDBItemStrict,
         compareAndSet: compareAndSetIndexedDBItem,
+        listKeys: listRawIndexedDBKeys,
     }) {}
+
+    /**
+     * Monitor polls are reads whose replay is harmless, so only their receipts are deleted.
+     * Each delete is a CAS against the value just read, so a concurrent rewrite survives.
+     */
+    async prunePollReceipts(maxKeep = DEFAULT_KEPT_POLL_RECEIPTS): Promise<number> {
+        if (this.persistence.listKeys === undefined) return 0
+        const keep = Math.max(0, Math.floor(maxKeep))
+        const keys = (await this.persistence.listKeys()).filter(key => key.startsWith(POLL_RECEIPT_KEY_PREFIX))
+        if (keys.length <= keep) return 0
+        const rows = await Promise.all(keys.map(async key => {
+            const serialized = await this.persistence.getItem(key)
+            return { key, serialized, observedAt: serialized === null ? 0 : observedAtMs(serialized) }
+        }))
+        rows.sort((left, right) => right.observedAt - left.observedAt || right.key.localeCompare(left.key))
+        let removed = 0
+        for (const row of rows.slice(keep)) {
+            if (row.serialized === null) continue
+            if (await this.persistence.compareAndSet(row.key, row.serialized, null)) removed += 1
+        }
+        return removed
+    }
 
     async get(requestId: string): Promise<AgentCommandReceipt | null> {
         const serialized = await this.persistence.getItem(agentCommandReceiptKey(requestId))

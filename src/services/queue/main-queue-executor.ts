@@ -49,6 +49,11 @@ import {
 } from './output-reservation-preflight'
 import { enqueueR2Release } from '@/application/r2/enqueue-r2-release'
 import { assertRequiredR2DispatchReady } from './required-r2-dispatch-readiness'
+import { getRuntimeImageIndex } from '@/services/image-index/runtime'
+import { notifyImageIndexChanged } from '@/services/workbench/image-index-events'
+import { DEFAULT_GENERATION_FOLDER_ID } from '@/domain/generation-folders'
+import type { OutputWriteResult } from '@/services/output/output-writer'
+import type { GenerationParams } from '@/services/novelai-types'
 
 function decodeImageBytes(imageData: string): Uint8Array {
     const encoded = imageData.replace(/^data:image\/[^;]+;base64,/, '')
@@ -60,6 +65,84 @@ function encodeImageBytes(bytes: Uint8Array): string {
     let binary = ''
     for (const byte of bytes) binary += String.fromCharCode(byte)
     return btoa(binary)
+}
+
+/**
+ * Registers a committed Main output in the image index so Library and folder views see it
+ * without a rescan. The output is already durable: an index failure is reported, never thrown.
+ */
+async function ingestCommittedMainOutput(output: OutputWriteResult, input: {
+    readonly jobId: string
+    readonly artifactId: string
+    readonly folderId: string
+    readonly imageFormat: 'png' | 'webp'
+    readonly prompt: string
+    readonly params: GenerationParams
+    readonly fallbackByteSize: number
+    readonly base64Body: string
+}): Promise<void> {
+    try {
+        const { params } = input
+        const nowMs = Date.now()
+        const parsedParamsJson = JSON.stringify({
+            model: params.model,
+            width: params.width,
+            height: params.height,
+            steps: params.steps,
+            cfgScale: params.cfg_scale,
+            cfgRescale: params.cfg_rescale,
+            sampler: params.sampler,
+            noiseSchedule: params.scheduler,
+            variety: params.variety,
+            qualityPreset: params.qualityPreset,
+            promptMode: params.promptMode,
+            transparentBackground: params.transparentBackground,
+            ucPreset: params.ucPreset,
+            seed: params.seed,
+        })
+        const ingested = await getRuntimeImageIndex().ingestGeneratedImage({
+            id: `img:${input.artifactId}`,
+            folderId: input.folderId,
+            sceneIds: [],
+            fileName: output.fileName || output.path.split(/[\\/]/).pop() || `${input.jobId}.${input.imageFormat}`,
+            filePath: output.path,
+            fileSize: output.finalImage?.byteSize ?? input.fallbackByteSize,
+            mtimeMs: nowMs,
+            createdAt: nowMs,
+            width: params.width,
+            height: params.height,
+            format: input.imageFormat,
+            contentSha256: null,
+            seed: params.seed,
+            model: params.model,
+            prompt: input.prompt,
+            negativePrompt: params.negative_prompt ?? '',
+            parsedParamsJson,
+            rawFormat: input.imageFormat,
+            source: 'generated',
+            productionRunId: null,
+            productionJobKey: null,
+            excluded: false,
+            seen: false,
+            favorite: false,
+            sidecarPath: output.sidecarFile?.displayPath ?? null,
+            artifactId: input.artifactId,
+            sourceJobId: input.jobId,
+        }, input.base64Body)
+        notifyImageIndexChanged({
+            sceneId: null,
+            folderId: input.folderId,
+            imageId: ingested.id,
+            productionRunId: null,
+            productionJobKey: null,
+        })
+    } catch (error) {
+        reportDiagnostic(error, {
+            operation: 'image-index.ingest-generated',
+            stage: 'post-commit',
+            jobId: input.jobId,
+        })
+    }
 }
 
 function isReservedOutputCollision(error: unknown): error is OutputWriterError {
@@ -395,6 +478,16 @@ export async function executeMainQueueJob(job: GenerationJob, context: QueueExec
         })
         if (output.status === 'cancelled') return
         const registeredArtifact = artifactRegistration as unknown as QueueArtifactRegistration | null
+        await ingestCommittedMainOutput(output.result, {
+            jobId: job.id,
+            artifactId: registeredArtifact?.record.artifactId ?? artifactReference.artifactId,
+            folderId: payload.mainWorkflow.output.generationFolderId ?? DEFAULT_GENERATION_FOLDER_ID,
+            imageFormat: payload.mainWorkflow.imageFormat,
+            prompt: payload.mainWorkflow.finalPrompt,
+            params,
+            fallbackByteSize: bytes.byteLength,
+            base64Body: encodedImage,
+        })
         if (currentR2 !== null && registeredArtifact !== null) {
             try {
                 let sidecar: Parameters<typeof enqueueR2Release>[0]['sidecar']

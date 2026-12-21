@@ -5,6 +5,7 @@ import {
     type GenerationRunAuthorityReaders,
 } from '@/adapters/generation/indexeddb-generation-run-reader'
 import { getGenerationRun } from '@/application/generation/get-generation-run'
+import { projectGenerationRunStatus, summarizeGenerationRun } from '@/application/generation/generation-run-monitor'
 import type { GenerationBatch, GenerationJob } from '@/domain/queue/types'
 import type { GenerationAttempt, OutputReservation } from '@/domain/queue/types'
 import type { PendingQueueOutputTransaction } from '@/services/output/output-writer'
@@ -329,6 +330,26 @@ describe('IndexedDbGenerationRunReader', () => {
         expect(JSON.stringify(result)).not.toContain('private-path')
         expect(JSON.stringify(result)).not.toContain('private/key.webp')
         expect(JSON.stringify(result)).not.toContain('sha256:private')
+    })
+
+    it('projects durable job progress into facts and get_run rows without changing the monitor state hash', async () => {
+        const running = job({ state: 'running', outputTransactionId: null, artifactReference: null,
+            progress: { stage: 'stream', current: 7, total: 28 } })
+        const facts = await new IndexedDbGenerationRunReader(authorities(running)).readGenerationRunFacts('batch-1')
+        expect(facts?.jobs[0]?.progress).toEqual({ stage: 'stream', current: 7, total: 28 })
+
+        const projection = await getGenerationRun(new IndexedDbGenerationRunReader(authorities(running)), 'batch-1')
+        expect(projection?.jobs[0]?.progress).toEqual({ stage: 'stream', current: 7, total: 28 })
+        const status = projectGenerationRunStatus(projection!)
+        expect((status.jobs as Array<Record<string, unknown>>)[0]).toMatchObject({
+            jobId: 'job-1', queueState: 'running', progress: { stage: 'stream', current: 7, total: 28 },
+        })
+
+        // Progress is a live counter; the monitor hash is a content version and must ignore it.
+        const later = await getGenerationRun(new IndexedDbGenerationRunReader(authorities({
+            ...running, progress: { stage: 'stream', current: 21, total: 28 },
+        })), 'batch-1')
+        expect(summarizeGenerationRun(later!).stateHash).toBe(summarizeGenerationRun(projection!).stateHash)
     })
 
     it('uses Artifact evidence for current reservations only when the commit-set hash matches', async () => {

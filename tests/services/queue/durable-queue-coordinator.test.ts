@@ -7,6 +7,7 @@ import {
     DurableQueueCoordinator,
     QueueExecutionError,
     type QueueExecutorContext,
+    type QueueLifecycleEvent,
 } from '@/services/queue/durable-queue-coordinator'
 import { OutputWriterError } from '@/services/output/output-writer'
 import {
@@ -216,6 +217,111 @@ async function waitUntil(predicate: () => boolean): Promise<void> {
     }
     throw new Error('condition did not become true')
 }
+
+function recordLifecycle(runtime: DurableQueueCoordinator): QueueLifecycleEvent[] {
+    const events: QueueLifecycleEvent[] = []
+    runtime.subscribeLifecycle(event => { events.push(event) })
+    return events
+}
+
+const transitions = (events: readonly QueueLifecycleEvent[], jobId: string | null) => events
+    .filter(event => event.jobId === jobId)
+    .map(event => `${event.transition}:${event.state}`)
+
+describe('durable queue lifecycle events', () => {
+    it('reports lease, start, progress and persisted in durable-write order', async () => {
+        const queue = repository('lifecycle-success')
+        await enqueue(queue, jobs(1))
+        let observedDuringProgress: string[] = []
+        const runtime = coordinator(queue, async (context, jobId) => {
+            await context.updateProgress('stream', 7, 28)
+            observedDuringProgress = transitions(events, jobId)
+            await commit(context, jobId)
+        })
+        const events = recordLifecycle(runtime)
+        await runtime.drain()
+
+        expect(observedDuringProgress).toEqual(['leased:queued', 'started:running', 'progress:running'])
+        expect(transitions(events, 'job:0')).toEqual(['leased:queued', 'started:running', 'progress:running', 'succeeded:persisted'])
+        expect(events.find(event => event.transition === 'progress')).toMatchObject({
+            batchId: 'batch:1', workflow: 'scene', sceneId: 'scene:0', progress: { stage: 'stream', current: 7, total: 28 },
+        })
+        expect(events[events.length - 1]).toMatchObject({ artifactId: 'artifact:job:0', errorMessage: null })
+        queue.close()
+    })
+
+    it('settles failures and blocks after their durable writes, with a safe reason', async () => {
+        const queue = repository('lifecycle-failure')
+        await enqueue(queue, jobs(2))
+        const runtime = coordinator(queue, async (_context, jobId) => {
+            if (jobId === 'job:0') throw new QueueExecutionError('decode', 'invalid image archive')
+            throw Object.assign(new Error('managed resource unavailable'), { code: 'E_QUEUE_RESOURCE_MISSING' })
+        })
+        const events = recordLifecycle(runtime)
+        await runtime.drain()
+
+        expect(transitions(events, 'job:0')).toEqual(['leased:queued', 'started:running', 'settled:failed'])
+        expect(transitions(events, 'job:1')).toEqual(['leased:queued', 'started:running', 'settled:blocked'])
+        expect(events.find(event => event.jobId === 'job:0' && event.transition === 'settled')).toMatchObject({ errorMessage: 'invalid image archive' })
+        expect(events.find(event => event.jobId === 'job:1' && event.transition === 'settled')).toMatchObject({ errorMessage: 'missing-resource' })
+        expect(await queue.getJob('job:0')).toMatchObject({ state: 'failed' })
+        queue.close()
+    })
+
+    it('reports a requeued retry as queued so observers do not treat it as finished', async () => {
+        const queue = repository('lifecycle-requeue')
+        await enqueue(queue, jobs(1))
+        const runtime = coordinator(queue, async () => {
+            throw new QueueExecutionError('rate-limited', 'provider asked to retry', { retryAfterMs: 5_000 })
+        })
+        const events = recordLifecycle(runtime)
+        await runtime.drain()
+        expect(transitions(events, 'job:0')).toEqual(['leased:queued', 'started:running', 'settled:queued'])
+        queue.close()
+    })
+
+    it('reports cancelled queued work and a batch-wide cancellation while the in-flight image persists', async () => {
+        const queue = repository('lifecycle-cancel')
+        await enqueue(queue, jobs(3))
+        let release: (() => void) | null = null
+        let started = false
+        const runtime = coordinator(queue, async (context, jobId) => {
+            started = true
+            await new Promise<void>(resolve => { release = resolve })
+            await commit(context, jobId)
+        })
+        const events = recordLifecycle(runtime)
+        const draining = runtime.drain()
+        await waitUntil(() => started)
+        await runtime.cancelJob('job:2')
+        await runtime.cancelBatch('batch:1')
+        release!()
+        await draining
+
+        expect(transitions(events, 'job:2')).toEqual(['cancelled:cancelled'])
+        expect(events.filter(event => event.jobId === null)).toEqual([expect.objectContaining({
+            transition: 'cancelled', batchId: 'batch:1', state: 'cancelled',
+        })])
+        expect(transitions(events, 'job:0')).toEqual(['leased:queued', 'started:running', 'succeeded:persisted'])
+        expect(transitions(events, 'job:1')).toEqual([])
+        expect(await queue.getJob('job:1')).toMatchObject({ state: 'cancelled' })
+        queue.close()
+    })
+
+    it('keeps executing when a lifecycle observer throws and fires the startup hook once', async () => {
+        const queue = repository('lifecycle-observer-failure')
+        await enqueue(queue, jobs(1))
+        const runtime = coordinator(queue, async (context, jobId) => { await commit(context, jobId) })
+        runtime.subscribeLifecycle(() => { throw new Error('observer failed') })
+        const startup = vi.fn()
+        runtime.onStartupSettled(startup)
+        await runtime.drain()
+        await runtime.drain()
+        expect(await queue.getJob('job:0')).toMatchObject({ state: 'succeeded' })
+        expect(startup).toHaveBeenCalledTimes(1)
+        queue.close()
+    })
+})
 
 describe('durable queue coordinator', () => {
     it('publishes live frames per job and clears them after success or failure', async () => {
