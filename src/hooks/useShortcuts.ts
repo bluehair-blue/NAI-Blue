@@ -253,13 +253,13 @@ export function useShortcuts() {
                 }
 
                 if (action.scope === 'zone-jump' && action.zoneSlot) {
-                    const jumped = workbenchFocusRegistry.goToSlot(action.zoneSlot, true)
-                    if (jumped) {
+                    // Explicit page-level zone handlers (e.g. Images foldable folders Alt+A, Alt+V production toggle) take priority.
+                    if (workbenchFocusRegistry.executeAction(action.id, event)) {
                         event.preventDefault()
                         return
                     }
-                    // Allow global handler fallback (e.g. Alt+V on non-image route navigating to production popup).
-                    if (workbenchFocusRegistry.executeAction(action.id, event)) {
+                    const jumped = workbenchFocusRegistry.goToSlot(action.zoneSlot, true)
+                    if (jumped) {
                         event.preventDefault()
                         return
                     }

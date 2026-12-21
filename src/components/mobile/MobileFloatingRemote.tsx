@@ -104,6 +104,30 @@ export function MobileFloatingRemote({
                 event.preventDefault()
                 setOpen(false)
                 requestAnimationFrame(() => activeTriggerRef.current?.focus())
+                return
+            }
+            // Trap Tab/Shift+Tab inside modal bottom sheet so focus never leaks behind the backdrop.
+            if (variant === 'sheet' && event.key === 'Tab' && panelRef.current) {
+                const focusables = Array.from(panelRef.current.querySelectorAll<HTMLElement>(
+                    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+                )).filter(el => el.offsetParent !== null)
+                if (focusables.length === 0) {
+                    event.preventDefault()
+                    panelRef.current.focus()
+                    return
+                }
+                const first = focusables[0]
+                const last = focusables[focusables.length - 1]
+                const active = document.activeElement
+                if (event.shiftKey) {
+                    if (active === first || active === panelRef.current || !panelRef.current.contains(active)) {
+                        event.preventDefault()
+                        last.focus()
+                    }
+                } else if (active === last || !panelRef.current.contains(active)) {
+                    event.preventDefault()
+                    first.focus()
+                }
             }
         }
         window.addEventListener('keydown', handleKeyDown)
@@ -111,7 +135,7 @@ export function MobileFloatingRemote({
             unregisterBack()
             window.removeEventListener('keydown', handleKeyDown)
         }
-    }, [open, layerId, setOpen, activeTriggerRef])
+    }, [open, layerId, variant, setOpen, activeTriggerRef])
 
     useEffect(() => {
         if (!open) {

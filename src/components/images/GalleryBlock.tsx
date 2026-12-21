@@ -371,10 +371,10 @@ export function GalleryBlock({
     const justifiedSpec = useMemo(() => {
         const table: Readonly<Record<1 | 2 | 4 | 8, { readonly target: number; readonly max: number; readonly gap: number }>> = isCompactViewport
             ? {
-                1: { target: 256, max: 320, gap: 10 },
-                2: { target: 176, max: 236, gap: 8 },
-                4: { target: 112, max: 148, gap: 6 },
-                8: { target: 112, max: 148, gap: 6 },
+                1: { target: 310, max: 350, gap: 10 },
+                2: { target: 248, max: 292, gap: 8 },
+                4: { target: 124, max: 160, gap: 6 },
+                8: { target: 124, max: 160, gap: 6 },
             }
             : {
                 1: { target: 310, max: 400, gap: 16 },
@@ -383,9 +383,11 @@ export function GalleryBlock({
                 8: { target: 132, max: 176, gap: 8 },
             }
         const preset = table[effectiveCols]
-        // Edge Case #2: Cap single-card row height on narrow widths (390px mobile or EditSheet open).
+        // Edge Case #2: Cap single-card row height on narrow widths (390px mobile or EditSheet open)
+        // while keeping mobile 1/2/4 density presets faithful to their column counts.
+        const widthFactor = effectiveCols === 1 ? 0.92 : effectiveCols === 2 ? 0.80 : 0.72
         const narrowMaxCap = containerWidth > 0 && containerWidth < 520
-            ? Math.max(180, Math.round(containerWidth * 0.72))
+            ? Math.max(180, Math.round(containerWidth * widthFactor))
             : preset.max
         return {
             targetRowHeight: Math.min(preset.target, narrowMaxCap),
@@ -714,6 +716,9 @@ export function GalleryBlock({
                     if (sweepIds.length > 0) onToggleScenesQueued(sweepIds)
                 }
                 onSelectScene(next.id, false)
+                requestAnimationFrame(() => {
+                    scrollRef.current?.querySelector<HTMLElement>(`[data-scene-card="${CSS.escape(next.id)}"]`)?.scrollIntoView({ block: 'nearest' })
+                })
             }
 
             if (event.key === 'ArrowRight') {
@@ -768,6 +773,9 @@ export function GalleryBlock({
             const target = images[Math.max(0, Math.min(images.length - 1, nextIdx))]
             if (!target) return
             onFocusedImageIdChange?.(target.id)
+            requestAnimationFrame(() => {
+                scrollRef.current?.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(target.id)}"]`)?.scrollIntoView({ block: 'nearest' })
+            })
             if (event.shiftKey) {
                 const next = new Set(selectedImageIds)
                 next.add(target.id)

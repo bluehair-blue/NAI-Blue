@@ -99,7 +99,10 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
         if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
         const mql = window.matchMedia('(max-width: 900px)')
         const onChange = (event: MediaQueryListEvent) => {
-            if (!event.matches) setMobilePane('list')
+            if (!event.matches) {
+                setMobilePane('list')
+                setMobileRemoteOpen(false)
+            }
         }
         mql.addEventListener('change', onChange)
         return () => mql.removeEventListener('change', onChange)

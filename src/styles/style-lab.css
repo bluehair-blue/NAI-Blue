@@ -3,7 +3,7 @@
 
 .nb-lab-grid {
   display: grid;
-  grid-template-columns: var(--tree-set, 240px) minmax(0, 1fr) 340px;
+  grid-template-columns: clamp(200px, var(--tree-set, 240px), 300px) minmax(0, 1fr) 340px;
   height: 100%;
   min-height: 0;
   overflow: hidden;

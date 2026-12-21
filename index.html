@@ -22,12 +22,26 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: oklch(0.141 0.002 260);
+      background: oklch(var(--canvas, 0.141 0.002 260));
       transition: opacity 0.35s ease-out;
     }
 
     html:not(.dark) #splash-screen {
-      background: oklch(0.914 0.003 260);
+      background: oklch(var(--canvas, 0.914 0.003 260));
+    }
+
+    #inline-boot-error {
+      color: oklch(0.756 0.155 24);
+      margin-top: 20px;
+      padding: 10px;
+      max-width: 720px;
+      text-align: center;
+      font: 13px/1.4 monospace;
+      white-space: pre-wrap;
+    }
+
+    html:not(.dark) #inline-boot-error {
+      color: oklch(0.45 0.19 24);
     }
 
     #splash-screen.fade-out {
@@ -164,7 +178,6 @@
 
         var errorDiv = document.createElement('div');
         errorDiv.id = 'inline-boot-error';
-        errorDiv.style.cssText = 'color:oklch(0.756 0.155 24);margin-top:20px;padding:10px;max-width:720px;text-align:center;font:13px/1.4 monospace;white-space:pre-wrap';
         errorDiv.textContent = message;
         splash.appendChild(errorDiv);
       }

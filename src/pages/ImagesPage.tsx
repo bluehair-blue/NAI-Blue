@@ -340,7 +340,10 @@ export function ImagesPage() {
         if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
         const mql = window.matchMedia('(max-width: 900px)')
         const onChange = (event: MediaQueryListEvent) => {
-            if (!event.matches && mobileFoldersOpenRef.current) closeMobileFolders()
+            if (!event.matches) {
+                if (mobileFoldersOpenRef.current) closeMobileFolders()
+                setMobileRemoteOpen(false)
+            }
         }
         mql.addEventListener('change', onChange)
         return () => mql.removeEventListener('change', onChange)

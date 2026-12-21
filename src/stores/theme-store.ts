@@ -85,12 +85,19 @@ export const useThemeStore = create<ThemeState>()(
                 darkBrightness,
             }),
             merge: (persistedState, currentState) => {
-                const raw = (persistedState && typeof persistedState === 'object'
-                    ? persistedState
-                    : {}) as Partial<ThemeState>
-                const theme: ThemeMode = isThemeMode(raw.theme) ? raw.theme : currentState.theme
-                const lightBrightness = clampBrightness(raw.lightBrightness ?? currentState.lightBrightness)
-                const darkBrightness = clampBrightness(raw.darkBrightness ?? currentState.darkBrightness)
+                const hasPersistedObject = Boolean(persistedState && typeof persistedState === 'object')
+                const raw = (hasPersistedObject ? persistedState : {}) as Partial<ThemeState>
+                // When rehydrating a persisted record (e.g. legacy backup lacking brightness fields),
+                // fall back to clean defaults rather than leaking pre-restore localStorage mirror values.
+                const theme: ThemeMode = isThemeMode(raw.theme)
+                    ? raw.theme
+                    : (hasPersistedObject ? 'dark' : currentState.theme)
+                const lightBrightness = clampBrightness(
+                    raw.lightBrightness ?? (hasPersistedObject ? DEFAULT_THEME_BRIGHTNESS : currentState.lightBrightness),
+                )
+                const darkBrightness = clampBrightness(
+                    raw.darkBrightness ?? (hasPersistedObject ? DEFAULT_THEME_BRIGHTNESS : currentState.darkBrightness),
+                )
                 return {
                     ...currentState,
                     theme,

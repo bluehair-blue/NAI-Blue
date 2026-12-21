@@ -195,12 +195,6 @@ export function LibraryListBlock({
         })
     }, [viewMode, isPreset, cardContainerWidth, coverAspects, cardJustifiedSpec])
 
-    // Flat justified rows across paged items for Spatial Nearest-X vertical keyboard navigation.
-    const flatJustifiedRows = useMemo(
-        () => computeGroupJustifiedRows(paged.items),
-        [computeGroupJustifiedRows, paged.items],
-    )
-
     // Group paged items by folder when viewing '전체'
     const groups = useMemo(() => {
         if (activeFolder !== 'ALL') {
@@ -215,6 +209,45 @@ export function LibraryListBlock({
         }
         return Array.from(byFolder.entries()).map(([folder, list]) => ({ folder, items: list }))
     }, [activeFolder, paged.items])
+
+    // Compute per-group justified rows AND a unified visual-order list + concatenated row grid
+    // so Spatial Nearest-X vertical and linear horizontal keyboard navigation match rendered sections in 'ALL'.
+    const {
+        visualOrderItems,
+        groupEntries,
+        allVisualRows,
+    } = useMemo(() => {
+        const flatVisual: LibraryListRowItem[] = []
+        const entries: Array<{
+            readonly folder: string
+            readonly items: readonly LibraryListRowItem[]
+            readonly rows: readonly JustifiedRow<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }>[]
+        }> = []
+        const combinedRows: JustifiedRow<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }>[] = []
+
+        for (const group of groups) {
+            const baseIndex = flatVisual.length
+            for (const item of group.items) flatVisual.push(item)
+            const localRows = computeGroupJustifiedRows(group.items)
+            entries.push({ folder: group.folder, items: group.items, rows: localRows })
+            for (const r of localRows) {
+                combinedRows.push({
+                    ...r,
+                    rowIndex: combinedRows.length,
+                    items: r.items.map(entry => ({
+                        ...entry,
+                        index: baseIndex + entry.index,
+                        rowIndex: combinedRows.length,
+                    })),
+                })
+            }
+        }
+        return {
+            visualOrderItems: flatVisual,
+            groupEntries: entries,
+            allVisualRows: combinedRows,
+        }
+    }, [groups, computeGroupJustifiedRows])
 
     const targetIdsForAction = (): readonly string[] => {
         if (selectedIds.size > 0) return Array.from(selectedIds)
@@ -371,10 +404,10 @@ export function LibraryListBlock({
             return
         }
         if (isEditableTarget(event.target)) return
-        if (paged.items.length === 0) return
+        if (visualOrderItems.length === 0) return
 
         const currentIndex = activeItemId
-            ? paged.items.findIndex(item => item.id === activeItemId)
+            ? visualOrderItems.findIndex(item => item.id === activeItemId)
             : 0
         const safeIndex = currentIndex < 0 ? 0 : currentIndex
 
@@ -387,9 +420,9 @@ export function LibraryListBlock({
                 nextIdx = safeIndex + 1
             } else if (event.key === 'ArrowLeft') {
                 nextIdx = safeIndex - 1
-            } else if (flatJustifiedRows.length > 0) {
+            } else if (allVisualRows.length > 0) {
                 nextIdx = findNearestIndexInRow(
-                    flatJustifiedRows,
+                    allVisualRows,
                     safeIndex,
                     event.key === 'ArrowDown' ? 1 : -1,
                 )
@@ -398,29 +431,31 @@ export function LibraryListBlock({
                 const cols = cardsEl ? Math.max(1, Math.floor((cardsEl.clientWidth + 14) / 190)) : 3
                 nextIdx = safeIndex + (event.key === 'ArrowDown' ? cols : -cols)
             }
-            nextIdx = Math.max(0, Math.min(paged.items.length - 1, nextIdx))
-            const nextItem = paged.items[nextIdx]
+            nextIdx = Math.max(0, Math.min(visualOrderItems.length - 1, nextIdx))
+            const nextItem = visualOrderItems[nextIdx]
             if (nextItem) {
                 onSelectItem(nextItem.id)
                 requestAnimationFrame(() => {
-                    mainRef.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(nextItem.id)}"]`)?.focus()
+                    const el = mainRef.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(nextItem.id)}"]`)
+                    el?.scrollIntoView({ block: 'nearest' })
+                    el?.focus()
                 })
             }
         } else if (event.key === ' ' && !event.ctrlKey && !event.altKey) {
             event.preventDefault()
-            const target = paged.items[safeIndex]
+            const target = visualOrderItems[safeIndex]
             if (target) toggleSelectId(target.id)
         } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
             event.preventDefault()
-            const allSelected = paged.items.every(i => selectedIds.has(i.id))
-            onSelectedIdsChange(allSelected ? new Set() : new Set(paged.items.map(i => i.id)))
+            const allSelected = visualOrderItems.every(i => selectedIds.has(i.id))
+            onSelectedIdsChange(allSelected ? new Set() : new Set(visualOrderItems.map(i => i.id)))
         } else if (event.key === 'Enter' && !event.ctrlKey && !event.altKey) {
             event.preventDefault()
-            const target = paged.items[safeIndex]
+            const target = visualOrderItems[safeIndex]
             if (target) onOpenEditor(target.id, 'prompt')
         } else if (event.key === 'F2') {
             event.preventDefault()
-            const target = paged.items[safeIndex]
+            const target = visualOrderItems[safeIndex]
             if (target) onOpenEditor(target.id, 'name')
         }
     }
@@ -695,7 +730,7 @@ export function LibraryListBlock({
                         ‘{searchQuery}’와 일치하는 {title} 항목이 없어요.
                     </div>
                 ) : (
-                    groups.map(group => (
+                    groupEntries.map(group => (
                         <section key={group.folder} className="nb-lib-group">
                             {activeFolder === 'ALL' && (
                                 <h3 className="nb-lib-group-head">
@@ -767,7 +802,7 @@ export function LibraryListBlock({
                                     })}
                                 </div>
                             ) : (() => {
-                                const groupRows = computeGroupJustifiedRows(group.items)
+                                const groupRows = group.rows
                                 const renderCard = (item: LibraryListRowItem, widthPx?: number, heightPx?: number) => {
                                     const isCurrent = item.id === activeItemId
                                     const isSelected = selectedIds.has(item.id)

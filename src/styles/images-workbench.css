@@ -3,6 +3,7 @@
 
 /* ---- Folders Block ([data-block="folders"]) ---- */
 .nb-folders {
+  container: folders-rail / inline-size;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -20,6 +21,13 @@
   align-items: center;
   gap: 8px;
   padding: 0 8px;
+  min-width: 0;
+}
+
+@container folders-rail (max-width: 340px) {
+  .nb-folders-head .nb-act .nb-kbd {
+    display: none;
+  }
 }
 
 .nb-tree-search {
@@ -249,6 +257,7 @@
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   display: grid;
   grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
   gap: 14px;
@@ -548,7 +557,7 @@
 .nb-sheet-thumb[data-current="true"] {
   opacity: 1;
   outline: 2px solid oklch(var(--primary));
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .nb-sheet-thumb img {
@@ -918,17 +927,17 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .nb-model-select {
   width: auto;
-  min-width: 164px;
-  max-width: 240px;
-  height: 32px;
+  min-width: 148px;
+  max-width: 210px;
+  height: 30px;
   padding: 0 8px;
   font-family: var(--font-sans);
-  font-size: var(--text-label);
+  font-size: var(--text-meta);
 }
 
 .nb-model-scope {
@@ -1297,13 +1306,13 @@
 
 .nb-editor-foot {
   position: sticky;
-  bottom: -24px;
+  bottom: -20px;
   z-index: 3;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin: auto -28px -24px;
-  padding: 14px 28px 18px;
+  margin: auto -20px -20px;
+  padding: 12px 20px 16px;
   background: oklch(var(--surface-edit));
   border-top: 1px solid oklch(var(--input) / 0.45);
 }
@@ -2275,7 +2284,7 @@
   .nb-image-select-dot,
   .nb-image-more-btn,
   .nb-tree-more-btn,
-  .nb-scene-pick-slot {
+  .nb-scene-pick-btn {
     opacity: 1;
   }
 
@@ -2393,8 +2402,20 @@
     flex: none;
   }
 
-  .nb-gallery-new-btn span {
+  .nb-gallery-new-btn span,
+  .nb-gallery-new-btn .nb-kbd,
+  .nb-gallery-head .nb-switch > .nb-kbd {
     display: none;
+  }
+
+  .nb-gallery-head .nb-switch {
+    min-height: var(--touch-target, 44px);
+    padding: 0;
+  }
+
+  .nb-gallery-head .nb-switch-opt {
+    min-height: var(--touch-target, 44px);
+    padding: 0 9px;
   }
 
   .nb-gallery-new-btn {

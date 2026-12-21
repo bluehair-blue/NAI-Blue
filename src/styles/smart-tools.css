@@ -3,7 +3,7 @@
 
 .nb-tools-grid {
   display: grid;
-  grid-template-columns: var(--tree-set, 260px) minmax(0, 1fr) 340px;
+  grid-template-columns: clamp(200px, var(--tree-set, 260px), 300px) minmax(0, 1fr) 340px;
   grid-template-rows: minmax(0, 1fr) auto;
   grid-template-areas:
     'list stage options'
@@ -610,7 +610,7 @@
   padding: 0 9px;
   border: 1px solid oklch(var(--border));
   border-radius: var(--radius-control);
-  background: oklch(var(--accent));
+  background: oklch(var(--background));
   color: oklch(var(--foreground));
   font-size: var(--text-meta);
   font-weight: 500;
