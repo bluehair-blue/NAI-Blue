@@ -8,7 +8,7 @@
  * focus from overlays opened by quick actions, and pins a sticky scroll cue when overflowed.
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowLeftRight, ChevronDown, SlidersHorizontal, X } from 'lucide-react'
 import '@/styles/mobile-workbench.css'
 import { mobileBackStack } from '@/domain/mobile/back-stack'
@@ -26,6 +26,11 @@ export interface MobileFloatingRemoteProps {
     readonly title: string
     readonly blocks: readonly MobileRemoteAction[]
     readonly actions?: readonly MobileRemoteAction[]
+    readonly extraSections?: ReactNode
+    readonly variant?: 'fab' | 'sheet'
+    readonly open?: boolean
+    readonly onOpenChange?: (next: boolean) => void
+    readonly triggerRef?: RefObject<HTMLButtonElement | null>
     readonly defaultSide?: 'left' | 'right'
     readonly testId?: string
 }
@@ -46,22 +51,40 @@ export function MobileFloatingRemote({
     title,
     blocks,
     actions = [],
+    extraSections,
+    variant = 'fab',
+    open: controlledOpen,
+    onOpenChange,
+    triggerRef: externalTriggerRef,
     defaultSide = 'right',
     testId = 'mobile-floating-remote',
 }: MobileFloatingRemoteProps) {
     const reactId = useId()
     const layerId = `mobile-floating-remote-${reactId}`
-    const [open, setOpen] = useState(false)
+    const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+    const isControlled = controlledOpen !== undefined
+    const open = isControlled ? controlledOpen : uncontrolledOpen
+    const onOpenChangeRef = useRef(onOpenChange)
+    onOpenChangeRef.current = onOpenChange
+
+    const setOpen = useCallback((next: boolean) => {
+        if (!isControlled) {
+            setUncontrolledOpen(next)
+        }
+        onOpenChangeRef.current?.(next)
+    }, [isControlled])
+
     const [side, setSide] = useState<'left' | 'right'>(() => loadSavedSide(defaultSide))
     const [hasMoreBelow, setHasMoreBelow] = useState(false)
-    const triggerRef = useRef<HTMLButtonElement | null>(null)
+    const internalTriggerRef = useRef<HTMLButtonElement | null>(null)
+    const activeTriggerRef = externalTriggerRef ?? internalTriggerRef
     const panelRef = useRef<HTMLDivElement | null>(null)
     const bodyRef = useRef<HTMLDivElement | null>(null)
 
-    const closeAndRestoreFocus = () => {
+    const closeAndRestoreFocus = useCallback(() => {
         setOpen(false)
-        requestAnimationFrame(() => triggerRef.current?.focus())
-    }
+        requestAnimationFrame(() => activeTriggerRef.current?.focus())
+    }, [setOpen, activeTriggerRef])
 
     useEffect(() => {
         if (!open) return
@@ -71,7 +94,7 @@ export function MobileFloatingRemote({
             kind: 'remote',
             onClose: () => {
                 setOpen(false)
-                requestAnimationFrame(() => triggerRef.current?.focus())
+                requestAnimationFrame(() => activeTriggerRef.current?.focus())
             },
         })
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -80,7 +103,7 @@ export function MobileFloatingRemote({
             if (event.key === 'Escape' && mobileBackStack.peekTopId() === layerId) {
                 event.preventDefault()
                 setOpen(false)
-                requestAnimationFrame(() => triggerRef.current?.focus())
+                requestAnimationFrame(() => activeTriggerRef.current?.focus())
             }
         }
         window.addEventListener('keydown', handleKeyDown)
@@ -88,7 +111,7 @@ export function MobileFloatingRemote({
             unregisterBack()
             window.removeEventListener('keydown', handleKeyDown)
         }
-    }, [open, layerId])
+    }, [open, layerId, setOpen, activeTriggerRef])
 
     useEffect(() => {
         if (!open) {
@@ -103,7 +126,7 @@ export function MobileFloatingRemote({
         updateCue()
         el.addEventListener('scroll', updateCue, { passive: true })
         return () => el.removeEventListener('scroll', updateCue)
-    }, [open, blocks.length, actions.length])
+    }, [open, blocks.length, actions.length, extraSections])
 
     const toggleSide = () => {
         setSide(curr => {
@@ -117,7 +140,107 @@ export function MobileFloatingRemote({
         })
     }
 
-    if (blocks.length === 0 && actions.length === 0) return null
+    if (blocks.length === 0 && actions.length === 0 && !extraSections) return null
+
+    const renderBody = () => (
+        <>
+            <div ref={bodyRef} className="nb-m-remote-body">
+                {extraSections}
+
+                {blocks.length > 0 && (
+                    <div className="nb-m-remote-section">
+                        <span className="nb-m-remote-label">화면 영역 전환</span>
+                        <div className="nb-m-remote-grid">
+                            {blocks.map(item => (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    className="nb-m-remote-btn"
+                                    data-active={item.active ? 'true' : undefined}
+                                    disabled={item.disabled}
+                                    onClick={() => {
+                                        // Close without stealing focus if the triggered block/overlay focuses itself.
+                                        setOpen(false)
+                                        item.onTrigger()
+                                    }}
+                                >
+                                    {item.icon}
+                                    <span className="truncate">{item.label}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {actions.length > 0 && (
+                    <div className="nb-m-remote-section">
+                        <span className="nb-m-remote-label">빠른 동작</span>
+                        <div className="nb-m-remote-grid">
+                            {actions.map(item => (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    className="nb-m-remote-btn"
+                                    data-active={item.active ? 'true' : undefined}
+                                    disabled={item.disabled}
+                                    onClick={() => {
+                                        setOpen(false)
+                                        item.onTrigger()
+                                    }}
+                                >
+                                    {item.icon}
+                                    <span className="truncate">{item.label}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {hasMoreBelow && (
+                <div className="nb-m-scroll-cue" aria-hidden="true">
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    <span>아래에 더 있어요</span>
+                </div>
+            )}
+        </>
+    )
+
+    if (variant === 'sheet') {
+        if (!open) return null
+        return (
+            <div className="nb-m-sheet-layer" data-testid={testId}>
+                <div
+                    className="nb-m-sheet-backdrop"
+                    aria-hidden="true"
+                    onClick={closeAndRestoreFocus}
+                />
+                <div
+                    ref={panelRef}
+                    tabIndex={-1}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`${title} 보기 및 리모컨`}
+                    className="nb-m-sheet-panel"
+                    data-testid={`${testId}-panel`}
+                >
+                    <div className="nb-m-sheet-handle" aria-hidden="true" />
+                    <div className="nb-m-remote-head">
+                        <span className="nb-m-remote-title">{title} · 보기 · 리모컨</span>
+                        <button
+                            type="button"
+                            className="nb-m-remote-close-btn"
+                            onClick={closeAndRestoreFocus}
+                            aria-label="보기 및 리모컨 닫기"
+                        >
+                            <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        </button>
+                    </div>
+                    {renderBody()}
+                </div>
+            </div>
+        )
+    }
 
     return (
         <div className="nb-m-remote-wrap" data-side={side} data-testid={testId}>
@@ -142,69 +265,12 @@ export function MobileFloatingRemote({
                             <span>{side === 'right' ? '왼손' : '오른손'}</span>
                         </button>
                     </div>
-
-                    <div ref={bodyRef} className="nb-m-remote-body">
-                        {blocks.length > 0 && (
-                            <div className="nb-m-remote-section">
-                                <span className="nb-m-remote-label">화면 영역 전환</span>
-                                <div className="nb-m-remote-grid">
-                                    {blocks.map(item => (
-                                        <button
-                                            key={item.id}
-                                            type="button"
-                                            className="nb-m-remote-btn"
-                                            data-active={item.active ? 'true' : undefined}
-                                            disabled={item.disabled}
-                                            onClick={() => {
-                                                // Close without stealing focus if the triggered block/overlay focuses itself.
-                                                setOpen(false)
-                                                item.onTrigger()
-                                            }}
-                                        >
-                                            {item.icon}
-                                            <span className="truncate">{item.label}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {actions.length > 0 && (
-                            <div className="nb-m-remote-section">
-                                <span className="nb-m-remote-label">빠른 동작</span>
-                                <div className="nb-m-remote-grid">
-                                    {actions.map(item => (
-                                        <button
-                                            key={item.id}
-                                            type="button"
-                                            className="nb-m-remote-btn"
-                                            data-active={item.active ? 'true' : undefined}
-                                            disabled={item.disabled}
-                                            onClick={() => {
-                                                setOpen(false)
-                                                item.onTrigger()
-                                            }}
-                                        >
-                                            {item.icon}
-                                            <span className="truncate">{item.label}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-
-                    {hasMoreBelow && (
-                        <div className="nb-m-scroll-cue" aria-hidden="true">
-                            <ChevronDown className="h-3.5 w-3.5" />
-                            <span>아래에 더 있어요</span>
-                        </div>
-                    )}
+                    {renderBody()}
                 </div>
             )}
 
             <button
-                ref={triggerRef}
+                ref={internalTriggerRef}
                 type="button"
                 className="nb-m-remote-fab"
                 aria-expanded={open}

@@ -6,6 +6,7 @@ import {
     Activity,
     ArrowLeftRight,
     Ban,
+    ChevronRight,
     ChevronUp,
     CircleCheck,
     Clock,
@@ -1289,6 +1290,16 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                             )
                         })}
                     </nav>
+                    {canScrollNavRight && (
+                        <button
+                            type="button"
+                            className="nb-nav-scroll-next"
+                            aria-label={t('nav.scrollMoreTabs', '오른쪽 탭 더 보기')}
+                            onClick={() => navPagesRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}
+                        >
+                            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                    )}
                 </div>
                 <div className="nb-nav-pinned">
                     {UTIL_NAVIGATION_ITEMS.map(item => {
