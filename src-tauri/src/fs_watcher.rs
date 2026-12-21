@@ -311,9 +311,12 @@ struct WatchSpec {
 #[cfg(target_os = "windows")]
 mod native {
     use super::{classify_completion, parse_notify_records, Completion, Debouncer, WatchSpec};
+    use std::cell::UnsafeCell;
     use std::ffi::OsStr;
+    use std::marker::PhantomPinned;
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
+    use std::pin::Pin;
     use std::sync::Arc;
     use std::thread::{self, JoinHandle};
     use std::time::Instant;
@@ -358,48 +361,96 @@ mod native {
         unsafe { GetDriveTypeW(wide.as_ptr()) }
     }
 
-    /// The overlapped read and the buffer the kernel writes into. Dropping it cancels and waits
-    /// out a pending read before the buffer and the directory handle are released.
+    /// The overlapped read and the kernel-written buffer. Pinned (`!Unpin`) on the heap with
+    /// `UnsafeCell` wrappers so LLVM `noalias` and shared-reference immutability cannot conflict
+    /// with concurrent kernel writes across `watch_loop` ownership transfer. Dropping it cancels
+    /// and waits out any armed read before the buffer and directory handle are released.
     struct PendingRead {
-        overlapped: OVERLAPPED,
-        buffer: Vec<u32>,
+        overlapped: UnsafeCell<OVERLAPPED>,
+        buffer: Box<[UnsafeCell<u32>]>,
         armed: bool,
         io_event: OwnedHandle,
         dir: OwnedHandle,
+        _pin: PhantomPinned,
     }
 
-    // SAFETY: the OVERLAPPED block only holds the event handle and kernel bookkeeping; the
-    // whole read moves to the watcher thread once and is used only there afterwards.
+    // SAFETY: `PendingRead` is owned by a single thread at a time (allocated in `start` and moved
+    // once as `Pin<Box<PendingRead>>` into `watch_loop`). The kernel only accesses `overlapped`
+    // and `buffer` at their pinned heap addresses while `armed` is true.
     unsafe impl Send for PendingRead {}
 
     impl PendingRead {
-        fn arm(&mut self, notify_filter: u32) -> Result<(), u32> {
-            self.overlapped = unsafe { std::mem::zeroed() };
-            self.overlapped.hEvent = self.io_event.0;
+        fn new(buffer_bytes: usize, io_event: OwnedHandle, dir: OwnedHandle) -> Pin<Box<Self>> {
+            let word_count = buffer_bytes.div_ceil(4).max(4);
+            let buffer = (0..word_count)
+                .map(|_| UnsafeCell::new(0u32))
+                .collect::<Vec<_>>()
+                .into_boxed_slice();
+            Box::pin(Self {
+                overlapped: UnsafeCell::new(unsafe { std::mem::zeroed() }),
+                buffer,
+                armed: false,
+                io_event,
+                dir,
+                _pin: PhantomPinned,
+            })
+        }
+
+        fn overlapped_ptr(&self) -> *mut OVERLAPPED {
+            self.overlapped.get()
+        }
+
+        fn buffer_byte_len(&self) -> usize {
+            self.buffer.len() * std::mem::size_of::<u32>()
+        }
+
+        fn set_armed(self: Pin<&mut Self>, value: bool) {
+            // SAFETY: `armed` is not structurally pinned and is never accessed by the kernel.
+            unsafe { self.get_unchecked_mut().armed = value };
+        }
+
+        fn arm(mut self: Pin<&mut Self>, notify_filter: u32) -> Result<(), u32> {
+            debug_assert!(!self.armed);
+            let ov_ptr = self.overlapped_ptr();
+            let buf_ptr = self.buffer.as_ptr() as *mut u32;
+            let buf_bytes = self.buffer_byte_len() as u32;
+            let dir_handle = self.dir.0;
+            let io_event_handle = self.io_event.0;
+            unsafe {
+                ov_ptr.write(std::mem::zeroed());
+                (*ov_ptr).hEvent = io_event_handle;
+            }
             let ok = unsafe {
                 ReadDirectoryChangesW(
-                    self.dir.0,
-                    self.buffer.as_mut_ptr().cast(),
-                    (self.buffer.len() * 4) as u32,
+                    dir_handle,
+                    buf_ptr.cast(),
+                    buf_bytes,
                     0,
                     notify_filter,
                     std::ptr::null_mut(),
-                    &mut self.overlapped,
+                    ov_ptr,
                     None,
                 )
             };
             if ok == 0 {
                 return Err(unsafe { GetLastError() });
             }
-            self.armed = true;
+            self.as_mut().set_armed(true);
             Ok(())
         }
 
-        fn bytes(&self, len: usize) -> &[u8] {
-            let all = unsafe {
-                std::slice::from_raw_parts(self.buffer.as_ptr().cast::<u8>(), self.buffer.len() * 4)
-            };
-            &all[..len.min(all.len())]
+        fn completed_records(&self, len: usize) -> Vec<(u32, String)> {
+            debug_assert!(!self.armed, "buffer read must occur only after overlapped I/O completes");
+            let byte_len = len.min(self.buffer_byte_len());
+            let word_count = byte_len.div_ceil(std::mem::size_of::<u32>());
+            let mut snapshot = Vec::with_capacity(word_count * std::mem::size_of::<u32>());
+            for cell in &self.buffer[..word_count] {
+                // SAFETY: `!self.armed` guarantees the kernel has finished writing into `buffer`.
+                let word = unsafe { *cell.get() };
+                snapshot.extend_from_slice(&word.to_le_bytes());
+            }
+            snapshot.truncate(byte_len);
+            parse_notify_records(&snapshot)
         }
     }
 
@@ -407,9 +458,10 @@ mod native {
         fn drop(&mut self) {
             if self.armed {
                 let mut transferred = 0u32;
+                let ov_ptr = self.overlapped.get();
                 unsafe {
-                    CancelIoEx(self.dir.0, &self.overlapped);
-                    GetOverlappedResult(self.dir.0, &self.overlapped, &mut transferred, 1);
+                    CancelIoEx(self.dir.0, ov_ptr);
+                    GetOverlappedResult(self.dir.0, ov_ptr, &mut transferred, 1);
                 }
                 self.armed = false;
             }
@@ -475,14 +527,9 @@ mod native {
         let dir = OwnedHandle(raw);
         let io_event = manual_reset_event()?;
         let stop_event = Arc::new(manual_reset_event()?);
-        let mut read = Box::new(PendingRead {
-            overlapped: unsafe { std::mem::zeroed() },
-            buffer: vec![0u32; spec.buffer_bytes.div_ceil(4).max(4)],
-            armed: false,
-            io_event,
-            dir,
-        });
-        read.arm(spec.notify_filter)
+        let mut read = PendingRead::new(spec.buffer_bytes, io_event, dir);
+        read.as_mut()
+            .arm(spec.notify_filter)
             .map_err(|code| format!("ReadDirectoryChangesW failed ({code})"))?;
         let thread_stop = Arc::clone(&stop_event);
         let dir_path = path.to_path_buf();
@@ -497,7 +544,7 @@ mod native {
     }
 
     fn watch_loop(
-        mut read: Box<PendingRead>,
+        mut read: Pin<Box<PendingRead>>,
         stop: Arc<OwnedHandle>,
         dir: PathBuf,
         spec: WatchSpec,
@@ -524,20 +571,20 @@ mod native {
                 break;
             }
             let mut transferred = 0u32;
-            let ok =
-                unsafe { GetOverlappedResult(read.dir.0, &read.overlapped, &mut transferred, 0) }
-                    != 0;
+            let ok = unsafe {
+                GetOverlappedResult(read.dir.0, read.overlapped_ptr(), &mut transferred, 0)
+            } != 0;
             let error = if ok { 0 } else { unsafe { GetLastError() } };
             let completion = classify_completion(ok, error, transferred);
             if completion == Completion::Pending {
                 continue;
             }
-            read.armed = false;
+            read.as_mut().set_armed(false);
             unsafe { ResetEvent(read.io_event.0) };
             match completion {
                 Completion::Records(len) => {
                     let now = Instant::now();
-                    for (action, name) in parse_notify_records(read.bytes(len)) {
+                    for (action, name) in read.completed_records(len) {
                         if (spec.relevant)(&dir, action, &name) {
                             debouncer.mark(now, false);
                         }
@@ -550,7 +597,7 @@ mod native {
                     break;
                 }
             }
-            if read.arm(spec.notify_filter).is_err() {
+            if read.as_mut().arm(spec.notify_filter).is_err() {
                 faulted = true;
                 break;
             }
