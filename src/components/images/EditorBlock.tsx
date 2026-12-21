@@ -497,61 +497,66 @@ export function EditorBlock({
                                     {/* ---- STEP 1: 프롬프트 ---- */}
                                     {meta.step === 1 && (
                                         <>
-                                            <div className="nb-model-strip" aria-label="모델 및 옵션">
-                                                <select
-                                                    aria-label="이미지 모델"
-                                                    className="nb-field-input nb-model-select"
-                                                    value={normalizedSettings.model}
-                                                    onChange={event => onPatchSettings({ model: event.target.value })}
-                                                >
-                                                    {NAI_MODEL_CAPABILITY_TABLE.map(model => (
-                                                        <option key={model.id} value={model.id}>
-                                                            {model.name}
-                                                        </option>
-                                                    ))}
-                                                </select>
-
-                                                <SwitchControl<NaiPromptMode>
-                                                    ariaLabel="프롬프트 Mode"
-                                                    value={normalizedSettings.mode}
-                                                    onChange={mode => onPatchSettings({ mode })}
-                                                    options={[
-                                                        { value: 'anime', label: 'Anime' },
-                                                        { value: 'furry', label: 'Furry' },
-                                                    ]}
-                                                />
-
-                                                <SwitchControl<NaiQualityPresetId>
-                                                    ariaLabel="Quality Tags"
-                                                    value={normalizedSettings.quality}
-                                                    onChange={quality => onPatchSettings({ quality })}
-                                                    options={caps.qualityPresets.map(q => ({
-                                                        value: q,
-                                                        label: QUALITY_LABELS[q],
-                                                    }))}
-                                                />
-
-                                                {caps.transparentBackground && (
-                                                    <button
-                                                        type="button"
-                                                        aria-pressed={normalizedSettings.transparent}
-                                                        className="nb-act min-h-8 px-2.5 text-xs"
-                                                        data-current={normalizedSettings.transparent ? 'true' : undefined}
-                                                        onClick={() => onPatchSettings({ transparent: !normalizedSettings.transparent })}
+                                            <div className="nb-model-grid" data-testid="editor-model-bar" aria-label="모델 및 옵션">
+                                                <div className="nb-model-row nb-model-row-top">
+                                                    <select
+                                                        aria-label="이미지 모델"
+                                                        className="nb-field-input nb-model-select"
+                                                        value={normalizedSettings.model}
+                                                        onChange={event => onPatchSettings({ model: event.target.value })}
                                                     >
-                                                        <span>{normalizedSettings.transparent ? '투명 BG' : '불투명'}</span>
-                                                    </button>
-                                                )}
+                                                        {NAI_MODEL_CAPABILITY_TABLE.map(model => (
+                                                            <option key={model.id} value={model.id}>
+                                                                {model.name}
+                                                            </option>
+                                                        ))}
+                                                    </select>
 
-                                                <div className="nb-model-scope">
-                                                    {renderScopeToggle('settings', '모델·옵션')}
+                                                    <div className="nb-model-scope">
+                                                        {renderScopeToggle('settings', '모델·옵션')}
+                                                    </div>
                                                 </div>
+
+                                                <div className="nb-model-row nb-model-row-opts">
+                                                    <SwitchControl<NaiPromptMode>
+                                                        ariaLabel="프롬프트 Mode"
+                                                        value={normalizedSettings.mode}
+                                                        onChange={mode => onPatchSettings({ mode })}
+                                                        options={[
+                                                            { value: 'anime', label: 'Anime' },
+                                                            { value: 'furry', label: 'Furry' },
+                                                        ]}
+                                                    />
+
+                                                    <SwitchControl<NaiQualityPresetId>
+                                                        ariaLabel="Quality Tags"
+                                                        value={normalizedSettings.quality}
+                                                        onChange={quality => onPatchSettings({ quality })}
+                                                        options={caps.qualityPresets.map(q => ({
+                                                            value: q,
+                                                            label: QUALITY_LABELS[q],
+                                                        }))}
+                                                    />
+
+                                                    {caps.transparentBackground && (
+                                                        <button
+                                                            type="button"
+                                                            aria-pressed={normalizedSettings.transparent}
+                                                            className="nb-act min-h-8 px-2.5 text-xs"
+                                                            data-current={normalizedSettings.transparent ? 'true' : undefined}
+                                                            onClick={() => onPatchSettings({ transparent: !normalizedSettings.transparent })}
+                                                        >
+                                                            <span>{normalizedSettings.transparent ? '투명 BG' : '불투명'}</span>
+                                                        </button>
+                                                    )}
+                                                </div>
+
+                                                {isShared('settings') && (
+                                                    <p className="nb-model-shared-note">
+                                                        공통 범위가 켜져 있어 모델·옵션 변경이 공통 핀을 쓰는 씬에 함께 적용돼요.
+                                                    </p>
+                                                )}
                                             </div>
-                                            {isShared('settings') && (
-                                                <p className="nb-model-shared-note">
-                                                    공통 범위가 켜져 있어 모델·옵션 변경이 공통 핀을 쓰는 씬에 함께 적용돼요.
-                                                </p>
-                                            )}
 
                                             <PromptFlowEditor
                                                 id="scene-prompt"

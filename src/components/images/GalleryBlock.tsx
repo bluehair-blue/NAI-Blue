@@ -304,6 +304,8 @@ export function GalleryBlock({
     const blockRef = useRef<HTMLElement | null>(null)
     const scrollRef = useRef<HTMLDivElement | null>(null)
     const searchInputRef = useRef<HTMLInputElement | null>(null)
+    const viewPopBtnRef = useRef<HTMLButtonElement | null>(null)
+    const viewPopMenuRef = useRef<HTMLDivElement | null>(null)
     const swallowContextMenuUntilRef = useRef(0)
     const suppressClickUntilRef = useRef(0)
     const longPressRef = useRef<{
@@ -315,6 +317,7 @@ export function GalleryBlock({
     const lastScenePickAnchorRef = useRef<string | null>(null)
     const [scenePage, setScenePage] = useState(1)
     const [hasMoreBelow, setHasMoreBelow] = useState(false)
+    const [viewPopOpen, setViewPopOpen] = useState(false)
     const [internalSceneSelectMode, setInternalSceneSelectMode] = useState(false)
     const [isCompactViewport, setIsCompactViewport] = useState(() => (
         typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -332,6 +335,30 @@ export function GalleryBlock({
             setInternalSceneSelectMode(next)
         }
     }, [onSceneSelectModeChange, sceneSelectMode])
+
+    useEffect(() => {
+        if (!viewPopOpen) return
+        const handlePointerDown = (event: PointerEvent) => {
+            const target = event.target as Node | null
+            if (!target) return
+            if (viewPopMenuRef.current?.contains(target) || viewPopBtnRef.current?.contains(target)) return
+            setViewPopOpen(false)
+        }
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.isComposing) return
+            if (event.key === 'Escape') {
+                event.preventDefault()
+                setViewPopOpen(false)
+                requestAnimationFrame(() => viewPopBtnRef.current?.focus())
+            }
+        }
+        document.addEventListener('pointerdown', handlePointerDown, true)
+        window.addEventListener('keydown', handleKeyDown, true)
+        return () => {
+            document.removeEventListener('pointerdown', handlePointerDown, true)
+            window.removeEventListener('keydown', handleKeyDown, true)
+        }
+    }, [viewPopOpen])
 
     useEffect(() => {
         if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
@@ -1070,54 +1097,56 @@ export function GalleryBlock({
                 }
             }}
         >
-            <div className="nb-gallery-head">
-                {onToggleFoldersCollapsed && (
-                    <button
-                        type="button"
-                        className="nb-act nb-desktop-folder-toggle"
-                        aria-expanded={!foldersCollapsed}
-                        aria-label={foldersCollapsed ? '폴더 패널 펼치기' : '폴더 패널 접기'}
-                        title={foldersCollapsed ? '폴더 패널 펼치기 (Alt+A)' : '폴더 패널 접기 (Alt+A)'}
-                        data-current={foldersCollapsed ? undefined : 'true'}
-                        data-testid="folders-rail-toggle"
-                        onClick={onToggleFoldersCollapsed}
-                    >
-                        {foldersCollapsed
-                            ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-                            : <PanelLeftClose className="h-4 w-4" aria-hidden="true" />}
-                        <span>폴더</span>
-                    </button>
-                )}
-                <ZoneHead title="이미지" zoneId="gallery" slot="main" className="nb-gallery-desktop-only" />
-                {onOpenFoldersOverlay && (
-                    <button
-                        type="button"
-                        className="nb-act nb-mobile-folder-btn"
-                        aria-expanded={foldersOverlayOpen}
-                        aria-label={`폴더 열기: ${folderName}`}
-                        data-testid="mobile-folder-trigger"
-                        onClick={onOpenFoldersOverlay}
-                    >
-                        <Folder className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-                        <span className="truncate">{folderName}</span>
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                    </button>
-                )}
-                {folderBreadcrumb && (
-                    <span className="nb-gallery-breadcrumb truncate text-xs text-muted-foreground" title={folderBreadcrumb}>
-                        {folderBreadcrumb} ›
+            <div className="nb-gallery-head" data-testid="gallery-head">
+                <div className="nb-gallery-identity">
+                    {onToggleFoldersCollapsed && (
+                        <button
+                            type="button"
+                            className="nb-act nb-desktop-folder-toggle"
+                            aria-expanded={!foldersCollapsed}
+                            aria-label={foldersCollapsed ? '폴더 패널 펼치기' : '폴더 패널 접기'}
+                            title={foldersCollapsed ? '폴더 패널 펼치기 (Alt+A)' : '폴더 패널 접기 (Alt+A)'}
+                            data-current={foldersCollapsed ? undefined : 'true'}
+                            data-testid="folders-rail-toggle"
+                            onClick={onToggleFoldersCollapsed}
+                        >
+                            {foldersCollapsed
+                                ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+                                : <PanelLeftClose className="h-4 w-4" aria-hidden="true" />}
+                            <span>폴더</span>
+                        </button>
+                    )}
+                    <ZoneHead title="이미지" zoneId="gallery" slot="main" className="nb-gallery-desktop-only" />
+                    {onOpenFoldersOverlay && (
+                        <button
+                            type="button"
+                            className="nb-act nb-mobile-folder-btn"
+                            aria-expanded={foldersOverlayOpen}
+                            aria-label={`폴더 열기: ${folderName}`}
+                            data-testid="mobile-folder-trigger"
+                            onClick={onOpenFoldersOverlay}
+                        >
+                            <Folder className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                            <span className="truncate">{folderName}</span>
+                            <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                        </button>
+                    )}
+                    {folderBreadcrumb && (
+                        <span className="nb-gallery-breadcrumb truncate text-xs text-muted-foreground" title={folderBreadcrumb}>
+                            {folderBreadcrumb} ›
+                        </span>
+                    )}
+                    <b className="nb-gallery-folder" title={folderName}>{folderName}</b>
+                    <span className="nb-gallery-desktop-only nb-gallery-folder-keys inline-flex items-center gap-1">
+                        <ShortcutBadge actionId="gallery.prevFolder" zoneOnly="gallery" />
+                        <ShortcutBadge actionId="gallery.nextFolder" zoneOnly="gallery" />
                     </span>
-                )}
-                <b className="nb-gallery-folder" title={folderName}>{folderName}</b>
-                <span className="nb-gallery-desktop-only inline-flex items-center gap-1">
-                    <ShortcutBadge actionId="gallery.prevFolder" zoneOnly="gallery" />
-                    <ShortcutBadge actionId="gallery.nextFolder" zoneOnly="gallery" />
-                </span>
-                <span className="nb-gallery-meta nb-gallery-desktop-only">
-                    {galleryMode === 'images'
-                        ? `${imagesTotalCount.toLocaleString('ko-KR')}장`
-                        : `${scenes.length.toLocaleString('ko-KR')}개 씬`}
-                </span>
+                    <span className="nb-gallery-meta nb-gallery-desktop-only">
+                        {galleryMode === 'images'
+                            ? `${imagesTotalCount.toLocaleString('ko-KR')}장`
+                            : `${scenes.length.toLocaleString('ko-KR')}개 씬`}
+                    </span>
+                </div>
 
                 <div className="nb-gallery-actions">
                     <SwitchControl
@@ -1229,7 +1258,7 @@ export function GalleryBlock({
                     )}
 
                     {viewMode === 'grid' && (
-                        <div className="nb-cols-toggle nb-gallery-desktop-only" role="radiogroup" aria-label="카드 밀도">
+                        <div className="nb-cols-toggle nb-gallery-desktop-only nb-gallery-view-inline" role="radiogroup" aria-label="카드 밀도">
                             {([
                                 { col: 2 as const, label: '2' },
                                 { col: 4 as const, label: '4' },
@@ -1249,7 +1278,7 @@ export function GalleryBlock({
                         </div>
                     )}
 
-                    <div className="nb-switch nb-gallery-desktop-only" role="radiogroup" aria-label="배치 방식">
+                    <div className="nb-switch nb-gallery-desktop-only nb-gallery-view-inline" role="radiogroup" aria-label="배치 방식">
                         <button
                             type="button"
                             role="radio"
@@ -1275,6 +1304,77 @@ export function GalleryBlock({
                             <List className="h-4 w-4" aria-hidden="true" />
                         </button>
                         <ShortcutBadge actionId="gallery.toggleView" zoneOnly="gallery" />
+                    </div>
+
+                    {/* Priority+ compact View popover shown when desktop gallery width narrows (e.g. EditSheet open) */}
+                    <div className="nb-gallery-view-pop-wrap nb-gallery-desktop-only">
+                        <button
+                            ref={viewPopBtnRef}
+                            type="button"
+                            className="nb-act text-xs"
+                            aria-expanded={viewPopOpen}
+                            aria-haspopup="dialog"
+                            aria-label="보기 및 밀도 설정"
+                            data-current={viewPopOpen ? 'true' : undefined}
+                            data-testid="gallery-view-popover-trigger"
+                            onClick={() => setViewPopOpen(prev => !prev)}
+                        >
+                            <span>보기</span>
+                            <ChevronDown className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
+                        </button>
+                        {viewPopOpen && (
+                            <div
+                                ref={viewPopMenuRef}
+                                role="dialog"
+                                aria-label="보기 및 밀도"
+                                className="nb-gallery-view-pop"
+                            >
+                                <div className="nb-gallery-view-pop-row">
+                                    <span className="text-xs font-semibold text-muted-foreground">배치</span>
+                                    <div className="nb-switch" role="radiogroup" aria-label="배치 방식 선택">
+                                        <button
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={viewMode === 'grid'}
+                                            data-current={viewMode === 'grid' ? 'true' : undefined}
+                                            className="nb-switch-opt"
+                                            onClick={() => onViewModeChange('grid')}
+                                        >
+                                            카드
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={viewMode === 'list'}
+                                            data-current={viewMode === 'list' ? 'true' : undefined}
+                                            className="nb-switch-opt"
+                                            onClick={() => onViewModeChange('list')}
+                                        >
+                                            목록
+                                        </button>
+                                    </div>
+                                </div>
+                                {viewMode === 'grid' && (
+                                    <div className="nb-gallery-view-pop-row">
+                                        <span className="text-xs font-semibold text-muted-foreground">밀도</span>
+                                        <div className="nb-cols-toggle" role="radiogroup" aria-label="카드 밀도 선택">
+                                            {([2, 4, 8] as const).map(col => (
+                                                <button
+                                                    key={col}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={galleryCols === col}
+                                                    data-current={galleryCols === col ? 'true' : undefined}
+                                                    onClick={() => onGalleryColsChange(col)}
+                                                >
+                                                    {col}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     {onToggleMobileRemote && (

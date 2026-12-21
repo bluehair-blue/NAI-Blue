@@ -87,8 +87,31 @@ describe('justified-rows (Mondrian orthogonal aspect-aware layout)', () => {
         const lastRow = rows[rows.length - 1]
         expect(lastRow.items).toHaveLength(1)
         expect(lastRow.justified).toBe(false)
-        expect(lastRow.height).toBeLessThanOrEqual(220)
+        expect(lastRow.height).toBe(rows[0].height)
+        expect(lastRow.height).toBeLessThanOrEqual(290)
         expect(lastRow.items[0].width).toBeLessThan(260)
+    })
+
+    it('inherits previous row height on an incomplete tail row so uniform 2:3 cards align columns within 1px', () => {
+        const items = Array.from({ length: 10 }, (_, idx) => ({
+            id: `scene-${idx + 1}`,
+            aspectRatio: 832 / 1216,
+        }))
+        const rows = computeJustifiedRows({
+            items,
+            containerWidth: 1094,
+            targetRowHeight: 228,
+            maxRowHeight: 300,
+            gap: 12,
+        })
+        expect(rows).toHaveLength(2)
+        expect(rows[0].justified).toBe(true)
+        expect(rows[1].justified).toBe(false)
+        expect(rows[1].height).toBe(rows[0].height)
+        for (let i = 0; i < rows[1].items.length; i += 1) {
+            expect(Math.abs(rows[0].items[i].width - rows[1].items[i].width)).toBeLessThanOrEqual(1)
+            expect(Math.abs(rows[0].items[i].x - rows[1].items[i].x)).toBeLessThanOrEqual(1)
+        }
     })
 
     it('navigates vertically to the spatially nearest centerX across variable-column rows', () => {

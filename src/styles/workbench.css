@@ -772,32 +772,47 @@
   }
 }
 
-/* ---- Bottom Dynamic Shortcut Legend ---- */
+/* ---- Bottom Dynamic Shortcut Legend (strict 1-row Priority+ lock) ---- */
 .nb-legend {
   grid-row: 5;
   grid-column: 1 / -1;
   position: relative;
   z-index: 11;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 14px 28px;
-  padding: 10px 16px;
+  gap: 16px;
+  min-height: 40px;
+  padding: 8px 16px;
   background: oklch(var(--background));
   border-top: 1px solid oklch(var(--card));
   font-size: var(--text-label);
   line-height: 1.35;
   color: oklch(var(--muted-foreground));
+  overflow: hidden;
+  white-space: nowrap;
 }
 
-.nb-legend > b {
-  min-width: 48px;
-  margin-right: 4px;
+.nb-legend-zone {
+  flex: none;
+  min-width: 44px;
   font-weight: 700;
   color: oklch(var(--foreground));
 }
 
+.nb-legend-items {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .nb-legend-item {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -809,6 +824,11 @@
   padding: 2px 4px;
   margin: -2px -4px;
   font-size: inherit;
+}
+
+.nb-legend-item[data-overflow-hidden="true"] {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .nb-legend-item[type="button"] {
@@ -824,6 +844,7 @@
 }
 
 .nb-key-mode {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -904,7 +925,7 @@
   display: none;
 }
 
-:root[data-keys-hidden] .nb-legend > :not(b):not(.nb-key-mode) {
+:root[data-keys-hidden] .nb-legend-items {
   visibility: hidden;
 }
 

@@ -35,16 +35,43 @@ export interface MockWorkbenchDataset {
     readonly defaultOutputRoot: string
 }
 
-function makeMockArtworkBase64(label: string, accentHue: number, seed: number): string {
+function isMixedAspectMockEnabled(): boolean {
+    if (typeof window === 'undefined') return false
+    try {
+        return new URLSearchParams(window.location.search).get('mockMix') === '1'
+    } catch {
+        return false
+    }
+}
+
+function makeMockArtworkBase64(
+    label: string,
+    accentHue: number,
+    seed: number,
+    width = 832,
+    height = 1216,
+): string {
     const safe = label.replace(/[<>&"]/g, '')
     const h2 = (accentHue + 36) % 360
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="600" viewBox="0 0 480 600"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="oklch(0.28 0.08 ${accentHue})"/><stop offset="100%" stop-color="oklch(0.18 0.07 ${h2})"/></linearGradient></defs><rect width="480" height="600" fill="url(#bg)"/><circle cx="240" cy="230" r="118" fill="oklch(0.68 0.14 ${accentHue})" fill-opacity="0.24"/><circle cx="215" cy="210" r="64" fill="oklch(0.76 0.14 ${h2})" fill-opacity="0.32"/><rect x="28" y="458" width="424" height="108" rx="12" fill="oklch(0.14 0.02 250 / 0.78)"/><text x="48" y="498" fill="oklch(0.96 0.01 250)" font-family="sans-serif" font-size="22" font-weight="700">${safe}</text><text x="48" y="534" fill="oklch(0.78 0.12 245)" font-family="monospace" font-size="14">seed ${seed} · 832×1216</text></svg>`
+    const scale = 600 / Math.max(width, height)
+    const vw = Math.round(width * scale)
+    const vh = Math.round(height * scale)
+    const cx = Math.round(vw * 0.5)
+    const cy = Math.round(vh * 0.38)
+    const r1 = Math.round(Math.min(vw, vh) * 0.25)
+    const r2 = Math.round(r1 * 0.55)
+    const boxW = vw - 40
+    const boxH = 88
+    const boxY = vh - boxH - 20
+    const aspectTag = width === height ? '1:1' : (width > height ? '3:2' : '2:3')
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="oklch(0.28 0.08 ${accentHue})"/><stop offset="100%" stop-color="oklch(0.18 0.07 ${h2})"/></linearGradient></defs><rect width="${vw}" height="${vh}" fill="url(#bg)"/><circle cx="${cx}" cy="${cy}" r="${r1}" fill="oklch(0.68 0.14 ${accentHue})" fill-opacity="0.24"/><circle cx="${Math.round(cx - r1 * 0.2)}" cy="${Math.round(cy - r1 * 0.15)}" r="${r2}" fill="oklch(0.76 0.14 ${h2})" fill-opacity="0.32"/><rect x="20" y="${boxY}" width="${boxW}" height="${boxH}" rx="10" fill="oklch(0.14 0.02 250 / 0.80)"/><text x="36" y="${boxY + 36}" fill="oklch(0.96 0.01 250)" font-family="sans-serif" font-size="20" font-weight="700">${safe}</text><text x="36" y="${boxY + 66}" fill="oklch(0.78 0.12 245)" font-family="monospace" font-size="13">${aspectTag} · ${width}×${height} · #${seed}</text></svg>`
     return btoa(unescape(encodeURIComponent(svg)))
 }
 
 export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Promise<MockWorkbenchDataset> {
     const nowIso = '2026-12-05T09:00:00.000Z'
     const defaultOutputRoot = 'E:/NAI_Blue_Mock'
+    const mixedAspect = isMixedAspectMockEnabled()
 
     const folders: GenerationFolderDocument = {
         schemaVersion: 2,
@@ -145,6 +172,9 @@ export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Pr
         },
     ]
 
+    const makeCoverDataUrl = (label: string, hue: number, seed: number, w: number, h: number) =>
+        `data:image/svg+xml;base64,${makeMockArtworkBase64(label, hue, seed, w, h)}`
+
     const characters: WorkbenchCharacterRecord[] = [
         {
             id: 'char-sora',
@@ -155,7 +185,7 @@ export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Pr
             flow: [{ kind: 'tag', text: '1girl, silver hair, blue eyes, navy blazer, ribbon' }],
             ucFlow: [{ kind: 'tag', text: 'short hair, red eyes' }],
             ucUnpacked: [],
-            cover: '',
+            cover: mixedAspect ? makeCoverDataUrl('소라 · 2:3', 214, 5101, 832, 1216) : '',
             precise: false,
             preciseStrength: 1,
             refImages: [],
@@ -171,13 +201,49 @@ export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Pr
             flow: [{ kind: 'tag', text: '1boy, dark brown hair, amber eyes, white knit sweater' }],
             ucFlow: [{ kind: 'tag', text: 'beard, sunglasses' }],
             ucUnpacked: [],
-            cover: '',
+            cover: mixedAspect ? makeCoverDataUrl('하루 · 3:2', 32, 5102, 1216, 832) : '',
             precise: false,
             preciseStrength: 1,
             refImages: [],
             createdAt: nowIso,
             updatedAt: nowIso,
         },
+        ...(mixedAspect
+            ? [
+                {
+                    id: 'char-mika',
+                    folder: '주연',
+                    name: '미카',
+                    prompt: '1girl, bob cut, violet eyes, studio cardigan, headphones',
+                    uc: 'long hair',
+                    flow: [{ kind: 'tag' as const, text: '1girl, bob cut, violet eyes, studio cardigan, headphones' }],
+                    ucFlow: [{ kind: 'tag' as const, text: 'long hair' }],
+                    ucUnpacked: [],
+                    cover: makeCoverDataUrl('미카 · 1:1', 276, 5103, 1024, 1024),
+                    precise: false,
+                    preciseStrength: 1,
+                    refImages: [],
+                    createdAt: nowIso,
+                    updatedAt: nowIso,
+                },
+                {
+                    id: 'char-ren',
+                    folder: '주연',
+                    name: '렌',
+                    prompt: '1boy, black hair, silver glasses, trench coat',
+                    uc: 'hat',
+                    flow: [{ kind: 'tag' as const, text: '1boy, black hair, silver glasses, trench coat' }],
+                    ucFlow: [{ kind: 'tag' as const, text: 'hat' }],
+                    ucUnpacked: [],
+                    cover: '',
+                    precise: false,
+                    preciseStrength: 1,
+                    refImages: [],
+                    createdAt: nowIso,
+                    updatedAt: nowIso,
+                },
+            ]
+            : []),
         {
             id: 'char-yuna',
             folder: '조연',
@@ -187,13 +253,49 @@ export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Pr
             flow: [{ kind: 'tag', text: '1girl, twin tails, emerald eyes, white summer dress' }],
             ucFlow: [{ kind: 'tag', text: 'dark clothes' }],
             ucUnpacked: [],
-            cover: '',
+            cover: mixedAspect ? makeCoverDataUrl('유나 · 3:2', 148, 5104, 1216, 832) : '',
             precise: false,
             preciseStrength: 1,
             refImages: [],
             createdAt: nowIso,
             updatedAt: nowIso,
         },
+        ...(mixedAspect
+            ? [
+                {
+                    id: 'char-hana',
+                    folder: '조연',
+                    name: '하나',
+                    prompt: '1girl, auburn ponytail, warm smile, apron, bakery counter',
+                    uc: 'frown',
+                    flow: [{ kind: 'tag' as const, text: '1girl, auburn ponytail, warm smile, apron, bakery counter' }],
+                    ucFlow: [{ kind: 'tag' as const, text: 'frown' }],
+                    ucUnpacked: [],
+                    cover: makeCoverDataUrl('하나 · 2:3', 16, 5105, 832, 1216),
+                    precise: false,
+                    preciseStrength: 1,
+                    refImages: [],
+                    createdAt: nowIso,
+                    updatedAt: nowIso,
+                },
+                {
+                    id: 'char-kai',
+                    folder: '조연',
+                    name: '카이',
+                    prompt: '1boy, short blonde hair, hoodie, camera strap',
+                    uc: 'suit',
+                    flow: [{ kind: 'tag' as const, text: '1boy, short blonde hair, hoodie, camera strap' }],
+                    ucFlow: [{ kind: 'tag' as const, text: 'suit' }],
+                    ucUnpacked: [],
+                    cover: '',
+                    precise: false,
+                    preciseStrength: 1,
+                    refImages: [],
+                    createdAt: nowIso,
+                    updatedAt: nowIso,
+                },
+            ]
+            : []),
     ]
 
     // Seed sample reference assets in memory so Step 4 shows realistic populated options in mock/ui-capture
@@ -226,17 +328,18 @@ export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Pr
         readonly hue: number
         readonly shotCount: number
         readonly withRefs?: boolean
+        readonly mixSize: readonly [number, number]
     }> = [
-        { id: 'scene-1', name: '창가 오후 빛', folderId: 'folder-spring', presetIds: ['preset-watercolor', 'preset-bust', 'preset-sunset'], charIds: ['char-sora'], tags: 'sunlit window, floating dust, calm smile', hue: 214, shotCount: 4, withRefs: true },
-        { id: 'scene-2', name: '벚꽃길 산책', folderId: 'folder-spring-outdoor', presetIds: ['preset-watercolor', 'preset-sunset'], charIds: ['char-sora', 'char-haru'], tags: 'cherry blossom petals, riverside promenade', hue: 338, shotCount: 3 },
-        { id: 'scene-3', name: '옥상 바람', folderId: 'folder-spring-outdoor', presetIds: ['preset-cel', 'preset-bust'], charIds: ['char-yuna'], tags: 'school rooftop, blue sky, fluttering scarf', hue: 196, shotCount: 2 },
-        { id: 'scene-4', name: '도서관 정오', folderId: 'folder-studio', presetIds: ['preset-watercolor'], charIds: ['char-sora'], tags: 'wooden bookshelves, open book, warm lamp', hue: 34, shotCount: 2 },
-        { id: 'scene-5', name: '비 온 뒤 골목', folderId: 'folder-spring', presetIds: ['preset-cel', 'preset-sunset'], charIds: ['char-haru'], tags: 'wet pavement reflection, clear umbrella', hue: 240, shotCount: 1 },
-        { id: 'scene-6', name: '아침 카페 창가', folderId: 'folder-studio', presetIds: ['preset-bust'], charIds: ['char-yuna'], tags: 'coffee cup, morning steam, wooden table', hue: 24, shotCount: 2 },
-        { id: 'scene-7', name: '해질녘 플랫폼', folderId: 'folder-spring', presetIds: ['preset-sunset'], charIds: ['char-sora'], tags: 'train station platform, amber sky', hue: 16, shotCount: 1 },
-        { id: 'scene-8', name: '온실 유리 천장', folderId: 'folder-spring-outdoor', presetIds: ['preset-watercolor', 'preset-bust'], charIds: ['char-yuna'], tags: 'botanical greenhouse, dappled sunlight', hue: 148, shotCount: 2 },
-        { id: 'scene-9', name: '작업실 스케치북', folderId: 'folder-studio', presetIds: ['preset-cel'], charIds: ['char-haru'], tags: 'art studio, easel, scattered pencils', hue: 276, shotCount: 1 },
-        { id: 'scene-10', name: '호숫가 벤치', folderId: 'folder-spring', presetIds: ['preset-watercolor'], charIds: ['char-sora'], tags: 'calm lake, distant mountains, soft breeze', hue: 190, shotCount: 1 },
+        { id: 'scene-1', name: '창가 오후 빛', folderId: 'folder-spring', presetIds: ['preset-watercolor', 'preset-bust', 'preset-sunset'], charIds: ['char-sora'], tags: 'sunlit window, floating dust, calm smile', hue: 214, shotCount: 4, withRefs: true, mixSize: [832, 1216] },
+        { id: 'scene-2', name: '벚꽃길 산책', folderId: 'folder-spring-outdoor', presetIds: ['preset-watercolor', 'preset-sunset'], charIds: ['char-sora', 'char-haru'], tags: 'cherry blossom petals, riverside promenade', hue: 338, shotCount: 3, mixSize: [1216, 832] },
+        { id: 'scene-3', name: '옥상 바람', folderId: 'folder-spring-outdoor', presetIds: ['preset-cel', 'preset-bust'], charIds: ['char-yuna'], tags: 'school rooftop, blue sky, fluttering scarf', hue: 196, shotCount: 2, mixSize: [1024, 1024] },
+        { id: 'scene-4', name: '도서관 정오', folderId: 'folder-studio', presetIds: ['preset-watercolor'], charIds: ['char-sora'], tags: 'wooden bookshelves, open book, warm lamp', hue: 34, shotCount: 2, mixSize: [832, 1216] },
+        { id: 'scene-5', name: '비 온 뒤 골목', folderId: 'folder-spring', presetIds: ['preset-cel', 'preset-sunset'], charIds: ['char-haru'], tags: 'wet pavement reflection, clear umbrella', hue: 240, shotCount: 1, mixSize: [1216, 832] },
+        { id: 'scene-6', name: '아침 카페 창가', folderId: 'folder-studio', presetIds: ['preset-bust'], charIds: ['char-yuna'], tags: 'coffee cup, morning steam, wooden table', hue: 24, shotCount: 2, mixSize: [1024, 1024] },
+        { id: 'scene-7', name: '해질녘 플랫폼', folderId: 'folder-spring', presetIds: ['preset-sunset'], charIds: ['char-sora'], tags: 'train station platform, amber sky', hue: 16, shotCount: 1, mixSize: [832, 1216] },
+        { id: 'scene-8', name: '온실 유리 천장', folderId: 'folder-spring-outdoor', presetIds: ['preset-watercolor', 'preset-bust'], charIds: ['char-yuna'], tags: 'botanical greenhouse, dappled sunlight', hue: 148, shotCount: 2, mixSize: [1216, 832] },
+        { id: 'scene-9', name: '작업실 스케치북', folderId: 'folder-studio', presetIds: ['preset-cel'], charIds: ['char-haru'], tags: 'art studio, easel, scattered pencils', hue: 276, shotCount: 1, mixSize: [1024, 1024] },
+        { id: 'scene-10', name: '호숫가 벤치', folderId: 'folder-spring', presetIds: ['preset-watercolor'], charIds: ['char-sora'], tags: 'calm lake, distant mountains, soft breeze', hue: 190, shotCount: 1, mixSize: [832, 1216] },
     ]
 
     const scenes: Record<string, SceneWorkbenchRecord> = {}
@@ -244,8 +347,10 @@ export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Pr
 
     let shotCounter = 1
     for (const spec of sceneSpecs) {
+        const [shotWidth, shotHeight] = mixedAspect ? spec.mixSize : [832, 1216]
         const parts = createDefaultWorkbenchParts(spec.withRefs
             ? {
+                size: { width: shotWidth, height: shotHeight },
                 settings: {
                     model: 'nai-diffusion-4-5-full',
                     mode: 'anime',
@@ -313,7 +418,7 @@ export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Pr
                     }],
                 },
             }
-            : undefined)
+            : { size: { width: shotWidth, height: shotHeight } })
 
         scenes[spec.id] = {
             sceneId: spec.id,
@@ -351,7 +456,7 @@ export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Pr
         for (let s = 0; s < spec.shotCount; s++) {
             const seed = 8842100 + shotCounter * 137
             const createdMs = Date.parse(nowIso) - (40 - shotCounter) * 60_000
-            const base64 = makeMockArtworkBase64(`${spec.name} #${s + 1}`, (spec.hue + s * 14) % 360, seed)
+            const base64 = makeMockArtworkBase64(`${spec.name} #${s + 1}`, (spec.hue + s * 14) % 360, seed, shotWidth, shotHeight)
             const fileName = `${spec.id}_${s + 1}.png`
             await imageIndex.ingestGeneratedImage({
                 id: `mock-img-${spec.id}-${s + 1}`,
@@ -362,8 +467,8 @@ export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Pr
                 fileSize: base64.length,
                 mtimeMs: createdMs,
                 createdAt: createdMs,
-                width: 832,
-                height: 1216,
+                width: shotWidth,
+                height: shotHeight,
                 format: 'svg+xml',
                 contentSha256: `sha256:mock-${spec.id}-${s + 1}`,
                 seed,
@@ -372,8 +477,8 @@ export async function createMockWorkbenchDataset(imageIndex: ImageIndexPort): Pr
                 negativePrompt: 'lowres, bad hands',
                 parsedParamsJson: JSON.stringify({
                     model: 'nai-diffusion-4-5-full',
-                    width: 832,
-                    height: 1216,
+                    width: shotWidth,
+                    height: shotHeight,
                     steps: 23,
                     cfgScale: 5,
                     cfgRescale: 0,

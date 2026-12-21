@@ -74,6 +74,7 @@ function finalizeRow<T extends JustifiedRowInputItem>(
     gap: number,
     isLastRow: boolean,
     lastRowJustifyThreshold: number,
+    prevRowHeight: number | null,
 ): JustifiedRow<T> {
     const count = entries.length
     const gapTotal = Math.max(0, count - 1) * gap
@@ -92,7 +93,10 @@ function finalizeRow<T extends JustifiedRowInputItem>(
             rowHeight = Math.min(maxRowHeight, naturalJustifiedHeight)
             justified = rowHeight === naturalJustifiedHeight
         } else {
-            rowHeight = Math.min(targetRowHeight, maxRowHeight, naturalJustifiedHeight)
+            // Inherit the previous row's height (within maxRowHeight) so uniform-aspect collections
+            // keep exact vertical column alignment between the last full row and an incomplete tail row.
+            const preferredHeight = prevRowHeight ?? targetRowHeight
+            rowHeight = Math.min(preferredHeight, maxRowHeight, naturalJustifiedHeight)
             justified = false
         }
     } else {
@@ -182,6 +186,7 @@ export function computeJustifiedRows<T extends JustifiedRowInputItem>(
             sumAspect = aspect
             // If a single wide card already fills or exceeds the row at target height, flush immediately.
             if (aspect * safeTarget >= containerWidth) {
+                const prevHeight = rows.length > 0 ? rows[rows.length - 1].height : null
                 rows.push(finalizeRow(
                     buffer,
                     rows.length,
@@ -191,6 +196,7 @@ export function computeJustifiedRows<T extends JustifiedRowInputItem>(
                     safeGap,
                     i === items.length - 1,
                     lastRowJustifyThreshold,
+                    prevHeight,
                 ))
                 buffer = []
                 sumAspect = 0
@@ -214,6 +220,7 @@ export function computeJustifiedRows<T extends JustifiedRowInputItem>(
         const errWithout = Math.abs(heightWithoutNext - safeTarget)
         const errWith = Math.abs(heightWithNext - safeTarget)
 
+        const prevHeight = rows.length > 0 ? rows[rows.length - 1].height : null
         if (heightWithoutNext <= safeMax && errWithout <= errWith) {
             rows.push(finalizeRow(
                 buffer,
@@ -224,6 +231,7 @@ export function computeJustifiedRows<T extends JustifiedRowInputItem>(
                 safeGap,
                 false,
                 lastRowJustifyThreshold,
+                prevHeight,
             ))
             buffer = [nextEntry]
             sumAspect = aspect
@@ -238,6 +246,7 @@ export function computeJustifiedRows<T extends JustifiedRowInputItem>(
                 safeGap,
                 i === items.length - 1,
                 lastRowJustifyThreshold,
+                prevHeight,
             ))
             buffer = []
             sumAspect = 0
@@ -245,6 +254,7 @@ export function computeJustifiedRows<T extends JustifiedRowInputItem>(
     }
 
     if (buffer.length > 0) {
+        const prevHeight = rows.length > 0 ? rows[rows.length - 1].height : null
         rows.push(finalizeRow(
             buffer,
             rows.length,
@@ -254,6 +264,7 @@ export function computeJustifiedRows<T extends JustifiedRowInputItem>(
             safeGap,
             true,
             lastRowJustifyThreshold,
+            prevHeight,
         ))
     }
 

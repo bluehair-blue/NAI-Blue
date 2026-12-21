@@ -858,6 +858,7 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
     const navigate = useNavigate()
     const { pathname } = useLocation()
     const legendRef = useRef<HTMLElement | null>(null)
+    const itemsWrapRef = useRef<HTMLDivElement | null>(null)
     const hintMode = useShortcutStore(state => state.hintMode)
     const bindings = useShortcutStore(state => state.bindings)
     const cycleHintMode = useShortcutStore(state => state.cycleHintMode)
@@ -865,7 +866,6 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
     const historyOpen = useWorkbenchShellStore(state => state.historyOpen)
     const productionOpen = useWorkbenchShellStore(state => state.productionOpen)
     const registryVersion = useSyncExternalStore(subscribeRegistry, getRegistryVersion, () => 0)
-    const [reservedMinHeight, setReservedMinHeight] = useState<number>(0)
     const [visibleUiActionIds, setVisibleUiActionIds] = useState<ReadonlySet<string>>(() => new Set())
 
     const activeZone = useMemo(() => {
@@ -951,34 +951,54 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
         return items
     }, [activeZone, bindings, historyOpen, navigate, pathname, productionOpen, registryVersion, sheetOpen, visibleUiActionIds, t])
 
-    // Reset reserved height on page change or viewport resize so a transient wrap doesn't stick forever.
-    useEffect(() => {
-        setReservedMinHeight(0)
-    }, [pageId])
-
-    useEffect(() => {
+    // Priority+ 1-row lock: keep right-pinned hint mode visible and hide trailing overflow items cleanly.
+    useLayoutEffect(() => {
         if (!supportsKeyboardShortcuts) {
             document.documentElement.style.setProperty('--legend', '0px')
             return
         }
-        const el = legendRef.current
-        if (!el || typeof ResizeObserver === 'undefined') return
-        let lastWidth = el.offsetWidth
-        const sync = () => {
-            const width = el.offsetWidth
-            if (width !== lastWidth) {
-                lastWidth = width
-                setReservedMinHeight(0)
+        const legend = legendRef.current
+        const wrap = itemsWrapRef.current
+        if (!legend || !wrap) return
+
+        let rafId: number | null = null
+        const syncPriority = () => {
+            rafId = null
+            const children = Array.from(wrap.children) as HTMLElement[]
+            for (const child of children) {
+                child.removeAttribute('data-overflow-hidden')
             }
-            const h = el.offsetHeight
-            document.documentElement.style.setProperty('--legend', `${h}px`)
-            setReservedMinHeight(prev => Math.max(prev, h))
+            const available = wrap.clientWidth
+            for (const child of children) {
+                const rightEdge = child.offsetLeft + child.offsetWidth
+                if (rightEdge > available + 1) {
+                    child.setAttribute('data-overflow-hidden', 'true')
+                }
+            }
+            document.documentElement.style.setProperty('--legend', `${legend.offsetHeight}px`)
         }
-        sync()
-        const observer = new ResizeObserver(sync)
-        observer.observe(el)
-        return () => observer.disconnect()
-    }, [pageId])
+
+        const schedule = () => {
+            if (rafId !== null) return
+            rafId = window.requestAnimationFrame(syncPriority)
+        }
+
+        syncPriority()
+        if (typeof ResizeObserver === 'undefined') {
+            window.addEventListener('resize', schedule)
+            return () => {
+                if (rafId !== null) window.cancelAnimationFrame(rafId)
+                window.removeEventListener('resize', schedule)
+            }
+        }
+        const observer = new ResizeObserver(schedule)
+        observer.observe(legend)
+        observer.observe(wrap)
+        return () => {
+            if (rafId !== null) window.cancelAnimationFrame(rafId)
+            observer.disconnect()
+        }
+    }, [pageId, visibleItems, hintMode, sheetOpen])
 
     if (!supportsKeyboardShortcuts) return null
 
@@ -992,22 +1012,23 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
             ref={legendRef}
             className="nb-legend"
             data-legend=""
-            style={reservedMinHeight > 0 ? { minHeight: `${reservedMinHeight}px` } : undefined}
         >
-            <b>{leftTitle}</b>
-            {visibleItems.map(item => (
-                <button
-                    key={item.id}
-                    type="button"
-                    tabIndex={-1}
-                    className="nb-legend-item"
-                    onMouseDown={event => event.preventDefault()}
-                    onClick={item.onRun}
-                >
-                    <span>{item.label}</span>
-                    <kbd className="nb-kbd">{item.cap}</kbd>
-                </button>
-            ))}
+            <b className="nb-legend-zone">{leftTitle}</b>
+            <div ref={itemsWrapRef} className="nb-legend-items">
+                {visibleItems.map(item => (
+                    <button
+                        key={item.id}
+                        type="button"
+                        tabIndex={-1}
+                        className="nb-legend-item"
+                        onMouseDown={event => event.preventDefault()}
+                        onClick={item.onRun}
+                    >
+                        <span>{item.label}</span>
+                        <kbd className="nb-kbd">{item.cap}</kbd>
+                    </button>
+                ))}
+            </div>
             <span className="nb-key-mode">
                 <span>{t('workbench.legend.hintLabel', '키 표기')}</span>
                 <button

@@ -68,62 +68,67 @@ export function EditSheet({
             )}
 
             <header className="nb-sheet-head">
-                <b className="nb-sheet-title" title={title}>{title}</b>
-                <button
-                    type="button"
-                    aria-label="이름 바꾸기"
-                    className="inline-grid h-7 w-7 shrink-0 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                    onClick={onRename}
-                >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-                <small className="shrink-0 text-xs font-medium text-muted-foreground">
-                    {kind === 'character' ? '캐릭터' : '씬'}
-                </small>
+                <div className="nb-sheet-title-group">
+                    <b className="nb-sheet-title" title={title}>{title}</b>
+                    <button
+                        type="button"
+                        aria-label="이름 바꾸기"
+                        data-testid="sheet-rename-btn"
+                        className="nb-sheet-rename-btn"
+                        onClick={onRename}
+                    >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <small className="shrink-0 text-xs font-medium text-muted-foreground">
+                        {kind === 'character' ? '캐릭터' : '씬'}
+                    </small>
+                </div>
 
                 {fromProduction && (
                     <span className="nb-sheet-from">생산에서 엶 · Esc로 돌아가기</span>
                 )}
 
-                {kind === 'scene' && (
-                    <>
-                        <div className="nb-sheet-strip" aria-label="최근 생성 결과">
-                            {recentThumbs.slice(0, 12).map(thumb => (
-                                <button
-                                    key={thumb.id}
-                                    type="button"
-                                    data-current={thumb.id === activeHistoryImageId ? 'true' : undefined}
-                                    className="nb-sheet-thumb"
-                                    title={thumb.seed !== null ? `시드 ${thumb.seed} · 클릭해 기록 보기 / 더블클릭해 설정 불러오기` : '클릭해 기록 보기'}
-                                    onClick={() => onSelectThumb(thumb.id)}
-                                    onDoubleClick={() => onDoubleClickThumb(thumb.id)}
-                                >
-                                    <SafeThumbImage src={thumb.url} alt="" fallbackSize="compact" loading="lazy" />
-                                </button>
-                            ))}
-                        </div>
+                <div className="nb-sheet-head-right">
+                    {kind === 'scene' && (
+                        <>
+                            <div className="nb-sheet-strip" aria-label="최근 생성 결과">
+                                {recentThumbs.slice(0, 12).map(thumb => (
+                                    <button
+                                        key={thumb.id}
+                                        type="button"
+                                        data-current={thumb.id === activeHistoryImageId ? 'true' : undefined}
+                                        className="nb-sheet-thumb"
+                                        title={thumb.seed !== null ? `시드 ${thumb.seed} · 클릭해 기록 보기 / 더블클릭해 설정 불러오기` : '클릭해 기록 보기'}
+                                        onClick={() => onSelectThumb(thumb.id)}
+                                        onDoubleClick={() => onDoubleClickThumb(thumb.id)}
+                                    >
+                                        <SafeThumbImage src={thumb.url} alt="" fallbackSize="compact" loading="lazy" />
+                                    </button>
+                                ))}
+                            </div>
 
-                        <button
-                            type="button"
-                            className="nb-act shrink-0 min-h-8 px-2.5 text-xs"
-                            data-current={historyOpen ? 'true' : undefined}
-                            onClick={onToggleHistory}
-                        >
-                            <History className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>기록 {totalShotCount}</span>
-                            <ShortcutBadge actionId="zone.side" />
-                        </button>
-                    </>
-                )}
+                            <button
+                                type="button"
+                                className="nb-act shrink-0 min-h-8 px-2.5 text-xs"
+                                data-current={historyOpen ? 'true' : undefined}
+                                onClick={onToggleHistory}
+                            >
+                                <History className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>기록 {totalShotCount}</span>
+                                <ShortcutBadge actionId="zone.side" />
+                            </button>
+                        </>
+                    )}
 
-                <button
-                    type="button"
-                    aria-label="편집 시트 닫기"
-                    className={`nb-act shrink-0 min-h-8 px-2 ${kind === 'character' ? 'ml-auto' : ''}`}
-                    onClick={onClose}
-                >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                </button>
+                    <button
+                        type="button"
+                        aria-label="편집 시트 닫기"
+                        className="nb-act shrink-0 min-h-8 px-2"
+                        onClick={onClose}
+                    >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                </div>
             </header>
 
             <div className="nb-sheet-body">
