@@ -8,6 +8,7 @@ import {
     projectWorkbenchToSceneAuthoring,
     queryUsedIn,
     queryWorkbenchFolderTree,
+    registerExternalSceneFolderCommand,
     restoreCharactersFromTrashCommand,
     restorePresetsFromTrashCommand,
     setSceneCharacterPositionCommand,
@@ -30,7 +31,15 @@ import {
 function createMemoryDisk(options?: {
     readonly isMobile?: boolean
     readonly failAuthorize?: boolean
-}): { readonly disk: WorkbenchDiskPort; readonly dirs: Set<string> } {
+    readonly restoreAccess?: 'restored' | 'missing' | 'throws'
+}): {
+    readonly disk: WorkbenchDiskPort
+    readonly dirs: Set<string>
+    readonly authorized: string[]
+    readonly restored: string[]
+} {
+    const authorized: string[] = []
+    const restored: string[] = []
     const dirs = new Set<string>(['E:/Output', 'E:/Lib/Presets', 'E:/Lib/Characters'])
     const roots: WorkbenchStorageRoots = {
         outputRoot: options?.isMobile ? '/data/app/NAI_Blue_Output' : 'E:/Output',
@@ -54,11 +63,21 @@ function createMemoryDisk(options?: {
         },
         isEmptyDir: async () => true,
         removeEmptyDir: async path => { dirs.delete(path) },
-        authorizeDirectory: async () => {
+        authorizeDirectory: async path => {
             if (options?.failAuthorize) throw new Error('authorize denied')
+            authorized.push(path)
         },
+        ...(options?.restoreAccess
+            ? {
+                restoreDirectoryAccess: async (path: string) => {
+                    restored.push(path)
+                    if (options.restoreAccess === 'throws') throw new Error('scope restore denied')
+                    return options.restoreAccess === 'restored'
+                },
+            }
+            : {}),
     }
-    return { disk, dirs }
+    return { disk, dirs, authorized, restored }
 }
 
 function makeDataset(): WorkbenchDataset {
@@ -306,5 +325,68 @@ describe('application/workbench/workbench-commands', () => {
         expect(synced.record.syncedDocumentRevision).toBe(2)
         expect(synced.record.prompt).toBe('mcp base, mcp scene')
         expect(synced.record.uc).toBe('mcp uc')
+    })
+
+    it('restores scope for an already registered folder without creating it, and fails loud when it cannot', async () => {
+        const dataset = makeDataset()
+
+        const restoring = createMemoryDisk({ restoreAccess: 'restored' })
+        const restored = await registerExternalSceneFolderCommand({
+            disk: restoring.disk,
+            dataset,
+            selectedPath: 'E:\\Output',
+            newFolderId: 'folder-unused',
+            nowIso: '2026-12-21T00:00:00.000Z',
+        })
+        expect(restored.ok).toBe(true)
+        if (restored.ok) {
+            expect(restored.alreadyRegistered).toBe(true)
+            expect(restored.folder.id).toBe('generation-folder-default')
+            expect(restored.nextState.activeFolderId).toBe('generation-folder-default')
+            expect(restored.nextFolders).toBe(dataset.folders)
+        }
+        expect(restoring.restored).toEqual(['E:/Output'])
+        // The non-creating restore path is used instead of authorize (which would mkdir a missing folder).
+        expect(restoring.authorized).toEqual([])
+
+        const missing = createMemoryDisk({ restoreAccess: 'missing' })
+        const missingResult = await registerExternalSceneFolderCommand({
+            disk: missing.disk,
+            dataset,
+            selectedPath: 'E:/Output',
+            newFolderId: 'folder-unused',
+        })
+        expect(missingResult.ok).toBe(false)
+        if (!missingResult.ok) expect(missingResult.reason).toContain('E:/Output')
+        expect(missing.authorized).toEqual([])
+
+        const throwing = createMemoryDisk({ restoreAccess: 'throws' })
+        const throwingResult = await registerExternalSceneFolderCommand({
+            disk: throwing.disk,
+            dataset,
+            selectedPath: 'E:/Output',
+            newFolderId: 'folder-unused',
+        })
+        expect(throwingResult).toEqual({ ok: false, reason: 'scope restore denied' })
+
+        // Ports without the restore capability fall back to authorizeDirectory, still failing cleanly.
+        const legacy = createMemoryDisk()
+        const legacyResult = await registerExternalSceneFolderCommand({
+            disk: legacy.disk,
+            dataset,
+            selectedPath: 'E:/Output',
+            newFolderId: 'folder-unused',
+        })
+        expect(legacyResult.ok).toBe(true)
+        expect(legacy.authorized).toEqual(['E:/Output'])
+
+        const legacyDenied = createMemoryDisk({ failAuthorize: true })
+        const legacyDeniedResult = await registerExternalSceneFolderCommand({
+            disk: legacyDenied.disk,
+            dataset,
+            selectedPath: 'E:/Output',
+            newFolderId: 'folder-unused',
+        })
+        expect(legacyDeniedResult).toEqual({ ok: false, reason: 'authorize denied' })
     })
 })

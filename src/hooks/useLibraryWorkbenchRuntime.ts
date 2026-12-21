@@ -282,9 +282,10 @@ export function useLibraryWorkbenchRuntime(
         if (isMock) {
             return createInMemoryMockDiskPort(state.libFolders[kind], kind)
         }
+        const customOutputPath = (settingsSceneSavePath || settingsSavePath)?.trim()
         return createTauriWorkbenchDiskPort({
-            customOutputPath: settingsSceneSavePath || settingsSavePath,
-            useAbsoluteOutputPath: Boolean((settingsSceneSavePath || settingsSavePath)?.trim()),
+            customOutputPath,
+            useAbsoluteOutputPath: Boolean(customOutputPath && /^[A-Za-z]:[/\\]|^\//.test(customOutputPath)),
         })
     }, [isMock, state.libFolders, kind, settingsSceneSavePath, settingsSavePath])
 

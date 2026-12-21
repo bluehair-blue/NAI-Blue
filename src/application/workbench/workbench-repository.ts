@@ -23,6 +23,8 @@ export interface WorkbenchDiskPort {
     isEmptyDir(path: string): Promise<boolean>
     removeEmptyDir(path: string): Promise<void>
     authorizeDirectory(path: string): Promise<void>
+    /** Re-grants scope for an existing directory without creating it; false when it is missing or unreachable. */
+    restoreDirectoryAccess?(path: string): Promise<boolean>
     writeBinaryFile?(path: string, bytes: Uint8Array): Promise<void>
 }
 

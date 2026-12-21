@@ -58,6 +58,7 @@ import {
     createDefaultWorkbenchParts,
     DEFAULT_LIBRARY_FOLDER_NAME,
     type CharacterPositionValue,
+    type GalleryContentMode,
     type PromptFlowEntry,
     type PromptPresetRecord,
     type SceneWorkbenchRecord,
@@ -151,6 +152,60 @@ export function resolveGenerationFolderDiskPath(
                 : joinDiskPath(normOutputRoot, normRootDir))
             : normOutputRoot
     return joinDiskPath(base, ...segments)
+}
+
+/**
+ * Query: ids of folders whose disk path is `scopePath` itself or lies beneath it.
+ * The folder tree image count and the gallery image query share this one rule so both totals match.
+ */
+export function collectFolderIdsUnderPath(
+    scopePath: string,
+    folderPathById: ReadonlyMap<string, string>,
+): string[] {
+    const ids: string[] = []
+    for (const [id, path] of folderPathById) {
+        if (isPathUnder(path, scopePath)) ids.push(id)
+    }
+    return ids
+}
+
+/** Query: scenes stored in `targetPath` or beneath it; a scene whose folder is unknown resolves to the default root. */
+export function countScenesUnderFolderPath(input: {
+    readonly sceneFolderIds: readonly string[]
+    readonly folders: readonly GenerationFolderV2[]
+    readonly defaultOutputRoot: string
+    readonly targetPath: string
+}): number {
+    let count = 0
+    for (const folderId of input.sceneFolderIds) {
+        const scenePath = resolveGenerationFolderDiskPath(folderId, input.folders, input.defaultOutputRoot)
+        if (isPathUnder(scenePath, input.targetPath)) count += 1
+    }
+    return count
+}
+
+/** Query: a folder without scenes opens in image view so outputs (including MCP generations) show up at once. */
+export function resolveGalleryModeAfterFolderRegistration(
+    current: GalleryContentMode,
+    scenesInTarget: number,
+): GalleryContentMode {
+    return scenesInTarget === 0 ? 'images' : current
+}
+
+/** Query: user-facing reason for a failed folder scan; the raw native message is kept for support. */
+export function describeFolderScanFailure(error: unknown): string {
+    const raw = error instanceof Error ? error.message : String(error ?? '')
+    const guidance = /symlink|junction/i.test(raw)
+        ? '바로 가기(심볼릭 링크·정션)로 연결된 폴더는 안전을 위해 색인하지 않아요. 실제 폴더를 직접 선택해 주세요.'
+        : /outside authorized|no authorized roots/i.test(raw)
+            ? '앱이 이 폴더에 접근할 권한을 얻지 못했어요. 폴더를 다시 추가해 주세요.'
+            : /inaccessible|not a regular accessible directory|failed to read directory/i.test(raw)
+                ? '폴더를 읽을 수 없어요. 폴더가 있는지, 접근 권한이 있는지 확인해 주세요.'
+                : /safe length limit/i.test(raw)
+                    ? '폴더 경로가 너무 길어 색인할 수 없어요. 더 짧은 경로의 폴더를 선택해 주세요.'
+                    : null
+    if (!guidance) return raw || '알 수 없는 오류로 이미지를 색인하지 못했어요.'
+    return raw ? `${guidance} (${raw})` : guidance
 }
 
 /** Query: builds folder tree rows from registered folders & scene folders. */
@@ -309,6 +364,7 @@ export async function createRealSceneFolderCommand(input: {
 /**
  * Command: registers an existing disk folder selected via the system folder picker
  * into `GenerationFolderV2` + `registeredFolderIds` and authorizes native access.
+ * Re-adding an already registered folder restores its access scope instead of creating anything.
  */
 export async function registerExternalSceneFolderCommand(input: {
     readonly disk: WorkbenchDiskPort
@@ -338,6 +394,19 @@ export async function registerExternalSceneFolderCommand(input: {
         return resolved.toLowerCase() === normalizedTarget.toLowerCase()
     })
     if (existing) {
+        // Scope grants live in memory per boot, so a re-added folder must be re-authorized without creating it.
+        try {
+            if (input.disk.restoreDirectoryAccess) {
+                const restored = await input.disk.restoreDirectoryAccess(normalizedTarget)
+                if (!restored) {
+                    return { ok: false, reason: `이미 등록된 폴더에 접근할 수 없어요. 폴더가 있는지 확인해 주세요: ${normalizedTarget}` }
+                }
+            } else {
+                await input.disk.authorizeDirectory(normalizedTarget)
+            }
+        } catch (error) {
+            return { ok: false, reason: error instanceof Error ? error.message : '이미 등록된 폴더의 권한을 다시 얻지 못했어요.' }
+        }
         const nextState: WorkbenchStateDocument = {
             ...input.dataset.state,
             registeredFolderIds: [...new Set([...input.dataset.state.registeredFolderIds, existing.id])],

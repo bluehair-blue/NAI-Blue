@@ -300,7 +300,7 @@ async function persistAndIndexToolOutput(
             const index = getRuntimeImageIndex()
             const id = makeId('tool-img')
             const now = Date.now()
-            await index.ingestGeneratedImage(
+            const ingested = await index.ingestGeneratedImage(
                 {
                     id,
                     folderId: DEFAULT_GENERATION_FOLDER_ID,
@@ -338,11 +338,11 @@ async function persistAndIndexToolOutput(
                 },
                 taggedBase64,
             )
-            imageId = id
+            imageId = ingested.id
             notifyImageIndexChanged({
                 sceneId: null,
                 folderId: DEFAULT_GENERATION_FOLDER_ID,
-                imageId: id,
+                imageId: ingested.id,
             })
         } catch (error) {
             console.warn('[smart-tools] image index ingest failed after disk save:', error)

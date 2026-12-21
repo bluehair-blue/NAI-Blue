@@ -13,7 +13,6 @@ import '@/styles/images-workbench.css'
 import { SplitHandle } from '@/components/workbench/SplitHandle'
 import { EditModal } from '@/components/workbench/WorkbenchModals'
 import { useWorkbenchAction } from '@/components/workbench/PageFrame'
-import { DEFAULT_GENERATION_FOLDER_ID } from '@/domain/generation-folders'
 import { mobileBackStack } from '@/domain/mobile/back-stack'
 import {
     inferGalleryMimeType,
@@ -362,7 +361,7 @@ export function ImagesPage() {
         const resolvedRoot = await ensureAppDataRoot()
         const defaultSubdir = formatDefaultAlbumSubdir(folderName)
         const collected: GalleryExportItemSpec[] = []
-        const queryFolderId = folderId === DEFAULT_GENERATION_FOLDER_ID ? null : folderId
+        const folderScope = rt.resolveFolderImageScope(folderId)
         try {
             const index = getRuntimeImageIndex()
             let page = 1
@@ -370,7 +369,7 @@ export function ImagesPage() {
             const maxPages = 50
             while (page <= totalPages && page <= maxPages) {
                 const res = await index.queryPage({
-                    folderId: queryFolderId,
+                    ...folderScope,
                     page,
                     pageSize: 200,
                     sortBy: 'created_desc',

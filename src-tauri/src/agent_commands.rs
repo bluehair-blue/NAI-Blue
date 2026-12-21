@@ -749,13 +749,26 @@ mod native {
             .insert(request_id.to_owned(), ReadTicket::Digest(hash));
         String::from_utf8(bytes).map_err(|_| fail("E_AGENT_INVALID_ENVELOPE"))
     }
+    const POLL_RESULT_COMMAND: &str = "generation.get_run";
+    const POLL_RESULT_INLINE_PRUNE_INTERVAL: u64 = 16;
+    static POLL_PUBLISH_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    fn is_poll_result_json(bytes: &[u8]) -> bool {
+        serde_json::from_slice::<serde_json::Value>(bytes)
+            .ok()
+            .and_then(|value| value.get("command").and_then(|v| v.as_str()).map(str::to_owned))
+            .as_deref()
+            == Some(POLL_RESULT_COMMAND)
+    }
+
     pub fn publish(token: &str, request_id: &str, serialized: &str, rejection: bool) -> Result<()> {
         if !safe_id(request_id) || serialized.len() > if rejection { LIMIT } else { RECEIPT_LIMIT }
         {
             return Err(fail("AGENT_FILE_INVALID"));
         }
-        let _: serde_json::Value =
+        let parsed: serde_json::Value =
             serde_json::from_str(serialized).map_err(|_| fail("AGENT_FILE_INVALID"))?;
+        let is_poll_command = parsed.get("command").and_then(|v| v.as_str()) == Some(POLL_RESULT_COMMAND);
         let mut state = state()?;
         authorized(&mut state, token)?;
         let root = state
@@ -772,15 +785,22 @@ mod native {
             !rejection,
             &user,
         );
-        if published.is_ok() && !rejection && request_id.starts_with(POLL_RESULT_PREFIX) {
-            // Housekeeping only: a pruning failure must never fail the receipt just published.
-            let _ = prune_poll_results_in(
-                &root.join("results"),
-                POLL_RESULT_KEEP,
-                POLL_RESULT_MIN_AGE,
-                POLL_RESULT_PRUNE_BATCH,
-                &user,
-            );
+        if published.is_ok()
+            && !rejection
+            && is_poll_command
+            && request_id.starts_with(POLL_RESULT_PREFIX)
+        {
+            let count = POLL_PUBLISH_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if count % POLL_RESULT_INLINE_PRUNE_INTERVAL == 0 {
+                // Housekeeping only: throttled and non-fatal so poll publishing stays O(1) on most ticks.
+                let _ = prune_poll_results_in(
+                    &root.join("results"),
+                    POLL_RESULT_KEEP,
+                    POLL_RESULT_MIN_AGE,
+                    POLL_RESULT_PRUNE_BATCH,
+                    &user,
+                );
+            }
         }
         published
     }
@@ -858,6 +878,12 @@ mod native {
             .open(path)
             .map_err(|_| fail("AGENT_FILE_UNAVAILABLE"))?;
         validate_handle(&file, false, true, user)?;
+        // Verify command inside the pinned handle before deleting so a caller-supplied `mcp-poll-`
+        // mutation receipt can never be pruned even when its filename matches the prefix.
+        let bytes = read_bounded(&file, RECEIPT_LIMIT)?;
+        if !is_poll_result_json(&bytes) {
+            return Err(fail("AGENT_PRUNE_SKIPPED"));
+        }
         let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
         if unsafe {
             SetFileInformationByHandle(
@@ -1538,9 +1564,9 @@ assert result["accepted"] is False and result["status"] == "submitted-to-inbox"
             let directories = layout(&root, &user).unwrap();
             let results = root.join("results");
             let base = SystemTime::now() - Duration::from_secs(3600);
-            let write_aged = |name: &str, age_rank: u64| {
+            let write_aged_with = |name: &str, body: &[u8], age_rank: u64| {
                 let path = results.join(name);
-                atomic_write(&path, b"{\"state\":\"completed\"}", true, &user).unwrap();
+                atomic_write(&path, body, true, &user).unwrap();
                 OpenOptions::new()
                     .write(true)
                     .open(&path)
@@ -1548,24 +1574,29 @@ assert result["accepted"] is False and result["status"] == "submitted-to-inbox"
                     .set_modified(base + Duration::from_secs(age_rank))
                     .unwrap();
             };
+            let poll_body = b"{\"command\":\"generation.get_run\",\"state\":\"completed\"}";
+            let mutation_body = b"{\"command\":\"generation.enqueue\",\"state\":\"completed\"}";
             for index in 0..6u64 {
-                write_aged(&format!("mcp-poll-{index:02}.json"), index);
+                write_aged_with(&format!("mcp-poll-{index:02}.json"), poll_body, index);
             }
-            write_aged("request-durable.json", 0);
-            write_aged("mcp-request-1.json", 0);
-            write_aged("mcp-poll-not-json.txt", 0);
+            write_aged_with("mcp-poll-mutation.json", mutation_body, 0);
+            write_aged_with("request-durable.json", mutation_body, 0);
+            write_aged_with("mcp-request-1.json", mutation_body, 0);
+            write_aged_with("mcp-poll-not-json.txt", poll_body, 0);
             let fresh = results.join("mcp-poll-fresh.json");
-            atomic_write(&fresh, b"{}", true, &user).unwrap();
+            atomic_write(&fresh, poll_body, true, &user).unwrap();
 
-            // The 60 s floor protects a just-published poll even when it is beyond `max_keep`.
+            // The 60 s floor protects a just-published poll even when it is beyond `max_keep`,
+            // and a mutation receipt using the `mcp-poll-` prefix is never deleted.
             assert_eq!(
                 prune_poll_results_in(&results, 0, POLL_RESULT_MIN_AGE, usize::MAX, &user).unwrap(),
                 6
             );
             assert!(fresh.exists());
-            write_aged("mcp-poll-fresh.json", 10);
+            assert!(results.join("mcp-poll-mutation.json").exists());
+            write_aged_with("mcp-poll-fresh.json", poll_body, 10);
             for index in 0..6u64 {
-                write_aged(&format!("mcp-poll-{index:02}.json"), index);
+                write_aged_with(&format!("mcp-poll-{index:02}.json"), poll_body, index);
             }
 
             // Bounded batches delete no more than asked for per call.
@@ -1589,6 +1620,7 @@ assert result["accepted"] is False and result["status"] == "submitted-to-inbox"
                 vec![
                     "mcp-poll-05.json",
                     "mcp-poll-fresh.json",
+                    "mcp-poll-mutation.json",
                     "mcp-poll-not-json.txt",
                     "mcp-request-1.json",
                     "request-durable.json",

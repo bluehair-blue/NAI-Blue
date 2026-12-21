@@ -24,12 +24,16 @@ export interface CommandReceiptPersistence {
     listKeys?(): Promise<string[]>
 }
 
-function observedAtMs(serialized: string): number {
+function parsePollReceiptMeta(serialized: string): { readonly isPollCommand: boolean; readonly observedAt: number } {
     try {
-        const value = Date.parse((JSON.parse(serialized) as { observedAt?: unknown }).observedAt as string)
-        return Number.isFinite(value) ? value : 0
+        const parsed = JSON.parse(serialized) as { command?: unknown; observedAt?: unknown }
+        const value = typeof parsed.observedAt === 'string' ? Date.parse(parsed.observedAt) : NaN
+        return {
+            isPollCommand: parsed.command === 'generation.get_run',
+            observedAt: Number.isFinite(value) ? value : 0,
+        }
     } catch {
-        return 0
+        return { isPollCommand: false, observedAt: 0 }
     }
 }
 
@@ -61,14 +65,18 @@ export class IndexedDbCommandReceiptRepository implements CommandReceiptReposito
         const keep = Math.max(0, Math.floor(maxKeep))
         const keys = (await this.persistence.listKeys()).filter(key => key.startsWith(POLL_RECEIPT_KEY_PREFIX))
         if (keys.length <= keep) return 0
-        const rows = await Promise.all(keys.map(async key => {
+        const rows = (await Promise.all(keys.map(async key => {
             const serialized = await this.persistence.getItem(key)
-            return { key, serialized, observedAt: serialized === null ? 0 : observedAtMs(serialized) }
-        }))
+            if (serialized === null) return null
+            const meta = parsePollReceiptMeta(serialized)
+            // Never prune non-poll commands even if an authenticated caller chose an `mcp-poll-` requestId.
+            if (!meta.isPollCommand) return null
+            return { key, serialized, observedAt: meta.observedAt }
+        }))).filter((row): row is { key: string; serialized: string; observedAt: number } => row !== null)
+        if (rows.length <= keep) return 0
         rows.sort((left, right) => right.observedAt - left.observedAt || right.key.localeCompare(left.key))
         let removed = 0
         for (const row of rows.slice(keep)) {
-            if (row.serialized === null) continue
             if (await this.persistence.compareAndSet(row.key, row.serialized, null)) removed += 1
         }
         return removed

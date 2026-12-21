@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { runtimeAgentCommands } from '@/composition-root/runtime-agent-commands'
 import type { ForegroundAgentCommandRuntime } from '@/composition-root/foreground-agent-command-runtime'
 import type { AgentExecutionReview, AgentGenerationExecutionReview } from '@/application/agent/agent-execution-coordinator'
+import { useAgentTelemetryStore } from '@/stores/agent-telemetry-store'
 import { useQueueStore } from '@/stores/queue-store'
 import { scenePresetsToArchive, scenePresetsToRestore, useSceneStore } from '@/stores/scene-store'
 import type { JsonObject, JsonValue } from '@/domain/composition/types'
@@ -27,8 +28,16 @@ const RECENT_STATE_FALLBACKS: Readonly<Record<string, string>> = {
     pending: '대기 중',
     running: '진행 중',
     queued: '대기열 등록됨',
+    blocked: '확인 필요',
     expired: '만료됨',
     unknown: '상태 미확인',
+}
+
+type TrackedAgentRun = ReturnType<typeof useAgentTelemetryStore.getState>['recentRuns'][number]
+
+/** A request is "completed" once its batch is enqueued; the queue's live state tells whether the images exist yet. */
+function liveBatchState(run: TrackedAgentRun | undefined): TrackedAgentRun['state'] | null {
+    return run && run.state !== 'persisted' ? run.state : null
 }
 
 const CAPABILITY_FALLBACKS: Readonly<Record<string, string>> = {
@@ -138,6 +147,10 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
     const { t } = useTranslation()
     const state = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot, runtime.getSnapshot)
     const scenePresets = useSceneStore(store => store.presets)
+    const liveActiveRuns = useAgentTelemetryStore(store => store.activeRuns)
+    const liveRecentRuns = useAgentTelemetryStore(store => store.recentRuns)
+    const liveRunFor = (batchId: string): TrackedAgentRun | undefined =>
+        liveActiveRuns[batchId] ?? liveRecentRuns.find(run => run.batchId === batchId)
     // Archiving hides the preset's sub-folders and restoring brings back archived parents; the approval names how many.
     const alsoChangedPresets = (presetId: string, archived: boolean) => [...(archived ? scenePresetsToArchive : scenePresetsToRestore)(
         scenePresets, [presetId])].filter(id => id !== presetId).length
@@ -385,18 +398,27 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
                                 : item.batchId
                                     ? t('agentInbox.recentGeneration', '이미지 생성 작업')
                                     : t('agentInbox.recentRequest', 'AI 요청')
+                        const liveRun = item.batchId && !item.cancelRequested && !item.storageRegistered
+                            ? liveRunFor(item.batchId)
+                            : undefined
+                        const displayState = liveBatchState(liveRun) ?? item.state
                         const statusText = item.cancelRequested
                             ? t('agentInbox.cancelRequested')
                             : item.storageRegistered
                                 ? t('agentInbox.storageRegistered')
-                                : t(`agentInbox.state_${item.state}`, RECENT_STATE_FALLBACKS[item.state] ?? item.state)
+                                : t(`agentInbox.state_${displayState}`, RECENT_STATE_FALLBACKS[displayState] ?? displayState)
+                        const liveJobs = liveRun && liveRun.state !== 'persisted' && liveRun.totalJobs > 0
+                            ? t('agentInbox.trayJobs', { done: liveRun.completedJobs, total: liveRun.totalJobs })
+                            : null
                         return <li key={item.requestId} className="nb-agent-recent-row">
                             <div className="flex min-w-0 items-center gap-2">
                                 <span className="font-medium text-foreground">{actionLabel}</span>
                                 <span className="font-mono text-xs text-muted-foreground" title={item.requestId}>{shortIdSuffix(item.requestId)}</span>
                             </div>
                             <div className="flex flex-wrap items-center gap-3">
-                                <span className="text-xs text-muted-foreground">{statusText}</span>
+                                <span className="text-xs text-muted-foreground" data-live-state={liveRun ? liveRun.state : undefined}>
+                                    {statusText}{liveJobs && ` · ${liveJobs}`}
+                                </span>
                                 {item.batchId && <Link className="text-xs font-medium text-primary underline underline-offset-4" data-batch-id={item.batchId} to="/" onClick={() => useQueueStore.getState().setSelectedBatchId(item.batchId!)}>{t(item.cancelRequested || item.storageRegistered ? 'agentInbox.openTargetBatch' : 'agentInbox.openBatch')}</Link>}
                             </div>
                         </li>

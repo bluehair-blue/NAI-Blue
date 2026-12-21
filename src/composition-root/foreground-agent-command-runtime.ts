@@ -172,7 +172,7 @@ export class ForegroundAgentCommandRuntime {
     }
 
     /** Publication is a projection of the durable receipt, including after a local approval. */
-    private async publishReceipt(receipt: AgentCommandReceipt): Promise<void> {
+    private async publishReceipt(receipt: AgentCommandReceipt, options?: { readonly fromRecovery?: boolean }): Promise<void> {
         if (this.owner === null) throw new Error('Agent inbox has no owner')
         try { await this.dependencies.native.publish(this.owner, receipt.requestId, canonicalSerialize(receipt)) }
         catch (error) {
@@ -180,10 +180,15 @@ export class ForegroundAgentCommandRuntime {
             this.update({ status: 'app-unavailable' })
             throw error
         }
-        this.recordActivity(receipt.requestId, receipt.state, receipt)
+        this.recordActivity(receipt.requestId, receipt.state, receipt, options)
     }
 
-    private recordActivity(requestId: string, state: string, receipt?: AgentCommandReceipt): void {
+    private recordActivity(
+        requestId: string,
+        state: string,
+        receipt?: AgentCommandReceipt,
+        options?: { readonly fromRecovery?: boolean },
+    ): void {
         // Monitor reads (get_run polls every few seconds) would push real work out of the 20-row list.
         if (receipt !== undefined && AGENT_COMMAND_EFFECTS[receipt.command] === 'read') return
         const batchId = receipt?.result?.batchId
@@ -195,6 +200,7 @@ export class ForegroundAgentCommandRuntime {
                 clientLabel: this.snapshot.clients.find(client => client.clientId === clientId)?.label ?? null,
                 ...(Array.isArray(jobIds) ? { totalJobs: jobIds.length } : {}),
                 updatedAtMs: Date.now(),
+                createIfMissing: options?.fromRecovery !== true,
             })
         }
         this.update({ recent: [{ requestId, state, ...(typeof batchId === 'string' ? { batchId } : {}),
@@ -284,7 +290,9 @@ export class ForegroundAgentCommandRuntime {
                         this.running = true
                         // Queue recovery already completed. Execution recovery reads its committed facts;
                         // it never treats an unresolved request as permission to enqueue again.
-                        for (const receipt of await this.execution?.recover() ?? []) await this.publishReceipt(receipt)
+                        for (const receipt of await this.execution?.recover() ?? []) {
+                            await this.publishReceipt(receipt, { fromRecovery: true })
+                        }
                         await this.refreshApprovals()
                         if (this.stopRequested) return
                         this.update({ status: 'ready' }); await this.poll()

@@ -1,7 +1,22 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeftRight, Play, RotateCcw, Settings, Square } from 'lucide-react'
+import {
+    Activity,
+    ArrowLeftRight,
+    Ban,
+    ChevronUp,
+    CircleCheck,
+    Clock,
+    Play,
+    RotateCcw,
+    Settings,
+    ShieldAlert,
+    Square,
+    TriangleAlert,
+    X,
+} from 'lucide-react'
 import '@/styles/workspace.css'
 import '@/styles/workbench.css'
 import '@/styles/production-popup.css'
@@ -18,6 +33,7 @@ import { resolveGuidanceForProductionError } from '@/domain/diagnostics/error-gu
 import { buildDataSectionUrl, buildSettingsSectionUrl } from '@/domain/workbench/section-routes'
 import { formatKeyChordDisplay } from '@/domain/shortcuts/normalize'
 import type { WorkbenchPageId } from '@/domain/shortcuts/types'
+import { isEditableTarget } from '@/lib/keyboard/shortcut-scope'
 import { notifyAppShellMounted } from '@/lib/startup-splash'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { formatNavWalletSummary } from '@/lib/workbench/wallet-format'
@@ -29,11 +45,13 @@ import {
     type NativeBackButtonListener,
 } from '@/platform/native-app'
 import { sendSystemNotification } from '@/platform/notifications'
-import { isAndroidRuntime, isMobileRuntime, supportsKeyboardShortcuts } from '@/platform/runtime'
+import { isAndroidRuntime, isMobileRuntime, runtimeCapabilities, supportsKeyboardShortcuts } from '@/platform/runtime'
 import { mobileForegroundCoordinator } from '@/services/mobile/mobile-foreground-coordinator'
 import { smartToolsRuntime } from '@/services/smart-tools-runtime'
 import { styleLabWorkbenchRuntime } from '@/services/style-lab/style-lab-workbench-runtime'
+import { useAgentTelemetryStore } from '@/stores/agent-telemetry-store'
 import { useAuthStore } from '@/stores/auth-store'
+import { useQueueStore } from '@/stores/queue-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { SHORTCUT_HINT_MODES, useShortcutStore } from '@/stores/shortcut-store'
 import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
@@ -79,6 +97,250 @@ function formatTrayDuration(ms: number): string {
     return remMin > 0 ? `약 ${hr}시간 ${remMin}분` : `약 ${hr}시간`
 }
 
+// The MCP inbox runs only inside the Windows app, so the tray strip follows the same capability.
+const AGENT_TELEMETRY_SUPPORTED = runtimeCapabilities.platform === 'windows'
+    && runtimeCapabilities.nativePluginRuntime.supported
+
+type TrackedAgentRun = ReturnType<typeof useAgentTelemetryStore.getState>['recentRuns'][number]
+type TrackedAgentRunState = TrackedAgentRun['state']
+
+function agentClientName(run: TrackedAgentRun): string | null {
+    return run.clientLabel ?? run.clientId
+}
+
+const AGENT_RUN_STATE_FALLBACKS: Readonly<Record<TrackedAgentRunState, string>> = {
+    queued: 'AI 생성 대기',
+    running: 'AI 생성 중',
+    persisted: 'AI 생성 완료',
+    failed: 'AI 생성 실패',
+    blocked: 'AI 생성 확인 필요',
+    cancelled: 'AI 생성 취소됨',
+}
+
+function AgentRunStateIcon({ state }: { readonly state: TrackedAgentRunState }) {
+    const Icon = state === 'running'
+        ? Activity
+        : state === 'queued'
+            ? Clock
+            : state === 'persisted'
+                ? CircleCheck
+                : state === 'cancelled'
+                    ? Ban
+                    : TriangleAlert
+    return <Icon className="nb-agent-tray-icon" data-state={state} aria-hidden="true" />
+}
+
+function AgentRunFacts({ run }: { readonly run: TrackedAgentRun }) {
+    const { t } = useTranslation()
+    return (
+        <>
+            {run.totalJobs > 0 && (
+                <span>{t('agentInbox.trayJobs', '{{done}}/{{total}}장', { done: run.completedJobs, total: run.totalJobs })}</span>
+            )}
+            {run.progress && run.progress.total > 0 && (
+                <span>{t('agentInbox.trayStep', '단계 {{current}}/{{total}}', { current: run.progress.current, total: run.progress.total })}</span>
+            )}
+            {run.failedJobs > 0 && (
+                <span className="nb-tray-err">
+                    <TriangleAlert className="nb-agent-tray-icon" aria-hidden="true" />
+                    {t('agentInbox.trayFailedJobs', '실패 {{count}}장', { count: run.failedJobs })}
+                </span>
+            )}
+        </>
+    )
+}
+
+/**
+ * Inline MCP generation telemetry for the queue tray while production is idle: the newest run's phase and
+ * counts, a pending-approval link to the full review card, and an anchored list of active and recent runs.
+ */
+function AgentTelemetryStrip({ shortcutsEnabled }: { readonly shortcutsEnabled: boolean }) {
+    const { t } = useTranslation()
+    const navigate = useNavigate()
+    const { pathname, search } = useLocation()
+    const closeSheet = useWorkbenchShellStore(state => state.closeSheet)
+    const pendingCount = useAgentTelemetryStore(state => state.pendingApprovals.length)
+    const activeRunMap = useAgentTelemetryStore(state => state.activeRuns)
+    const recentRuns = useAgentTelemetryStore(state => state.recentRuns)
+    const dismissRecentRun = useAgentTelemetryStore(state => state.dismissRecentRun)
+    const activeRuns = useMemo(
+        () => Object.values(activeRunMap).sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+        [activeRunMap],
+    )
+    const primaryRun = activeRuns[0] ?? recentRuns[0] ?? null
+    const extraActive = Math.max(0, activeRuns.length - 1)
+    const detailsUrl = buildDataSectionUrl('agents', search)
+    const imagesUrl = search ? `/${search}` : '/'
+
+    const popoverId = useId()
+    const triggerRef = useRef<HTMLButtonElement | null>(null)
+    const popoverRef = useRef<HTMLDivElement | null>(null)
+    const [open, setOpen] = useState(false)
+    const [anchor, setAnchor] = useState<{ readonly left: number; readonly bottom: number } | null>(null)
+
+    const closePopover = useCallback((restoreFocus: boolean) => {
+        setOpen(false)
+        if (restoreFocus) triggerRef.current?.focus()
+    }, [])
+
+    // Close when the route changes or nothing is left to list.
+    useEffect(() => {
+        setOpen(false)
+    }, [pathname])
+    useEffect(() => {
+        if (!primaryRun) setOpen(false)
+    }, [primaryRun])
+
+    useLayoutEffect(() => {
+        if (!open) return
+        const place = () => {
+            const rect = triggerRef.current?.getBoundingClientRect()
+            if (!rect) return
+            setAnchor({ left: Math.max(8, rect.left), bottom: Math.max(8, window.innerHeight - rect.top + 8) })
+        }
+        place()
+        window.addEventListener('resize', place)
+        return () => window.removeEventListener('resize', place)
+    }, [open])
+
+    useEffect(() => {
+        if (!open) return
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || event.isComposing || event.repeat) return
+            const target = event.target as Node | null
+            const insidePopover = Boolean(target && popoverRef.current?.contains(target))
+            if (!insidePopover && isEditableTarget(event.target)) return
+            event.preventDefault()
+            event.stopPropagation()
+            closePopover(true)
+        }
+        const onPointerDown = (event: PointerEvent) => {
+            const target = event.target as Node | null
+            if (!target) return
+            if (popoverRef.current?.contains(target) || triggerRef.current?.contains(target)) return
+            closePopover(false)
+        }
+        document.addEventListener('keydown', onKeyDown, true)
+        document.addEventListener('pointerdown', onPointerDown, true)
+        return () => {
+            document.removeEventListener('keydown', onKeyDown, true)
+            document.removeEventListener('pointerdown', onPointerDown, true)
+        }
+    }, [open, closePopover])
+
+    const viewResults = (batchId: string) => {
+        setOpen(false)
+        // Re-selecting the same batch must still notify the Images page, so clear first.
+        useQueueStore.getState().setSelectedBatchId(null)
+        useQueueStore.getState().setSelectedBatchId(batchId)
+        closeSheet()
+        navigate(imagesUrl)
+    }
+
+    const renderRunRow = (run: TrackedAgentRun, isRecent: boolean) => (
+        <li key={run.batchId} className="nb-agent-tray-row" data-state={run.state}>
+            {run.previewUrl
+                ? <img className="nb-agent-tray-thumb" src={run.previewUrl} alt="" />
+                : <span className="nb-agent-tray-thumb" aria-hidden="true" />}
+            <div className="nb-agent-tray-row-main">
+                <p className="nb-agent-tray-row-head">
+                    <AgentRunStateIcon state={run.state} />
+                    <b>{t(`agentInbox.trayRunState_${run.state}`, AGENT_RUN_STATE_FALLBACKS[run.state])}</b>
+                    {agentClientName(run) && <span>{agentClientName(run)}</span>}
+                </p>
+                <p className="nb-agent-tray-row-meta">
+                    <AgentRunFacts run={run} />
+                </p>
+                {run.errorMessage && (run.state === 'failed' || run.state === 'blocked') && (
+                    <p className="nb-agent-tray-row-error">{run.errorMessage}</p>
+                )}
+            </div>
+            <div className="nb-agent-tray-row-acts">
+                <button type="button" className="nb-act" onClick={() => viewResults(run.batchId)}>
+                    <span>{t('agentInbox.trayViewResults', '결과 보기')}</span>
+                </button>
+                <Link className="nb-act" to={detailsUrl} onClick={() => setOpen(false)}>
+                    <span>{t('agentInbox.trayViewDetails', '상세 보기')}</span>
+                </Link>
+                {isRecent && (
+                    <button
+                        type="button"
+                        className="nb-act nb-agent-tray-dismiss"
+                        data-icon-only="true"
+                        aria-label={t('agentInbox.trayDismiss', '목록에서 지우기')}
+                        title={t('agentInbox.trayDismiss', '목록에서 지우기')}
+                        onClick={() => dismissRecentRun(run.batchId)}
+                    >
+                        <X className="nb-agent-tray-icon" aria-hidden="true" />
+                    </button>
+                )}
+            </div>
+        </li>
+    )
+
+    return (
+        <>
+            {primaryRun && (
+                <button
+                    ref={triggerRef}
+                    type="button"
+                    tabIndex={shortcutsEnabled ? -1 : 0}
+                    className="nb-tray-sum nb-agent-tray-sum"
+                    data-testid="queue-bar-agent-strip"
+                    aria-expanded={open}
+                    aria-controls={open ? popoverId : undefined}
+                    aria-haspopup="dialog"
+                    onClick={() => (open ? closePopover(true) : setOpen(true))}
+                >
+                    {primaryRun.previewUrl && <img className="nb-agent-tray-mini" src={primaryRun.previewUrl} alt="" />}
+                    <AgentRunStateIcon state={primaryRun.state} />
+                    <b>{t(`agentInbox.trayRunState_${primaryRun.state}`, AGENT_RUN_STATE_FALLBACKS[primaryRun.state])}</b>
+                    {agentClientName(primaryRun) && <span>{agentClientName(primaryRun)}</span>}
+                    <AgentRunFacts run={primaryRun} />
+                    {extraActive > 0 && <span>{t('agentInbox.trayMore', '외 {{count}}건', { count: extraActive })}</span>}
+                    <ChevronUp className="nb-agent-tray-icon nb-agent-tray-chevron" aria-hidden="true" />
+                </button>
+            )}
+            {pendingCount > 0 && (
+                <Link
+                    to={detailsUrl}
+                    tabIndex={shortcutsEnabled ? -1 : 0}
+                    className="nb-agent-tray-badge"
+                    data-testid="queue-bar-agent-approvals"
+                >
+                    <ShieldAlert className="nb-agent-tray-icon" aria-hidden="true" />
+                    <span>{t('agentInbox.trayPendingApprovals', 'AI 승인 대기 {{count}}건', { count: pendingCount })}</span>
+                </Link>
+            )}
+            {open && primaryRun && anchor && createPortal(
+                <div
+                    ref={popoverRef}
+                    id={popoverId}
+                    role="dialog"
+                    aria-modal="false"
+                    aria-label={t('agentInbox.trayPopoverTitle', 'AI 생성 작업')}
+                    className="nb-agent-tray-pop"
+                    style={{ left: anchor.left, bottom: anchor.bottom }}
+                >
+                    {activeRuns.length > 0 && (
+                        <section>
+                            <h3 className="nb-agent-tray-pop-title">{t('agentInbox.trayActive', '진행 중')}</h3>
+                            <ul>{activeRuns.map(run => renderRunRow(run, false))}</ul>
+                        </section>
+                    )}
+                    {recentRuns.length > 0 && (
+                        <section>
+                            <h3 className="nb-agent-tray-pop-title">{t('agentInbox.trayRecent', '최근 작업')}</h3>
+                            <ul>{recentRuns.map(run => renderRunRow(run, true))}</ul>
+                        </section>
+                    )}
+                </div>,
+                document.body,
+            )}
+        </>
+    )
+}
+
 function BottomQueueBar() {
     const { t } = useTranslation()
     const navigate = useNavigate()
@@ -91,6 +353,9 @@ function BottomQueueBar() {
     const closeSheet = useWorkbenchShellStore(state => state.closeSheet)
     const requestOpenHistory = useWorkbenchShellStore(state => state.requestOpenHistory)
     const shortcutsEnabled = useShortcutStore(state => state.enabled)
+    const agentPendingCount = useAgentTelemetryStore(state => state.pendingApprovals.length)
+    const agentActiveCount = useAgentTelemetryStore(state => Object.keys(state.activeRuns).length)
+    const agentRecentCount = useAgentTelemetryStore(state => state.recentRuns.length)
 
     const gateSnapshot = useSyncExternalStore(
         backend.gateStatus.subscribe,
@@ -208,6 +473,13 @@ function BottomQueueBar() {
     const progressPct = stats.total > 0 ? Math.min(100, (stats.done / stats.total) * 100) : 0
     const redoOnly = stats.redoCount > 0 && stats.redoCount === stats.left
 
+    // Production keeps the tray while it has work or errors; finished production yields only to live agent work.
+    const productionIdle = !running && stats.runnableLeft === 0 && stats.errors === 0
+    const agentHasLive = agentPendingCount > 0 || agentActiveCount > 0
+    const showAgentStrip = AGENT_TELEMETRY_SUPPORTED
+        && productionIdle
+        && (stats.finished > 0 ? agentHasLive : agentHasLive || agentRecentCount > 0)
+
     const settingButton = (
         <button
             type="button"
@@ -218,6 +490,17 @@ function BottomQueueBar() {
         >
             <span>{t('workbench.queueBar.setting', '생산 세팅')}</span>
             {onImages && <ShortcutBadge actionId="zone.bottom" />}
+        </button>
+    )
+
+    const clearDoneButton = (
+        <button
+            type="button"
+            tabIndex={shortcutsEnabled ? -1 : 0}
+            className="nb-act"
+            onClick={handleClearDone}
+        >
+            <span>{t('workbench.queueBar.clear', '비우기')}</span>
         </button>
     )
 
@@ -399,6 +682,9 @@ function BottomQueueBar() {
                 </button>
             </div>
         )
+    } else if (showAgentStrip) {
+        leftNode = <AgentTelemetryStrip shortcutsEnabled={shortcutsEnabled} />
+        if (stats.finished > 0) rightNode = clearDoneButton
     } else if (stats.finished > 0) {
         leftNode = (
             <>
@@ -437,16 +723,7 @@ function BottomQueueBar() {
                 <span>{t('workbench.queueBar.viewFresh', '새 결과 보기')}</span>
             </button>
         ) : null
-        rightNode = (
-            <button
-                type="button"
-                tabIndex={shortcutsEnabled ? -1 : 0}
-                className="nb-act"
-                onClick={handleClearDone}
-            >
-                <span>{t('workbench.queueBar.clear', '비우기')}</span>
-            </button>
-        )
+        rightNode = clearDoneButton
     } else {
         leftNode = (
             <button

@@ -612,6 +612,18 @@ impl ImageIndexState {
             .ensure_thumbnail_from_bytes(raw_bytes, THUMB_TIER_SM, false)?;
         let mut enriched = record.clone();
         enriched.content_sha256 = Some(thumb.content_sha256.clone());
+        // Record the real disk mtime/size off-lock so the next lazy scan_folder does not treat
+        // caller-supplied `Date.now()` as a file modification and invalidate thumbnails/metadata.
+        if let Ok(meta) = fs::symlink_metadata(&enriched.file_path) {
+            if meta.is_file() {
+                enriched.file_size = meta.len() as i64;
+                if let Ok(modified) = meta.modified() {
+                    if let Ok(duration) = modified.duration_since(UNIX_EPOCH) {
+                        enriched.mtime_ms = duration.as_millis() as i64;
+                    }
+                }
+            }
+        }
         if enriched.width == 0 || enriched.height == 0 {
             if let Ok((w, h)) = image::load_from_memory(raw_bytes).map(|i| (i.width(), i.height())) {
                 enriched.width = w;
@@ -3693,5 +3705,139 @@ mod tests {
 
         let _ = fs::remove_dir_all(&ws);
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn ingest_generated_image_records_real_disk_mtime_preventing_scan_invalidation() {
+        let ws = temp_workspace("ingest-real-mtime");
+        let folder = ws.join("out");
+        fs::create_dir_all(&folder).unwrap();
+        let file_path = folder.join("gen.png");
+        write_png(&file_path);
+        let bytes = fs::read(&file_path).unwrap();
+
+        let state = ImageIndexState::open(
+            ws.join("index/image-index.sqlite3"),
+            ws.join("cache/thumbs"),
+            vec![ws.clone()],
+            false,
+        )
+        .unwrap();
+
+        let mut rec = migrated_record("img:gen-1", &file_path, None);
+        rec.folder_id = "folder-out".to_string();
+        rec.prompt = "1girl, cobalt sky".to_string();
+        // Deliberately pass a bogus future caller mtimeMs (simulating Date.now() drift).
+        rec.mtime_ms = 9_999_999_999_999;
+        rec.file_size = 1;
+
+        let ingested = state.ingest_generated_image(&rec, &bytes).unwrap();
+        assert!(ingested.thumb_path.is_some());
+        assert_eq!(ingested.file_size, bytes.len() as i64);
+
+        let scanned = state.scan_folder("folder-out", &folder).unwrap();
+        assert_eq!(scanned.updated, 0);
+        assert_eq!(scanned.added, 0);
+        let after = state.get_image_by_id(&ingested.id, THUMB_TIER_SM).unwrap().unwrap();
+        assert!(after.thumb_path.is_some());
+        assert_eq!(after.meta_status, "parsed");
+
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn file_ops_commit_retires_stale_active_path_owner_across_move_relocate_and_restore() {
+        let ws = temp_workspace("stale-owner-file-ops");
+        let dir_a = ws.join("folder-a");
+        let dir_b = ws.join("folder-b");
+        let dir_c = ws.join("folder-c");
+        fs::create_dir_all(&dir_a).unwrap();
+        fs::create_dir_all(&dir_b).unwrap();
+        let file_a = dir_a.join("shot.png");
+        write_png(&file_a);
+        let ghost_b = dir_b.join("shot.png");
+        let ghost_c = dir_c.join("shot.png");
+
+        let state = ImageIndexState::open(
+            ws.join("index/image-index.sqlite3"),
+            ws.join("cache/thumbs"),
+            vec![ws.clone()],
+            false,
+        )
+        .unwrap();
+
+        let mut real_row = migrated_record("real-1", &file_a, None);
+        real_row.folder_id = "f-a".to_string();
+        // Stale active rows claiming ghost_b and ghost_c (deleted externally before rescan).
+        let mut stale_b = migrated_record("stale-b", &ghost_b, None);
+        stale_b.folder_id = "f-b".to_string();
+        let mut stale_c = migrated_record("stale-c", &ghost_c, None);
+        stale_c.folder_id = "f-c".to_string();
+        state.upsert_records(&[real_row, stale_b, stale_c]).unwrap();
+
+        // 1. Move real-1 into dir_b where stale-b occupies the destination path_key.
+        let moved = crate::image_file_ops::execute_move_images(
+            &state,
+            &["real-1".to_string()],
+            "f-b",
+            &dir_b,
+            None,
+        )
+        .unwrap();
+        assert_eq!(moved.status, "committed");
+        assert_eq!(
+            state.get_image_by_id("stale-b", THUMB_TIER_SM).unwrap().unwrap().state,
+            "missing"
+        );
+
+        // 2. Relocate folder dir_b -> dir_c where stale-c occupies ghost_c's path_key.
+        let relocated = crate::image_file_ops::execute_relocate_folder(
+            &state,
+            &crate::image_file_ops::RelocateFolderInput {
+                folder_id: "f-b".to_string(),
+                old_path: dir_b.to_string_lossy().to_string(),
+                new_path: dir_c.to_string_lossy().to_string(),
+                descendants: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(relocated.status, "pending_folder_sync");
+        assert_eq!(
+            state.get_image_by_id("stale-c", THUMB_TIER_SM).unwrap().unwrap().state,
+            "missing"
+        );
+        crate::image_file_ops::complete_folder_sync(&state, &relocated.op_id).unwrap();
+
+        // 3. Trash real-1, seed another stale active row at ghost_c, then restore real-1.
+        let trash_root = ws.join("trash");
+        fs::create_dir_all(&trash_root).unwrap();
+        let trashed = crate::image_file_ops::execute_trash_images(
+            &state,
+            &["real-1".to_string()],
+            &trash_root,
+        )
+        .unwrap();
+        assert_eq!(trashed.status, "committed");
+        let mut stale_restore = migrated_record("stale-restore", &ghost_c, None);
+        stale_restore.folder_id = "f-b".to_string();
+        state.upsert_records(&[stale_restore]).unwrap();
+
+        let restored = crate::image_file_ops::execute_restore_trashed_images(
+            &state,
+            &["real-1".to_string()],
+            &dir_c,
+        )
+        .unwrap();
+        assert_eq!(restored.outcomes.len(), 1);
+        assert_eq!(
+            state.get_image_by_id("real-1", THUMB_TIER_SM).unwrap().unwrap().state,
+            "active"
+        );
+        assert_eq!(
+            state.get_image_by_id("stale-restore", THUMB_TIER_SM).unwrap().unwrap().state,
+            "missing"
+        );
+
+        let _ = fs::remove_dir_all(&ws);
     }
 }

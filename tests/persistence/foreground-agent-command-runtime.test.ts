@@ -554,6 +554,7 @@ describe('agent activity, telemetry and poll-receipt bounds', () => {
             await claim(`mcp-poll-${String(index).padStart(2, '0')}`, 'generation.get_run', new Date(base + index * 1_000).toISOString())
         }
         await claim('enqueue-old', 'generation.enqueue', new Date(base - 60_000).toISOString())
+        await claim('mcp-poll-mutation', 'generation.enqueue', new Date(base - 60_000).toISOString())
         await claim('first-poll-not-mcp', 'generation.get_run', new Date(base - 60_000).toISOString())
 
         expect(await receipts.prunePollReceipts(24)).toBe(6)
@@ -562,6 +563,7 @@ describe('agent activity, telemetry and poll-receipt bounds', () => {
             expect(await receipts.get(`mcp-poll-${String(index).padStart(2, '0')}`)).toMatchObject({ schemaVersion: 1, command: 'generation.get_run' })
         }
         expect(await receipts.get('enqueue-old')).toMatchObject({ schemaVersion: 1, command: 'generation.enqueue', state: 'accepted' })
+        expect(await receipts.get('mcp-poll-mutation')).toMatchObject({ schemaVersion: 1, command: 'generation.enqueue', state: 'accepted' })
         expect(await receipts.get('first-poll-not-mcp')).toMatchObject({ command: 'generation.get_run' })
         expect(await receipts.prunePollReceipts(24)).toBe(0)
     })

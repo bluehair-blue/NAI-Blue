@@ -1010,6 +1010,24 @@ fn run_file_items_journal(
     })
 }
 
+/// Marks any stale active row already occupying `dst_path_key` (outside `excluding_id`) as
+/// `missing` so a committed move/relocate/restore never violates `idx_images_active_path_key`.
+fn retire_stale_active_path_owner(
+    tx: &rusqlite::Connection,
+    dst_path_key: &str,
+    excluding_id: &str,
+    now: i64,
+) -> Result<(), String> {
+    tx.execute(
+        "UPDATE images
+         SET state = 'missing', missing_since = ?1
+         WHERE path_key = ?2 AND state = 'active' AND id != ?3",
+        params![now, dst_path_key, excluding_id],
+    )
+    .map_err(|e| format!("Retire stale active path owner failed: {e}"))?;
+    Ok(())
+}
+
 fn commit_file_items_sqlite(
     state: &ImageIndexState,
     op_id: &str,
@@ -1021,6 +1039,15 @@ fn commit_file_items_sqlite(
         .transaction()
         .map_err(|e| format!("Start sqlite commit tx failed: {e}"))?;
 
+    // Vacate moving rows' path_key first so swap/chain renames never trip the active path_key UNIQUE index.
+    for item in &payload.items {
+        tx.execute(
+            "UPDATE images SET path_key = '~moving:' || id WHERE id = ?1",
+            params![item.image_id],
+        )
+        .map_err(|e| format!("Vacate moving image key failed: {e}"))?;
+    }
+
     for item in &payload.items {
         let dst_path = Path::new(&item.dst_path);
         let file_name = dst_path
@@ -1030,6 +1057,8 @@ fn commit_file_items_sqlite(
             .to_string();
         let name_norm = normalize_file_name_for_sort(&file_name);
         let path_key = normalize_path_key(&item.dst_path);
+
+        retire_stale_active_path_owner(&tx, &path_key, &item.image_id, now)?;
 
         tx.execute(
             "UPDATE images
@@ -1260,12 +1289,24 @@ fn commit_folder_relocation_sqlite(
             list
         };
 
+        // Vacate relocating active rows first so overlapping rewrites cannot collide on path_key.
+        for (id, fp, _) in &active_rows {
+            if replace_path_prefix(fp, old_base, new_base).is_some() {
+                tx.execute(
+                    "UPDATE images SET path_key = '~moving:' || id WHERE id = ?1",
+                    params![id],
+                )
+                .map_err(|e| format!("Vacate relocating image key failed: {e}"))?;
+            }
+        }
+
         for (id, fp, sc) in active_rows {
             let Some(new_fp) = replace_path_prefix(&fp, old_base, new_base) else {
                 continue;
             };
             let new_sc = sc.map(|s| replace_path_prefix(&s, old_base, new_base).unwrap_or(s));
             let new_key = normalize_path_key(&new_fp);
+            retire_stale_active_path_owner(&tx, &new_key, &id, now)?;
             tx.execute(
                 "UPDATE images SET file_path = ?1, path_key = ?2, sidecar_path = ?3 WHERE id = ?4",
                 params![new_fp, new_key, new_sc, id],
@@ -1724,6 +1765,8 @@ fn commit_restore_sqlite(
             }
         };
         let name_norm = normalize_file_name_for_sort(&restored_name);
+        let restored_key = normalize_path_key(&restored_path);
+        retire_stale_active_path_owner(&tx, &restored_key, &item.image_id, now)?;
         tx.execute(
             "UPDATE images
              SET folder_id = ?1, state = 'active', trashed_at = NULL, original_file_path = NULL,
@@ -1735,7 +1778,7 @@ fn commit_restore_sqlite(
                 restored_name,
                 name_norm,
                 restored_path,
-                normalize_path_key(&restored_path),
+                restored_key,
                 item.dst_sidecar,
                 item.image_id,
             ],

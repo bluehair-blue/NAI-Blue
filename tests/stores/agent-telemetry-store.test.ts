@@ -230,4 +230,57 @@ describe('core-runtime agent telemetry wiring', () => {
         expect(store().activeRuns['batch:frame']).toBeUndefined()
         expect(store().recentRuns[0]).toMatchObject({ state: 'persisted', previewUrl: null })
     })
+
+    it('never creates phantom queued runs during recovery replay when createIfMissing is false', () => {
+        store().registerAgentBatch({
+            batchId: 'batch:historical-old',
+            requestId: 'req-historical',
+            clientId: 'client-1',
+            clientLabel: 'Claude',
+            updatedAtMs: 1_000,
+            createIfMissing: false,
+        })
+        expect(store().activeRuns['batch:historical-old']).toBeUndefined()
+        expect(store().recentRuns).toEqual([])
+
+        // Still attaches identity when the run was already hydrated into recentRuns.
+        store().hydrateSnapshot({
+            snapshotSeq: 1,
+            runs: [{
+                batchId: 'batch:historical-recent',
+                requestId: null,
+                clientId: null,
+                clientLabel: null,
+                workflow: 'main',
+                sceneId: null,
+                folderId: null,
+                state: 'persisted',
+                progress: null,
+                previewUrl: null,
+                latestArtifactId: 'artifact:1',
+                latestImageId: null,
+                totalJobs: 1,
+                completedJobs: 1,
+                failedJobs: 0,
+                errorMessage: null,
+                seq: 1,
+                updatedAtMs: 2_000,
+            }],
+        })
+        store().registerAgentBatch({
+            batchId: 'batch:historical-recent',
+            requestId: 'req-recent',
+            clientId: 'client-1',
+            clientLabel: 'Claude',
+            updatedAtMs: 2_000,
+            createIfMissing: false,
+        })
+        expect(store().activeRuns['batch:historical-recent']).toBeUndefined()
+        expect(store().recentRuns[0]).toMatchObject({
+            batchId: 'batch:historical-recent',
+            state: 'persisted',
+            requestId: 'req-recent',
+            clientLabel: 'Claude',
+        })
+    })
 })

@@ -23,8 +23,10 @@ import {
 import {
     THUMB_TIER_SM,
     type FileRenameSpec,
+    type FolderScanResult,
     type ImageDetailRecord,
     type ImageIndexItem,
+    type ImagePageQuery,
     type ImagePageResult,
     type ImageSortKey,
 } from '@/domain/image-index/types'
@@ -93,8 +95,12 @@ import {
 } from '@/domain/workbench/types'
 import {
     buildPresetLookup,
+    collectFolderIdsUnderPath,
+    countScenesUnderFolderPath,
+    describeFolderScanFailure,
     queryUsedIn,
     registerExternalSceneFolderCommand,
+    resolveGalleryModeAfterFolderRegistration,
     resolveGenerationFolderDiskPath,
 } from '@/application/workbench/workbench-commands'
 import {
@@ -116,7 +122,9 @@ import {
     selectV5OpusAllowanceAvailable,
     useAuthStore,
 } from '@/stores/auth-store'
+import { useAgentTelemetryStore } from '@/stores/agent-telemetry-store'
 import { useCharacterPromptStore } from '@/stores/character-prompt-store'
+import { useQueueStore } from '@/stores/queue-store'
 import { useSceneStore } from '@/stores/scene-store'
 import {
     applyGenerationFolderDocumentProjection,
@@ -480,6 +488,32 @@ function parseDetailMetadata(item: ImageIndexItem, detail: ImageDetailRecord | n
     }
 }
 
+const ABSOLUTE_DISK_PATH_PATTERN = /^[A-Za-z]:[/\\]|^\\\\|^\//
+const METADATA_DRAIN_BATCH_SIZE = 200
+// Bounds one drain at 100k images so a backend that never reports progress cannot spin forever.
+const METADATA_DRAIN_MAX_BATCHES = 500
+const METADATA_DRAIN_NOTIFY_INTERVAL_MS = 1500
+
+/** The batch's output folder from live agent telemetry, else from its first queued job's scene. */
+async function resolveBatchFolderId(
+    batchId: string,
+    sceneFolderId: (sceneId: string) => string | null,
+): Promise<string | null> {
+    const telemetry = useAgentTelemetryStore.getState()
+    const run = telemetry.activeRuns[batchId] ?? telemetry.recentRuns.find(item => item.batchId === batchId)
+    if (run?.folderId) return run.folderId
+    let sceneId = run?.sceneId ?? null
+    if (!sceneId) {
+        try {
+            const page = await getRuntimeQueueRepository().listJobs({ batchId, limit: 1 })
+            sceneId = page.items[0]?.sceneId ?? null
+        } catch {
+            return null
+        }
+    }
+    return sceneId ? sceneFolderId(sceneId) : null
+}
+
 export function useWorkbenchImagesRuntime() {
     const backend = useWorkbenchBackend()
     const isMock = backend.mode === 'mock'
@@ -503,6 +537,8 @@ export function useWorkbenchImagesRuntime() {
     const settingsSavePath = useSettingsStore(s => s.savePath)
     const settingsSceneSavePath = useSettingsStore(s => s.sceneSavePath)
     const settingsGenerationFolders = useSettingsStore(s => s.generationFolders)
+    const settingsFolderDocument = useSettingsStore(s => s.generationFolderDocument)
+    const selectedBatchId = useQueueStore(s => s.selectedBatchId)
 
     const activeToken = useAuthStore(s => s.getActiveTokens()[0]?.token ?? null)
     const isOpus = useAuthStore(selectActiveCredentialsAreOpus)
@@ -597,6 +633,10 @@ export function useWorkbenchImagesRuntime() {
     const anlasRefreshInFlightRef = useRef(false)
     const watchedSingleJobsRef = useRef<Map<string, { readonly sceneName: string; readonly expiresAtMs: number }>>(new Map())
     const singleJobPollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+    const scannedFoldersInSessionRef = useRef<Set<string>>(new Set())
+    const reportedScanFailuresRef = useRef<Set<string>>(new Set())
+    const metadataDrainGenerationRef = useRef(0)
+    const metadataDrainFolderIdRef = useRef<string | null>(null)
 
     // Live streaming previews from durable queue / mock generator
     const livePreviews = useSyncExternalStore(
@@ -634,6 +674,14 @@ export function useWorkbenchImagesRuntime() {
 
         return () => { cancelled = true }
     }, [isMock, realHydrated, hydrateWorkbench])
+
+    // Settings commits folder changes through the same authority; follow them without a remount.
+    useEffect(() => {
+        if (isMock || !settingsFolderDocument) return
+        setRealFolderDoc(prev => (
+            prev && prev.revision > settingsFolderDocument.revision ? prev : settingsFolderDocument
+        ))
+    }, [isMock, settingsFolderDocument])
 
     // Subscribe to Phase 4 image index ingest events for instant UI refresh & throttled live Anlas sync
     useEffect(() => {
@@ -782,6 +830,20 @@ export function useWorkbenchImagesRuntime() {
     const activeFolderPath = folderPathById.get(activeFolderId) ?? normalizeDiskPath(defaultOutputRoot)
     const activeFolder = folderList.find(f => f.id === activeFolderId) ?? folderList[0] ?? null
 
+    // The default folder's grid covers exactly the folders its tree row sums, so external roots never leak in.
+    const resolveFolderImageScope = useCallback((folderId: string | null): Pick<ImagePageQuery, 'folderId' | 'folderIds'> => {
+        if (!folderId) return { folderId: null }
+        if (folderId !== DEFAULT_GENERATION_FOLDER_ID) return { folderId }
+        const targetPath = folderPathById.get(folderId) ?? normalizeDiskPath(defaultOutputRoot)
+        const folderIds = collectFolderIdsUnderPath(targetPath, folderPathById)
+        return folderIds.length > 0 ? { folderId: null, folderIds } : { folderId }
+    }, [folderPathById, defaultOutputRoot])
+
+    const activeImageScope = useMemo<Pick<ImagePageQuery, 'folderId' | 'folderIds'>>(
+        () => resolveFolderImageScope(activeFolderId),
+        [resolveFolderImageScope, activeFolderId],
+    )
+
     // Build folder tree rows with recursive scene counts
     const folderRows: readonly FolderRowView[] = useMemo(() => {
         const registeredPaths = [
@@ -813,15 +875,12 @@ export function useWorkbenchImagesRuntime() {
                 const sp = normalizeDiskPath(folderPathById.get(m.folderId) ?? '').toLowerCase()
                 return sp === normPath || sp.startsWith(`${normPath}/`)
             }).length
-            // Match Gallery Images mode query scope: root folder shows all active images; sub-folders show direct counts.
+            // Match Gallery Images mode query scope: the default folder sums its own subtree only; sub-folders show direct counts.
             const isRootScope = fid === DEFAULT_GENERATION_FOLDER_ID || fid === null
             let imgCount = 0
             if (isRootScope) {
-                for (const f of folderList) {
-                    const fp = normalizeDiskPath(folderPathById.get(f.id) ?? '').toLowerCase()
-                    if (fp === normPath || fp.startsWith(`${normPath}/`)) {
-                        imgCount += folderImageCounts[f.id] ?? 0
-                    }
+                for (const id of collectFolderIdsUnderPath(row.path, folderPathById)) {
+                    imgCount += folderImageCounts[id] ?? 0
                 }
             } else {
                 imgCount = folderImageCounts[fid] ?? 0
@@ -1065,12 +1124,8 @@ export function useWorkbenchImagesRuntime() {
         const index = getRuntimeImageIndex()
         setImagesLoading(true)
 
-        // When viewing the root default output folder, query across all indexed folders in 1 IPC call
-        // so root folder tree count and Gallery Images view match 1:1.
-        const queryFolderId = activeFolderId === DEFAULT_GENERATION_FOLDER_ID ? null : activeFolderId
-
         void index.queryPage({
-            folderId: queryFolderId,
+            ...activeImageScope,
             excludeHidden: true,
             searchQuery: debouncedImageSearch.trim() || null,
             sortBy: imageSort,
@@ -1122,7 +1177,7 @@ export function useWorkbenchImagesRuntime() {
         })
 
         return () => { cancelled = true }
-    }, [state.galleryMode, activeFolderId, debouncedImageSearch, imageSort, imagesPageNum, imagesPageSize, activeThumbTier, indexRevision, reportThumbnailDiagnostic])
+    }, [state.galleryMode, activeImageScope, debouncedImageSearch, imageSort, imagesPageNum, imagesPageSize, activeThumbTier, indexRevision, reportThumbnailDiagnostic])
 
     // Phase 8: Queue-scope History items persisted across restarts via productionRunId.
     // Falls back to active folder images only when current production run has no outputs yet.
@@ -1146,9 +1201,8 @@ export function useWorkbenchImagesRuntime() {
                 setQueueShots(runRes.items)
                 return
             }
-            const queryFolderId = activeFolderId === DEFAULT_GENERATION_FOLDER_ID ? null : activeFolderId
             const fallbackRes = await index.queryPage({
-                folderId: queryFolderId,
+                ...activeImageScope,
                 excludeHidden: false,
                 sortBy: 'created_desc',
                 page: 1,
@@ -1161,7 +1215,7 @@ export function useWorkbenchImagesRuntime() {
             }
         })().catch(() => undefined)
         return () => { cancelled = true }
-    }, [historyOpen, historyScope, activeFolderId, indexRevision, productionSnap.plan.runId])
+    }, [historyOpen, historyScope, activeImageScope, indexRevision, productionSnap.plan.runId])
 
     // Phase 8: Query persisted unseen production results per scene so `새 결과 N` survives restart.
     useEffect(() => {
@@ -1366,6 +1420,136 @@ export function useWorkbenchImagesRuntime() {
         })
     }, [activeSceneId, activeSceneMeta?.presetId, realActivePresetId, mutateWorkbench])
 
+    // ---- Folder scan & metadata drain ----
+    const cancelMetadataDrain = useCallback(() => {
+        if (metadataDrainFolderIdRef.current === null) return
+        metadataDrainGenerationRef.current += 1
+        metadataDrainFolderIdRef.current = null
+        const index = getRuntimeImageIndex()
+        void index.cancelBackgroundWork?.().catch(() => undefined)
+    }, [])
+
+    // A scan leaves prompts/seeds pending; parse them in bounded batches so search and metadata fill in without a restart.
+    const drainPendingMetadata = useCallback(async (folderId: string): Promise<void> => {
+        cancelMetadataDrain()
+        const generation = ++metadataDrainGenerationRef.current
+        metadataDrainFolderIdRef.current = folderId
+        const isCurrent = () => generation === metadataDrainGenerationRef.current
+        const index = getRuntimeImageIndex()
+        let lastNotifiedAt = 0
+        let unnotified = false
+        try {
+            for (let batch = 0; batch < METADATA_DRAIN_MAX_BATCHES && isCurrent(); batch++) {
+                const { processed, remaining } = await index.processPendingMetadata(folderId, METADATA_DRAIN_BATCH_SIZE)
+                if (!isCurrent()) return
+                if (processed > 0) unnotified = true
+                if (unnotified && Date.now() - lastNotifiedAt >= METADATA_DRAIN_NOTIFY_INTERVAL_MS) {
+                    lastNotifiedAt = Date.now()
+                    unnotified = false
+                    notifyImageIndexChanged({ sceneId: null, folderId })
+                }
+                if (remaining === 0 || processed === 0) break
+            }
+            if (isCurrent() && unnotified) notifyImageIndexChanged({ sceneId: null, folderId })
+        } catch (error) {
+            if (!isCurrent()) return
+            reportDiagnostic(error, {
+                operation: 'workbench.folder-scan',
+                stage: 'drain-pending-metadata',
+                category: 'local_io',
+                severity: 'warning',
+                recoverable: true,
+            })
+        } finally {
+            if (isCurrent()) metadataDrainFolderIdRef.current = null
+        }
+    }, [cancelMetadataDrain])
+
+    // Abort a drain for a folder the user has left, and any drain when the page unmounts.
+    useEffect(() => {
+        const draining = metadataDrainFolderIdRef.current
+        if (draining !== null && draining !== activeFolderId) cancelMetadataDrain()
+    }, [activeFolderId, cancelMetadataDrain])
+
+    useEffect(() => () => cancelMetadataDrain(), [cancelMetadataDrain])
+
+    const reportFolderScanFailure = useCallback((error: unknown, stage: string, folderId: string) => {
+        reportDiagnostic(error, {
+            operation: 'workbench.folder-scan',
+            stage,
+            category: 'local_io',
+            severity: 'error',
+            recoverable: true,
+            correlationId: folderId,
+        })
+    }, [])
+
+    // Folders registered before a restart or through Settings are scanned once per session when shown as images.
+    useEffect(() => {
+        if (isMock || !isDesktopRuntime || state.galleryMode !== 'images') return
+        const folderId = activeFolderId
+        if (scannedFoldersInSessionRef.current.has(folderId)) return
+        const folderPath = folderPathById.get(folderId)
+        if (!folderPath || !ABSOLUTE_DISK_PATH_PATTERN.test(folderPath)) return
+        scannedFoldersInSessionRef.current.add(folderId)
+        const customPath = settingsSceneSavePath?.trim() || settingsSavePath?.trim() || ''
+        const disk = createTauriWorkbenchDiskPort({
+            customOutputPath: customPath,
+            useAbsoluteOutputPath: ABSOLUTE_DISK_PATH_PATTERN.test(customPath),
+        })
+        const notifyOnce = (reasonKey: string, description: string) => {
+            const key = `${folderId}:${reasonKey}`
+            if (reportedScanFailuresRef.current.has(key)) return
+            reportedScanFailuresRef.current.add(key)
+            toast({ title: '이 폴더의 이미지를 불러오지 못했어요', description })
+        }
+        void (async () => {
+            try {
+                const reachable = disk.restoreDirectoryAccess ? await disk.restoreDirectoryAccess(folderPath) : true
+                if (!reachable) {
+                    const missing = new Error(`Folder is inaccessible (${folderPath}): not found or not a directory`)
+                    reportFolderScanFailure(missing, 'lazy-restore-access', folderId)
+                    notifyOnce('missing', describeFolderScanFailure(missing))
+                    return
+                }
+                const result = await getRuntimeImageIndex().scanFolder(folderId, folderPath)
+                if (result.skippedLocked) {
+                    scannedFoldersInSessionRef.current.delete(folderId)
+                    return
+                }
+                notifyImageIndexChanged({ sceneId: null, folderId })
+                if (result.pendingMetaCount > 0) void drainPendingMetadata(folderId)
+            } catch (error) {
+                reportFolderScanFailure(error, 'lazy-scan', folderId)
+                notifyOnce(error instanceof Error ? error.message : String(error), describeFolderScanFailure(error))
+            }
+        })()
+    }, [isMock, state.galleryMode, activeFolderId, folderPathById, settingsSceneSavePath, settingsSavePath, drainPendingMetadata, reportFolderScanFailure])
+
+    // `결과 보기` from the agent inbox or queue strip selects a batch; land once on its outputs in image view.
+    useEffect(() => {
+        if (!selectedBatchId || (!isMock && !realHydrated)) return
+        const batchId = selectedBatchId
+        let cancelled = false
+        void (async () => {
+            const resolved = await resolveBatchFolderId(batchId, sceneId => sceneMetaById.get(sceneId)?.folderId ?? null)
+            if (cancelled || useQueueStore.getState().selectedBatchId !== batchId) return
+            useQueueStore.getState().setSelectedBatchId(null)
+            const targetFolderId = resolved && folderPathById.has(resolved) ? resolved : null
+            await mutateWorkbench(cur => ({
+                state: {
+                    ...cur.state,
+                    galleryMode: 'images',
+                    ...(targetFolderId ? { activeFolderId: targetFolderId } : {}),
+                    updatedAt: new Date().toISOString(),
+                },
+            }))
+            setImagesPageNum(1)
+            setIndexRevision(v => v + 1)
+        })()
+        return () => { cancelled = true }
+    }, [selectedBatchId, isMock, realHydrated, sceneMetaById, folderPathById, mutateWorkbench])
+
     // ---- Folder actions ----
     const selectFolder = useCallback((row: FolderRowView) => {
         const targetId = row.folderId ?? folderList[0]?.id ?? DEFAULT_GENERATION_FOLDER_ID
@@ -1389,10 +1573,12 @@ export function useWorkbenchImagesRuntime() {
 
     const addFolderViaPicker = useCallback(async () => {
         try {
+            const customPath = settingsSceneSavePath?.trim() || settingsSavePath?.trim() || ''
             const disk = isMock
                 ? null
                 : createTauriWorkbenchDiskPort({
-                    customOutputPath: settingsSceneSavePath?.trim() || settingsSavePath?.trim(),
+                    customOutputPath: customPath,
+                    useAbsoluteOutputPath: ABSOLUTE_DISK_PATH_PATTERN.test(customPath),
                 })
             let defaultPickerPath = activeFolderPath
             if (IS_QA_BUILD && disk) {
@@ -1475,30 +1661,70 @@ export function useWorkbenchImagesRuntime() {
                 toast({ title: '폴더를 추가하지 못했어요', description: res.reason, variant: 'destructive' })
                 return
             }
+            let registeredFolders: GenerationFolderDocument
             if (!res.alreadyRegistered) {
                 const committed = await folderRepo.commit(res.nextFolders, latestDoc.revision)
                 if (committed.status !== 'COMMITTED') {
                     toast({ title: '폴더 목록 저장 충돌이 발생했어요. 다시 시도해 주세요.', variant: 'destructive' })
                     return
                 }
-                setRealFolderDoc(committed.document)
-                applyGenerationFolderDocumentProjection(committed.document)
+                registeredFolders = committed.document
             } else {
-                setRealFolderDoc(res.nextFolders)
-                applyGenerationFolderDocumentProjection(res.nextFolders)
+                registeredFolders = res.nextFolders
             }
+            setRealFolderDoc(registeredFolders)
+            applyGenerationFolderDocumentProjection(registeredFolders)
+
+            const scenesInTarget = countScenesUnderFolderPath({
+                sceneFolderIds: sceneMetaList.map(meta => meta.folderId),
+                folders: registeredFolders.folders,
+                defaultOutputRoot,
+                targetPath: res.diskPath,
+            })
             await mutateWorkbench(cur => ({
                 state: {
                     ...cur.state,
                     registeredFolderIds: [...new Set([...cur.state.registeredFolderIds, res.folder.id])],
                     activeFolderId: res.folder.id,
+                    galleryMode: resolveGalleryModeAfterFolderRegistration(cur.state.galleryMode, scenesInTarget),
                     updatedAt: new Date().toISOString(),
                 },
             }))
-            void getRuntimeImageIndex().scanFolder(res.folder.id, res.diskPath).then(() => {
-                setIndexRevision(v => v + 1)
-            }).catch(() => undefined)
-            toast({ title: res.alreadyRegistered ? `이미 등록된 폴더예요 · ${res.folder.displayName}` : `폴더를 등록했어요 · ${res.folder.displayName}` })
+
+            const folderLabel = res.folder.displayName
+            scannedFoldersInSessionRef.current.add(res.folder.id)
+            let scan: FolderScanResult
+            try {
+                scan = await getRuntimeImageIndex().scanFolder(res.folder.id, res.diskPath)
+            } catch (error) {
+                scannedFoldersInSessionRef.current.delete(res.folder.id)
+                reportFolderScanFailure(error, 'register-scan', res.folder.id)
+                toast({
+                    title: `폴더를 등록했지만 이미지를 색인하지 못했어요 · ${folderLabel}`,
+                    description: describeFolderScanFailure(error),
+                    variant: 'destructive',
+                })
+                return
+            }
+            notifyImageIndexChanged({ sceneId: null, folderId: res.folder.id })
+            const registeredTitle = res.alreadyRegistered
+                ? `이미 등록된 폴더예요 · ${folderLabel}`
+                : `폴더를 등록했어요 · ${folderLabel}`
+            if (scan.skippedLocked) {
+                scannedFoldersInSessionRef.current.delete(res.folder.id)
+                toast({
+                    title: registeredTitle,
+                    description: '다른 파일 작업이 진행 중이라 이미지 색인을 미뤘어요. 작업이 끝난 뒤 폴더를 다시 선택하면 이어서 찾아요.',
+                })
+                return
+            }
+            toast({
+                title: registeredTitle,
+                description: scan.scannedFiles > 0
+                    ? `이미지 ${scan.scannedFiles.toLocaleString('ko-KR')}장을 찾았어요`
+                    : '아직 이미지가 없어요 · 새로 만든 이미지는 이 폴더에 바로 보여요',
+            })
+            if (scan.pendingMetaCount > 0) void drainPendingMetadata(res.folder.id)
         } catch (error) {
             toast({
                 title: '폴더를 추가하지 못했어요',
@@ -1506,7 +1732,7 @@ export function useWorkbenchImagesRuntime() {
                 variant: 'destructive',
             })
         }
-    }, [backend.system, activeFolderPath, isMock, settingsSceneSavePath, settingsSavePath, characters, mutateWorkbench])
+    }, [backend.system, activeFolderPath, isMock, settingsSceneSavePath, settingsSavePath, characters, mutateWorkbench, sceneMetaList, defaultOutputRoot, reportFolderScanFailure, drainPendingMetadata])
 
     const stepFolder = useCallback((delta: -1 | 1) => {
         if (folderRows.length === 0) return
@@ -3325,6 +3551,7 @@ export function useWorkbenchImagesRuntime() {
         usedInPreset,
         // Phase 6 exports
         activeFolderId,
+        resolveFolderImageScope,
         galleryImages,
         imagesTotalCount: imagesPageResult?.totalCount ?? 0,
         imagesPage: imagesPageResult?.page ?? imagesPageNum,

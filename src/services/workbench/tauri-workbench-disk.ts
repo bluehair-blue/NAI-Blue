@@ -115,6 +115,13 @@ export function createTauriWorkbenchDiskPort(
             await invoke('authorize_native_directory', { path })
         },
 
+        async restoreDirectoryAccess(path: string): Promise<boolean> {
+            await assertQaConfinement(path, 'restoreDirectoryAccess')
+            if (!hasNativeFs() || isMobileRuntime) return true
+            const restored = await invoke<string[]>('restore_image_index_authorized_roots', { paths: [path] })
+            return restored.length > 0
+        },
+
         async writeBinaryFile(path: string, bytes: Uint8Array): Promise<void> {
             await assertQaConfinement(path, 'writeBinaryFile')
             if (!hasNativeFs()) {

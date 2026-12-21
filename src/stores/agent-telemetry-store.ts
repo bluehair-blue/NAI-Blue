@@ -83,6 +83,8 @@ export interface AgentTelemetryState {
         readonly folderId?: string | null
         readonly totalJobs?: number
         readonly updatedAtMs: number
+        /** When false (startup recovery replay), only enriches an already hydrated run. */
+        readonly createIfMissing?: boolean
     }) => void
     readonly syncAgentRuntime: (patch: {
         readonly runtimeStatus: AgentTelemetryState['runtimeStatus']
@@ -215,6 +217,7 @@ export const useAgentTelemetryStore = create<AgentTelemetryState>((set) => ({
 
     registerAgentBatch: info => set(state => {
         const existing = findRun(state, info.batchId)
+        if (existing === undefined && info.createIfMissing === false) return state
         const run: AgentTrackedRun = existing === undefined
             ? {
                 batchId: info.batchId, requestId: info.requestId, clientId: info.clientId, clientLabel: info.clientLabel,
