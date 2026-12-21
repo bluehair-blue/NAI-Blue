@@ -54,6 +54,7 @@ mod native {
         path::{Path, PathBuf},
         ptr,
         sync::{Mutex, OnceLock},
+        time::{Duration, SystemTime},
     };
     use tauri::Manager;
     use windows_sys::Win32::{
@@ -75,6 +76,12 @@ mod native {
     // and fixed receipt metadata fit within this separate 4 KiB headroom.
     const RECEIPT_LIMIT: usize = LIMIT + 4096;
     const CONTROL_LIMIT: usize = 1024 * 1024;
+    // MCP `generation.get_run` polls publish a fresh read-only receipt every few seconds.
+    // Only these are pruned; every other receipt is durable evidence and is never touched.
+    const POLL_RESULT_PREFIX: &str = "mcp-poll-";
+    const POLL_RESULT_KEEP: usize = 24;
+    const POLL_RESULT_MIN_AGE: Duration = Duration::from_secs(60);
+    const POLL_RESULT_PRUNE_BATCH: usize = 256;
 
     #[derive(Serialize, Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -757,14 +764,113 @@ mod native {
             .ok_or_else(|| fail("AGENT_NOT_INITIALIZED"))?;
         let user = UserSid::get()?;
         let _directories = layout(root, &user)?;
-        atomic_write(
+        let published = atomic_write(
             &root
                 .join(if rejection { "rejections" } else { "results" })
                 .join(format!("{request_id}.json")),
             serialized.as_bytes(),
             !rejection,
             &user,
+        );
+        if published.is_ok() && !rejection && request_id.starts_with(POLL_RESULT_PREFIX) {
+            // Housekeeping only: a pruning failure must never fail the receipt just published.
+            let _ = prune_poll_results_in(
+                &root.join("results"),
+                POLL_RESULT_KEEP,
+                POLL_RESULT_MIN_AGE,
+                POLL_RESULT_PRUNE_BATCH,
+                &user,
+            );
+        }
+        published
+    }
+    /// Deletes older `mcp-poll-*.json` receipts beyond the newest `max_keep`; returns how many were removed.
+    pub fn prune_poll_results(token: &str, max_keep: Option<usize>) -> Result<usize> {
+        let mut state = state()?;
+        authorized(&mut state, token)?;
+        let root = state
+            .root
+            .as_ref()
+            .ok_or_else(|| fail("AGENT_NOT_INITIALIZED"))?;
+        let user = UserSid::get()?;
+        let _directories = layout(root, &user)?;
+        prune_poll_results_in(
+            &root.join("results"),
+            max_keep.unwrap_or(POLL_RESULT_KEEP),
+            POLL_RESULT_MIN_AGE,
+            POLL_RESULT_PRUNE_BATCH,
+            &user,
         )
+    }
+    fn prune_poll_results_in(
+        results: &Path,
+        max_keep: usize,
+        min_age: Duration,
+        max_delete: usize,
+        user: &UserSid,
+    ) -> Result<usize> {
+        let mut polls: Vec<(SystemTime, String)> = Vec::new();
+        for item in std::fs::read_dir(results).map_err(|_| fail("AGENT_RESULTS_UNAVAILABLE"))? {
+            let Ok(item) = item else { continue };
+            let Some(name) = item.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let is_poll = name
+                .strip_suffix(".json")
+                .is_some_and(|id| id.starts_with(POLL_RESULT_PREFIX) && safe_id(id));
+            if !is_poll {
+                continue;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(item.path()) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let Ok(modified) = meta.modified() else {
+                continue;
+            };
+            polls.push((modified, name));
+        }
+        polls.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+        let now = SystemTime::now();
+        let mut deleted = 0;
+        for (modified, name) in polls.into_iter().skip(max_keep) {
+            if deleted >= max_delete {
+                break;
+            }
+            if now.duration_since(modified).unwrap_or(Duration::ZERO) < min_age {
+                continue;
+            }
+            if delete_private_file(&results.join(&name), user).is_ok() {
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
+    }
+    fn delete_private_file(path: &Path, user: &UserSid) -> Result<()> {
+        let file = OpenOptions::new()
+            .read(true)
+            .access_mode(FILE_GENERIC_READ | DELETE)
+            // Exclusive: a receipt an observer still holds open is skipped, never pulled away mid-read.
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+            .map_err(|_| fail("AGENT_FILE_UNAVAILABLE"))?;
+        validate_handle(&file, false, true, user)?;
+        let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+        if unsafe {
+            SetFileInformationByHandle(
+                file.as_raw_handle(),
+                FileDispositionInfo,
+                (&disposition as *const FILE_DISPOSITION_INFO).cast(),
+                std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+            )
+        } == 0
+        {
+            return Err(fail("AGENT_PRUNE_FAILED"));
+        }
+        Ok(())
     }
     pub fn retire_ready(token: &str, request_id: &str) -> Result<()> {
         if !safe_id(request_id) {
@@ -1421,6 +1527,93 @@ assert result["accepted"] is False and result["status"] == "submitted-to-inbox"
         }
 
         #[test]
+        fn prune_poll_results_keeps_newest_polls_and_never_touches_other_receipts() {
+            // Uses only the private helper so the shared owner/root state of other tests is untouched.
+            let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("target/agent-inbox-tests")
+                .join(random_id("prune-").unwrap());
+            std::fs::create_dir_all(&parent).unwrap();
+            let root = parent.join("agent-commands");
+            let user = UserSid::get().unwrap();
+            let directories = layout(&root, &user).unwrap();
+            let results = root.join("results");
+            let base = SystemTime::now() - Duration::from_secs(3600);
+            let write_aged = |name: &str, age_rank: u64| {
+                let path = results.join(name);
+                atomic_write(&path, b"{\"state\":\"completed\"}", true, &user).unwrap();
+                OpenOptions::new()
+                    .write(true)
+                    .open(&path)
+                    .unwrap()
+                    .set_modified(base + Duration::from_secs(age_rank))
+                    .unwrap();
+            };
+            for index in 0..6u64 {
+                write_aged(&format!("mcp-poll-{index:02}.json"), index);
+            }
+            write_aged("request-durable.json", 0);
+            write_aged("mcp-request-1.json", 0);
+            write_aged("mcp-poll-not-json.txt", 0);
+            let fresh = results.join("mcp-poll-fresh.json");
+            atomic_write(&fresh, b"{}", true, &user).unwrap();
+
+            // The 60 s floor protects a just-published poll even when it is beyond `max_keep`.
+            assert_eq!(
+                prune_poll_results_in(&results, 0, POLL_RESULT_MIN_AGE, usize::MAX, &user).unwrap(),
+                6
+            );
+            assert!(fresh.exists());
+            write_aged("mcp-poll-fresh.json", 10);
+            for index in 0..6u64 {
+                write_aged(&format!("mcp-poll-{index:02}.json"), index);
+            }
+
+            // Bounded batches delete no more than asked for per call.
+            assert_eq!(
+                prune_poll_results_in(&results, 2, Duration::ZERO, 1, &user).unwrap(),
+                1
+            );
+            assert!(!results.join("mcp-poll-04.json").exists());
+            assert_eq!(
+                prune_poll_results_in(&results, 2, Duration::ZERO, usize::MAX, &user).unwrap(),
+                4
+            );
+            let mut remaining: Vec<String> = std::fs::read_dir(&results)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            remaining.sort();
+            assert_eq!(
+                remaining,
+                vec![
+                    "mcp-poll-05.json",
+                    "mcp-poll-fresh.json",
+                    "mcp-poll-not-json.txt",
+                    "mcp-request-1.json",
+                    "request-durable.json",
+                ]
+            );
+
+            // A poll receipt an observer holds open is skipped, not deleted out from under it.
+            let observer = OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+                .open(results.join("mcp-poll-05.json"))
+                .unwrap();
+            assert_eq!(
+                prune_poll_results_in(&results, 0, Duration::ZERO, usize::MAX, &user).unwrap(),
+                1
+            );
+            assert!(results.join("mcp-poll-05.json").exists());
+            assert!(!fresh.exists());
+            drop(observer);
+
+            drop(directories);
+            std::fs::remove_dir_all(parent).unwrap();
+        }
+
+        #[test]
         fn windows_isolated_keyring_roundtrip_keeps_secret_native() {
             // Separate test service and random account; never inspect user keys.
             let entry = keyring::Entry::new(
@@ -1580,6 +1773,21 @@ pub fn agent_commands_retire_ready(owner_token: String, request_id: String) -> R
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (owner_token, request_id);
+        Err(fail("AGENT_PLATFORM_UNAVAILABLE"))
+    }
+}
+#[tauri::command]
+pub fn agent_commands_prune_poll_results(
+    owner_token: String,
+    max_keep: Option<usize>,
+) -> Result<usize> {
+    #[cfg(target_os = "windows")]
+    {
+        native::prune_poll_results(&owner_token, max_keep)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (owner_token, max_keep);
         Err(fail("AGENT_PLATFORM_UNAVAILABLE"))
     }
 }

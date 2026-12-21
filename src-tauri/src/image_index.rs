@@ -152,6 +152,9 @@ pub struct ImageDetailRecord {
 #[serde(rename_all = "camelCase")]
 pub struct ImagePageQuery {
     pub folder_id: Option<String>,
+    /// Exact folder membership set; when present it replaces `folder_id` (an empty set matches nothing).
+    #[serde(default)]
+    pub folder_ids: Option<Vec<String>>,
     pub scene_id: Option<String>,
     pub only_unassigned: Option<bool>,
     pub production_run_id: Option<String>,
@@ -379,6 +382,8 @@ pub struct ImageIndexState {
     pub authorized_roots: Mutex<Vec<PathBuf>>,
     pub cache_cap_bytes: AtomicU64,
     pub p0_epoch: AtomicU64,
+    /// Bumped to cooperatively stop off-lock scan hashing and Pass 1 reads already in flight.
+    pub bg_cancel_epoch: AtomicU64,
     pub recovered_from_corruption: AtomicBool,
     pub p0_pool: rayon::ThreadPool,
     pub p2_pool: rayon::ThreadPool,
@@ -416,6 +421,60 @@ fn parent_path_key(path_key: &str) -> &str {
 
 fn is_non_empty_file(p: &Path) -> bool {
     fs::metadata(p).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)
+}
+
+/// True for OneDrive/Files-On-Demand style placeholders whose bytes are not on local disk.
+/// Reading such a file triggers a network recall, so background work must not touch its content.
+pub fn is_windows_cloud_placeholder(meta: &fs::Metadata) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_OFFLINE: u32 = 0x0000_1000;
+        const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x0004_0000;
+        const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+        (meta.file_attributes()
+            & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE))
+            != 0
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+fn scan_format_for_file_name(file_name: &str) -> &'static str {
+    let lower = file_name.to_ascii_lowercase();
+    if lower.ends_with(".webp") {
+        "webp"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "jpeg"
+    } else {
+        "png"
+    }
+}
+
+fn folder_has_incomplete_journal(conn: &Connection, folder_id: &str) -> Result<bool, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT payload_json FROM file_op_journal
+             WHERE status IN ('planned', 'executing', 'committing_sqlite', 'pending_folder_sync')",
+        )
+        .map_err(|e| format!("Failed to check incomplete journals: {e}"))?;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| format!("Iterate incomplete journals failed: {e}"))?;
+    // Exact JSON folder_ids membership check (avoids `f1` matching `f10` via substring!).
+    for json in rows.flatten() {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&json) {
+            if let Some(arr) = val.get("folderIds").and_then(|v| v.as_array()) {
+                if arr.iter().any(|item| item.as_str() == Some(folder_id)) {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
 }
 
 impl ImageIndexState {
@@ -477,6 +536,7 @@ impl ImageIndexState {
             authorized_roots: Mutex::new(roots),
             cache_cap_bytes: AtomicU64::new(cap),
             p0_epoch: AtomicU64::new(1),
+            bg_cancel_epoch: AtomicU64::new(0),
             recovered_from_corruption: AtomicBool::new(recovered_from_corruption),
             p0_pool,
             p2_pool,
@@ -523,28 +583,153 @@ impl ImageIndexState {
         self.p0_epoch.fetch_add(1, Ordering::SeqCst) + 1
     }
 
+    pub fn cancel_background_work(&self) -> u64 {
+        self.bg_cancel_epoch.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
     pub fn upsert_records(&self, records: &[UpsertIndexRecordInput]) -> Result<usize, String> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn
             .transaction()
             .map_err(|e| format!("Failed to start upsert transaction: {e}"))?;
         let now = now_epoch_ms();
-        let mut count = 0usize;
         for rec in records {
-            let path_key = normalize_path_key(&rec.file_path);
-            let name_norm = normalize_file_name_for_sort(&rec.file_name);
-            let primary_scene = rec.scene_ids.first().cloned();
-            let meta_status = if !rec.prompt.is_empty() || rec.seed.is_some() {
-                "parsed"
-            } else {
-                "pending"
-            };
-            let thumb_key = rec
-                .content_sha256
-                .as_deref()
-                .filter(|s| s.len() >= 32)
-                .map(|s| s[..32].to_string());
+            upsert_record_tx(&tx, rec, now)?;
+        }
+        tx.commit().map_err(|e| format!("Failed to commit upserts: {e}"))?;
+        Ok(records.len())
+    }
 
+    /// Derivative-first ingestion: newly generated image bytes are indexed AND thumbnailed immediately.
+    /// Returns the canonical row, which is an already-indexed row for the same path when one exists.
+    pub fn ingest_generated_image(
+        &self,
+        record: &UpsertIndexRecordInput,
+        raw_bytes: &[u8],
+    ) -> Result<ImageIndexItem, String> {
+        let thumb = self
+            .thumbs
+            .ensure_thumbnail_from_bytes(raw_bytes, THUMB_TIER_SM, false)?;
+        let mut enriched = record.clone();
+        enriched.content_sha256 = Some(thumb.content_sha256.clone());
+        if enriched.width == 0 || enriched.height == 0 {
+            if let Ok((w, h)) = image::load_from_memory(raw_bytes).map(|i| (i.width(), i.height())) {
+                enriched.width = w;
+                enriched.height = h;
+            }
+        }
+
+        let now = now_epoch_ms();
+        let effective_id = {
+            let mut conn = self.conn.lock().unwrap();
+            let tx = conn
+                .transaction()
+                .map_err(|e| format!("Failed to start ingest transaction: {e}"))?;
+            let effective_id = upsert_record_tx(&tx, &enriched, now)?;
+            tx.execute(
+                "UPDATE images SET thumb_key = ?1, thumb_ext = ?2, thumb_rev = thumb_rev + 1, content_sha256 = ?3 WHERE id = ?4",
+                params![thumb.thumb_key, thumb.ext, thumb.content_sha256, effective_id],
+            )
+            .map_err(|e| format!("Failed to update ingested thumb metadata: {e}"))?;
+            record_thumb_cache_row(
+                &tx,
+                &thumb.thumb_key,
+                thumb.tier,
+                &thumb.ext,
+                thumb.byte_size as i64,
+                thumb.width as i64,
+                thumb.height as i64,
+                now,
+            )?;
+            tx.commit()
+                .map_err(|e| format!("Failed to commit ingested image: {e}"))?;
+            effective_id
+        };
+        self.get_image_by_id(&effective_id, THUMB_TIER_SM)?
+            .ok_or_else(|| "Ingested image disappeared".to_string())
+    }
+}
+
+/// Inserts `rec`, or merges it into the active row that already owns its path, and returns the
+/// persisted row id. At most one active row may exist per `path_key` (`idx_images_active_path_key`).
+fn upsert_record_tx(
+    tx: &Connection,
+    rec: &UpsertIndexRecordInput,
+    now: i64,
+) -> Result<String, String> {
+    let path_key = normalize_path_key(&rec.file_path);
+    let name_norm = normalize_file_name_for_sort(&rec.file_name);
+    let primary_scene = rec.scene_ids.first().cloned();
+    let meta_status = if !rec.prompt.is_empty() || rec.seed.is_some() {
+        "parsed"
+    } else {
+        "pending"
+    };
+    let thumb_key = rec
+        .content_sha256
+        .as_deref()
+        .filter(|s| s.len() >= 32)
+        .map(|s| s[..32].to_string());
+
+    let path_owner: Option<String> = tx
+        .query_row(
+            "SELECT id FROM images WHERE path_key = ?1 AND state = 'active' LIMIT 1",
+            params![path_key],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("Failed to look up active path owner: {e}"))?;
+
+    let target_id = match path_owner {
+        Some(existing_id) if existing_id != rec.id => {
+            // Same file already indexed under another id (scan vs. generation race): enrich it in place.
+            tx.execute(
+                "UPDATE images SET
+                    primary_scene_id = COALESCE(primary_scene_id, ?2),
+                    file_size = CASE WHEN file_size > 0 THEN file_size ELSE ?3 END,
+                    width = CASE WHEN width > 0 THEN width ELSE ?4 END,
+                    height = CASE WHEN height > 0 THEN height ELSE ?5 END,
+                    content_sha256 = COALESCE(content_sha256, ?6),
+                    seed = COALESCE(seed, ?7),
+                    model = CASE WHEN model != '' THEN model ELSE ?8 END,
+                    source = CASE WHEN source = 'external' AND ?9 != '' THEN ?9 ELSE source END,
+                    production_run_id = COALESCE(production_run_id, ?10),
+                    production_job_key = COALESCE(production_job_key, ?11),
+                    excluded = MAX(excluded, ?12),
+                    favorite = MAX(favorite, ?13),
+                    meta_status = CASE WHEN meta_status = 'parsed' OR ?14 = 'parsed' THEN 'parsed' ELSE meta_status END,
+                    meta_updated_at = CASE WHEN meta_status != 'parsed' AND ?14 = 'parsed' THEN ?15 ELSE meta_updated_at END,
+                    thumb_key = COALESCE(thumb_key, ?16),
+                    sidecar_path = COALESCE(sidecar_path, ?17),
+                    artifact_id = COALESCE(artifact_id, ?18),
+                    source_job_id = COALESCE(source_job_id, ?19)
+                 WHERE id = ?1",
+                params![
+                    existing_id,
+                    primary_scene,
+                    rec.file_size,
+                    rec.width as i64,
+                    rec.height as i64,
+                    rec.content_sha256,
+                    rec.seed,
+                    rec.model,
+                    rec.source,
+                    rec.production_run_id,
+                    rec.production_job_key,
+                    if rec.excluded { 1 } else { 0 },
+                    if rec.favorite { 1 } else { 0 },
+                    meta_status,
+                    now,
+                    thumb_key,
+                    rec.sidecar_path,
+                    rec.artifact_id,
+                    rec.source_job_id,
+                ],
+            )
+            .map_err(|e| format!("Failed to merge image {} into {existing_id}: {e}", rec.id))?;
+            existing_id
+        }
+        _ => {
             // Preserve existing user annotations, file paths, trash/missing states, and parsed metadata on re-runs.
             tx.execute(
                 "INSERT INTO images (
@@ -613,82 +798,42 @@ impl ImageIndexState {
                 ],
             )
             .map_err(|e| format!("Failed to upsert image {}: {e}", rec.id))?;
-
-            tx.execute(
-                "INSERT INTO image_details (image_id, prompt, negative_prompt, parsed_params_json, raw_format)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(image_id) DO UPDATE SET
-                    prompt = CASE WHEN image_details.prompt != '' THEN image_details.prompt ELSE excluded.prompt END,
-                    negative_prompt = CASE WHEN image_details.negative_prompt != '' THEN image_details.negative_prompt ELSE excluded.negative_prompt END,
-                    parsed_params_json = COALESCE(image_details.parsed_params_json, excluded.parsed_params_json),
-                    raw_format = COALESCE(image_details.raw_format, excluded.raw_format)",
-                params![
-                    rec.id,
-                    rec.prompt,
-                    rec.negative_prompt,
-                    rec.parsed_params_json,
-                    rec.raw_format,
-                ],
-            )
-            .map_err(|e| format!("Failed to upsert details {}: {e}", rec.id))?;
-
-            sync_fts_row(&tx, &rec.id, &rec.prompt, &rec.negative_prompt, &rec.file_name, &rec.model)?;
-
-            for scene_id in &rec.scene_ids {
-                tx.execute(
-                    "INSERT OR IGNORE INTO image_scene_links (scene_id, image_id, created_at) VALUES (?1, ?2, ?3)",
-                    params![scene_id, rec.id, rec.created_at],
-                )
-                .map_err(|e| format!("Failed to link scene {scene_id}: {e}"))?;
-            }
-            count += 1;
+            rec.id.clone()
         }
-        tx.commit().map_err(|e| format!("Failed to commit upserts: {e}"))?;
-        Ok(count)
+    };
+
+    tx.execute(
+        "INSERT INTO image_details (image_id, prompt, negative_prompt, parsed_params_json, raw_format)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(image_id) DO UPDATE SET
+            prompt = CASE WHEN image_details.prompt != '' THEN image_details.prompt ELSE excluded.prompt END,
+            negative_prompt = CASE WHEN image_details.negative_prompt != '' THEN image_details.negative_prompt ELSE excluded.negative_prompt END,
+            parsed_params_json = COALESCE(image_details.parsed_params_json, excluded.parsed_params_json),
+            raw_format = COALESCE(image_details.raw_format, excluded.raw_format)",
+        params![
+            target_id,
+            rec.prompt,
+            rec.negative_prompt,
+            rec.parsed_params_json,
+            rec.raw_format,
+        ],
+    )
+    .map_err(|e| format!("Failed to upsert details {}: {e}", rec.id))?;
+
+    for scene_id in &rec.scene_ids {
+        tx.execute(
+            "INSERT OR IGNORE INTO image_scene_links (scene_id, image_id, created_at) VALUES (?1, ?2, ?3)",
+            params![scene_id, target_id, rec.created_at],
+        )
+        .map_err(|e| format!("Failed to link scene {scene_id}: {e}"))?;
     }
 
-    /// Derivative-first ingestion: newly generated image bytes are indexed AND thumbnailed immediately.
-    pub fn ingest_generated_image(
-        &self,
-        record: &UpsertIndexRecordInput,
-        raw_bytes: &[u8],
-    ) -> Result<ImageIndexItem, String> {
-        let thumb = self
-            .thumbs
-            .ensure_thumbnail_from_bytes(raw_bytes, THUMB_TIER_SM, false)?;
-        let mut enriched = record.clone();
-        enriched.content_sha256 = Some(thumb.content_sha256.clone());
-        if enriched.width == 0 || enriched.height == 0 {
-            if let Ok((w, h)) = image::load_from_memory(raw_bytes).map(|i| (i.width(), i.height())) {
-                enriched.width = w;
-                enriched.height = h;
-            }
-        }
-        self.upsert_records(&[enriched.clone()])?;
+    // Index the persisted (possibly preserved) values, not the incoming ones.
+    sync_fts_from_db(tx, &target_id)?;
+    Ok(target_id)
+}
 
-        let now = now_epoch_ms();
-        {
-            let conn = self.conn.lock().unwrap();
-            conn.execute(
-                "UPDATE images SET thumb_key = ?1, thumb_ext = ?2, thumb_rev = thumb_rev + 1, content_sha256 = ?3 WHERE id = ?4",
-                params![thumb.thumb_key, thumb.ext, thumb.content_sha256, enriched.id],
-            )
-            .map_err(|e| format!("Failed to update ingested thumb metadata: {e}"))?;
-            record_thumb_cache_row(
-                &conn,
-                &thumb.thumb_key,
-                thumb.tier,
-                &thumb.ext,
-                thumb.byte_size as i64,
-                thumb.width as i64,
-                thumb.height as i64,
-                now,
-            )?;
-        }
-        self.get_image_by_id(&enriched.id, THUMB_TIER_SM)?
-            .ok_or_else(|| "Ingested image disappeared".to_string())
-    }
-
+impl ImageIndexState {
     pub fn get_image_by_id(&self, image_id: &str, tier: u32) -> Result<Option<ImageIndexItem>, String> {
         let conn = self.conn.lock().unwrap();
         let row = conn
@@ -739,27 +884,38 @@ impl ImageIndexState {
 
     /// Single-folder, non-recursive disk scan.
     /// Rejects inaccessible folders without deleting existing rows, skips locked folders,
-    /// soft-deletes disappeared files as `missing`, and relinks moved files by hash or sidecar.
+    /// soft-deletes disappeared files as `missing`, and relinks moved files by content hash.
+    /// Directory listing and hashing run without the SQLite lock; it is held only for the
+    /// snapshot read and the final write transaction.
     pub fn scan_folder(&self, folder_id: &str, folder_path: &Path) -> Result<FolderScanResult, String> {
+        self.scan_folder_since(folder_id, folder_path, self.bg_cancel_epoch.load(Ordering::SeqCst))
+    }
+
+    /// `start_epoch` is the cancel epoch observed when the scan was requested.
+    fn scan_folder_since(
+        &self,
+        folder_id: &str,
+        folder_path: &Path,
+        start_epoch: u64,
+    ) -> Result<FolderScanResult, String> {
         let roots = self.authorized_roots_snapshot();
         let clean_folder = crate::image_file_ops::assert_within_authorized_roots_allow_long(
             folder_path,
             &roots,
         )?;
+        let skipped = |scanned_files: usize| FolderScanResult {
+            folder_id: folder_id.to_string(),
+            scanned_files,
+            added: 0,
+            updated: 0,
+            relinked: 0,
+            marked_missing: 0,
+            pending_meta_count: 0,
+            skipped_locked: true,
+        };
         let _lock_guard = match self.folder_locks.lock_guard(&[folder_id.to_string()]) {
             Ok(g) => g,
-            Err(_) => {
-                return Ok(FolderScanResult {
-                    folder_id: folder_id.to_string(),
-                    scanned_files: 0,
-                    added: 0,
-                    updated: 0,
-                    relinked: 0,
-                    marked_missing: 0,
-                    pending_meta_count: 0,
-                    skipped_locked: true,
-                });
-            }
+            Err(_) => return Ok(skipped(0)),
         };
 
         // Reject symlinks/junctions and inaccessible directories cleanly without wiping index rows.
@@ -781,11 +937,24 @@ impl ImageIndexState {
             mtime_ms: i64,
             birthtime_ms: i64,
             sidecar_path: Option<String>,
+            is_cloud_placeholder: bool,
         }
 
+        struct ExistingRow {
+            id: String,
+            file_size: i64,
+            mtime_ms: i64,
+            content_sha256: Option<String>,
+            meta_status: String,
+        }
+
+        // A listing that fails part-way must not be read as "these files were deleted".
         let mut disk_entries: HashMap<String, DiskEntry> = HashMap::new();
+        let mut unreadable_keys: HashSet<String> = HashSet::new();
         for entry_res in read_dir {
-            let Ok(entry) = entry_res else { continue };
+            let entry = entry_res.map_err(|e| {
+                format!("Directory listing was interrupted ({}): {e}", clean_folder.display())
+            })?;
             let file_name_os = entry.file_name();
             let Some(file_name) = file_name_os.to_str() else {
                 continue;
@@ -794,7 +963,10 @@ impl ImageIndexState {
                 continue;
             }
             let path = entry.path();
+            let file_path = strip_verbatim_path(path.clone()).to_string_lossy().to_string();
+            let path_key = normalize_path_key(&file_path);
             let Ok(sym_meta) = fs::symlink_metadata(&path) else {
+                unreadable_keys.insert(path_key);
                 continue;
             };
             if sym_meta.file_type().is_symlink() || !sym_meta.is_file() {
@@ -813,8 +985,6 @@ impl ImageIndexState {
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_millis() as i64)
                 .unwrap_or(mtime_ms);
-            let file_path = strip_verbatim_path(path.clone()).to_string_lossy().to_string();
-            let path_key = normalize_path_key(&file_path);
             let sidecar_path = sidecar_path_for(&path)
                 .map(|p| strip_verbatim_path(p).to_string_lossy().to_string());
             disk_entries.insert(
@@ -827,73 +997,114 @@ impl ImageIndexState {
                     mtime_ms,
                     birthtime_ms,
                     sidecar_path,
+                    is_cloud_placeholder: is_windows_cloud_placeholder(&sym_meta),
                 },
             );
         }
+        let is_vanished =
+            |path_key: &str| !disk_entries.contains_key(path_key) && !unreadable_keys.contains(path_key);
 
-        let mut conn = self.conn.lock().unwrap();
-        // Exact JSON folder_ids membership check (avoids `f1` matching `f10` via substring!).
-        let has_incomplete_journal = {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT payload_json FROM file_op_journal
-                     WHERE status IN ('planned', 'executing', 'committing_sqlite', 'pending_folder_sync')",
-                )
-                .map_err(|e| format!("Failed to check incomplete journals: {e}"))?;
-            let rows = stmt
-                .query_map([], |r| r.get::<_, String>(0))
-                .map_err(|e| format!("Iterate incomplete journals failed: {e}"))?;
-            let mut blocked = false;
-            for json in rows.flatten() {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&json) {
-                    if let Some(arr) = val.get("folderIds").and_then(|v| v.as_array()) {
-                        if arr.iter().any(|item| item.as_str() == Some(folder_id)) {
-                            blocked = true;
-                            break;
-                        }
+        // Short lock #1: journal gate plus a snapshot of this folder's rows and relink candidates.
+        let (existing, missing_by_size) = {
+            let conn = self.conn.lock().unwrap();
+            if folder_has_incomplete_journal(&conn, folder_id)? {
+                return Ok(skipped(disk_entries.len()));
+            }
+
+            // Rows whose actual parent directory differs (e.g. legacy migrated artifacts in another dir) are not wiped.
+            let mut existing: HashMap<String, ExistingRow> = HashMap::new();
+            {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id, path_key, file_size, mtime_ms, content_sha256, meta_status
+                         FROM images WHERE folder_id = ?1 AND state = 'active'",
+                    )
+                    .map_err(|e| format!("Failed to prepare existing scan query: {e}"))?;
+                let rows = stmt
+                    .query_map(params![folder_id], |r| {
+                        Ok((
+                            r.get::<_, String>(1)?,
+                            ExistingRow {
+                                id: r.get(0)?,
+                                file_size: r.get(2)?,
+                                mtime_ms: r.get(3)?,
+                                content_sha256: r.get(4)?,
+                                meta_status: r.get(5)?,
+                            },
+                        ))
+                    })
+                    .map_err(|e| format!("Failed to query existing rows: {e}"))?;
+                for (path_key, row) in rows.flatten() {
+                    if parent_path_key(&path_key) == folder_path_key {
+                        existing.insert(path_key, row);
                     }
                 }
             }
-            blocked
-        };
-        if has_incomplete_journal {
-            return Ok(FolderScanResult {
-                folder_id: folder_id.to_string(),
-                scanned_files: disk_entries.len(),
-                added: 0,
-                updated: 0,
-                relinked: 0,
-                marked_missing: 0,
-                pending_meta_count: 0,
-                skipped_locked: true,
-            });
-        }
 
-        // Load existing active rows whose actual parent directory matches this scanned directory.
-        // Rows with mismatched directories (e.g. legacy migrated artifacts in another dir) are not wiped.
-        let mut existing: HashMap<String, (String, i64, i64)> = HashMap::new();
-        {
-            let mut stmt = conn
-                .prepare("SELECT id, path_key, file_size, mtime_ms FROM images WHERE folder_id = ?1 AND state = 'active'")
-                .map_err(|e| format!("Failed to prepare existing scan query: {e}"))?;
-            let rows = stmt
-                .query_map(params![folder_id], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, i64>(2)?,
-                        r.get::<_, i64>(3)?,
-                    ))
-                })
-                .map_err(|e| format!("Failed to query existing rows: {e}"))?;
-            for row in rows.flatten() {
-                if parent_path_key(&row.1) == folder_path_key {
-                    existing.insert(row.1, (row.0, row.2, row.3));
+            // Rows this scan is about to mark missing come first, so an in-folder rename relinks in one pass.
+            let mut missing_by_size: HashMap<i64, Vec<(String, Option<String>)>> = HashMap::new();
+            let mut vanished: Vec<(&String, &ExistingRow)> = existing
+                .iter()
+                .filter(|(key, row)| is_vanished(key) && row.content_sha256.is_some())
+                .collect();
+            vanished.sort_by(|a, b| a.0.cmp(b.0));
+            for (_, row) in vanished {
+                missing_by_size
+                    .entry(row.file_size)
+                    .or_default()
+                    .push((row.id.clone(), row.content_sha256.clone()));
+            }
+            {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id, file_size, content_sha256 FROM images
+                         WHERE state = 'missing' AND content_sha256 IS NOT NULL
+                         ORDER BY missing_since DESC, id ASC",
+                    )
+                    .map_err(|e| format!("Failed to query missing relink candidates: {e}"))?;
+                let rows = stmt
+                    .query_map([], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, i64>(1)?,
+                            r.get::<_, Option<String>>(2)?,
+                        ))
+                    })
+                    .map_err(|e| format!("Failed to iterate missing candidates: {e}"))?;
+                for (id, size, sha) in rows.flatten() {
+                    missing_by_size.entry(size).or_default().push((id, sha));
                 }
+            }
+            (existing, missing_by_size)
+        };
+
+        // Off-lock hashing, only where a relink is possible and the bytes are already local.
+        let mut hash_targets: Vec<&DiskEntry> = disk_entries
+            .values()
+            .filter(|e| {
+                !existing.contains_key(&e.path_key)
+                    && !e.is_cloud_placeholder
+                    && missing_by_size.contains_key(&e.file_size)
+            })
+            .collect();
+        hash_targets.sort_by(|a, b| a.path_key.cmp(&b.path_key));
+        let mut computed_sha: HashMap<String, String> = HashMap::new();
+        // A relink candidate left unhashed by cancellation is not inserted as a new row (that would
+        // strand the missing row's annotations); the next scan picks it up.
+        let mut deferred_keys: HashSet<String> = HashSet::new();
+        for entry in hash_targets {
+            if self.bg_cancel_epoch.load(Ordering::SeqCst) != start_epoch {
+                deferred_keys.insert(entry.path_key.clone());
+                continue;
+            }
+            if let Ok(bytes) = fs::read(&entry.file_path) {
+                computed_sha.insert(entry.path_key.clone(), crate::image_thumbs::sha256_hex(&bytes));
             }
         }
 
+        // Short lock #2: the write transaction. No file content is read while it is held.
         let now = now_epoch_ms();
+        let mut conn = self.conn.lock().unwrap();
         let tx = conn
             .transaction()
             .map_err(|e| format!("Failed to start scan transaction: {e}"))?;
@@ -904,45 +1115,64 @@ impl ImageIndexState {
         let mut marked_missing = 0usize;
 
         // 1. Mark disappeared active rows as `missing` (soft delete to preserve annotations for relink).
-        for (path_key, (id, _, _)) in &existing {
-            if !disk_entries.contains_key(path_key) {
-                tx.execute(
-                    "UPDATE images SET state = 'missing', missing_since = ?1 WHERE id = ?2",
-                    params![now, id],
-                )
-                .map_err(|e| format!("Failed to mark missing: {e}"))?;
-                marked_missing += 1;
+        for (path_key, row) in &existing {
+            if is_vanished(path_key) {
+                marked_missing += tx
+                    .execute(
+                        "UPDATE images SET state = 'missing', missing_since = ?1 WHERE id = ?2 AND state = 'active'",
+                        params![now, row.id],
+                    )
+                    .map_err(|e| format!("Failed to mark missing: {e}"))?;
             }
         }
 
         // 2. Insert new or update modified files.
-        for (path_key, entry) in &disk_entries {
-            if let Some((id, old_size, old_mtime)) = existing.get(path_key) {
-                if *old_size != entry.file_size || *old_mtime != entry.mtime_ms {
+        let mut ordered_entries: Vec<&DiskEntry> = disk_entries.values().collect();
+        ordered_entries.sort_by(|a, b| a.path_key.cmp(&b.path_key));
+        let mut relinked_ids: HashSet<String> = HashSet::new();
+        for entry in ordered_entries {
+            let pending_status = if entry.is_cloud_placeholder {
+                "cloud_placeholder"
+            } else {
+                "pending"
+            };
+            if let Some(row) = existing.get(&entry.path_key) {
+                if row.file_size != entry.file_size || row.mtime_ms != entry.mtime_ms {
                     // Invalidate cached thumb_key/content_sha256 so modified images re-generate fresh thumbnails.
                     tx.execute(
                         "UPDATE images
-                         SET file_size = ?1, mtime_ms = ?2, meta_status = 'pending',
+                         SET file_size = ?1, mtime_ms = ?2, meta_status = ?3,
                              content_sha256 = NULL, thumb_key = NULL, thumb_ext = NULL,
-                             sidecar_path = ?3, thumb_rev = thumb_rev + 1
-                         WHERE id = ?4",
-                        params![entry.file_size, entry.mtime_ms, entry.sidecar_path, id],
+                             sidecar_path = ?4, thumb_rev = thumb_rev + 1
+                         WHERE id = ?5",
+                        params![entry.file_size, entry.mtime_ms, pending_status, entry.sidecar_path, row.id],
                     )
                     .map_err(|e| format!("Failed to update modified row: {e}"))?;
+                    updated += 1;
+                } else if row.meta_status == "cloud_placeholder" && !entry.is_cloud_placeholder {
+                    // Hydrated locally since the last scan, so Pass 1 may read it now.
+                    tx.execute(
+                        "UPDATE images SET meta_status = 'pending' WHERE id = ?1",
+                        params![row.id],
+                    )
+                    .map_err(|e| format!("Failed to requeue hydrated row: {e}"))?;
                     updated += 1;
                 }
                 continue;
             }
+            if deferred_keys.contains(&entry.path_key) {
+                continue;
+            }
 
-            // Also check if another active row already exists for this exact path_key (prevents duplicate path rows).
+            // Another active row may already own this exact path_key (e.g. indexed under another folder id).
             let existing_other: Option<String> = tx
                 .query_row(
                     "SELECT id FROM images WHERE path_key = ?1 AND state = 'active' LIMIT 1",
-                    params![path_key],
+                    params![entry.path_key],
                     |r| r.get(0),
                 )
                 .optional()
-                .unwrap_or(None);
+                .map_err(|e| format!("Failed to look up active path owner: {e}"))?;
             if let Some(other_id) = existing_other {
                 tx.execute(
                     "UPDATE images SET folder_id = ?1, file_size = ?2, mtime_ms = ?3, sidecar_path = COALESCE(?4, sidecar_path) WHERE id = ?5",
@@ -952,83 +1182,50 @@ impl ImageIndexState {
                 continue;
             }
 
-            // Check if a `missing` row with the same size + SHA-256 can be relinked (explorer move/rename!).
-            let mut matched_missing_id: Option<String> = None;
-            let missing_candidates: Vec<(String, Option<String>)> = {
-                let mut stmt = tx
-                    .prepare(
-                        "SELECT id, content_sha256 FROM images
-                         WHERE state = 'missing' AND file_size = ?1
-                         ORDER BY missing_since DESC LIMIT 8",
-                    )
-                    .map_err(|e| format!("Failed to query missing relink candidates: {e}"))?;
-                let rows = stmt
-                    .query_map(params![entry.file_size], |r| {
-                        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-                    })
-                    .map_err(|e| format!("Failed to iterate missing candidates: {e}"))?
-                    .flatten()
-                    .collect();
-                rows
-            };
-
-            let mut computed_sha: Option<String> = None;
-            if !missing_candidates.is_empty() {
-                if let Ok(bytes) = fs::read(&entry.file_path) {
-                    let sha = crate::image_thumbs::sha256_hex(&bytes);
-                    for (cand_id, cand_sha) in &missing_candidates {
-                        if cand_sha.as_deref() == Some(sha.as_str()) {
-                            matched_missing_id = Some(cand_id.clone());
-                            break;
-                        }
+            // Relink a `missing` row with the same size + SHA-256 (explorer move/rename!).
+            let name_norm = normalize_file_name_for_sort(&entry.file_name);
+            let computed = computed_sha.get(&entry.path_key);
+            let mut relinked_id: Option<String> = None;
+            if let (Some(sha), Some(candidates)) = (computed, missing_by_size.get(&entry.file_size)) {
+                for (cand_id, cand_sha) in candidates {
+                    if cand_sha.as_deref() != Some(sha.as_str()) || relinked_ids.contains(cand_id) {
+                        continue;
                     }
-                    computed_sha = Some(sha);
+                    let changed = tx
+                        .execute(
+                            "UPDATE images
+                             SET folder_id = ?1, file_name = ?2, file_name_norm = ?3,
+                                 file_path = ?4, path_key = ?5, mtime_ms = ?6,
+                                 state = 'active', missing_since = NULL, sidecar_path = ?7
+                             WHERE id = ?8 AND state = 'missing'",
+                            params![
+                                folder_id,
+                                entry.file_name,
+                                name_norm,
+                                entry.file_path,
+                                entry.path_key,
+                                entry.mtime_ms,
+                                entry.sidecar_path,
+                                cand_id,
+                            ],
+                        )
+                        .map_err(|e| format!("Failed to relink missing image: {e}"))?;
+                    if changed == 1 {
+                        relinked_id = Some(cand_id.clone());
+                        break;
+                    }
                 }
             }
-
-            let name_norm = normalize_file_name_for_sort(&entry.file_name);
-            if let Some(old_id) = matched_missing_id {
-                tx.execute(
-                    "UPDATE images
-                     SET folder_id = ?1, file_name = ?2, file_name_norm = ?3,
-                         file_path = ?4, path_key = ?5, mtime_ms = ?6,
-                         state = 'active', missing_since = NULL, sidecar_path = ?7
-                     WHERE id = ?8",
-                    params![
-                        folder_id,
-                        entry.file_name,
-                        name_norm,
-                        entry.file_path,
-                        entry.path_key,
-                        entry.mtime_ms,
-                        entry.sidecar_path,
-                        old_id,
-                    ],
-                )
-                .map_err(|e| format!("Failed to relink missing image: {e}"))?;
-                if let Ok((prompt, neg, model)) = tx.query_row(
-                    "SELECT d.prompt, d.negative_prompt, i.model FROM image_details d JOIN images i ON i.id = d.image_id WHERE i.id = ?1",
-                    params![old_id],
-                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
-                ) {
-                    sync_fts_row(&tx, &old_id, &prompt, &neg, &entry.file_name, &model)?;
-                }
+            if let Some(old_id) = relinked_id {
+                sync_fts_from_db(&tx, &old_id)?;
+                relinked_ids.insert(old_id);
                 relinked += 1;
                 continue;
             }
 
-            // New file: assign stable deterministic ID, mark meta_status = 'pending' for Pass 1/Pass 2.
-            let new_id = format!("img-{}-{}", now, &crate::image_thumbs::sha256_hex(path_key.as_bytes())[..16]);
-            let ext_fmt = if entry.file_name.to_ascii_lowercase().ends_with(".webp") {
-                "webp"
-            } else if entry.file_name.to_ascii_lowercase().ends_with(".jpg")
-                || entry.file_name.to_ascii_lowercase().ends_with(".jpeg")
-            {
-                "jpeg"
-            } else {
-                "png"
-            };
-            let thumb_key = computed_sha.as_deref().map(|s| s[..32].to_string());
+            // New file: assign stable deterministic ID; Pass 1/Pass 2 fill metadata later.
+            let new_id = format!("img-{}-{}", now, &crate::image_thumbs::sha256_hex(entry.path_key.as_bytes())[..16]);
+            let thumb_key = computed.map(|s| s[..32].to_string());
             tx.execute(
                 "INSERT INTO images (
                     id, folder_id, primary_scene_id, file_name, file_name_norm, file_path, path_key,
@@ -1042,7 +1239,7 @@ impl ImageIndexState {
                     ?7, ?8, ?9, 0, 0, ?10, ?11,
                     NULL, '', 'external', NULL, NULL,
                     0, 1, 0, 'active', NULL, NULL, NULL,
-                    'pending', 0, ?12, NULL, 1,
+                    ?14, 0, ?12, NULL, 1,
                     ?13, NULL, NULL
                 )",
                 params![
@@ -1055,10 +1252,11 @@ impl ImageIndexState {
                     entry.file_size,
                     entry.mtime_ms,
                     entry.birthtime_ms,
-                    ext_fmt,
-                    computed_sha,
+                    scan_format_for_file_name(&entry.file_name),
+                    computed,
                     thumb_key,
                     entry.sidecar_path,
+                    pending_status,
                 ],
             )
             .map_err(|e| format!("Failed to insert scanned image: {e}"))?;
@@ -1130,12 +1328,28 @@ impl ImageIndexState {
 
     /// Pass 1 fast container metadata extraction batch for `pending` rows in a folder.
     /// Does NOT decode pixels; PNGs without container text chunks are marked `pending_stealth`
-    /// so Pass 2 shares the thumbnail decode buffer.
+    /// so Pass 2 shares the thumbnail decode buffer. The same read records the content hash so a
+    /// moved file can be relinked before any thumbnail exists. Cloud placeholders are never read.
     pub fn process_pending_metadata_pass1(
         &self,
         folder_id: Option<&str>,
         batch_limit: usize,
     ) -> Result<(usize, i64), String> {
+        self.process_pending_metadata_pass1_since(
+            folder_id,
+            batch_limit,
+            self.bg_cancel_epoch.load(Ordering::SeqCst),
+        )
+    }
+
+    /// `start_epoch` is the cancel epoch observed when the batch was requested.
+    fn process_pending_metadata_pass1_since(
+        &self,
+        folder_id: Option<&str>,
+        batch_limit: usize,
+        start_epoch: u64,
+    ) -> Result<(usize, i64), String> {
+        let batch_limit = batch_limit.clamp(1, 200);
         let candidates: Vec<(String, String, Option<String>, String)> = {
             let conn = self.conn.lock().unwrap();
             let mut list = Vec::new();
@@ -1189,17 +1403,38 @@ impl ImageIndexState {
             return Ok((0, 0));
         }
 
-        // Parse container headers off-lock in parallel (skipping pixel decode).
-        let parsed: Vec<(String, String, Result<ParsedImageMeta, ()>)> = candidates
+        enum Pass1Outcome {
+            Parsed(ParsedImageMeta, String),
+            CloudPlaceholder,
+            Unreadable,
+            SkippedCancelled,
+        }
+
+        // Read, parse container headers and hash off-lock in parallel (skipping pixel decode).
+        let cancel_epoch = &self.bg_cancel_epoch;
+        let outcomes: Vec<(String, String, Pass1Outcome)> = candidates
             .par_iter()
             .map(|(id, file_path, sidecar, file_name)| {
-                let res = fs::read(file_path)
-                    .map_err(|_| ())
-                    .map(|bytes| {
-                        let sc = sidecar.as_deref().map(Path::new);
-                        parse_container_metadata(&bytes, sc)
-                    });
-                (id.clone(), file_name.clone(), res)
+                let outcome = if cancel_epoch.load(Ordering::SeqCst) != start_epoch {
+                    Pass1Outcome::SkippedCancelled
+                } else if fs::symlink_metadata(file_path)
+                    .map(|meta| is_windows_cloud_placeholder(&meta))
+                    .unwrap_or(false)
+                {
+                    Pass1Outcome::CloudPlaceholder
+                } else {
+                    match fs::read(file_path) {
+                        Ok(bytes) => {
+                            let sc = sidecar.as_deref().map(Path::new);
+                            Pass1Outcome::Parsed(
+                                parse_container_metadata(&bytes, sc),
+                                crate::image_thumbs::sha256_hex(&bytes),
+                            )
+                        }
+                        Err(_) => Pass1Outcome::Unreadable,
+                    }
+                };
+                (id.clone(), file_name.clone(), outcome)
             })
             .collect();
 
@@ -1210,9 +1445,18 @@ impl ImageIndexState {
             .map_err(|e| format!("Start pass1 commit tx failed: {e}"))?;
 
         let mut processed = 0usize;
-        for (id, file_name, res) in parsed {
-            match res {
-                Ok(meta) => {
+        for (id, file_name, outcome) in outcomes {
+            match outcome {
+                // Left `pending` for the next batch.
+                Pass1Outcome::SkippedCancelled => continue,
+                Pass1Outcome::CloudPlaceholder => {
+                    tx.execute(
+                        "UPDATE images SET meta_status = 'cloud_placeholder', meta_updated_at = ?1 WHERE id = ?2",
+                        params![now, id],
+                    )
+                    .map_err(|e| format!("Mark pass1 cloud placeholder failed: {e}"))?;
+                }
+                Pass1Outcome::Parsed(meta, sha) => {
                     let status = if meta.parsed {
                         "parsed"
                     } else if meta.format == "png" {
@@ -1230,7 +1474,9 @@ impl ImageIndexState {
                              seed = COALESCE(?4, seed),
                              model = CASE WHEN ?5 != '' THEN ?5 ELSE model END,
                              meta_status = ?6,
-                             meta_updated_at = ?7
+                             meta_updated_at = ?7,
+                             thumb_key = COALESCE(thumb_key, CASE WHEN content_sha256 IS NULL OR content_sha256 = ?9 THEN ?10 END),
+                             content_sha256 = COALESCE(content_sha256, ?9)
                          WHERE id = ?8",
                         params![
                             meta.width.map(|v| v as i64),
@@ -1241,6 +1487,8 @@ impl ImageIndexState {
                             status,
                             now,
                             id,
+                            sha,
+                            &sha[..32],
                         ],
                     )
                     .map_err(|e| format!("Update pass1 image failed: {e}"))?;
@@ -1274,7 +1522,7 @@ impl ImageIndexState {
                         .unwrap_or_else(|_| (meta.prompt.clone(), meta.negative_prompt.clone(), meta.model.clone()));
                     sync_fts_row(&tx, &id, &final_prompt, &final_neg, &file_name, &final_model)?;
                 }
-                Err(()) => {
+                Pass1Outcome::Unreadable => {
                     tx.execute(
                         "UPDATE images SET meta_status = 'error', meta_updated_at = ?1 WHERE id = ?2",
                         params![now, id],
@@ -1576,17 +1824,16 @@ impl ImageIndexState {
             })
             .map_err(|e| format!("Count query failed: {e}"))?;
 
-        let pending_sql = if let Some(ref fid) = q.folder_id {
+        let pending_sql: i64 = {
+            let mut clauses = vec![
+                "i.state = 'active'".to_string(),
+                "i.meta_status = 'pending'".to_string(),
+            ];
+            let mut binds: Vec<rusqlite::types::Value> = Vec::new();
+            push_folder_scope(q, &mut clauses, &mut binds);
             conn.query_row(
-                "SELECT COUNT(*) FROM images WHERE folder_id = ?1 AND state = 'active' AND meta_status = 'pending'",
-                params![fid],
-                |r| r.get(0),
-            )
-            .unwrap_or(0)
-        } else {
-            conn.query_row(
-                "SELECT COUNT(*) FROM images WHERE state = 'active' AND meta_status = 'pending'",
-                [],
+                &format!("SELECT COUNT(*) FROM images i WHERE {}", clauses.join(" AND ")),
+                rusqlite::params_from_iter(binds.iter()),
                 |r| r.get(0),
             )
             .unwrap_or(0)
@@ -2254,7 +2501,7 @@ impl ImageIndexState {
 }
 
 fn open_and_init_db(db_path: &Path) -> Result<Connection, String> {
-    let conn = Connection::open(db_path)
+    let mut conn = Connection::open(db_path)
         .map_err(|e| format!("Failed to open SQLite index DB: {e}"))?;
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
@@ -2271,11 +2518,161 @@ fn open_and_init_db(db_path: &Path) -> Result<Connection, String> {
     let _: i64 = conn
         .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))
         .map_err(|e| format!("SQLite header sanity check failed: {e}"))?;
-    init_schema(&conn)?;
+    init_schema(&mut conn)?;
     Ok(conn)
 }
 
-fn init_schema(conn: &Connection) -> Result<(), String> {
+const IMAGE_INDEX_SCHEMA_VERSION: i64 = 2;
+const ACTIVE_PATH_KEY_UNIQUE_INDEX_SQL: &str =
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_images_active_path_key ON images(path_key) WHERE state = 'active';";
+
+fn init_schema(conn: &mut Connection) -> Result<(), String> {
+    create_base_schema(conn)?;
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(|e| format!("Failed to read SQLite schema version: {e}"))?;
+    if version < IMAGE_INDEX_SCHEMA_VERSION {
+        // v1 never prevented two active rows for one file, so the unique index can only be built
+        // after duplicates are folded together, all within one transaction.
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Failed to start schema v2 migration: {e}"))?;
+        deduplicate_active_path_keys(&tx)?;
+        tx.execute_batch(&format!(
+            "{ACTIVE_PATH_KEY_UNIQUE_INDEX_SQL}
+             PRAGMA user_version = {IMAGE_INDEX_SCHEMA_VERSION};"
+        ))
+        .map_err(|e| format!("Failed to create active path_key unique index: {e}"))?;
+        tx.commit()
+            .map_err(|e| format!("Failed to commit schema v2 migration: {e}"))?;
+    } else {
+        conn.execute_batch(ACTIVE_PATH_KEY_UNIQUE_INDEX_SQL)
+            .map_err(|e| format!("Failed to ensure active path_key unique index: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Folds every group of active rows sharing a `path_key` into one deterministic survivor,
+/// carrying over annotations, scene links, details and identifiers before deleting the rest.
+fn deduplicate_active_path_keys(tx: &Connection) -> Result<usize, String> {
+    let duplicate_keys: Vec<String> = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT path_key FROM images WHERE state = 'active'
+                 GROUP BY path_key HAVING COUNT(*) > 1 ORDER BY path_key",
+            )
+            .map_err(|e| format!("Prepare duplicate path_key query failed: {e}"))?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| format!("Run duplicate path_key query failed: {e}"))?
+            .flatten()
+            .collect();
+        rows
+    };
+
+    let mut removed = 0usize;
+    for path_key in duplicate_keys {
+        let ordered_ids: Vec<String> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT i.id FROM images i
+                     WHERE i.path_key = ?1 AND i.state = 'active'
+                     ORDER BY (i.artifact_id IS NOT NULL) DESC,
+                              (i.primary_scene_id IS NOT NULL
+                                 OR EXISTS (SELECT 1 FROM image_scene_links l WHERE l.image_id = i.id)) DESC,
+                              (i.favorite = 1 OR i.excluded = 1 OR i.seen = 0) DESC,
+                              (i.meta_status = 'parsed') DESC,
+                              i.mtime_ms DESC, i.created_at DESC, i.id ASC",
+                )
+                .map_err(|e| format!("Prepare duplicate survivor query failed: {e}"))?;
+            let rows = stmt
+                .query_map(params![path_key], |r| r.get::<_, String>(0))
+                .map_err(|e| format!("Run duplicate survivor query failed: {e}"))?
+                .flatten()
+                .collect();
+            rows
+        };
+        let Some((survivor, losers)) = ordered_ids.split_first() else {
+            continue;
+        };
+        for loser in losers {
+            merge_duplicate_image_row(tx, survivor, loser)?;
+            removed += 1;
+        }
+        sync_fts_from_db(tx, survivor)?;
+    }
+    Ok(removed)
+}
+
+fn merge_duplicate_image_row(tx: &Connection, survivor: &str, loser: &str) -> Result<(), String> {
+    tx.execute(
+        "UPDATE images SET
+            favorite = MAX(images.favorite, l.favorite),
+            excluded = MAX(images.excluded, l.excluded),
+            seen = MIN(images.seen, l.seen),
+            artifact_id = COALESCE(images.artifact_id, l.artifact_id),
+            source_job_id = COALESCE(images.source_job_id, l.source_job_id),
+            primary_scene_id = COALESCE(images.primary_scene_id, l.primary_scene_id),
+            production_run_id = COALESCE(images.production_run_id, l.production_run_id),
+            production_job_key = COALESCE(images.production_job_key, l.production_job_key),
+            content_sha256 = COALESCE(images.content_sha256, l.content_sha256),
+            thumb_key = COALESCE(images.thumb_key, l.thumb_key),
+            thumb_ext = CASE
+                WHEN images.thumb_key IS NULL THEN l.thumb_ext
+                WHEN images.thumb_ext IS NULL AND l.thumb_key = images.thumb_key THEN l.thumb_ext
+                ELSE images.thumb_ext END,
+            sidecar_path = COALESCE(images.sidecar_path, l.sidecar_path),
+            seed = COALESCE(images.seed, l.seed),
+            model = CASE WHEN images.model != '' THEN images.model ELSE l.model END,
+            source = CASE WHEN images.source = 'external' THEN l.source ELSE images.source END,
+            width = CASE WHEN images.width > 0 THEN images.width ELSE l.width END,
+            height = CASE WHEN images.height > 0 THEN images.height ELSE l.height END,
+            meta_status = CASE
+                WHEN images.meta_status = 'parsed' OR l.meta_status = 'parsed' THEN 'parsed'
+                ELSE images.meta_status END,
+            meta_updated_at = MAX(images.meta_updated_at, l.meta_updated_at)
+         FROM (SELECT * FROM images WHERE id = ?2) AS l
+         WHERE images.id = ?1",
+        params![survivor, loser],
+    )
+    .map_err(|e| format!("Merge duplicate image {loser} into {survivor} failed: {e}"))?;
+
+    tx.execute(
+        "INSERT OR IGNORE INTO image_scene_links (scene_id, image_id, created_at)
+         SELECT scene_id, ?1, created_at FROM image_scene_links WHERE image_id = ?2",
+        params![survivor, loser],
+    )
+    .map_err(|e| format!("Transfer scene links from {loser} failed: {e}"))?;
+
+    // `WHERE` on the SELECT keeps SQLite from parsing `ON CONFLICT` as a join constraint.
+    tx.execute(
+        "INSERT INTO image_details (image_id, prompt, negative_prompt, parsed_params_json, raw_format)
+         SELECT ?1, prompt, negative_prompt, parsed_params_json, raw_format
+         FROM image_details WHERE image_id = ?2
+         ON CONFLICT(image_id) DO UPDATE SET
+            prompt = CASE WHEN image_details.prompt != '' THEN image_details.prompt ELSE excluded.prompt END,
+            negative_prompt = CASE WHEN image_details.negative_prompt != '' THEN image_details.negative_prompt ELSE excluded.negative_prompt END,
+            parsed_params_json = COALESCE(image_details.parsed_params_json, excluded.parsed_params_json),
+            raw_format = COALESCE(image_details.raw_format, excluded.raw_format)",
+        params![survivor, loser],
+    )
+    .map_err(|e| format!("Merge details from {loser} failed: {e}"))?;
+
+    tx.execute(
+        "DELETE FROM image_fts WHERE rowid IN (SELECT rowid FROM images WHERE id = ?1)",
+        params![loser],
+    )
+    .map_err(|e| format!("Delete duplicate FTS row {loser} failed: {e}"))?;
+    tx.execute("DELETE FROM image_scene_links WHERE image_id = ?1", params![loser])
+        .map_err(|e| format!("Delete duplicate scene links {loser} failed: {e}"))?;
+    tx.execute("DELETE FROM image_details WHERE image_id = ?1", params![loser])
+        .map_err(|e| format!("Delete duplicate details {loser} failed: {e}"))?;
+    tx.execute("DELETE FROM images WHERE id = ?1", params![loser])
+        .map_err(|e| format!("Delete duplicate image {loser} failed: {e}"))?;
+    Ok(())
+}
+
+fn create_base_schema(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "
         CREATE TABLE IF NOT EXISTS images (
@@ -2382,11 +2779,23 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
         CREATE INDEX IF NOT EXISTS idx_scene_links_image ON image_scene_links(image_id);
         CREATE INDEX IF NOT EXISTS idx_thumb_cache_lru ON thumb_cache(last_accessed_at ASC);
         CREATE INDEX IF NOT EXISTS idx_journal_status ON file_op_journal(status, updated_at ASC);
-        PRAGMA user_version = 1;
         ",
     )
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
     Ok(())
+}
+
+fn sync_fts_from_db(conn: &Connection, image_id: &str) -> Result<(), String> {
+    let (prompt, negative_prompt, file_name, model): (String, String, String, String) = conn
+        .query_row(
+            "SELECT COALESCE(d.prompt, ''), COALESCE(d.negative_prompt, ''), i.file_name, i.model
+             FROM images i LEFT JOIN image_details d ON d.image_id = i.id
+             WHERE i.id = ?1",
+            params![image_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .map_err(|e| format!("Read FTS source for {image_id} failed: {e}"))?;
+    sync_fts_row(conn, image_id, &prompt, &negative_prompt, &file_name, &model)
 }
 
 pub fn sync_fts_row(
@@ -2496,6 +2905,32 @@ fn map_image_row(
     })
 }
 
+/// `folder_ids` (exact membership) replaces `folder_id` when present; an empty set matches nothing.
+fn push_folder_scope(
+    q: &ImagePageQuery,
+    clauses: &mut Vec<String>,
+    binds: &mut Vec<rusqlite::types::Value>,
+) {
+    match (q.folder_ids.as_deref(), q.folder_id.as_ref()) {
+        (Some([]), _) => clauses.push("1 = 0".to_string()),
+        (Some(ids), _) => {
+            let placeholders: Vec<String> = ids
+                .iter()
+                .map(|id| {
+                    binds.push(rusqlite::types::Value::Text(id.clone()));
+                    format!("?{}", binds.len())
+                })
+                .collect();
+            clauses.push(format!("i.folder_id IN ({})", placeholders.join(", ")));
+        }
+        (None, Some(fid)) => {
+            binds.push(rusqlite::types::Value::Text(fid.clone()));
+            clauses.push(format!("i.folder_id = ?{}", binds.len()));
+        }
+        (None, None) => {}
+    }
+}
+
 fn build_filter_where(
     q: &ImagePageQuery,
     watermark: i64,
@@ -2503,10 +2938,7 @@ fn build_filter_where(
     let mut clauses = vec!["i.state = 'active'".to_string()];
     let mut binds: Vec<rusqlite::types::Value> = Vec::new();
 
-    if let Some(ref fid) = q.folder_id {
-        binds.push(rusqlite::types::Value::Text(fid.clone()));
-        clauses.push(format!("i.folder_id = ?{}", binds.len()));
-    }
+    push_folder_scope(q, &mut clauses, &mut binds);
     if let Some(ref sid) = q.scene_id {
         binds.push(rusqlite::types::Value::Text(sid.clone()));
         clauses.push(format!(
@@ -2612,6 +3044,7 @@ mod tests {
     fn folder_query(folder_id: &str) -> ImagePageQuery {
         ImagePageQuery {
             folder_id: Some(folder_id.to_string()),
+            folder_ids: None,
             scene_id: None,
             only_unassigned: None,
             production_run_id: None,
@@ -2657,6 +3090,503 @@ mod tests {
             artifact_id: Some(format!("artifact:{id}")),
             source_job_id: None,
         }
+    }
+
+    /// Long-name form of a temp path, so test-built paths match what the scanner records.
+    fn canonical_workspace(name: &str) -> PathBuf {
+        strip_verbatim_path(temp_workspace(name).canonicalize().unwrap())
+    }
+
+    fn open_state(ws: &Path) -> ImageIndexState {
+        ImageIndexState::open(
+            ws.join("index/image-index.sqlite3"),
+            ws.join("cache/thumbs"),
+            vec![ws.to_path_buf()],
+            false,
+        )
+        .unwrap()
+    }
+
+    fn plain_record(id: &str, folder_id: &str, file_path: &Path) -> UpsertIndexRecordInput {
+        UpsertIndexRecordInput {
+            id: id.to_string(),
+            folder_id: folder_id.to_string(),
+            scene_ids: Vec::new(),
+            file_name: file_path.file_name().unwrap().to_string_lossy().to_string(),
+            file_path: file_path.to_string_lossy().to_string(),
+            file_size: 1024,
+            mtime_ms: 1_700_000_000_000,
+            created_at: 1_700_000_000_000,
+            width: 0,
+            height: 0,
+            format: "png".to_string(),
+            content_sha256: None,
+            seed: None,
+            model: String::new(),
+            prompt: String::new(),
+            negative_prompt: String::new(),
+            parsed_params_json: None,
+            raw_format: None,
+            source: "external".to_string(),
+            production_run_id: None,
+            production_job_key: None,
+            excluded: false,
+            seen: true,
+            favorite: false,
+            sidecar_path: None,
+            artifact_id: None,
+            source_job_id: None,
+        }
+    }
+
+    /// What the generation pipeline sends for a file it has just written to disk.
+    fn generated_record(id: &str, folder_id: &str, file_path: &Path) -> UpsertIndexRecordInput {
+        let meta = fs::metadata(file_path).unwrap();
+        let mtime_ms = meta
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        UpsertIndexRecordInput {
+            scene_ids: vec!["scene-gen".to_string()],
+            file_size: meta.len() as i64,
+            mtime_ms,
+            created_at: mtime_ms,
+            seed: Some(42),
+            model: "nai-diffusion-4-5-full".to_string(),
+            prompt: "1girl, generated heroine".to_string(),
+            source: "app".to_string(),
+            artifact_id: Some(format!("artifact:{id}")),
+            ..plain_record(id, folder_id, file_path)
+        }
+    }
+
+    fn active_ids_for(state: &ImageIndexState, file_path: &Path) -> Vec<String> {
+        let conn = state.conn.lock().unwrap();
+        let mut stmt = conn
+            .prepare("SELECT id FROM images WHERE path_key = ?1 AND state = 'active' ORDER BY id")
+            .unwrap();
+        let ids = stmt
+            .query_map(params![normalize_path_key(&file_path.to_string_lossy())], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap()
+            .flatten()
+            .collect();
+        ids
+    }
+
+    #[test]
+    fn v1_to_v2_migration_deduplicates_active_path_keys_deterministically() {
+        let ws = canonical_workspace("v2-dedup");
+        let db_path = ws.join("index/image-index.sqlite3");
+        fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        let shared = ws.join("out").join("shared.png");
+        let shared_text = shared.to_string_lossy().to_string();
+        let shared_key = normalize_path_key(&shared_text);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            create_base_schema(&conn).unwrap();
+            conn.execute_batch("PRAGMA user_version = 1;").unwrap();
+            let insert = |id: &str, source: &str, favorite: i64, artifact: Option<&str>, meta_status: &str, mtime: i64| {
+                conn.execute(
+                    "INSERT INTO images (id, folder_id, file_name, file_name_norm, file_path, path_key,
+                                         file_size, mtime_ms, created_at, format, model, source,
+                                         favorite, seen, meta_status, artifact_id)
+                     VALUES (?1, 'folder-out', 'shared.png', 'shared.png', ?2, ?3,
+                             2048, ?4, ?4, 'png', '', ?5, ?6, 1, ?7, ?8)",
+                    params![id, shared_text, shared_key, mtime, source, favorite, meta_status, artifact],
+                )
+                .unwrap();
+            };
+            // The external scan row is newer, so only the artifact-first rule can make the generated row survive.
+            insert("img-external", "external", 1, None, "pending", 1_700_000_100_000);
+            insert("gen-artifact", "app", 0, Some("artifact:gen"), "parsed", 1_700_000_000_000);
+            insert("img-old-missing", "external", 0, None, "pending", 1);
+            conn.execute("UPDATE images SET state = 'missing', missing_since = 1 WHERE id = 'img-old-missing'", [])
+                .unwrap();
+            for (id, prompt) in [("img-external", ""), ("gen-artifact", "blue_hair heroine, classroom"), ("img-old-missing", "")] {
+                conn.execute(
+                    "INSERT INTO image_details (image_id, prompt, negative_prompt) VALUES (?1, ?2, 'lowres')",
+                    params![id, prompt],
+                )
+                .unwrap();
+                sync_fts_row(&conn, id, prompt, "lowres", "shared.png", "").unwrap();
+            }
+            for (scene, id) in [("scene-gen", "gen-artifact"), ("scene-ext", "img-external")] {
+                conn.execute(
+                    "INSERT INTO image_scene_links (scene_id, image_id, created_at) VALUES (?1, ?2, 1)",
+                    params![scene, id],
+                )
+                .unwrap();
+            }
+        }
+
+        let state = ImageIndexState::open(db_path.clone(), ws.join("cache/thumbs"), vec![ws.clone()], false).unwrap();
+        {
+            let conn = state.conn.lock().unwrap();
+            let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+            assert_eq!(version, 2);
+            let (favorite, seen, artifact, source, meta_status): (i64, i64, Option<String>, String, String) = conn
+                .query_row(
+                    "SELECT favorite, seen, artifact_id, source, meta_status FROM images WHERE id = 'gen-artifact' AND state = 'active'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                (favorite, seen, artifact.as_deref(), source.as_str(), meta_status.as_str()),
+                (1, 1, Some("artifact:gen"), "app", "parsed")
+            );
+            let mut stmt = conn
+                .prepare("SELECT scene_id FROM image_scene_links WHERE image_id = 'gen-artifact' ORDER BY scene_id")
+                .unwrap();
+            let scenes: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().flatten().collect();
+            assert_eq!(scenes, vec!["scene-ext".to_string(), "scene-gen".to_string()]);
+            let orphan_rows: i64 = conn
+                .query_row(
+                    "SELECT (SELECT COUNT(*) FROM images WHERE id = 'img-external')
+                          + (SELECT COUNT(*) FROM image_details WHERE image_id = 'img-external')
+                          + (SELECT COUNT(*) FROM image_scene_links WHERE image_id = 'img-external')
+                          + (SELECT COUNT(*) FROM image_fts WHERE image_id = 'img-external')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(orphan_rows, 0);
+            let missing_state: String = conn
+                .query_row("SELECT state FROM images WHERE id = 'img-old-missing'", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(missing_state, "missing", "non-active rows sharing the path are not merged");
+
+            let duplicate = conn.execute(
+                "INSERT INTO images (id, folder_id, file_name, file_name_norm, file_path, path_key, file_size, mtime_ms, created_at)
+                 VALUES ('img-dup', 'folder-out', 'shared.png', 'shared.png', ?1, ?2, 1, 1, 1)",
+                params![shared_text, shared_key],
+            );
+            let err = duplicate.expect_err("unique index must reject a second active row").to_string();
+            assert!(err.contains("UNIQUE"), "unexpected error: {err}");
+        }
+        assert_eq!(active_ids_for(&state, &shared), vec!["gen-artifact".to_string()]);
+        assert_eq!(state.get_image_detail("gen-artifact").unwrap().unwrap().prompt, "blue_hair heroine, classroom");
+
+        let hits = state
+            .query_page(&ImagePageQuery {
+                search_query: Some("blue_hair".to_string()),
+                ..folder_query("folder-out")
+            })
+            .unwrap();
+        assert_eq!(hits.total_count, 1);
+        assert_eq!(hits.items[0].id, "gen-artifact");
+        assert!(hits.items[0].favorite);
+
+        // Reopening an already-migrated v2 database is a no-op.
+        drop(state);
+        let reopened = ImageIndexState::open(db_path, ws.join("cache/thumbs"), vec![ws.clone()], false).unwrap();
+        assert_eq!(active_ids_for(&reopened, &shared), vec!["gen-artifact".to_string()]);
+        drop(reopened);
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn scan_and_ingest_concurrent_same_path_produces_single_active_row() {
+        let ws = canonical_workspace("scan-ingest");
+        let out = ws.join("out");
+        fs::create_dir_all(&out).unwrap();
+        let state = Arc::new(open_state(&ws));
+
+        // Scan first, user annotates, then the generation pipeline ingests the very same file.
+        let first = out.join("gen-1.png");
+        write_png(&first);
+        assert_eq!(state.scan_folder("folder-out", &out).unwrap().added, 1);
+        let scanned_id = active_ids_for(&state, &first).pop().unwrap();
+        state
+            .update_annotations(&[scanned_id.clone()], Some(false), None, Some(true))
+            .unwrap();
+        let item = state
+            .ingest_generated_image(&generated_record("gen-1", "folder-out", &first), &fs::read(&first).unwrap())
+            .unwrap();
+        assert_eq!(item.id, scanned_id, "ingest returns the canonical row, not the incoming id");
+        assert_eq!(item.artifact_id.as_deref(), Some("artifact:gen-1"));
+        assert_eq!(item.source, "app");
+        assert_eq!((item.favorite, item.seen), (true, false));
+        assert_eq!(item.meta_status, "parsed");
+        assert!(item.thumb_path.as_deref().is_some_and(|p| Path::new(p).is_file()));
+        assert_eq!(active_ids_for(&state, &first), vec![scanned_id.clone()]);
+        assert_eq!(state.get_image_detail(&scanned_id).unwrap().unwrap().prompt, "1girl, generated heroine");
+        let summary = state
+            .get_scene_artifact_summaries(&["scene-gen".to_string()])
+            .unwrap();
+        assert_eq!(summary[0].artifact_ids, vec!["artifact:gen-1".to_string()]);
+        let generated_hits = state
+            .query_page(&ImagePageQuery {
+                search_query: Some("heroine".to_string()),
+                ..folder_query("folder-out")
+            })
+            .unwrap();
+        assert_eq!(generated_hits.total_count, 1);
+
+        // Both writers race on a second file; whichever lands first, one active row results.
+        let second = out.join("gen-2.png");
+        image::RgbImage::from_pixel(80, 48, image::Rgb([200, 40, 90]))
+            .save(&second)
+            .unwrap();
+        let second_bytes = fs::read(&second).unwrap();
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let scanner = {
+            let (state, barrier, out) = (Arc::clone(&state), Arc::clone(&barrier), out.clone());
+            std::thread::spawn(move || {
+                barrier.wait();
+                state.scan_folder("folder-out", &out)
+            })
+        };
+        let ingester = {
+            let (state, barrier, record) = (
+                Arc::clone(&state),
+                Arc::clone(&barrier),
+                generated_record("gen-2", "folder-out", &second),
+            );
+            std::thread::spawn(move || {
+                barrier.wait();
+                state.ingest_generated_image(&record, &second_bytes)
+            })
+        };
+        scanner.join().unwrap().unwrap();
+        let ingested = ingester.join().unwrap().unwrap();
+        let ids = active_ids_for(&state, &second);
+        assert_eq!(ids.len(), 1, "duplicate active rows: {ids:?}");
+        let row = state.get_image_by_id(&ids[0], THUMB_TIER_SM).unwrap().unwrap();
+        assert_eq!(row.artifact_id.as_deref(), Some("artifact:gen-2"));
+        assert!(row.thumb_path.is_some());
+        assert_eq!(ingested.id, ids[0]);
+
+        drop(state);
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn pass1_metadata_populates_sha_enabling_rename_relink_without_thumbnails() {
+        let ws = canonical_workspace("pass1-relink");
+        let dir = ws.join("external");
+        fs::create_dir_all(&dir).unwrap();
+        let before = dir.join("before.png");
+        write_png(&before);
+        let sha = crate::image_thumbs::sha256_hex(&fs::read(&before).unwrap());
+        let state = open_state(&ws);
+
+        assert_eq!(state.scan_folder("folder-ext", &dir).unwrap().added, 1);
+        // A zero batch is clamped to one row rather than doing nothing.
+        assert_eq!(state.process_pending_metadata_pass1(Some("folder-ext"), 0).unwrap(), (1, 0));
+        let item = state.query_page(&folder_query("folder-ext")).unwrap().items.remove(0);
+        assert_eq!((item.width, item.height), (96, 64));
+        assert_eq!(item.content_sha256.as_deref(), Some(sha.as_str()));
+        assert_eq!(item.thumb_key.as_deref(), Some(&sha[..32]));
+        assert_eq!(item.thumb_path, None, "Pass 1 must not generate thumbnails");
+        assert_eq!(item.meta_status, "pending_stealth");
+        state.update_annotations(&[item.id.clone()], None, None, Some(true)).unwrap();
+
+        fs::rename(&before, dir.join("after.png")).unwrap();
+        let rescan = state.scan_folder("folder-ext", &dir).unwrap();
+        assert_eq!((rescan.relinked, rescan.added, rescan.marked_missing), (1, 0, 1));
+        let after = state.query_page(&folder_query("folder-ext")).unwrap();
+        assert_eq!(after.total_count, 1);
+        assert_eq!(after.items[0].id, item.id);
+        assert_eq!(after.items[0].file_name, "after.png");
+        assert!(after.items[0].favorite);
+        let thumb_files = fs::read_dir(ws.join("cache/thumbs"))
+            .map(|entries| entries.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(thumb_files, 0);
+
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn cancelled_background_work_keeps_rows_pending_and_defers_relink_candidates() {
+        let ws = canonical_workspace("cancel");
+        let dir = ws.join("external");
+        fs::create_dir_all(&dir).unwrap();
+        write_png(&dir.join("a.png"));
+        let state = open_state(&ws);
+        state.scan_folder("folder-ext", &dir).unwrap();
+
+        // A batch that started before the cancel skips its files and leaves them `pending`.
+        let stale_epoch = state.bg_cancel_epoch.load(Ordering::SeqCst);
+        state.cancel_background_work();
+        assert_eq!(
+            state.process_pending_metadata_pass1_since(Some("folder-ext"), 10, stale_epoch).unwrap(),
+            (0, 1)
+        );
+        // A batch started after the cancel runs normally.
+        assert_eq!(state.process_pending_metadata_pass1(Some("folder-ext"), 10).unwrap(), (1, 0));
+        let id = state.query_page(&folder_query("folder-ext")).unwrap().items[0].id.clone();
+        state.update_annotations(&[id.clone()], None, None, Some(true)).unwrap();
+
+        // A rename left unhashed by a cancel is deferred, never inserted as an unrelated new row.
+        fs::rename(dir.join("a.png"), dir.join("a-renamed.png")).unwrap();
+        let stale_epoch = state.bg_cancel_epoch.load(Ordering::SeqCst);
+        state.cancel_background_work();
+        let cancelled = state.scan_folder_since("folder-ext", &dir, stale_epoch).unwrap();
+        assert_eq!((cancelled.added, cancelled.relinked, cancelled.marked_missing), (0, 0, 1));
+        assert_eq!(state.query_page(&folder_query("folder-ext")).unwrap().total_count, 0);
+
+        let resumed = state.scan_folder("folder-ext", &dir).unwrap();
+        assert_eq!((resumed.added, resumed.relinked), (0, 1));
+        let item = state.query_page(&folder_query("folder-ext")).unwrap().items.remove(0);
+        assert_eq!((item.id, item.file_name.as_str(), item.favorite), (id, "a-renamed.png", true));
+
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn scan_unreachable_folder_marks_nothing_missing() {
+        let ws = canonical_workspace("unreachable");
+        let dir = ws.join("drive-folder");
+        fs::create_dir_all(&dir).unwrap();
+        write_png(&dir.join("a.png"));
+        write_png(&dir.join("b.png"));
+        let state = open_state(&ws);
+        assert_eq!(state.scan_folder("folder-drive", &dir).unwrap().added, 2);
+
+        let counts = |state: &ImageIndexState| -> (i64, i64) {
+            let conn = state.conn.lock().unwrap();
+            conn.query_row(
+                "SELECT SUM(state = 'active'), SUM(state = 'missing') FROM images WHERE folder_id = 'folder-drive'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        };
+
+        // The folder vanishes (unplugged drive, renamed outside the app): the scan fails, rows stay active.
+        fs::rename(&dir, ws.join("drive-folder-offline")).unwrap();
+        let err = state.scan_folder("folder-drive", &dir).unwrap_err();
+        assert!(err.contains("inaccessible"), "unexpected error: {err}");
+        assert_eq!(counts(&state), (2, 0));
+
+        // A regular file now sitting at the folder path is rejected the same way.
+        fs::write(&dir, b"not a folder").unwrap();
+        let err = state.scan_folder("folder-drive", &dir).unwrap_err();
+        assert!(err.contains("not a regular accessible directory"), "unexpected error: {err}");
+        assert_eq!(counts(&state), (2, 0));
+
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn query_page_with_folder_ids_filters_exact_descendants() {
+        let ws = canonical_workspace("folder-ids");
+        let state = open_state(&ws);
+        let mut records = Vec::new();
+        for (id, folder) in [
+            ("root-a", "f-root"),
+            ("root-b", "f-root"),
+            ("child-a", "f-root-child"),
+            ("grand-a", "f-root-child-grand"),
+            ("prefix-trap", "f-root10"),
+            ("other-a", "f-other"),
+        ] {
+            records.push(plain_record(id, folder, &ws.join(folder).join(format!("{id}.png"))));
+        }
+        state.upsert_records(&records).unwrap();
+
+        let tree = vec![
+            "f-root".to_string(),
+            "f-root-child".to_string(),
+            "f-root-child-grand".to_string(),
+        ];
+        // `folder_ids` replaces `folder_id` when both are sent.
+        let q = ImagePageQuery {
+            folder_ids: Some(tree),
+            page_size: 50,
+            ..folder_query("f-other")
+        };
+        let page = state.query_page(&q).unwrap();
+        let mut ids: Vec<&str> = page.items.iter().map(|item| item.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, vec!["child-a", "grand-a", "root-a", "root-b"]);
+        assert_eq!((page.total_count, page.pending_meta_count), (4, 4));
+        for (rank, item) in page.items.iter().enumerate() {
+            assert_eq!(state.get_item_rank(&q, &item.id).unwrap(), Some(rank));
+        }
+        assert_eq!(state.get_item_rank(&q, "prefix-trap").unwrap(), None);
+
+        let nothing = state
+            .query_page(&ImagePageQuery {
+                folder_ids: Some(Vec::new()),
+                ..folder_query("f-root")
+            })
+            .unwrap();
+        assert_eq!((nothing.total_count, nothing.pending_meta_count), (0, 0));
+
+        let single = state.query_page(&folder_query("f-root")).unwrap();
+        assert_eq!(single.total_count, 2, "exact folder match must not include f-root10");
+
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn cloud_placeholders_are_indexed_without_reads_and_requeued_after_hydration() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            SetFileAttributesW, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_OFFLINE,
+        };
+        let set_attributes = |path: &Path, attributes: u32| {
+            let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+            assert_ne!(unsafe { SetFileAttributesW(wide.as_ptr(), attributes) }, 0);
+        };
+
+        let ws = canonical_workspace("cloud");
+        let dir = ws.join("onedrive");
+        fs::create_dir_all(&dir).unwrap();
+        let local = dir.join("local.png");
+        let cloud = dir.join("cloud.png");
+        write_png(&local);
+        write_png(&cloud);
+        let state = open_state(&ws);
+
+        // A pending row whose file turned into a placeholder is classified without being parsed.
+        assert_eq!(state.scan_folder("folder-cloud", &dir).unwrap().added, 2);
+        set_attributes(&cloud, FILE_ATTRIBUTE_OFFLINE);
+        assert!(is_windows_cloud_placeholder(&fs::symlink_metadata(&cloud).unwrap()));
+        assert_eq!(state.process_pending_metadata_pass1(Some("folder-cloud"), 10).unwrap(), (2, 0));
+        let by_name = |state: &ImageIndexState, name: &str| {
+            state
+                .query_page(&folder_query("folder-cloud"))
+                .unwrap()
+                .items
+                .into_iter()
+                .find(|item| item.file_name == name)
+                .unwrap()
+        };
+        let placeholder = by_name(&state, "cloud.png");
+        assert_eq!(placeholder.meta_status, "cloud_placeholder");
+        assert_eq!((placeholder.width, placeholder.content_sha256.clone()), (0, None));
+        assert_eq!(by_name(&state, "local.png").width, 96);
+
+        // A new placeholder is inserted as such and never hashed, even when a relink candidate matches its size.
+        fs::remove_file(&local).unwrap();
+        let moved_in = dir.join("moved-in.png");
+        write_png(&moved_in);
+        set_attributes(&moved_in, FILE_ATTRIBUTE_OFFLINE);
+        let rescan = state.scan_folder("folder-cloud", &dir).unwrap();
+        assert_eq!((rescan.added, rescan.relinked, rescan.marked_missing), (1, 0, 1));
+        let moved_row = by_name(&state, "moved-in.png");
+        assert_eq!(moved_row.meta_status, "cloud_placeholder");
+        assert_eq!(moved_row.content_sha256, None);
+
+        // Once hydrated, the next scan hands the file back to Pass 1.
+        set_attributes(&cloud, FILE_ATTRIBUTE_NORMAL);
+        let hydrated = state.scan_folder("folder-cloud", &dir).unwrap();
+        assert_eq!(hydrated.updated, 1);
+        assert_eq!(by_name(&state, "cloud.png").meta_status, "pending");
+        state.process_pending_metadata_pass1(Some("folder-cloud"), 10).unwrap();
+        assert_eq!(by_name(&state, "cloud.png").width, 96);
+
+        set_attributes(&moved_in, FILE_ATTRIBUTE_NORMAL);
+        let _ = fs::remove_dir_all(&ws);
     }
 
     #[test]

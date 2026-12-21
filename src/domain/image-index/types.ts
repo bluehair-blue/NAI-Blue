@@ -22,7 +22,8 @@ export type ImageSortKey =
     | 'model_asc'
 
 export type ImageRowState = 'active' | 'trashed' | 'missing'
-export type ImageMetaStatus = 'pending' | 'pending_stealth' | 'parsed' | 'none' | 'error'
+/** `cloud_placeholder`: an online-only cloud file whose bytes background work must not download. */
+export type ImageMetaStatus = 'pending' | 'pending_stealth' | 'parsed' | 'none' | 'error' | 'cloud_placeholder'
 
 export interface ImageIndexItem {
     readonly id: string
@@ -66,6 +67,8 @@ export interface ImageDetailRecord {
 
 export interface ImagePageQuery {
     readonly folderId?: string | null
+    /** Exact folder membership; when present it replaces `folderId`, and an empty list matches nothing. */
+    readonly folderIds?: readonly string[] | null
     readonly sceneId?: string | null
     readonly onlyUnassigned?: boolean
     readonly productionRunId?: string | null

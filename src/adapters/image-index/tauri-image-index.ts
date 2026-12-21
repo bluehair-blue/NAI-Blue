@@ -75,6 +75,10 @@ export class TauriImageIndexAdapter implements ImageIndexPort {
         return { processed, remaining }
     }
 
+    async cancelBackgroundWork(): Promise<number> {
+        return invoke<number>('image_index_cancel_background_work')
+    }
+
     async ensureThumbnails(
         imageIds: readonly string[],
         tier: ThumbTier = 480,

@@ -34,6 +34,8 @@ export interface ImageIndexPort {
     resolveArtifactCurrentPath(artifactId: string): Promise<string | null>
     scanFolder(folderId: string, folderPath: string): Promise<FolderScanResult>
     processPendingMetadata(folderId?: string | null, batchLimit?: number): Promise<{ processed: number; remaining: number }>
+    /** Stops in-flight scan hashing and metadata reads at their next file; returns the new cancel epoch. */
+    cancelBackgroundWork?(): Promise<number>
     ensureThumbnails(imageIds: readonly string[], tier?: ThumbTier, priority?: 0 | 1 | 2): Promise<ThumbBatchResult>
     upsertRecords(records: readonly UpsertIndexRecordInput[]): Promise<number>
     ingestGeneratedImage(record: UpsertIndexRecordInput, rawBytesBase64: string): Promise<ImageIndexItem>

@@ -76,9 +76,16 @@ function compareRows(a: MemoryRow, b: MemoryRow, sortBy: ImageSortKey, watermark
     }
 }
 
+/** Mirrors Rust `push_folder_scope`: `folderIds` replaces `folderId`, and an empty list matches nothing. */
+function inFolderScope(query: ImagePageQuery, folderId: string): boolean {
+    if (query.folderIds != null) return query.folderIds.includes(folderId)
+    return !query.folderId || folderId === query.folderId
+}
+
 export class MemoryImageIndexAdapter implements ImageIndexPort {
     private readonly rows = new Map<string, MemoryRow>()
     private seq = 1
+    private cancelEpoch = 0
 
     private filterAndSort(query: ImagePageQuery): { list: MemoryRow[]; watermark: number; pendingMeta: number } {
         let maxUpdated = 0
@@ -86,7 +93,7 @@ export class MemoryImageIndexAdapter implements ImageIndexPort {
         for (const row of this.rows.values()) {
             if (row.metaUpdatedAt > maxUpdated) maxUpdated = row.metaUpdatedAt
             if (row.item.state === 'active'
-                && (!query.folderId || row.item.folderId === query.folderId)
+                && inFolderScope(query, row.item.folderId)
                 && row.item.metaStatus === 'pending') {
                 pendingMeta += 1
             }
@@ -96,7 +103,7 @@ export class MemoryImageIndexAdapter implements ImageIndexPort {
 
         const list = [...this.rows.values()].filter(row => {
             if (row.item.state !== 'active') return false
-            if (query.folderId && row.item.folderId !== query.folderId) return false
+            if (!inFolderScope(query, row.item.folderId)) return false
             if (query.sceneId && !row.sceneIds.has(query.sceneId)) return false
             if (query.onlyUnassigned && row.sceneIds.size > 0) return false
             if (query.productionRunId && row.item.productionRunId !== query.productionRunId) return false
@@ -170,6 +177,11 @@ export class MemoryImageIndexAdapter implements ImageIndexPort {
 
     async processPendingMetadata(): Promise<{ processed: number; remaining: number }> {
         return { processed: 0, remaining: 0 }
+    }
+
+    async cancelBackgroundWork(): Promise<number> {
+        this.cancelEpoch += 1
+        return this.cancelEpoch
     }
 
     async ensureThumbnails(

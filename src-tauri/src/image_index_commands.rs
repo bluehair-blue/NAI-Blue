@@ -139,6 +139,14 @@ pub async fn image_index_process_pending_metadata(
     .map_err(|e| format!("Join error: {e}"))?
 }
 
+/// Stops in-flight scan hashing and Pass 1 reads at their next file boundary; returns the new epoch.
+#[tauri::command]
+pub async fn image_index_cancel_background_work(
+    state: State<'_, ManagedImageIndex>,
+) -> Result<u64, String> {
+    Ok(state.0.cancel_background_work())
+}
+
 #[tauri::command]
 pub async fn image_index_ensure_thumbnails(
     state: State<'_, ManagedImageIndex>,
@@ -567,6 +575,7 @@ mod tests {
             let page = state
                 .query_page(&ImagePageQuery {
                     folder_id: Some("folder-a".to_string()),
+                    folder_ids: None,
                     scene_id: None,
                     only_unassigned: None,
                     production_run_id: None,
@@ -589,6 +598,7 @@ mod tests {
         for sort_by in ["created_desc", "name_asc", "seed_asc"] {
             let q = ImagePageQuery {
                 folder_id: Some("folder-a".to_string()),
+                folder_ids: None,
                 scene_id: None,
                 only_unassigned: None,
                 production_run_id: None,
@@ -613,6 +623,7 @@ mod tests {
         let name_page = state
             .query_page(&ImagePageQuery {
                 folder_id: Some("folder-a".to_string()),
+                folder_ids: None,
                 scene_id: None,
                 only_unassigned: None,
                 production_run_id: None,
@@ -676,6 +687,7 @@ mod tests {
         let parent_items = state
             .query_page(&ImagePageQuery {
                 folder_id: Some("folder-parent".to_string()),
+                folder_ids: None,
                 scene_id: None,
                 only_unassigned: None,
                 production_run_id: None,
@@ -747,6 +759,7 @@ mod tests {
         let child_after = state
             .query_page(&ImagePageQuery {
                 folder_id: Some("folder-child".to_string()),
+                folder_ids: None,
                 scene_id: None,
                 only_unassigned: None,
                 production_run_id: None,
@@ -824,6 +837,7 @@ mod tests {
         let after_fwd = state
             .query_page(&ImagePageQuery {
                 folder_id: Some("folder-parent".to_string()),
+                folder_ids: None,
                 scene_id: None,
                 only_unassigned: None,
                 production_run_id: None,
@@ -901,6 +915,7 @@ mod tests {
         let items = state
             .query_page(&ImagePageQuery {
                 folder_id: Some("f1".to_string()),
+                folder_ids: None,
                 scene_id: None,
                 only_unassigned: None,
                 production_run_id: None,
@@ -980,6 +995,7 @@ mod tests {
         let after_move = state
             .query_page(&ImagePageQuery {
                 folder_id: Some("f1".to_string()),
+                folder_ids: None,
                 scene_id: None,
                 only_unassigned: None,
                 production_run_id: None,
