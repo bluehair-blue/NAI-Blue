@@ -112,7 +112,7 @@
 
 .nb-err-corr-value {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: oklch(var(--foreground));
   word-break: break-all;
 }
@@ -154,7 +154,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 4px 12px;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .nb-err-tech-kv dt {
@@ -178,7 +178,7 @@
   background: oklch(var(--muted));
   color: oklch(var(--foreground));
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-meta);
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-all;
@@ -190,6 +190,6 @@
   border-top: 1px solid oklch(var(--border));
   background: oklch(var(--warning) / 0.12);
   color: oklch(var(--warning-text));
-  font-size: 11px;
+  font-size: var(--text-meta);
   line-height: 1.5;
 }

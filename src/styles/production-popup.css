@@ -1435,8 +1435,8 @@
 
   .nb-prod-tool {
     visibility: visible;
-    min-width: 38px;
-    min-height: 38px;
+    min-width: var(--touch-target, 44px);
+    min-height: var(--touch-target, 44px);
   }
 
   .nb-prod-chips {
