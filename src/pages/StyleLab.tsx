@@ -154,7 +154,6 @@ export default function StyleLab() {
     const mobileStepsRef = useRef<HTMLDivElement | null>(null)
 
     const mountLeftPane = useWorkbenchShellStore(state => state.mountLeftPane)
-    const mountSidePane = useWorkbenchShellStore(state => state.mountSidePane)
 
     const artists = useStyleLabStore(state => state.artists)
     const combinations = useStyleLabStore(state => state.combinations)
@@ -178,14 +177,9 @@ export default function StyleLab() {
     const activeOpus = useAuthStore(selectActiveCredentialsAreOpus)
     const v5OpusAvailable = useAuthStore(selectV5OpusAllowanceAvailable)
 
-    useLayoutEffect(() => {
-        const unmountLeft = mountLeftPane()
-        const unmountSide = mountSidePane()
-        return () => {
-            unmountLeft()
-            unmountSide()
-        }
-    }, [mountLeftPane, mountSidePane])
+    // StyleLab renders an in-grid 340px detail column (not a fixed PageSide), so only mount left pane
+    // to prevent a 120px BottomQueueBar right-margin step gap.
+    useLayoutEffect(() => mountLeftPane(), [mountLeftPane])
 
     useEffect(() => {
         if (isMockMode) {

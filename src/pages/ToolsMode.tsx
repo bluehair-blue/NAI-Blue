@@ -70,15 +70,11 @@ export default function ToolsMode() {
     const [mobileTab, setMobileTab] = useState<MobileToolsTab>('stage')
     const prevTrailLengthRef = useRef(snapshot.trail.length)
 
-    // Register 3-column workbench chrome offset cleanly while Smart Tools is mounted.
+    // Smart Tools renders an in-grid 340px options column (not a fixed PageSide), so only mount left pane
+    // to prevent a 120px BottomQueueBar right-margin step gap.
     useEffect(() => {
         const shell = useWorkbenchShellStore.getState()
-        const unmountLeft = shell.mountLeftPane()
-        const unmountSide = shell.mountSidePane()
-        return () => {
-            unmountLeft()
-            unmountSide()
-        }
+        return shell.mountLeftPane()
     }, [])
 
     // Subscribe to runtime notices (toast notifications).

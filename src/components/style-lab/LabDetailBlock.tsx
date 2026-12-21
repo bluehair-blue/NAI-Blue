@@ -184,7 +184,7 @@ export function LabDetailBlock({
                                 const weightDisabled = combo.locked || Boolean(combo.isPreviewing)
                                 const displayVal = draftKey in weightDrafts
                                     ? weightDrafts[draftKey]
-                                    : String(Number(item.weight.toFixed(2)))
+                                    : item.weight.toFixed(2)
                                 return (
                                     <div key={`${item.tag}-${idx}`} className="nb-lab-weight-row">
                                         <span className="nb-lab-weight-name" title={item.tag}>
