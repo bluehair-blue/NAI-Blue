@@ -591,6 +591,99 @@ describe('agent activity, telemetry and poll-receipt bounds', () => {
     })
 })
 
+describe('native inbox push wakeups', () => {
+    const withPush = async () => {
+        const f = await fixture()
+        const push = { fire: (): void => { throw new Error('push listener was not attached') } }
+        const unlisten = vi.fn()
+        f.native.subscribeInboxReady = vi.fn(async (onReady: () => void) => { push.fire = onReady; return unlisten })
+        return { ...f, push, unlisten }
+    }
+
+    it('re-polls after a push that lands mid-scan so the new request is handled within one cycle', async () => {
+        const f = await withPush()
+        const runtime = f.createRuntime()
+        await runtime.start(Promise.resolve({ inboxReady: true }))
+        let finishSlow!: () => void
+        const slowGate = new Promise<void>(resolve => { finishSlow = resolve })
+        f.execute.mockImplementationOnce(async () => { await slowGate; return { totalDrafts: 0 } })
+        await f.submit('slow-first')
+        const firstScan = runtime.poll()
+        await vi.waitFor(() => expect(f.execute).toHaveBeenCalledTimes(1))
+        const listsBeforePush = vi.mocked(f.native.list).mock.calls.length
+
+        // The running scan already listed the inbox, so only the push can bring this request in before the 15 s tick.
+        await f.submit('arrived-mid-scan')
+        f.push.fire()
+        expect(vi.mocked(f.native.list).mock.calls.length).toBe(listsBeforePush)
+        finishSlow(); await firstScan
+
+        await vi.waitFor(() => expect(f.results.get('arrived-mid-scan')).toMatchObject({ state: 'completed' }))
+        expect(f.results.get('slow-first')).toMatchObject({ state: 'completed' })
+        expect(f.execute).toHaveBeenCalledTimes(2)
+        expect(vi.mocked(f.native.list).mock.calls.length).toBe(listsBeforePush + 1)
+        expect(f.ready.size).toBe(0)
+    })
+
+    it('uses a 15 s safety tick with native push, keeps 1 s without it, and unlistens on stop', async () => {
+        const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+        const pollDelays = () => setTimeoutSpy.mock.calls.map(call => call[1]).filter(delay => delay === 15_000 || delay === 1_000)
+
+        const pushed = await withPush()
+        const pushedRuntime = pushed.createRuntime()
+        await pushedRuntime.start(Promise.resolve({ inboxReady: true }))
+        expect(pushed.native.subscribeInboxReady).toHaveBeenCalledTimes(1)
+        expect(pollDelays()).toEqual([15_000])
+        await pushedRuntime.stop()
+        expect(pushed.unlisten).toHaveBeenCalledTimes(1)
+
+        setTimeoutSpy.mockClear()
+        const fallback = await fixture()
+        fallback.native.subscribeInboxReady = vi.fn(async () => null)
+        const fallbackRuntime = fallback.createRuntime()
+        await fallbackRuntime.start(Promise.resolve({ inboxReady: true }))
+        expect(pollDelays()).toEqual([1_000])
+        await fallbackRuntime.stop()
+
+        // A push subscription that throws is treated as unavailable and never blocks startup.
+        setTimeoutSpy.mockClear()
+        const broken = await fixture()
+        broken.native.subscribeInboxReady = vi.fn(async () => { throw new Error('event plugin missing') })
+        const brokenRuntime = broken.createRuntime()
+        await brokenRuntime.start(Promise.resolve({ inboxReady: true }))
+        expect(brokenRuntime.getSnapshot().status).toBe('ready')
+        expect(pollDelays()).toEqual([1_000])
+    })
+
+    it('handles a push immediately while the window is hidden and unfocused', async () => {
+        vi.stubGlobal('document', { visibilityState: 'hidden', hidden: true, hasFocus: () => false })
+        const f = await withPush()
+        const runtime = f.createRuntime()
+        await runtime.start(Promise.resolve({ inboxReady: true }))
+        await f.submit('hidden-push')
+        f.push.fire()
+        await vi.waitFor(() => expect(f.results.get('hidden-push')).toMatchObject({ state: 'completed' }))
+        expect(runtime.getSnapshot().status).toBe('ready')
+    })
+
+    it('keeps a push that arrives during a client change and polls right after it', async () => {
+        const f = await withPush()
+        const runtime = f.createRuntime()
+        await runtime.start(Promise.resolve({ inboxReady: true }))
+        let finishRegister!: () => void
+        const registerGate = new Promise<void>(resolve => { finishRegister = resolve })
+        const originalRegister = f.native.register
+        f.native.register = vi.fn(async (label: string, actorKind: 'agent' | 'service') => { await registerGate; return originalRegister(label, actorKind) })
+        const changing = runtime.changeClient('register', 'Second helper')
+        await f.submit('during-client-change')
+        f.push.fire()
+        await Promise.resolve()
+        expect(f.results.has('during-client-change')).toBe(false)
+        finishRegister(); await changing
+        await vi.waitFor(() => expect(f.results.get('during-client-change')).toMatchObject({ state: 'completed' }))
+    })
+})
+
 describe('per-request timing files', () => {
     const timingStore = () => {
         const files = new Map<string, Record<string, unknown> & { spans: { name: string; offsetMs: number; ms: number; detail?: Record<string, number> }[] }>()

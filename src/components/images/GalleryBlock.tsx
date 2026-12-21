@@ -11,12 +11,14 @@ import {
     MoreHorizontal,
     Pencil,
     Plus,
+    RefreshCw,
     Search,
     Trash2,
+    TriangleAlert,
     Upload,
     X,
 } from 'lucide-react'
-import type { ImageSortKey } from '@/domain/image-index/types'
+import type { FolderWatchStatus, ImageSortKey } from '@/domain/image-index/types'
 import type {
     GalleryContentMode,
     GalleryGridCols,
@@ -119,6 +121,9 @@ export interface GalleryBlockProps {
     // Phase 13: Mobile folders overlay trigger
     readonly foldersOverlayOpen?: boolean
     readonly onOpenFoldersOverlay?: () => void
+    /** Native watch health of the shown folder; unsupported or failed watching shows a manual refresh notice. */
+    readonly activeFolderWatchStatus?: FolderWatchStatus | null
+    readonly onRescanFolder?: () => Promise<void>
 }
 
 const IMAGE_LONG_PRESS_MS = 500
@@ -152,6 +157,73 @@ function formatCompactSize(bytes: number): string {
     if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
     if (bytes >= 1024) return `${Math.round(bytes / 1024)}KB`
     return `${bytes}B`
+}
+
+// Native reasons: network-unc, network-drive, unsupported-drive, platform-unsupported, os-watch-error.
+const NETWORK_WATCH_REASON = /network|smb/i
+
+/** Explains why new files in this folder will not appear on their own; null while the folder is watched. */
+export function describeFolderWatchNotice(
+    status: FolderWatchStatus | null | undefined,
+): { readonly title: string; readonly description: string } | null {
+    if (!status || status.status === 'watching') return null
+    if (status.status === 'unsupported') {
+        return {
+            title: '자동 감시 미지원',
+            description: NETWORK_WATCH_REASON.test(status.reason ?? '')
+                ? '네트워크(SMB) 드라이브는 새 파일 알림을 받을 수 없어요. 다른 프로그램에서 넣은 이미지는 새로고침해야 보여요.'
+                : status.reason === 'platform-unsupported'
+                    ? '이 운영체제에서는 폴더 자동 감시를 지원하지 않아요. 다른 프로그램에서 넣은 이미지는 새로고침해야 보여요.'
+                    : '이 드라이브는 새 파일 알림을 지원하지 않아요. 다른 프로그램에서 넣은 이미지는 새로고침해야 보여요.',
+        }
+    }
+    return {
+        title: '자동 감시 중단',
+        description: 'Windows가 이 폴더의 변경 알림을 주지 못하고 있어요. 새 이미지는 새로고침해야 보여요.',
+    }
+}
+
+function FolderWatchNotice({
+    status,
+    onRescan,
+}: {
+    readonly status: FolderWatchStatus | null | undefined
+    readonly onRescan?: () => Promise<void>
+}) {
+    const [rescanning, setRescanning] = useState(false)
+    const notice = describeFolderWatchNotice(status)
+    if (!notice || !status) return null
+    const rescan = () => {
+        if (!onRescan || rescanning) return
+        setRescanning(true)
+        void onRescan().finally(() => setRescanning(false))
+    }
+    return (
+        <div
+            className="nb-watch-notice"
+            role="status"
+            data-testid="gallery-watch-notice"
+            data-watch-status={status.status}
+        >
+            <TriangleAlert className="nb-watch-notice-icon" aria-hidden="true" />
+            <p className="nb-watch-notice-text">
+                <b>{notice.title}</b>
+                <span>{notice.description}</span>
+            </p>
+            {onRescan && (
+                <button
+                    type="button"
+                    className="nb-act nb-watch-notice-act"
+                    disabled={rescanning}
+                    aria-busy={rescanning || undefined}
+                    onClick={rescan}
+                >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{rescanning ? '읽는 중' : '새로고침'}</span>
+                </button>
+            )}
+        </div>
+    )
 }
 
 export function GalleryBlock({
@@ -205,6 +277,8 @@ export function GalleryBlock({
     onOpenFreshHistory,
     foldersOverlayOpen = false,
     onOpenFoldersOverlay,
+    activeFolderWatchStatus = null,
+    onRescanFolder,
 }: GalleryBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -856,6 +930,10 @@ export function GalleryBlock({
                     </div>
                 </div>
             </div>
+
+            {galleryMode === 'images' && (
+                <FolderWatchNotice status={activeFolderWatchStatus} onRescan={onRescanFolder} />
+            )}
 
             {galleryMode === 'scenes' && sceneSelectMode && (
                 <div className="nb-batch-bar" role="toolbar" aria-label="씬 선택 일괄 장수 조절">

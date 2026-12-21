@@ -12,6 +12,8 @@ import type {
     FileOpResult,
     FileRenameSpec,
     FolderScanResult,
+    FolderWatchStatus,
+    FolderWatchTarget,
     ImageAnnotationBackupRow,
     ImageDetailRecord,
     ImageIndexItem,
@@ -59,4 +61,7 @@ export interface ImageIndexPort {
     trashFiles(imageIds: readonly string[]): Promise<FileOpResult>
     restoreTrashedFiles(imageIds: readonly string[], fallbackOutputDir?: string | null): Promise<RestoreTrashResult>
     recoverIncompleteJournals(): Promise<RecoveryReport>
+    /** Replaces the watched folder set; folders the OS cannot watch come back as `unsupported` or `error`. */
+    syncFolderWatches?(folders: readonly FolderWatchTarget[]): Promise<readonly FolderWatchStatus[]>
+    getFolderWatchStatuses?(): Promise<readonly FolderWatchStatus[]>
 }

@@ -24,6 +24,8 @@ import {
     THUMB_TIER_SM,
     type FileRenameSpec,
     type FolderScanResult,
+    type FolderWatchStatus,
+    type FolderWatchTarget,
     type ImageDetailRecord,
     type ImageIndexItem,
     type ImagePageQuery,
@@ -113,6 +115,7 @@ import {
 import { reportDiagnostic } from '@/services/diagnostics/error-registry'
 import { toast } from '@/lib/toast'
 import { toNativeAssetUrl } from '@/platform/asset-url'
+import { subscribeNativeImageIndexEvents } from '@/platform/image-index-events-bridge'
 import { IS_QA_BUILD } from '@/platform/qa-runtime'
 import { isDesktopRuntime, isMobileRuntime } from '@/platform/runtime'
 import { resolveErrorGuidance } from '@/domain/diagnostics/error-guidance'
@@ -621,6 +624,8 @@ export function useWorkbenchImagesRuntime() {
     const [pinnedHistoryItem, setPinnedHistoryItem] = useState<ImageIndexItem | null>(null)
     const [unseenBySceneId, setUnseenBySceneId] = useState<Readonly<Record<string, number>>>({})
     const [thumbFailedIds, setThumbFailedIds] = useState<ReadonlySet<string>>(() => new Set())
+    const [folderWatchStatuses, setFolderWatchStatuses] = useState<Readonly<Record<string, FolderWatchStatus>>>({})
+    const rescanInFlightRef = useRef(false)
     const imagesQuerySeqRef = useRef(0)
     const failedThumbIdsRef = useRef<Set<string>>(new Set())
     const inFlightThumbIdsRef = useRef<Set<string>>(new Set())
@@ -1525,6 +1530,124 @@ export function useWorkbenchImagesRuntime() {
             }
         })()
     }, [isMock, state.galleryMode, activeFolderId, folderPathById, settingsSceneSavePath, settingsSavePath, drainPendingMetadata, reportFolderScanFailure])
+
+    // ---- Native folder watching ----
+    const activeFolderIdRef = useRef(activeFolderId)
+    activeFolderIdRef.current = activeFolderId
+
+    // Watcher pushes refresh the grid and folder counts without a restart, and record each folder's watch health.
+    useEffect(() => {
+        if (isMock || !isDesktopRuntime) return
+        let disposed = false
+        let unsubscribe: (() => void) | null = null
+        void subscribeNativeImageIndexEvents({
+            onChanged: event => {
+                notifyImageIndexChanged({ sceneId: null, folderId: event.folderIds[0] ?? null })
+                const active = activeFolderIdRef.current
+                const touched = event.added + event.updated + event.relinked > 0 || event.overflowRecovered
+                // A running drain for this folder already loops until nothing is pending.
+                if (touched && event.folderIds.includes(active) && metadataDrainFolderIdRef.current !== active) {
+                    void drainPendingMetadata(active)
+                }
+            },
+            onWatchStatus: status => {
+                setFolderWatchStatuses(prev => ({ ...prev, [status.folderId]: status }))
+            },
+        }).then(unlisten => {
+            if (disposed) unlisten?.()
+            else unsubscribe = unlisten
+        })
+        return () => {
+            disposed = true
+            unsubscribe?.()
+        }
+    }, [isMock, drainPendingMetadata])
+
+    const folderWatchTargets = useMemo<readonly FolderWatchTarget[]>(() => {
+        if (isMock || !isDesktopRuntime) return []
+        return folderList.flatMap(folder => {
+            const folderPath = folderPathById.get(folder.id)
+            return folderPath && ABSOLUTE_DISK_PATH_PATTERN.test(folderPath) ? [{ folderId: folder.id, folderPath }] : []
+        })
+    }, [isMock, folderList, folderPathById])
+    const folderWatchTargetsKey = useMemo(() => JSON.stringify(folderWatchTargets), [folderWatchTargets])
+
+    // Keep the native watcher on exactly the registered folders; it reports SMB/UNC drives as unsupported.
+    useEffect(() => {
+        if (isMock || !isDesktopRuntime) return
+        const index = getRuntimeImageIndex()
+        if (!index.syncFolderWatches) return
+        let cancelled = false
+        void index.syncFolderWatches(folderWatchTargets).then(statuses => {
+            if (!cancelled) setFolderWatchStatuses(Object.fromEntries(statuses.map(status => [status.folderId, status])))
+        }).catch((error: unknown) => {
+            if (cancelled) return
+            // No folder is watched after a failed sync; say so instead of implying live updates.
+            setFolderWatchStatuses(Object.fromEntries(folderWatchTargets.map(target => [
+                target.folderId,
+                { folderId: target.folderId, status: 'error', reason: 'watch-sync-failed' } satisfies FolderWatchStatus,
+            ])))
+            reportDiagnostic(error, {
+                operation: 'workbench.folder-watch',
+                stage: 'sync-folder-watches',
+                category: 'local_io',
+                severity: 'warning',
+                recoverable: true,
+            })
+        })
+        return () => { cancelled = true }
+        // The key carries the target list; the array identity changes on unrelated folder edits.
+    }, [isMock, folderWatchTargetsKey])
+
+    const activeFolderWatchStatus: FolderWatchStatus | null = folderWatchStatuses[activeFolderId] ?? null
+
+    // Explicit rescan for folders the OS cannot watch: re-read the disk, then fill prompts and seeds.
+    const rescanActiveFolder = useCallback(async (): Promise<void> => {
+        const folderId = activeFolderId
+        if (isMock) {
+            notifyImageIndexChanged({ sceneId: null, folderId })
+            return
+        }
+        const folderPath = folderPathById.get(folderId)
+        if (!isDesktopRuntime || !folderPath || !ABSOLUTE_DISK_PATH_PATTERN.test(folderPath)) {
+            toast({ title: '이 폴더는 새로고침할 수 없어요', description: '디스크 경로가 정해진 폴더만 다시 읽을 수 있어요.' })
+            return
+        }
+        if (rescanInFlightRef.current) return
+        rescanInFlightRef.current = true
+        try {
+            const customPath = settingsSceneSavePath?.trim() || settingsSavePath?.trim() || ''
+            const disk = createTauriWorkbenchDiskPort({
+                customOutputPath: customPath,
+                useAbsoluteOutputPath: ABSOLUTE_DISK_PATH_PATTERN.test(customPath),
+            })
+            const reachable = disk.restoreDirectoryAccess ? await disk.restoreDirectoryAccess(folderPath) : true
+            if (!reachable) throw new Error(`Folder is inaccessible (${folderPath}): not found or not a directory`)
+            const index = getRuntimeImageIndex()
+            const result = await index.scanFolder(folderId, folderPath)
+            if (result.skippedLocked) {
+                toast({ title: '다른 작업이 이 폴더를 읽고 있어요', description: '잠시 후 다시 새로고침해 주세요.' })
+                return
+            }
+            scannedFoldersInSessionRef.current.add(folderId)
+            notifyImageIndexChanged({ sceneId: null, folderId })
+            const changed = result.added + result.updated + result.relinked
+            toast({
+                title: '폴더를 다시 읽었어요',
+                description: changed > 0 || result.markedMissing > 0
+                    ? `새로 찾음 ${result.added}장 · 바뀜 ${result.updated + result.relinked}장 · 사라짐 ${result.markedMissing}장`
+                    : `바뀐 이미지가 없어요 · ${result.scannedFiles}장 확인`,
+            })
+            if (result.pendingMetaCount > 0) void drainPendingMetadata(folderId)
+            const statuses = await index.getFolderWatchStatuses?.().catch(() => null)
+            if (statuses) setFolderWatchStatuses(Object.fromEntries(statuses.map(status => [status.folderId, status])))
+        } catch (error) {
+            reportFolderScanFailure(error, 'manual-rescan', folderId)
+            toast({ title: '폴더를 다시 읽지 못했어요', description: describeFolderScanFailure(error), variant: 'destructive' })
+        } finally {
+            rescanInFlightRef.current = false
+        }
+    }, [isMock, activeFolderId, folderPathById, settingsSceneSavePath, settingsSavePath, drainPendingMetadata, reportFolderScanFailure])
 
     // `결과 보기` from the agent inbox or queue strip selects a batch; land once on its outputs in image view.
     useEffect(() => {
@@ -3551,6 +3674,8 @@ export function useWorkbenchImagesRuntime() {
         usedInPreset,
         // Phase 6 exports
         activeFolderId,
+        activeFolderWatchStatus,
+        rescanActiveFolder,
         resolveFolderImageScope,
         galleryImages,
         imagesTotalCount: imagesPageResult?.totalCount ?? 0,

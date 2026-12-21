@@ -791,6 +791,8 @@ export function ImagesPage() {
                 viewMode={rt.state.view}
                 galleryMode={rt.state.galleryMode}
                 galleryCols={rt.state.galleryCols}
+                activeFolderWatchStatus={rt.activeFolderWatchStatus}
+                onRescanFolder={rt.rescanActiveFolder}
                 sheetOpen={rt.sheetOpen}
                 onViewModeChange={rt.setGalleryView}
                 onGalleryModeChange={rt.setGalleryMode}

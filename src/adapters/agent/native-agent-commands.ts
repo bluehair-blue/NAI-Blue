@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { AgentRuntimeIdentity } from '@/application/agent/runtime-capability-registry'
 import { AgentCommandError, agentRequestHash, assertAgentTimestamp, canonicalAgentSigningPayload, parseAgentCommandEnvelope, type AgentCommandAuthenticator } from '@/application/agent/agent-command-contract'
+import { subscribeNativeAgentInboxReady } from '@/platform/agent-events'
 
 export interface AgentClientRegistration {
     readonly clientId: string
@@ -18,8 +19,12 @@ export interface NativeAgentWorkspace {
 }
 
 /** Native methods own ACL, keyring and path authority; renderer arguments carry no secret. */
-export function createNativeAgentCommands(call: typeof invoke = invoke) {
+export function createNativeAgentCommands(
+    call: typeof invoke = invoke,
+    subscribeInboxReady: (onReady: () => void) => Promise<(() => void) | null> = subscribeNativeAgentInboxReady,
+) {
     return {
+        subscribeInboxReady,
         initialize: () => call<NativeAgentWorkspace>('agent_commands_initialize'),
         register: (label: string, actorKind: 'agent' | 'service') => call<AgentClientRegistration>('agent_commands_register_client', { label, actorKind }),
         rotate: (clientId: string) => call<AgentClientRegistration>('agent_commands_rotate_client', { clientId }),
@@ -65,7 +70,9 @@ export function createNativeAgentCommands(call: typeof invoke = invoke) {
         }),
     }
 }
-/** Poll-result pruning is optional so injected inboxes without it stay valid. */
-export type NativeAgentCommands = Omit<ReturnType<typeof createNativeAgentCommands>, 'prunePollResults'> & {
+/** Poll-result pruning and push wakeups are optional so injected inboxes without them stay valid. */
+export type NativeAgentCommands = Omit<ReturnType<typeof createNativeAgentCommands>, 'prunePollResults' | 'subscribeInboxReady'> & {
     prunePollResults?: (ownerToken: string, maxKeep?: number) => Promise<number>
+    /** Resolves null when no native push is available; the caller then keeps polling every second. */
+    subscribeInboxReady?: (onReady: () => void) => Promise<(() => void) | null>
 }

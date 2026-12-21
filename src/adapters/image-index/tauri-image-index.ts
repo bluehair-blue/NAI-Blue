@@ -12,6 +12,8 @@ import type {
     FileOpResult,
     FileRenameSpec,
     FolderScanResult,
+    FolderWatchStatus,
+    FolderWatchTarget,
     ImageAnnotationBackupRow,
     ImageDetailRecord,
     ImageIndexItem,
@@ -203,5 +205,15 @@ export class TauriImageIndexAdapter implements ImageIndexPort {
 
     async recoverIncompleteJournals(): Promise<RecoveryReport> {
         return invoke<RecoveryReport>('image_index_recover_journals')
+    }
+
+    async syncFolderWatches(folders: readonly FolderWatchTarget[]): Promise<readonly FolderWatchStatus[]> {
+        return invoke<FolderWatchStatus[]>('image_index_sync_folder_watches', {
+            folders: folders.map(folder => ({ folderId: folder.folderId, folderPath: folder.folderPath })),
+        })
+    }
+
+    async getFolderWatchStatuses(): Promise<readonly FolderWatchStatus[]> {
+        return invoke<FolderWatchStatus[]>('image_index_get_folder_watch_statuses')
     }
 }

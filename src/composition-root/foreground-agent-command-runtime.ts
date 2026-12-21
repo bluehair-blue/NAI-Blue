@@ -44,6 +44,9 @@ const KEEP_TIMING_FILES = 500
 const PRUNE_EVERY_WRITES = 100
 const KEEP_POLL_RECORDS = 24
 const PRUNE_EVERY_POLL_RECORDS = 20
+/** With a native push the timer is only a safety net for a missed event. */
+const PUSH_SAFETY_POLL_MS = 15_000
+const FALLBACK_POLL_MS = 1_000
 const round = (value: number) => Math.round(value * 10) / 10
 
 function summarizeApproval(
@@ -108,6 +111,10 @@ export class ForegroundAgentCommandRuntime {
     private pollRecords = 0
     private pollPruning: Promise<void> | null = null
     private telemetryKey = ''
+    /** A wakeup that arrived while a poll was running; the poll re-runs once it settles. */
+    private pendingRepoll = false
+    private unsubscribeInboxPush: (() => void) | null = null
+    private pushActive = false
 
     constructor(private readonly dependencies: {
         readonly native: NativeAgentCommands
@@ -295,6 +302,8 @@ export class ForegroundAgentCommandRuntime {
                         }
                         await this.refreshApprovals()
                         if (this.stopRequested) return
+                        await this.attachInboxPush()
+                        if (this.stopRequested) return
                         this.update({ status: 'ready' }); await this.poll()
                     } catch (error) {
                         reportStartupFailure('process-ready-requests', error)
@@ -304,6 +313,7 @@ export class ForegroundAgentCommandRuntime {
             })
             if (result.status !== 'ready') {
                 this.running = false
+                this.detachInboxPush()
                 this.update({ status: result.status })
                 if (result.status === 'app-unavailable') {
                     reportStartupFailure('result-app-unavailable', new Error('Agent command startup did not reach ready state.'))
@@ -313,25 +323,67 @@ export class ForegroundAgentCommandRuntime {
         return this.starting
     }
 
+    /** Subscribed before the first scan, so a request written during it is never left for the safety timer. */
+    private async attachInboxPush(): Promise<void> {
+        this.detachInboxPush()
+        let unsubscribe: (() => void) | null = null
+        try {
+            unsubscribe = await this.dependencies.native.subscribeInboxReady?.(() => { void this.wakeFromInboxEvent() }) ?? null
+        } catch { unsubscribe = null }
+        if (this.stopRequested) { unsubscribe?.(); return }
+        this.unsubscribeInboxPush = unsubscribe
+        this.pushActive = unsubscribe !== null
+    }
+
+    private detachInboxPush(): void {
+        const unsubscribe = this.unsubscribeInboxPush
+        this.unsubscribeInboxPush = null
+        this.pushActive = false
+        this.pendingRepoll = false
+        try { unsubscribe?.() } catch { /* the listener is already gone */ }
+    }
+
+    /** Hidden or minimized windows still run this: the push arrives as a native event, not a render. */
+    private wakeFromInboxEvent(): Promise<void> {
+        if (!this.running) return Promise.resolve()
+        if (!this.runtimeState().ready) {
+            // Human work holds the inbox; schedule() polls right after it instead of waiting for the safety tick.
+            this.pendingRepoll = true
+            return Promise.resolve()
+        }
+        return this.pollOrFail()
+    }
+
+    /** Timer, push and re-poll share one failure path: a broken owner leaves the inbox app-unavailable. */
+    private pollOrFail(): Promise<void> {
+        return this.poll().catch(async () => {
+            this.running = false
+            this.update({ status: 'app-unavailable' })
+            await this.releaseOwner().catch(() => undefined)
+        })
+    }
+
     private schedule(): void {
         if (!this.running || this.snapshot.changingClient || this.snapshot.changingExecution) return
+        clearTimeout(this.timer)
         this.timer = setTimeout(() => {
-            void this.poll().catch(async () => {
-                this.running = false
-                this.update({ status: 'app-unavailable' })
-                await this.releaseOwner().catch(() => undefined)
-            }).finally(() => this.schedule())
-        }, 1_000)
+            void this.pollOrFail().finally(() => this.schedule())
+        }, this.pendingRepoll ? 0 : this.pushActive ? PUSH_SAFETY_POLL_MS : FALLBACK_POLL_MS)
     }
 
     /** Serial polling matches the existing Main planner and avoids concurrent preparation. */
     poll(): Promise<void> {
-        if (this.polling !== null) return this.polling
+        if (this.polling !== null) {
+            // The running scan already listed the inbox; a request written after that needs one more pass.
+            this.pendingRepoll = true
+            return this.polling
+        }
         if (!this.runtimeState().ready || this.dispatcher === null || this.owner === null) return Promise.resolve()
         const token = this.owner
         const native = this.dependencies.native
         const dispatcher = this.dispatcher
-        this.polling = (async () => {
+        const pass = (async () => {
+            this.pendingRepoll = false
             for (const file of await native.list(token)) {
                 if (!this.runtimeState().ready) break
                 const startedAt = markSpans()
@@ -355,7 +407,14 @@ export class ForegroundAgentCommandRuntime {
                 if (outcome !== 'ignored' && file.startsWith(MCP_POLL_REQUEST_ID_PREFIX)) this.prunePollRecords(token)
             }
             await this.refreshApprovals()
-        })().finally(() => { this.polling = null })
+        })()
+        this.polling = pass.finally(() => { this.polling = null })
+        // Registered after the reset above, so the follow-up pass starts with `polling` cleared; a failed pass never repeats.
+        void pass.then(() => {
+            if (!this.pendingRepoll || !this.running || !this.runtimeState().ready) return
+            this.pendingRepoll = false
+            void this.pollOrFail()
+        }, () => undefined)
         return this.polling
     }
 
@@ -388,6 +447,7 @@ export class ForegroundAgentCommandRuntime {
     }
 
     private async releaseOwner(): Promise<void> {
+        this.detachInboxPush()
         if (this.owner === null) return
         const token = this.owner
         await this.dependencies.native.release(token)
@@ -399,6 +459,7 @@ export class ForegroundAgentCommandRuntime {
         this.stopRequested = true
         this.running = false
         clearTimeout(this.timer)
+        this.detachInboxPush()
         this.update({ status: 'stopping' })
         this.stopping = (async () => {
             try {

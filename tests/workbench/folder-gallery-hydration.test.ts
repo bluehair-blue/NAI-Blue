@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GenerationFolderV2 } from '@/domain/generation-folders'
 import { DEFAULT_AGENT_AUTHORING_CONSENT } from '@/application/agent/agent-authoring-consent'
 import { DEFAULT_AGENT_EXECUTION_POLICY } from '@/application/agent/agent-execution-policy'
@@ -18,14 +18,44 @@ const telemetry = vi.hoisted(() => ({
     },
 }))
 
+const production = vi.hoisted(() => ({
+    snapshot: {
+        running: false,
+        stopping: false,
+        nextSlotAtMs: null as number | null,
+        runningJobLabel: null as string | null,
+        plan: { jobs: [] as unknown[], recentShots: [] as unknown[] },
+        stats: {
+            total: 0, done: 0, left: 0, leftMs: 0, errors: 0, runnableLeft: 0, finished: 0,
+            redoCount: 0, hasPartialProgress: false, scenes: 0, characters: 0, totalCostAnlas: 0,
+        },
+    },
+}))
+
 vi.mock('@/composition-root/runtime-agent-commands', () => ({ runtimeAgentCommands: {} }))
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+// Keys stay visible for existing assertions; the bracketed fallback shows the interpolated Korean text.
+vi.mock('react-i18next', () => ({
+    initReactI18next: { type: '3rdParty', init: () => undefined },
+    useTranslation: () => ({
+        t: (key: string, fallback?: unknown, options?: Record<string, unknown>) => (typeof fallback === 'string'
+            ? `${key}[${fallback.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(options?.[name] ?? ''))}]`
+            : key),
+    }),
+}))
 // Server rendering reads a zustand store's initial state, so the live telemetry is served from a fixed snapshot.
 vi.mock('@/stores/agent-telemetry-store', () => {
     const useAgentTelemetryStore = (selector: (state: typeof telemetry.state) => unknown) => selector(telemetry.state)
     useAgentTelemetryStore.getState = () => telemetry.state
-    return { useAgentTelemetryStore }
+    return { useAgentTelemetryStore, nextAgentTelemetrySeq: () => 1 }
 })
+vi.mock('@/composition-root/workbench-backend-provider', () => {
+    const gate = { cooldownUntilMs: null, activeRequest: null, gateWaiterCount: 0 }
+    const backend = { mode: 'real', gateStatus: { subscribe: () => () => undefined, getSnapshot: () => gate } }
+    return { useWorkbenchBackend: () => backend }
+})
+vi.mock('@/hooks/useProductionRuntime', () => ({
+    useProductionRuntime: () => ({ scheduler: {}, snapshot: production.snapshot }),
+}))
 
 import {
     collectFolderIdsUnderPath,
@@ -35,6 +65,9 @@ import {
 } from '@/application/workbench/workbench-commands'
 import { buildWorkbenchFolderTree, filterWorkbenchFolderRows } from '@/domain/workbench/folder-tree'
 import { AgentCommandPanel } from '@/presentation/agent/AgentCommandPanel'
+import { GalleryBlock, describeFolderWatchNotice, type GalleryBlockProps } from '@/components/images/GalleryBlock'
+import { BottomQueueBar, handleAgentTrayKeyDown } from '@/components/shell/AppShell'
+import type { FolderWatchStatus } from '@/domain/image-index/types'
 
 const DEFAULT_ID = 'generation-folder-default'
 const OUTPUT_ROOT = 'E:/Output'
@@ -186,5 +219,129 @@ describe('agent inbox recent requests follow the live queue state', () => {
         const persisted = rowFor(render(), 'batch-live')
         expect(persisted).toContain('agentInbox.state_completed')
         expect(persisted).not.toContain('agentInbox.trayJobs')
+    })
+})
+
+describe('folders the OS cannot watch say so in the image grid', () => {
+    const noop = () => undefined
+    const renderGallery = (patch: Partial<GalleryBlockProps>) => renderToStaticMarkup(createElement(GalleryBlock, {
+        folderName: 'NAS', folderBreadcrumb: '', scenes: [], activeSceneId: null, viewMode: 'grid', galleryMode: 'images',
+        galleryCols: 4, sheetOpen: false, onViewModeChange: noop, onGalleryModeChange: noop, onGalleryColsChange: noop,
+        onSelectScene: noop, onOpenHistory: noop, onNewScene: noop, onRenameScene: noop, onStepFolder: noop, onCloseSheet: noop,
+        onRescanFolder: async () => undefined,
+        ...patch,
+    }))
+    const unsupported: FolderWatchStatus = { folderId: 'nas', status: 'unsupported', reason: 'network-unc' }
+
+    it('shows an unsupported network folder with its reason and a manual refresh button', () => {
+        const html = renderGallery({ activeFolderWatchStatus: unsupported })
+        expect(html).toContain('data-testid="gallery-watch-notice"')
+        expect(html).toContain('data-watch-status="unsupported"')
+        expect(html).toContain('자동 감시 미지원')
+        expect(html).toContain('네트워크(SMB)')
+        expect(html).toMatch(/<button[^>]*class="nb-act nb-watch-notice-act"[^>]*>.*새로고침/)
+        expect(html).toMatch(/<svg[^>]*nb-watch-notice-icon/)
+    })
+
+    it('explains a failed watch separately and stays silent for watched folders and scene view', () => {
+        expect(describeFolderWatchNotice({ folderId: 'local', status: 'error', reason: 'ReadDirectoryChangesW failed' })?.title).toBe('자동 감시 중단')
+        expect(describeFolderWatchNotice({ folderId: 'usb', status: 'unsupported', reason: null })?.description).not.toContain('SMB')
+        expect(renderGallery({ activeFolderWatchStatus: { folderId: 'local', status: 'watching', reason: null } })).not.toContain('gallery-watch-notice')
+        expect(renderGallery({ activeFolderWatchStatus: null })).not.toContain('gallery-watch-notice')
+        expect(renderGallery({ activeFolderWatchStatus: unsupported, galleryMode: 'scenes' })).not.toContain('gallery-watch-notice')
+    })
+})
+
+describe('queue tray agent states', () => {
+    const forced = globalThis as { __NAI_BLUE_FORCE_AGENT_TELEMETRY__?: boolean }
+    const idleStats = { ...production.snapshot.stats }
+    const agentRun = (patch: Record<string, unknown> = {}) => ({
+        batchId: 'batch-tray', requestId: 'request-tray', clientId: 'client-1', clientLabel: 'Claude Code',
+        workflow: 'main', sceneId: null, folderId: null, state: 'running', progress: null, previewUrl: null,
+        latestArtifactId: null, latestImageId: null, totalJobs: 28, completedJobs: 14, failedJobs: 0,
+        errorMessage: null, seq: 3, updatedAtMs: 3, ...patch,
+    })
+    const approval = { requestId: 'approval-1', command: 'generation.enqueue', clientId: 'client-1', clientLabel: 'Claude Code',
+        imageCount: 24, estimatedAnlas: 480, expiresAt: '2026-12-21T12:00:00.000Z' }
+    const renderTray = (entry = '/') => renderToStaticMarkup(
+        createElement(MemoryRouter, { initialEntries: [entry] }, createElement(BottomQueueBar)),
+    )
+
+    beforeEach(() => {
+        forced.__NAI_BLUE_FORCE_AGENT_TELEMETRY__ = true
+        production.snapshot.running = false
+        production.snapshot.stats = { ...idleStats }
+        telemetry.state.activeRuns = {}
+        telemetry.state.recentRuns = []
+        telemetry.state.pendingApprovals = []
+    })
+    afterEach(() => { delete forced.__NAI_BLUE_FORCE_AGENT_TELEMETRY__ })
+
+    it('shows the live agent run with its image count and step while production is idle', () => {
+        telemetry.state.activeRuns = { 'batch-tray': agentRun({ progress: { stage: 'sampling', current: 18, total: 28 } }) }
+        const html = renderTray()
+        expect(html).toContain('data-testid="queue-bar-agent-strip"')
+        expect(html).toContain('14/28장')
+        expect(html).toContain('단계 18/28')
+        expect(html).toContain('Claude Code')
+        expect(html).toContain('aria-expanded="false"')
+        expect(html).not.toContain('tray-agent-approval-badge')
+    })
+
+    it('links pending approvals from the strip without a duplicate side badge', () => {
+        telemetry.state.pendingApprovals = [approval]
+        const html = renderTray()
+        expect(html).toContain('data-testid="queue-bar-agent-approvals"')
+        expect(html).toContain('AI 승인 대기 1건')
+        expect(html).toContain('href="/data?section=agents"')
+        expect(html).not.toContain('tray-agent-approval-badge')
+    })
+
+    it('keeps an approval badge beside production controls while production is running', () => {
+        production.snapshot.running = true
+        production.snapshot.stats = { ...idleStats, total: 10, done: 3, left: 7, runnableLeft: 7 }
+        telemetry.state.activeRuns = { 'batch-tray': agentRun() }
+        telemetry.state.pendingApprovals = [approval, { ...approval, requestId: 'approval-2' }]
+        const html = renderTray()
+        expect(html).not.toContain('queue-bar-agent-strip')
+        const actions = html.slice(html.indexOf('class="nb-tray-acts"'))
+        expect(actions).toContain('data-testid="tray-agent-approval-badge"')
+        expect(actions).toContain('AI 승인 대기 2건')
+        expect(actions).toMatch(/href="\/data\?section=agents"/)
+        expect(actions).toMatch(/<svg[^>]*nb-agent-tray-icon/)
+    })
+
+    it('hides every agent element on runtimes without the native inbox', () => {
+        delete forced.__NAI_BLUE_FORCE_AGENT_TELEMETRY__
+        production.snapshot.running = true
+        production.snapshot.stats = { ...idleStats, total: 10, runnableLeft: 10 }
+        telemetry.state.pendingApprovals = [approval]
+        const html = renderTray()
+        expect(html).not.toContain('tray-agent-approval-badge')
+        expect(html).not.toContain('queue-bar-agent')
+    })
+
+    it('opens the run list for the popover demo and closes it on Escape with focus returned', () => {
+        telemetry.state.activeRuns = { 'batch-tray': agentRun() }
+        const opened = renderTray('/?agentTelemetryDemo=popover')
+        expect(opened).toMatch(/data-testid="queue-bar-agent-strip"[^>]*aria-expanded="true"[^>]*aria-controls="[^"]+"/)
+
+        const close = vi.fn()
+        const escape = (patch: Record<string, unknown> = {}) => ({
+            key: 'Escape', isComposing: false, repeat: false, target: null as unknown as EventTarget,
+            preventDefault: vi.fn(), stopPropagation: vi.fn(), ...patch,
+        })
+        const popover = { contains: (node: unknown) => node === insideInput }
+        const insideInput = { tagName: 'INPUT' }
+        expect(handleAgentTrayKeyDown(escape(), { popover, close })).toBe(true)
+        expect(close).toHaveBeenLastCalledWith(true)
+        expect(handleAgentTrayKeyDown(escape({ target: insideInput }), { popover, close })).toBe(true)
+        close.mockClear()
+        // IME composition, key repeat, other keys and text fields outside the popover keep the key.
+        expect(handleAgentTrayKeyDown(escape({ isComposing: true }), { popover, close })).toBe(false)
+        expect(handleAgentTrayKeyDown(escape({ repeat: true }), { popover, close })).toBe(false)
+        expect(handleAgentTrayKeyDown(escape({ key: 'Enter' }), { popover, close })).toBe(false)
+        expect(handleAgentTrayKeyDown(escape({ target: { tagName: 'TEXTAREA' } }), { popover, close })).toBe(false)
+        expect(close).not.toHaveBeenCalled()
     })
 })

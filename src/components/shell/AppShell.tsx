@@ -49,7 +49,7 @@ import { isAndroidRuntime, isMobileRuntime, runtimeCapabilities, supportsKeyboar
 import { mobileForegroundCoordinator } from '@/services/mobile/mobile-foreground-coordinator'
 import { smartToolsRuntime } from '@/services/smart-tools-runtime'
 import { styleLabWorkbenchRuntime } from '@/services/style-lab/style-lab-workbench-runtime'
-import { useAgentTelemetryStore } from '@/stores/agent-telemetry-store'
+import { nextAgentTelemetrySeq, useAgentTelemetryStore } from '@/stores/agent-telemetry-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { useQueueStore } from '@/stores/queue-store'
 import { useSettingsStore } from '@/stores/settings-store'
@@ -98,8 +98,47 @@ function formatTrayDuration(ms: number): string {
 }
 
 // The MCP inbox runs only inside the Windows app, so the tray strip follows the same capability.
-const AGENT_TELEMETRY_SUPPORTED = runtimeCapabilities.platform === 'windows'
-    && runtimeCapabilities.nativePluginRuntime.supported
+function isAgentTelemetrySupported(search = ''): boolean {
+    // Dev/test-only override for rendering the tray states; Vite drops this branch from production builds.
+    if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
+        if ((globalThis as { __NAI_BLUE_FORCE_AGENT_TELEMETRY__?: boolean }).__NAI_BLUE_FORCE_AGENT_TELEMETRY__ === true) return true
+        if (readAgentTelemetryDemo(search) !== null) return true
+    }
+    return runtimeCapabilities.platform === 'windows' && runtimeCapabilities.nativePluginRuntime.supported
+}
+
+type AgentTelemetryDemo = 'progress' | 'approval' | 'popover' | 'parallel'
+
+/** `?agentTelemetryDemo=` seeds realistic tray states for visual capture in `vite dev` only. */
+function readAgentTelemetryDemo(search: string): AgentTelemetryDemo | null {
+    if (!import.meta.env.DEV) return null
+    const value = new URLSearchParams(search).get('agentTelemetryDemo')
+    return value === 'progress' || value === 'approval' || value === 'popover' || value === 'parallel' ? value : null
+}
+
+function seedAgentTelemetryDemo(demo: AgentTelemetryDemo): void {
+    const now = Date.now()
+    const seq = nextAgentTelemetrySeq()
+    const run = (patch: Partial<TrackedAgentRun> & Pick<TrackedAgentRun, 'batchId' | 'state'>): TrackedAgentRun => ({
+        requestId: `demo-${patch.batchId}`, clientId: 'demo-client', clientLabel: 'Claude Code', workflow: 'main',
+        sceneId: null, folderId: null, progress: null, previewUrl: null, latestArtifactId: null, latestImageId: null,
+        totalJobs: 28, completedJobs: 14, failedJobs: 0, errorMessage: null, seq, updatedAtMs: now, ...patch,
+    })
+    const running = run({ batchId: 'demo-running', state: 'running', progress: { stage: 'sampling', current: 18, total: 28 } })
+    const runs = demo === 'approval' ? [] : demo === 'popover'
+        ? [running,
+            run({ batchId: 'demo-done', state: 'persisted', completedJobs: 12, totalJobs: 12, updatedAtMs: now - 60_000 }),
+            run({ batchId: 'demo-failed', state: 'failed', completedJobs: 3, totalJobs: 8, failedJobs: 5,
+                errorMessage: 'NovelAI 요청 한도를 넘었어요. 잠시 후 다시 시도해 주세요.', updatedAtMs: now - 120_000 })]
+        : [running]
+    const pendingApprovals = demo === 'progress' ? [] : [{
+        requestId: 'demo-approval', command: 'generation.enqueue', clientId: 'demo-client', clientLabel: 'Claude Code',
+        imageCount: 24, estimatedAnlas: 480, expiresAt: new Date(now + 10 * 60_000).toISOString(),
+    }]
+    const store = useAgentTelemetryStore.getState()
+    store.hydrateSnapshot({ snapshotSeq: seq, runs })
+    store.syncAgentRuntime({ runtimeStatus: 'ready', pendingApprovals, seq })
+}
 
 type TrackedAgentRun = ReturnType<typeof useAgentTelemetryStore.getState>['recentRuns'][number]
 type TrackedAgentRunState = TrackedAgentRun['state']
@@ -151,10 +190,28 @@ function AgentRunFacts({ run }: { readonly run: TrackedAgentRun }) {
 }
 
 /**
+ * Escape closes the tray popover and returns focus to its trigger. IME composition, key repeat and
+ * text fields outside the popover keep the key.
+ */
+export function handleAgentTrayKeyDown(
+    event: Pick<KeyboardEvent, 'key' | 'isComposing' | 'repeat' | 'target' | 'preventDefault' | 'stopPropagation'>,
+    context: { readonly popover: Pick<Node, 'contains'> | null; readonly close: (restoreFocus: boolean) => void },
+): boolean {
+    if (event.key !== 'Escape' || event.isComposing || event.repeat) return false
+    const target = event.target as Node | null
+    const insidePopover = Boolean(target && context.popover?.contains(target))
+    if (!insidePopover && isEditableTarget(event.target)) return false
+    event.preventDefault()
+    event.stopPropagation()
+    context.close(true)
+    return true
+}
+
+/**
  * Inline MCP generation telemetry for the queue tray while production is idle: the newest run's phase and
  * counts, a pending-approval link to the full review card, and an anchored list of active and recent runs.
  */
-function AgentTelemetryStrip({ shortcutsEnabled }: { readonly shortcutsEnabled: boolean }) {
+function AgentTelemetryStrip({ shortcutsEnabled, defaultOpen = false }: { readonly shortcutsEnabled: boolean; readonly defaultOpen?: boolean }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { pathname, search } = useLocation()
@@ -175,7 +232,7 @@ function AgentTelemetryStrip({ shortcutsEnabled }: { readonly shortcutsEnabled: 
     const popoverId = useId()
     const triggerRef = useRef<HTMLButtonElement | null>(null)
     const popoverRef = useRef<HTMLDivElement | null>(null)
-    const [open, setOpen] = useState(false)
+    const [open, setOpen] = useState(defaultOpen)
     const [anchor, setAnchor] = useState<{ readonly left: number; readonly bottom: number } | null>(null)
 
     const closePopover = useCallback((restoreFocus: boolean) => {
@@ -184,7 +241,10 @@ function AgentTelemetryStrip({ shortcutsEnabled }: { readonly shortcutsEnabled: 
     }, [])
 
     // Close when the route changes or nothing is left to list.
+    const firstPathRef = useRef(pathname)
     useEffect(() => {
+        if (firstPathRef.current === pathname) return
+        firstPathRef.current = pathname
         setOpen(false)
     }, [pathname])
     useEffect(() => {
@@ -205,15 +265,10 @@ function AgentTelemetryStrip({ shortcutsEnabled }: { readonly shortcutsEnabled: 
 
     useEffect(() => {
         if (!open) return
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape' || event.isComposing || event.repeat) return
-            const target = event.target as Node | null
-            const insidePopover = Boolean(target && popoverRef.current?.contains(target))
-            if (!insidePopover && isEditableTarget(event.target)) return
-            event.preventDefault()
-            event.stopPropagation()
-            closePopover(true)
-        }
+        const onKeyDown = (event: KeyboardEvent) => handleAgentTrayKeyDown(event, {
+            popover: popoverRef.current,
+            close: closePopover,
+        })
         const onPointerDown = (event: PointerEvent) => {
             const target = event.target as Node | null
             if (!target) return
@@ -341,7 +396,8 @@ function AgentTelemetryStrip({ shortcutsEnabled }: { readonly shortcutsEnabled: 
     )
 }
 
-function BottomQueueBar() {
+/** Exported for render tests of the tray states; the app mounts it only through AppShell. */
+export function BottomQueueBar() {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { pathname, search } = useLocation()
@@ -382,6 +438,14 @@ function BottomQueueBar() {
 
     const onImages = pathname === '/'
     const imagesUrl = search ? `/${search}` : '/'
+
+    // Dev-only tray demo seeding; the whole effect body is a dead branch in production builds.
+    useEffect(() => {
+        if (import.meta.env.DEV) {
+            const demo = readAgentTelemetryDemo(search)
+            if (demo !== null) seedAgentTelemetryDemo(demo)
+        }
+    }, [search])
 
     // Compile-time-only DEV/QA fault injection trigger (?qaFault=...).
     // Wrapped in a positive compile-time branch so Vite strips the entire body & strings from dist/.
@@ -476,10 +540,26 @@ function BottomQueueBar() {
     // Production keeps the tray while it has work or errors; finished production yields only to live agent work.
     const productionIdle = !running && stats.runnableLeft === 0 && stats.errors === 0
     const agentHasLive = agentPendingCount > 0 || agentActiveCount > 0
-    const showAgentStrip = AGENT_TELEMETRY_SUPPORTED
+    const agentTelemetrySupported = isAgentTelemetrySupported(search)
+    const agentDemo = readAgentTelemetryDemo(search)
+    // The parallel demo stands in for production holding the tray, so the side badge can be captured.
+    const showAgentStrip = agentTelemetrySupported
+        && agentDemo !== 'parallel'
         && productionIdle
         && (stats.finished > 0 ? agentHasLive : agentHasLive || agentRecentCount > 0)
 
+    // Production keeps the tray, but an agent request waiting for a human must never be hidden behind it.
+    const parallelApprovalBadge = agentTelemetrySupported && agentPendingCount > 0 && !showAgentStrip ? (
+        <Link
+            to={buildDataSectionUrl('agents', search)}
+            tabIndex={shortcutsEnabled ? -1 : 0}
+            className="nb-agent-tray-badge nb-agent-tray-badge-parallel"
+            data-testid="tray-agent-approval-badge"
+        >
+            <ShieldAlert className="nb-agent-tray-icon" aria-hidden="true" />
+            <span>{t('agentInbox.trayPendingApprovals', 'AI 승인 대기 {{count}}건', { count: agentPendingCount })}</span>
+        </Link>
+    ) : null
     const settingButton = (
         <button
             type="button"
@@ -683,7 +763,7 @@ function BottomQueueBar() {
             </div>
         )
     } else if (showAgentStrip) {
-        leftNode = <AgentTelemetryStrip shortcutsEnabled={shortcutsEnabled} />
+        leftNode = <AgentTelemetryStrip shortcutsEnabled={shortcutsEnabled} defaultOpen={agentDemo === 'popover'} />
         if (stats.finished > 0) rightNode = clearDoneButton
     } else if (stats.finished > 0) {
         leftNode = (
@@ -767,7 +847,7 @@ function BottomQueueBar() {
                 {leftNode}
             </div>
             <div className="nb-tray-center">{centerNode}</div>
-            <div className="nb-tray-acts">{rightNode}</div>
+            <div className="nb-tray-acts">{parallelApprovalBadge}{rightNode}</div>
         </div>
     )
 }

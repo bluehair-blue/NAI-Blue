@@ -10,6 +10,8 @@ import type {
     FileOpResult,
     FileRenameSpec,
     FolderScanResult,
+    FolderWatchStatus,
+    FolderWatchTarget,
     ImageAnnotationBackupRow,
     ImageDetailRecord,
     ImageIndexItem,
@@ -86,6 +88,7 @@ export class MemoryImageIndexAdapter implements ImageIndexPort {
     private readonly rows = new Map<string, MemoryRow>()
     private seq = 1
     private cancelEpoch = 0
+    private watchStatuses: readonly FolderWatchStatus[] = []
 
     private filterAndSort(query: ImagePageQuery): { list: MemoryRow[]; watermark: number; pendingMeta: number } {
         let maxUpdated = 0
@@ -533,5 +536,15 @@ export class MemoryImageIndexAdapter implements ImageIndexPort {
 
     async recoverIncompleteJournals(): Promise<RecoveryReport> {
         return { rolledBack: [], rolledForward: [], pendingFolderSyncs: [], needsUserResolution: [] }
+    }
+
+    // Nothing outside this process writes to the in-memory index, so every folder counts as watched.
+    async syncFolderWatches(folders: readonly FolderWatchTarget[]): Promise<readonly FolderWatchStatus[]> {
+        this.watchStatuses = folders.map(folder => ({ folderId: folder.folderId, status: 'watching', reason: null }))
+        return this.watchStatuses
+    }
+
+    async getFolderWatchStatuses(): Promise<readonly FolderWatchStatus[]> {
+        return this.watchStatuses
     }
 }

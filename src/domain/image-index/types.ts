@@ -246,3 +246,26 @@ export interface RecoveryReport {
     readonly pendingFolderSyncs: readonly PendingFolderSync[]
     readonly needsUserResolution: readonly string[]
 }
+
+/** A registered folder the native watcher should follow; `folderPath` is an absolute disk path. */
+export interface FolderWatchTarget {
+    readonly folderId: string
+    readonly folderPath: string
+}
+
+/** `unsupported` covers network/UNC drives the OS cannot watch; `error` is a watch that failed to attach. */
+export interface FolderWatchStatus {
+    readonly folderId: string
+    readonly status: 'watching' | 'unsupported' | 'error'
+    readonly reason: string | null
+}
+
+/** Payload of the native `image-index:changed` event after a watched folder was re-indexed. */
+export interface NativeImageIndexChangedEvent {
+    readonly folderIds: readonly string[]
+    readonly added: number
+    readonly updated: number
+    readonly relinked: number
+    readonly markedMissing: number
+    readonly overflowRecovered: boolean
+}
