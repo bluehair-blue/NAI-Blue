@@ -1,3 +1,4 @@
+use crate::fs_watcher::{FolderWatchStatus, FolderWatchTarget, WatchEvent};
 use crate::image_file_ops::{
     assert_within_authorized_roots_allow_long, complete_folder_sync, execute_file_renames,
     execute_move_images, execute_relocate_folder, execute_restore_trashed_images,
@@ -14,7 +15,7 @@ use crate::image_thumbs::THUMB_TIER_SM;
 use base64::Engine;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct ManagedImageIndex(pub Arc<ImageIndexState>);
 
@@ -64,6 +65,17 @@ pub fn initialize_image_index(app: &AppHandle) -> Result<ManagedImageIndex, Stri
     let _ = app
         .asset_protocol_scope()
         .allow_directory(&thumb_cache_dir, true);
+
+    // Watcher pushes carry folder ids and counts only.
+    let emitter = app.clone();
+    state.watch_manager.set_event_sink(Arc::new(move |event| match event {
+        WatchEvent::Changed(payload) => {
+            let _ = emitter.emit_to("main", "image-index:changed", payload);
+        }
+        WatchEvent::Status(payload) => {
+            let _ = emitter.emit_to("main", "image-index:watch-status", payload);
+        }
+    }));
 
     Ok(ManagedImageIndex(Arc::new(state)))
 }
@@ -145,6 +157,25 @@ pub async fn image_index_cancel_background_work(
     state: State<'_, ManagedImageIndex>,
 ) -> Result<u64, String> {
     Ok(state.0.cancel_background_work())
+}
+
+/// Replaces the set of natively watched folders; returns one status per requested folder.
+#[tauri::command]
+pub async fn image_index_sync_folder_watches(
+    state: State<'_, ManagedImageIndex>,
+    targets: Vec<FolderWatchTarget>,
+) -> Result<Vec<FolderWatchStatus>, String> {
+    let idx = Arc::clone(&state.0);
+    tokio::task::spawn_blocking(move || Ok(idx.sync_folder_watches(&targets)))
+        .await
+        .map_err(|e| format!("Join error: {e}"))?
+}
+
+#[tauri::command]
+pub async fn image_index_get_folder_watch_statuses(
+    state: State<'_, ManagedImageIndex>,
+) -> Result<Vec<FolderWatchStatus>, String> {
+    Ok(state.0.folder_watch_statuses())
 }
 
 #[tauri::command]

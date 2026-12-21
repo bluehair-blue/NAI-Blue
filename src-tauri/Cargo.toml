@@ -94,8 +94,9 @@ tauri-plugin-updater = "2"
 
 # Authenticated local inbox checks Windows handles and private DACLs directly;
 # this does not grant the renderer any additional filesystem scope.
+# Win32_System_IO backs the overlapped ReadDirectoryChangesW watcher in src/fs_watcher.rs.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading"] }
 
 # Recommended by the official Stronghold plugin setup to keep the password KDF
 # usable in development builds without changing release cryptography.

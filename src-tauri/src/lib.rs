@@ -4,6 +4,7 @@ mod nai_transport;
 mod agent_commands;
 mod agent_runtime_identity;
 mod app_identity;
+mod fs_watcher;
 mod image_file_ops;
 mod image_index;
 mod image_index_commands;
@@ -1039,6 +1040,8 @@ pub fn run() {
             image_index_commands::image_index_scan_folder,
             image_index_commands::image_index_process_pending_metadata,
             image_index_commands::image_index_cancel_background_work,
+            image_index_commands::image_index_sync_folder_watches,
+            image_index_commands::image_index_get_folder_watch_statuses,
             image_index_commands::image_index_ensure_thumbnails,
             image_index_commands::image_index_upsert_records,
             image_index_commands::image_index_ingest_generated,

@@ -1183,6 +1183,8 @@ pub fn execute_relocate_folder(
 
     let lock_guard = state.folder_locks.lock_guard(&lock_ids)?;
     let _op_guard = state.track_active_op(&op_id);
+    // Open watch handles inside the tree make Windows refuse the directory move.
+    let mut watch_guard = state.suspend_watches_for_relocation(&src_dir, &dst_dir);
     let mut payload = JournalPayload {
         folder_ids: lock_ids.clone(),
         items: Vec::new(),
@@ -1239,6 +1241,11 @@ pub fn execute_relocate_folder(
     write_journal_durable(state, &op_id, "folder_relocate", "committing_sqlite", &payload, None)?;
 
     let affected = commit_folder_relocation_sqlite(state, &op_id, &payload)?;
+    let rewrites: Vec<(String, PathBuf)> = folders
+        .iter()
+        .map(|entry| (entry.folder_id.clone(), PathBuf::from(&entry.new_path)))
+        .collect();
+    watch_guard.commit_relocated_paths(&rewrites);
     // Keep folder locks held until JS completes GenerationFolderV2 CAS via `complete_folder_sync`!
     lock_guard.disarm();
     Ok(FileOpResult {
@@ -1928,6 +1935,7 @@ pub fn recover_incomplete_journals(state: &ImageIndexState) -> Result<RecoveryRe
                     let s = Path::new(&reloc.src_dir);
                     let d = Path::new(&reloc.dst_dir);
                     if d.exists() && !s.exists() {
+                        let _watch_guard = state.suspend_watches_for_relocation(d, s);
                         if let Err(e) = safe_move_directory(d, s) {
                             ok = false;
                             diag = Some(match e {

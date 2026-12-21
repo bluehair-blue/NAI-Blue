@@ -372,6 +372,8 @@ impl Drop for ActiveOpGuard<'_> {
 }
 
 pub struct ImageIndexState {
+    /// Declared first so watcher threads stop before the connection closes.
+    pub(crate) watch_manager: Arc<crate::fs_watcher::FolderWatchManager>,
     #[allow(dead_code)]
     pub db_path: PathBuf,
     pub conn: Mutex<Connection>,
@@ -527,6 +529,7 @@ impl ImageIndexState {
         }
 
         Ok(Self {
+            watch_manager: Arc::new(crate::fs_watcher::FolderWatchManager::new()),
             db_path,
             conn: Mutex::new(conn),
             thumbs,
@@ -585,6 +588,27 @@ impl ImageIndexState {
 
     pub fn cancel_background_work(&self) -> u64 {
         self.bg_cancel_epoch.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn sync_folder_watches(
+        self: &Arc<Self>,
+        targets: &[crate::fs_watcher::FolderWatchTarget],
+    ) -> Vec<crate::fs_watcher::FolderWatchStatus> {
+        self.watch_manager.bind_index(Arc::downgrade(self));
+        self.watch_manager.sync_watches(targets)
+    }
+
+    pub fn folder_watch_statuses(&self) -> Vec<crate::fs_watcher::FolderWatchStatus> {
+        self.watch_manager.statuses()
+    }
+
+    /// Closes every watch handle overlapping a folder move; dropping the guard re-watches.
+    pub fn suspend_watches_for_relocation(
+        &self,
+        src_dir: &Path,
+        dst_dir: &Path,
+    ) -> crate::fs_watcher::RelocationWatchGuard {
+        self.watch_manager.suspend_for_relocation(src_dir, dst_dir)
     }
 
     pub fn upsert_records(&self, records: &[UpsertIndexRecordInput]) -> Result<usize, String> {
@@ -1649,6 +1673,10 @@ impl ImageIndexState {
                 need_stealth: bool,
             },
             SkippedPreempted,
+            /// Already known to be cloud-only; reading it would start a download.
+            SkippedCloudPlaceholder,
+            /// Found to be cloud-only just now; recorded so later batches skip it up front.
+            CloudPlaceholderDetected(String),
             Failed,
         }
 
@@ -1677,6 +1705,13 @@ impl ImageIndexState {
                                 });
                             }
                         }
+                    }
+
+                    if meta_status == "cloud_placeholder" {
+                        return WorkOutcome::SkippedCloudPlaceholder;
+                    }
+                    if fs::symlink_metadata(file_path).is_ok_and(|meta| is_windows_cloud_placeholder(&meta)) {
+                        return WorkOutcome::CloudPlaceholderDetected(id.clone());
                     }
 
                     match thumbs.ensure_thumbnail_from_file(Path::new(file_path), safe_tier, need_stealth) {
@@ -1796,7 +1831,14 @@ impl ImageIndexState {
                         meta_updated,
                     });
                 }
-                WorkOutcome::SkippedPreempted => {}
+                WorkOutcome::SkippedPreempted | WorkOutcome::SkippedCloudPlaceholder => {}
+                WorkOutcome::CloudPlaceholderDetected(image_id) => {
+                    tx.execute(
+                        "UPDATE images SET meta_status = 'cloud_placeholder' WHERE id = ?1",
+                        params![image_id],
+                    )
+                    .map_err(|e| format!("Mark cloud placeholder failed: {e}"))?;
+                }
                 WorkOutcome::Failed => {
                     failed += 1;
                 }
@@ -3673,6 +3715,63 @@ mod tests {
             .unwrap();
         assert_eq!((gone.generated, gone.failed, gone.items.len()), (0, 1, 0));
 
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn ensure_thumbnails_skips_cloud_placeholders_without_reading_or_counting_failures() {
+        let ws = canonical_workspace("thumb-cloud");
+        let dir = ws.join("onedrive");
+        fs::create_dir_all(&dir).unwrap();
+        let state = open_state(&ws);
+        // The file does not exist: any read attempt would surface as `failed == 1`.
+        state
+            .upsert_records(&[plain_record("cloud-only", "folder-cloud", &dir.join("cloud-only.png"))])
+            .unwrap();
+        state
+            .conn
+            .lock()
+            .unwrap()
+            .execute("UPDATE images SET meta_status = 'cloud_placeholder' WHERE id = 'cloud-only'", [])
+            .unwrap();
+        let batch = state
+            .ensure_thumbnails_batch(&["cloud-only".to_string()], THUMB_TIER_SM, 0)
+            .unwrap();
+        assert_eq!((batch.generated, batch.cached, batch.failed, batch.items.len()), (0, 0, 0, 0));
+
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            use windows_sys::Win32::Storage::FileSystem::{
+                SetFileAttributesW, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_OFFLINE,
+            };
+            let set_attributes = |path: &Path, attributes: u32| {
+                let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+                assert_ne!(unsafe { SetFileAttributesW(wide.as_ptr(), attributes) }, 0);
+            };
+            // A row still marked `pending` whose file became a placeholder is detected and recorded.
+            let dehydrated = dir.join("dehydrated.png");
+            write_png(&dehydrated);
+            assert_eq!(state.scan_folder("folder-cloud", &dir).unwrap().added, 1);
+            let id = active_ids_for(&state, &dehydrated).pop().unwrap();
+            set_attributes(&dehydrated, FILE_ATTRIBUTE_OFFLINE);
+            let batch = state.ensure_thumbnails_batch(&[id.clone()], THUMB_TIER_SM, 0).unwrap();
+            assert_eq!((batch.generated, batch.failed, batch.items.len()), (0, 0, 0));
+            let meta_status: String = state
+                .conn
+                .lock()
+                .unwrap()
+                .query_row("SELECT meta_status FROM images WHERE id = ?1", params![id], |r| r.get(0))
+                .unwrap();
+            assert_eq!(meta_status, "cloud_placeholder");
+            let thumb_files = fs::read_dir(ws.join("cache/thumbs"))
+                .map(|entries| entries.flatten().count())
+                .unwrap_or(0);
+            assert_eq!(thumb_files, 0);
+            set_attributes(&dehydrated, FILE_ATTRIBUTE_NORMAL);
+        }
+
+        drop(state);
         let _ = fs::remove_dir_all(&ws);
     }
 

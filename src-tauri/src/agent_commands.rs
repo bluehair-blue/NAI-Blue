@@ -92,6 +92,8 @@ mod native {
     }
 
     struct Owner {
+        // Declared first so the inbox watch stops before the lock and directory pins are released.
+        _inbox_watch: Option<crate::fs_watcher::InboxWatchHandle>,
         token: String,
         _lock: File,
         // Keep all directory components pinned until release/process exit.
@@ -633,7 +635,16 @@ mod native {
             Ok(client)
         }
     }
-    pub fn acquire_owner() -> Result<Option<String>> {
+    pub fn acquire_owner(app: tauri::AppHandle) -> Result<Option<String>> {
+        use tauri::Emitter;
+        // The wake-up carries no payload: no path, request id or secret leaves this module.
+        acquire_owner_with_notifier(Some(std::sync::Arc::new(move || {
+            let _ = app.emit_to("main", "agent:inbox-ready", ());
+        })))
+    }
+    pub(super) fn acquire_owner_with_notifier(
+        on_inbox_ready: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    ) -> Result<Option<String>> {
         let mut state = state()?;
         if state.owner.is_some() {
             return Ok(None);
@@ -660,7 +671,11 @@ mod native {
         };
         validate_handle(&lock, false, true, &user)?;
         let token = random_id("owner-")?;
+        // Polling still covers the inbox if the watch cannot start.
+        let inbox_watch = on_inbox_ready
+            .and_then(|notify| crate::fs_watcher::start_inbox_watcher(root.join("inbox"), notify).ok());
         state.owner = Some(Owner {
+            _inbox_watch: inbox_watch,
             token: token.clone(),
             _lock: lock,
             _directories: directories,
@@ -1322,8 +1337,14 @@ assert result["accepted"] is False and result["status"] == "submitted-to-inbox"
                 first.workspace_id
             );
             state().unwrap().root = Some(root.clone());
-            let token = acquire_owner().unwrap().unwrap();
-            assert!(acquire_owner().unwrap().is_none());
+            let inbox_wakes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let wake_counter = std::sync::Arc::clone(&inbox_wakes);
+            let token = acquire_owner_with_notifier(Some(std::sync::Arc::new(move || {
+                wake_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            })))
+            .unwrap()
+            .unwrap();
+            assert!(acquire_owner_with_notifier(None).unwrap().is_none());
             // The real registration/rotation/revocation path uses only the
             // compile-time test vault namespace and this private temp registry.
             let registered = change_client(
@@ -1393,6 +1414,13 @@ assert result["accepted"] is False and result["status"] == "submitted-to-inbox"
             }
             let oversized = root.join("inbox/oversized.ready.json");
             atomic_write(&oversized, &vec![b' '; LIMIT + 1], false, &user).unwrap();
+            let wake_deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while inbox_wakes.load(std::sync::atomic::Ordering::SeqCst) == 0
+                && std::time::Instant::now() < wake_deadline
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(inbox_wakes.load(std::sync::atomic::Ordering::SeqCst) >= 1, "owner inbox watch did not wake");
             assert_eq!(
                 read_ready(&token, "oversized", LIMIT).unwrap_err(),
                 "E_AGENT_REQUEST_TOO_LARGE"
@@ -1544,7 +1572,7 @@ assert result["accepted"] is False and result["status"] == "submitted-to-inbox"
                 "AGENT_UNSAFE_ACL"
             );
             release_owner(&token).unwrap();
-            let reacquired = acquire_owner().unwrap().unwrap();
+            let reacquired = acquire_owner_with_notifier(None).unwrap().unwrap();
             assert_ne!(reacquired, token);
             release_owner(&reacquired).unwrap();
             state().unwrap().root = None;
@@ -1714,13 +1742,14 @@ pub fn agent_commands_revoke_client(client_id: String) -> Result<AgentClient> {
     }
 }
 #[tauri::command]
-pub fn agent_commands_acquire_owner() -> Result<Option<String>> {
+pub fn agent_commands_acquire_owner(app: tauri::AppHandle) -> Result<Option<String>> {
     #[cfg(target_os = "windows")]
     {
-        native::acquire_owner()
+        native::acquire_owner(app)
     }
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = app;
         Err(fail("AGENT_PLATFORM_UNAVAILABLE"))
     }
 }
