@@ -26,10 +26,11 @@ import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import type { WorkbenchPageId } from '@/domain/shortcuts/types'
 import {
-    computeJustifiedRows,
-    findNearestIndexInRow,
-    type JustifiedRow,
-} from '@/domain/workbench/justified-rows'
+    computeMondrianLayout,
+    findNextMondrianIndex,
+    type MondrianEvenCols,
+    type MondrianLayout,
+} from '@/domain/workbench/mondrian-grid'
 import { DEFAULT_LIBRARY_FOLDER_NAME } from '@/domain/workbench/types'
 import { useJustifiedContainerWidth } from '@/hooks/useJustifiedContainerWidth'
 import { isEditableTarget } from '@/lib/keyboard/shortcut-scope'
@@ -170,30 +171,23 @@ export function LibraryListBlock({
     const paged = useMemo(() => paginateList(items, page, pageSize), [items, page, pageSize])
 
     const cardContainerWidth = useJustifiedContainerWidth(scrollRef, viewMode === 'card' && !isPreset)
-    const cardJustifiedSpec = useMemo(() => {
-        const isNarrow = cardContainerWidth > 0 && cardContainerWidth < 460
-        const target = isNarrow ? 172 : 214
-        const max = isNarrow ? Math.max(180, Math.round(cardContainerWidth * 0.68)) : 276
-        return { targetRowHeight: Math.min(target, max), maxRowHeight: max, gap: isNarrow ? 8 : 12 }
-    }, [cardContainerWidth])
+    const cardEvenCols: MondrianEvenCols = cardContainerWidth >= 960 ? 4 : 2
+    const cardMondrianGap = cardContainerWidth > 0 && cardContainerWidth < 460 ? 10 : 14
 
-    const computeGroupJustifiedRows = useCallback((
+    const computeGroupMondrianLayout = useCallback((
         groupItems: readonly LibraryListRowItem[],
-    ): readonly JustifiedRow<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }>[] => {
-        if (viewMode !== 'card' || isPreset || cardContainerWidth <= 0) return []
-        return computeJustifiedRows({
-            items: groupItems.map(row => ({
+    ): MondrianLayout<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }> => {
+        if (viewMode !== 'card' || isPreset) return computeMondrianLayout([], cardEvenCols)
+        return computeMondrianLayout(
+            groupItems.map(row => ({
                 id: row.id,
                 // Coverless monogram cards default to 1:1 square; covered cards use measured natural aspect (fallback 2:3).
                 aspectRatio: row.cover ? (coverAspects[row.id] ?? (832 / 1216)) : 1,
                 row,
             })),
-            containerWidth: cardContainerWidth,
-            targetRowHeight: cardJustifiedSpec.targetRowHeight,
-            maxRowHeight: cardJustifiedSpec.maxRowHeight,
-            gap: cardJustifiedSpec.gap,
-        })
-    }, [viewMode, isPreset, cardContainerWidth, coverAspects, cardJustifiedSpec])
+            cardEvenCols,
+        )
+    }, [viewMode, isPreset, coverAspects, cardEvenCols])
 
     // Group paged items by folder when viewing '전체'
     const groups = useMemo(() => {
@@ -210,44 +204,63 @@ export function LibraryListBlock({
         return Array.from(byFolder.entries()).map(([folder, list]) => ({ folder, items: list }))
     }, [activeFolder, paged.items])
 
-    // Compute per-group justified rows AND a unified visual-order list + concatenated row grid
-    // so Spatial Nearest-X vertical and linear horizontal keyboard navigation match rendered sections in 'ALL'.
+    // Compute per-group 2D Mondrian Composite Bento layouts + unified visual order for keyboard navigation.
     const {
         visualOrderItems,
         groupEntries,
-        allVisualRows,
+        combinedLayout,
     } = useMemo(() => {
         const flatVisual: LibraryListRowItem[] = []
         const entries: Array<{
             readonly folder: string
             readonly items: readonly LibraryListRowItem[]
-            readonly rows: readonly JustifiedRow<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }>[]
+            readonly layout: MondrianLayout<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }>
         }> = []
-        const combinedRows: JustifiedRow<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }>[] = []
+        const allBands: MondrianLayout<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }>['bands'][number][] = []
+        const allVisualCells: MondrianLayout<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }>['visualItems'][number][] = []
 
         for (const group of groups) {
-            const baseIndex = flatVisual.length
-            for (const item of group.items) flatVisual.push(item)
-            const localRows = computeGroupJustifiedRows(group.items)
-            entries.push({ folder: group.folder, items: group.items, rows: localRows })
-            for (const r of localRows) {
-                combinedRows.push({
-                    ...r,
-                    rowIndex: combinedRows.length,
-                    items: r.items.map(entry => ({
-                        ...entry,
-                        index: baseIndex + entry.index,
-                        rowIndex: combinedRows.length,
-                    })),
-                })
+            const layout = computeGroupMondrianLayout(group.items)
+            entries.push({ folder: group.folder, items: group.items, layout })
+            if (viewMode === 'card' && !isPreset && layout.visualItems.length > 0) {
+                for (const band of layout.bands) {
+                    const nextBandIndex = allBands.length
+                    const remappedModules = band.modules.map(mod => ({
+                        ...mod,
+                        cells: mod.cells.map(cell => {
+                            const visualIndex = allVisualCells.length
+                            const remapped = {
+                                ...cell,
+                                bandIndex: nextBandIndex,
+                                visualIndex,
+                            }
+                            allVisualCells.push(remapped)
+                            flatVisual.push(cell.item.row)
+                            return remapped
+                        }),
+                    }))
+                    allBands.push({
+                        ...band,
+                        bandIndex: nextBandIndex,
+                        modules: remappedModules,
+                    })
+                }
+            } else {
+                for (const item of group.items) flatVisual.push(item)
             }
         }
         return {
             visualOrderItems: flatVisual,
             groupEntries: entries,
-            allVisualRows: combinedRows,
+            combinedLayout: {
+                cols: cardEvenCols,
+                isUniform: allBands.every(b => b.isUniform),
+                uniformOrientation: null,
+                bands: allBands,
+                visualItems: allVisualCells,
+            } satisfies MondrianLayout<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }>,
         }
-    }, [groups, computeGroupJustifiedRows])
+    }, [groups, computeGroupMondrianLayout, viewMode, isPreset, cardEvenCols])
 
     const targetIdsForAction = (): readonly string[] => {
         if (selectedIds.size > 0) return Array.from(selectedIds)
@@ -420,16 +433,14 @@ export function LibraryListBlock({
                 nextIdx = safeIndex + 1
             } else if (event.key === 'ArrowLeft') {
                 nextIdx = safeIndex - 1
-            } else if (allVisualRows.length > 0) {
-                nextIdx = findNearestIndexInRow(
-                    allVisualRows,
+            } else if (combinedLayout.visualItems.length > 0) {
+                nextIdx = findNextMondrianIndex(
+                    combinedLayout,
                     safeIndex,
-                    event.key === 'ArrowDown' ? 1 : -1,
+                    event.key === 'ArrowDown' ? 'down' : 'up',
                 )
             } else {
-                const cardsEl = mainRef.current?.querySelector<HTMLElement>('.nb-lib-cards')
-                const cols = cardsEl ? Math.max(1, Math.floor((cardsEl.clientWidth + 14) / 190)) : 3
-                nextIdx = safeIndex + (event.key === 'ArrowDown' ? cols : -cols)
+                nextIdx = safeIndex + (event.key === 'ArrowDown' ? cardEvenCols : -cardEvenCols)
             }
             nextIdx = Math.max(0, Math.min(visualOrderItems.length - 1, nextIdx))
             const nextItem = visualOrderItems[nextIdx]
@@ -802,8 +813,8 @@ export function LibraryListBlock({
                                     })}
                                 </div>
                             ) : (() => {
-                                const groupRows = group.rows
-                                const renderCard = (item: LibraryListRowItem, widthPx?: number, heightPx?: number) => {
+                                const groupLayout = group.layout
+                                const renderCard = (item: LibraryListRowItem) => {
                                     const isCurrent = item.id === activeItemId
                                     const isSelected = selectedIds.has(item.id)
                                     return (
@@ -816,14 +827,12 @@ export function LibraryListBlock({
                                             data-current={isCurrent ? 'true' : undefined}
                                             data-selected={isSelected ? 'true' : undefined}
                                             className="nb-lib-card"
-                                            style={widthPx ? { width: `${widthPx}px` } : undefined}
                                             onClick={() => (onTapItem ? onTapItem(item.id) : onSelectItem(item.id))}
                                             onDoubleClick={() => onOpenEditor(item.id, 'prompt')}
                                         >
                                             <div
                                                 className="nb-lib-card-cover"
                                                 data-coverless={item.cover ? undefined : 'true'}
-                                                style={heightPx ? { height: `${heightPx}px`, aspectRatio: 'auto' } : undefined}
                                             >
                                                 {item.cover ? (
                                                     <img
@@ -868,21 +877,41 @@ export function LibraryListBlock({
                                         </div>
                                     )
                                 }
-                                if (groupRows.length > 0) {
+                                if (!isPreset && groupLayout.bands.length > 0) {
                                     return (
                                         <div
-                                            className="nb-justified-rows"
+                                            className="nb-mondrian-grid"
                                             role="listbox"
                                             aria-label={`${group.folder} 카드 목록`}
-                                            style={{ gap: `${cardJustifiedSpec.gap}px` }}
+                                            data-uniform={groupLayout.isUniform ? 'true' : 'false'}
+                                            data-cols={groupLayout.cols}
+                                            style={{ ['--mondrian-gap' as string]: `${cardMondrianGap}px` }}
                                         >
-                                            {groupRows.map(row => (
+                                            {groupLayout.bands.map(band => (
                                                 <div
-                                                    key={row.rowIndex}
-                                                    className="nb-justified-row"
-                                                    style={{ gap: `${cardJustifiedSpec.gap}px` }}
+                                                    key={band.bandIndex}
+                                                    className="nb-mondrian-band"
+                                                    style={{ ['--band-modules' as string]: groupLayout.cols === 4 ? 2 : 1 }}
                                                 >
-                                                    {row.items.map(entry => renderCard(entry.item.row, entry.width, entry.height))}
+                                                    {band.modules.map((mod, mIdx) => (
+                                                        <div
+                                                            key={`${band.bandIndex}-${mIdx}`}
+                                                            className="nb-mondrian-module"
+                                                            data-composite={mod.isComposite ? 'true' : 'false'}
+                                                            data-kind={mod.kind}
+                                                        >
+                                                            {mod.cells.map(cell => (
+                                                                <div
+                                                                    key={cell.item.id}
+                                                                    className="nb-mondrian-cell"
+                                                                    data-mondrian-role={cell.role}
+                                                                    data-orientation={cell.orientation}
+                                                                >
+                                                                    {renderCard(cell.item.row)}
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    ))}
                                                 </div>
                                             ))}
                                         </div>

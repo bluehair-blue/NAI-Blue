@@ -41,14 +41,14 @@ export const NAVIGATION_ITEMS: readonly NavigationItem[] = Object.freeze([
     {
         id: 'tools',
         path: '/tools',
-        labelKey: 'smartTools.title',
+        labelKey: 'nav.workbenchTools',
         fallbackLabel: '스마트 툴',
         tabNumber: 4,
     },
     {
         id: 'stylelab',
         path: '/style-lab',
-        labelKey: 'nav.styleLab',
+        labelKey: 'nav.workbenchStyleLab',
         fallbackLabel: '그림체 연구소',
         tabNumber: 5,
     },

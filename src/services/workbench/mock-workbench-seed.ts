@@ -45,26 +45,22 @@ function isMixedAspectMockEnabled(): boolean {
 }
 
 function makeMockArtworkBase64(
-    label: string,
+    _label: string,
     accentHue: number,
-    seed: number,
+    _seed: number,
     width = 832,
     height = 1216,
 ): string {
-    const safe = label.replace(/[<>&"]/g, '')
     const h2 = (accentHue + 36) % 360
     const scale = 600 / Math.max(width, height)
     const vw = Math.round(width * scale)
     const vh = Math.round(height * scale)
     const cx = Math.round(vw * 0.5)
-    const cy = Math.round(vh * 0.38)
-    const r1 = Math.round(Math.min(vw, vh) * 0.25)
-    const r2 = Math.round(r1 * 0.55)
-    const boxW = vw - 40
-    const boxH = 88
-    const boxY = vh - boxH - 20
-    const aspectTag = width === height ? '1:1' : (width > height ? '3:2' : '2:3')
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="oklch(0.28 0.08 ${accentHue})"/><stop offset="100%" stop-color="oklch(0.18 0.07 ${h2})"/></linearGradient></defs><rect width="${vw}" height="${vh}" fill="url(#bg)"/><circle cx="${cx}" cy="${cy}" r="${r1}" fill="oklch(0.68 0.14 ${accentHue})" fill-opacity="0.24"/><circle cx="${Math.round(cx - r1 * 0.2)}" cy="${Math.round(cy - r1 * 0.15)}" r="${r2}" fill="oklch(0.76 0.14 ${h2})" fill-opacity="0.32"/><rect x="20" y="${boxY}" width="${boxW}" height="${boxH}" rx="10" fill="oklch(0.14 0.02 250 / 0.80)"/><text x="36" y="${boxY + 36}" fill="oklch(0.96 0.01 250)" font-family="sans-serif" font-size="20" font-weight="700">${safe}</text><text x="36" y="${boxY + 66}" fill="oklch(0.78 0.12 245)" font-family="monospace" font-size="13">${aspectTag} · ${width}×${height} · #${seed}</text></svg>`
+    const cy = Math.round(vh * 0.46)
+    const r1 = Math.round(Math.min(vw, vh) * 0.28)
+    const r2 = Math.round(r1 * 0.54)
+    // Pure art canvas without embedded title overlay box (single-information focus: title lives in footer strip only).
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="oklch(0.30 0.08 ${accentHue})"/><stop offset="100%" stop-color="oklch(0.18 0.06 ${h2})"/></linearGradient></defs><rect width="${vw}" height="${vh}" fill="url(#bg)"/><circle cx="${cx}" cy="${cy}" r="${r1}" fill="oklch(0.68 0.14 ${accentHue})" fill-opacity="0.24"/><circle cx="${Math.round(cx - r1 * 0.22)}" cy="${Math.round(cy - r1 * 0.16)}" r="${r2}" fill="oklch(0.78 0.14 ${h2})" fill-opacity="0.34"/></svg>`
     return btoa(unescape(encodeURIComponent(svg)))
 }
 

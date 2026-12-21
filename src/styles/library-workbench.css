@@ -434,13 +434,14 @@
 .nb-lib-card-body {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px 12px;
+  gap: 5px;
+  padding: 12px 14px 14px;
 }
 
 .nb-lib-card-name {
-  font-size: var(--text-body);
+  font-size: var(--text-title);
   font-weight: 650;
+  line-height: 1.3;
   color: oklch(var(--foreground));
   white-space: nowrap;
   overflow: hidden;

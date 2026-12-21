@@ -6,21 +6,20 @@
 @plugin "tailwindcss-animate";
 
 /* Tailwind typography tokens feed every text utility and the inherited body copy.
-   A measured +2px lift keeps dense expert controls readable without forcing labels
-   to clip inside fixed window chrome. */
+   Proportional high-legibility scale (+45% clarity lift) paired with generous control heights. */
 @theme {
-  --text-xs: 0.875rem;
-  --text-xs--line-height: 1.25rem;
-  --text-sm: 1rem;
-  --text-sm--line-height: 1.5rem;
-  --text-base: 1.125rem;
-  --text-base--line-height: 1.625rem;
-  --text-lg: 1.25rem;
-  --text-lg--line-height: 1.75rem;
-  --text-xl: 1.375rem;
-  --text-xl--line-height: 1.875rem;
-  --text-2xl: 1.625rem;
-  --text-2xl--line-height: 2.125rem;
+  --text-xs: 1rem;
+  --text-xs--line-height: 1.45rem;
+  --text-sm: 1.0625rem;
+  --text-sm--line-height: 1.55rem;
+  --text-base: 1.1875rem;
+  --text-base--line-height: 1.7rem;
+  --text-lg: 1.375rem;
+  --text-lg--line-height: 1.85rem;
+  --text-xl: 1.625rem;
+  --text-xl--line-height: 2.1rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.25rem;
   --text-3xl: 2rem;
   --text-3xl--line-height: 2.5rem;
   --text-4xl: 2.375rem;
@@ -74,21 +73,21 @@
     --shadow-overlay: 0 12px 32px oklch(var(--scrim) / 0.22);
     --surface-view: var(--canvas);
     --surface-edit: var(--card);
-    --head-row: 36px;
-    --nav: 52px;
-    --bar: 52px;
-    --more: 44px;
+    --head-row: 44px;
+    --nav: 58px;
+    --bar: 58px;
+    --more: 48px;
     --key-idle: 0.6;
     --key-ghost: 0.14;
     --guide-strong: 0.177 0.003 260;
     --guide-text: 0.389 0.004 260;
     --guide-mark: 0.484 0.197 260;
-    --text-meta: 13px;
-    --text-label: 14px;
-    --text-body: 16px;
-    --text-control: 18px;
-    --text-title: 20px;
-    --text-head: 24px;
+    --text-meta: 16px;
+    --text-label: 17px;
+    --text-body: 19px;
+    --text-control: 19px;
+    --text-title: 22px;
+    --text-head: 28px;
     --gap-pair: 10px;
     --gap-inline: 12px;
     --gap-field: 28px;
@@ -162,6 +161,17 @@
     --chart-3: 0.785 0.140 78;
     --chart-4: 0.710 0.160 285;
     --chart-5: 0.720 0.175 24;
+  }
+
+  @media (max-width: 900px) {
+    :root {
+      --text-meta: 15px;
+      --text-label: 16px;
+      --text-body: 17px;
+      --text-control: 17px;
+      --text-title: 20px;
+      --text-head: 24px;
+    }
   }
 }
 

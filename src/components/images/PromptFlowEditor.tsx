@@ -143,6 +143,8 @@ function FlowSlotTextarea({
             data-fp-node="seg"
             data-flow-seg={slotIndex}
             data-multi={isMulti ? 'true' : undefined}
+            autoResize={isMulti}
+            wrapperClassName={isMulti ? undefined : 'nb-fp-slot-fill'}
             rows={2}
             placeholder={placeholder}
             value={draft}

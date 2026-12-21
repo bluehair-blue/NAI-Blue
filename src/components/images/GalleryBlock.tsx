@@ -23,16 +23,17 @@ import {
 } from 'lucide-react'
 import type { FolderWatchStatus, ImageSortKey } from '@/domain/image-index/types'
 import {
-    computeJustifiedRows,
-    findNearestIndexInRow,
-    type JustifiedRow,
-} from '@/domain/workbench/justified-rows'
+    computeMondrianLayout,
+    findNextMondrianIndex,
+    normalizeEvenCols,
+    type MondrianEvenCols,
+    type MondrianLayout,
+} from '@/domain/workbench/mondrian-grid'
 import type {
     GalleryContentMode,
     GalleryGridCols,
     GalleryViewMode,
 } from '@/domain/workbench/types'
-import { useJustifiedContainerWidth } from '@/hooks/useJustifiedContainerWidth'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { Pager, paginateList } from '@/components/workbench/Pager'
 import { SafeThumbImage } from '@/components/workbench/SafeThumbImage'
@@ -401,7 +402,9 @@ export function GalleryBlock({
 
     useEffect(() => () => cancelLongPress(), [cancelLongPress])
 
-    const effectiveCols: 1 | 2 | 4 | 8 = isCompactViewport ? mobileCols : galleryCols
+    const effectiveCols: MondrianEvenCols = isCompactViewport
+        ? (mobileCols >= 4 ? 4 : 2)
+        : normalizeEvenCols(galleryCols, sheetOpen)
 
     // Exit scene select mode automatically when switching to Images mode.
     useEffect(() => {
@@ -416,65 +419,35 @@ export function GalleryBlock({
     const scenePageSize = viewMode === 'list' ? 24 : PAGE_SIZE_BY_COLS[effectiveCols]
     const sceneSlice = useMemo(() => paginateList(scenes, scenePage, scenePageSize), [scenes, scenePage, scenePageSize])
 
-    const containerWidth = useJustifiedContainerWidth(scrollRef, viewMode === 'grid')
+    const mondrianGap = isCompactViewport ? 10 : 16
 
-    const justifiedSpec = useMemo(() => {
-        const table: Readonly<Record<1 | 2 | 4 | 8, { readonly target: number; readonly max: number; readonly gap: number }>> = isCompactViewport
-            ? {
-                1: { target: 310, max: 350, gap: 10 },
-                2: { target: 248, max: 292, gap: 8 },
-                4: { target: 124, max: 160, gap: 6 },
-                8: { target: 124, max: 160, gap: 6 },
-            }
-            : {
-                1: { target: 310, max: 400, gap: 16 },
-                2: { target: 310, max: 400, gap: 16 },
-                4: { target: 224, max: 292, gap: 12 },
-                8: { target: 132, max: 176, gap: 8 },
-            }
-        const preset = table[effectiveCols]
-        // Edge Case #2: Cap single-card row height on narrow widths (390px mobile or EditSheet open)
-        // while keeping mobile 1/2/4 density presets faithful to their column counts.
-        const widthFactor = effectiveCols === 1 ? 0.92 : effectiveCols === 2 ? 0.80 : 0.72
-        const narrowMaxCap = containerWidth > 0 && containerWidth < 520
-            ? Math.max(180, Math.round(containerWidth * widthFactor))
-            : preset.max
-        return {
-            targetRowHeight: Math.min(preset.target, narrowMaxCap),
-            maxRowHeight: Math.min(preset.max, narrowMaxCap),
-            gap: preset.gap,
+    const sceneMondrianLayout = useMemo<MondrianLayout<{ readonly id: string; readonly aspectRatio: number; readonly scene: GallerySceneCardItem }>>(() => {
+        if (viewMode !== 'grid' || galleryMode !== 'scenes') {
+            return computeMondrianLayout([], effectiveCols)
         }
-    }, [effectiveCols, isCompactViewport, containerWidth])
-
-    const justifiedSceneRows = useMemo<readonly JustifiedRow<{ readonly id: string; readonly aspectRatio: number; readonly scene: GallerySceneCardItem }>[]>(() => {
-        if (viewMode !== 'grid' || galleryMode !== 'scenes' || containerWidth <= 0) return []
-        return computeJustifiedRows({
-            items: sceneSlice.items.map(scene => ({
+        return computeMondrianLayout(
+            sceneSlice.items.map(scene => ({
                 id: scene.id,
                 aspectRatio: scene.aspectRatio ?? (832 / 1216),
                 scene,
             })),
-            containerWidth,
-            targetRowHeight: justifiedSpec.targetRowHeight,
-            maxRowHeight: justifiedSpec.maxRowHeight,
-            gap: justifiedSpec.gap,
-        })
-    }, [viewMode, galleryMode, containerWidth, sceneSlice.items, justifiedSpec])
+            effectiveCols,
+        )
+    }, [viewMode, galleryMode, sceneSlice.items, effectiveCols])
 
-    const justifiedImageRows = useMemo<readonly JustifiedRow<{ readonly id: string; readonly aspectRatio: number; readonly image: GalleryImageCardItem }>[]>(() => {
-        if (viewMode !== 'grid' || galleryMode !== 'images' || containerWidth <= 0) return []
-        return computeJustifiedRows({
-            items: images.map(image => ({
+    const imageMondrianLayout = useMemo<MondrianLayout<{ readonly id: string; readonly aspectRatio: number; readonly image: GalleryImageCardItem }>>(() => {
+        if (viewMode !== 'grid' || galleryMode !== 'images') {
+            return computeMondrianLayout([], effectiveCols)
+        }
+        return computeMondrianLayout(
+            images.map(image => ({
                 id: image.id,
                 aspectRatio: image.width > 0 && image.height > 0 ? image.width / image.height : (832 / 1216),
                 image,
             })),
-            containerWidth,
-            targetRowHeight: justifiedSpec.targetRowHeight,
-            maxRowHeight: justifiedSpec.maxRowHeight,
-            gap: justifiedSpec.gap,
-        })
-    }, [viewMode, galleryMode, containerWidth, images, justifiedSpec])
+            effectiveCols,
+        )
+    }, [viewMode, galleryMode, images, effectiveCols])
 
     useEffect(() => {
         if (scenePage !== sceneSlice.page) setScenePage(sceneSlice.page)
@@ -745,19 +718,22 @@ export function GalleryBlock({
         if (galleryMode === 'scenes') {
             if (sceneSlice.items.length === 0) return
             if (event.target instanceof Element && event.target.closest('input, textarea, select')) return
-            const currentIdx = Math.max(0, sceneSlice.items.findIndex(item => item.id === activeSceneId))
+            const orderedScenes = viewMode === 'grid' && sceneMondrianLayout.visualItems.length > 0
+                ? sceneMondrianLayout.visualItems.map(c => c.item.scene)
+                : sceneSlice.items
+            const currentIdx = Math.max(0, orderedScenes.findIndex(item => item.id === activeSceneId))
             const stepCols = viewMode === 'list' ? 1 : effectiveCols
 
             const moveSceneCursor = (nextIdx: number) => {
-                const current = sceneSlice.items[currentIdx]
-                const next = sceneSlice.items[Math.max(0, Math.min(sceneSlice.items.length - 1, nextIdx))]
+                const current = orderedScenes[currentIdx]
+                const next = orderedScenes[Math.max(0, Math.min(orderedScenes.length - 1, nextIdx))]
                 if (!next) return
                 if (event.shiftKey && onToggleScenesQueued) {
                     const start = Math.min(currentIdx, nextIdx)
                     const end = Math.max(currentIdx, nextIdx)
                     const sweepIds: string[] = []
                     for (let i = start; i <= end; i += 1) {
-                        const entry = sceneSlice.items[i]
+                        const entry = orderedScenes[i]
                         if (entry && (entry.queuedCount ?? 0) === 0) sweepIds.push(entry.id)
                     }
                     if (current && (current.queuedCount ?? 0) === 0 && !sweepIds.includes(current.id)) {
@@ -779,36 +755,36 @@ export function GalleryBlock({
                 moveSceneCursor(currentIdx - 1)
             } else if (event.key === 'ArrowDown') {
                 event.preventDefault()
-                const nextIdx = viewMode === 'grid' && justifiedSceneRows.length > 0
-                    ? findNearestIndexInRow(justifiedSceneRows, currentIdx, 1)
+                const nextIdx = viewMode === 'grid' && sceneMondrianLayout.visualItems.length > 0
+                    ? findNextMondrianIndex(sceneMondrianLayout, currentIdx, 'down')
                     : currentIdx + stepCols
                 moveSceneCursor(nextIdx)
             } else if (event.key === 'ArrowUp') {
                 event.preventDefault()
-                const nextIdx = viewMode === 'grid' && justifiedSceneRows.length > 0
-                    ? findNearestIndexInRow(justifiedSceneRows, currentIdx, -1)
+                const nextIdx = viewMode === 'grid' && sceneMondrianLayout.visualItems.length > 0
+                    ? findNextMondrianIndex(sceneMondrianLayout, currentIdx, 'up')
                     : currentIdx - stepCols
                 moveSceneCursor(nextIdx)
             } else if (event.key === ' ') {
                 event.preventDefault()
-                const target = sceneSlice.items[currentIdx]
+                const target = orderedScenes[currentIdx]
                 if (target) {
                     onToggleSceneQueued?.(target.id)
                     lastScenePickAnchorRef.current = target.id
                 }
             } else if (!event.ctrlKey && !event.metaKey && !event.altKey && /^[1-9]$/.test(event.key)) {
-                const target = sceneSlice.items[currentIdx]
+                const target = orderedScenes[currentIdx]
                 if (target && (target.queuedCount ?? 0) > 0 && onSetSceneQueueCount) {
                     event.preventDefault()
                     onSetSceneQueueCount(target.id, Number(event.key))
                 }
             } else if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey) {
                 event.preventDefault()
-                const target = sceneSlice.items[currentIdx]
+                const target = orderedScenes[currentIdx]
                 if (target) onSelectScene(target.id, true)
             } else if (event.key === 'F2') {
                 event.preventDefault()
-                const target = sceneSlice.items[currentIdx]
+                const target = orderedScenes[currentIdx]
                 if (target) onRenameScene(target.id)
             }
             return
@@ -816,11 +792,14 @@ export function GalleryBlock({
 
         // Images mode keyboard navigation
         if (images.length === 0) return
-        const currentIdx = Math.max(0, images.findIndex(i => i.id === focusedImageId))
+        const orderedImages = viewMode === 'grid' && imageMondrianLayout.visualItems.length > 0
+            ? imageMondrianLayout.visualItems.map(c => c.item.image)
+            : images
+        const currentIdx = Math.max(0, orderedImages.findIndex(i => i.id === focusedImageId))
         const stepCols = viewMode === 'list' ? 1 : effectiveCols
 
         const moveFocus = (nextIdx: number) => {
-            const target = images[Math.max(0, Math.min(images.length - 1, nextIdx))]
+            const target = orderedImages[Math.max(0, Math.min(orderedImages.length - 1, nextIdx))]
             if (!target) return
             onFocusedImageIdChange?.(target.id)
             requestAnimationFrame(() => {
@@ -841,19 +820,19 @@ export function GalleryBlock({
             moveFocus(currentIdx - 1)
         } else if (event.key === 'ArrowDown') {
             event.preventDefault()
-            const nextIdx = viewMode === 'grid' && justifiedImageRows.length > 0
-                ? findNearestIndexInRow(justifiedImageRows, currentIdx, 1)
+            const nextIdx = viewMode === 'grid' && imageMondrianLayout.visualItems.length > 0
+                ? findNextMondrianIndex(imageMondrianLayout, currentIdx, 'down')
                 : currentIdx + stepCols
             moveFocus(nextIdx)
         } else if (event.key === 'ArrowUp') {
             event.preventDefault()
-            const nextIdx = viewMode === 'grid' && justifiedImageRows.length > 0
-                ? findNearestIndexInRow(justifiedImageRows, currentIdx, -1)
+            const nextIdx = viewMode === 'grid' && imageMondrianLayout.visualItems.length > 0
+                ? findNextMondrianIndex(imageMondrianLayout, currentIdx, 'up')
                 : currentIdx - stepCols
             moveFocus(nextIdx)
         } else if (event.key === ' ') {
             event.preventDefault()
-            const target = images[currentIdx]
+            const target = orderedImages[currentIdx]
             if (target) {
                 const next = new Set(selectedImageIds)
                 if (next.has(target.id)) next.delete(target.id)
@@ -1283,19 +1262,18 @@ export function GalleryBlock({
                         </>
                     )}
 
-                    {viewMode === 'grid' && (
-                        <div className="nb-cols-toggle nb-gallery-desktop-only nb-gallery-view-inline" role="radiogroup" aria-label="카드 밀도">
+                    {viewMode === 'grid' && !sheetOpen && (
+                        <div className="nb-cols-toggle nb-gallery-desktop-only nb-gallery-view-inline" role="radiogroup" aria-label="카드 열 수">
                             {([
                                 { col: 2 as const, label: '2' },
                                 { col: 4 as const, label: '4' },
-                                { col: 8 as const, label: '8' },
                             ]).map(opt => (
                                 <button
                                     key={opt.col}
                                     type="button"
                                     role="radio"
-                                    aria-checked={galleryCols === opt.col}
-                                    data-current={galleryCols === opt.col ? 'true' : undefined}
+                                    aria-checked={effectiveCols === opt.col}
+                                    data-current={effectiveCols === opt.col ? 'true' : undefined}
                                     onClick={() => onGalleryColsChange(opt.col)}
                                 >
                                     {opt.label}
@@ -1382,17 +1360,17 @@ export function GalleryBlock({
                                         </button>
                                     </div>
                                 </div>
-                                {viewMode === 'grid' && (
+                                {viewMode === 'grid' && !sheetOpen && (
                                     <div className="nb-gallery-view-pop-row">
-                                        <span className="nb-gallery-view-pop-label">밀도</span>
-                                        <div className="nb-cols-toggle" role="radiogroup" aria-label="카드 밀도 선택">
-                                            {([2, 4, 8] as const).map(col => (
+                                        <span className="nb-gallery-view-pop-label">열 수</span>
+                                        <div className="nb-cols-toggle" role="radiogroup" aria-label="카드 열 수 선택">
+                                            {([2, 4] as const).map(col => (
                                                 <button
                                                     key={col}
                                                     type="button"
                                                     role="radio"
-                                                    aria-checked={galleryCols === col}
-                                                    data-current={galleryCols === col ? 'true' : undefined}
+                                                    aria-checked={effectiveCols === col}
+                                                    data-current={effectiveCols === col ? 'true' : undefined}
                                                     onClick={() => onGalleryColsChange(col)}
                                                 >
                                                     {col}
@@ -1536,7 +1514,7 @@ export function GalleryBlock({
                     className="nb-gallery-grid"
                     data-mode={galleryMode}
                     data-view={viewMode}
-                    data-justified={viewMode === 'grid' && containerWidth > 0 ? 'true' : undefined}
+                    data-mondrian={viewMode === 'grid' ? 'true' : undefined}
                     data-cols={effectiveCols}
                     data-select-mode={sceneSelectMode ? 'true' : undefined}
                     style={{ ['--cols' as string]: effectiveCols }}
@@ -1626,16 +1604,41 @@ export function GalleryBlock({
                                     </div>
                                 )
                             })
-                        ) : justifiedImageRows.length > 0 ? (
-                            <div className="nb-justified-rows" style={{ gap: `${justifiedSpec.gap}px` }}>
-                                {justifiedImageRows.map(row => (
-                                    <div key={row.rowIndex} className="nb-justified-row" style={{ gap: `${justifiedSpec.gap}px` }}>
-                                        {row.items.map(entry => renderImageCard(entry.item.image, entry.index, entry.width, entry.height))}
+                        ) : (
+                            <div
+                                className="nb-mondrian-grid"
+                                data-uniform={imageMondrianLayout.isUniform ? 'true' : 'false'}
+                                data-cols={imageMondrianLayout.cols}
+                                style={{ ['--mondrian-gap' as string]: `${mondrianGap}px` }}
+                            >
+                                {imageMondrianLayout.bands.map(band => (
+                                    <div
+                                        key={band.bandIndex}
+                                        className="nb-mondrian-band"
+                                        style={{ ['--band-modules' as string]: imageMondrianLayout.cols === 4 ? 2 : 1 }}
+                                    >
+                                        {band.modules.map((mod, mIdx) => (
+                                            <div
+                                                key={`${band.bandIndex}-${mIdx}`}
+                                                className="nb-mondrian-module"
+                                                data-composite={mod.isComposite ? 'true' : 'false'}
+                                                data-kind={mod.kind}
+                                            >
+                                                {mod.cells.map(cell => (
+                                                    <div
+                                                        key={cell.item.id}
+                                                        className="nb-mondrian-cell"
+                                                        data-mondrian-role={cell.role}
+                                                        data-orientation={cell.orientation}
+                                                    >
+                                                        {renderImageCard(cell.item.image, cell.sourceIndex)}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ))}
                                     </div>
                                 ))}
                             </div>
-                        ) : (
-                            images.map((img, idx) => renderImageCard(img, idx))
                         )
                     ) : sceneSlice.items.length === 0 ? (
                         <div className="nb-gallery-empty col-span-full">
@@ -1690,16 +1693,41 @@ export function GalleryBlock({
                                 </div>
                             )
                         })
-                    ) : justifiedSceneRows.length > 0 ? (
-                        <div className="nb-justified-rows" style={{ gap: `${justifiedSpec.gap}px` }}>
-                            {justifiedSceneRows.map(row => (
-                                <div key={row.rowIndex} className="nb-justified-row" style={{ gap: `${justifiedSpec.gap}px` }}>
-                                    {row.items.map(entry => renderSceneCard(entry.item.scene, entry.index, entry.width, entry.height))}
+                    ) : (
+                        <div
+                            className="nb-mondrian-grid"
+                            data-uniform={sceneMondrianLayout.isUniform ? 'true' : 'false'}
+                            data-cols={sceneMondrianLayout.cols}
+                            style={{ ['--mondrian-gap' as string]: `${mondrianGap}px` }}
+                        >
+                            {sceneMondrianLayout.bands.map(band => (
+                                <div
+                                    key={band.bandIndex}
+                                    className="nb-mondrian-band"
+                                    style={{ ['--band-modules' as string]: sceneMondrianLayout.cols === 4 ? 2 : 1 }}
+                                >
+                                    {band.modules.map((mod, mIdx) => (
+                                        <div
+                                            key={`${band.bandIndex}-${mIdx}`}
+                                            className="nb-mondrian-module"
+                                            data-composite={mod.isComposite ? 'true' : 'false'}
+                                            data-kind={mod.kind}
+                                        >
+                                            {mod.cells.map(cell => (
+                                                <div
+                                                    key={cell.item.id}
+                                                    className="nb-mondrian-cell"
+                                                    data-mondrian-role={cell.role}
+                                                    data-orientation={cell.orientation}
+                                                >
+                                                    {renderSceneCard(cell.item.scene, cell.sourceIndex)}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ))}
                                 </div>
                             ))}
                         </div>
-                    ) : (
-                        sceneSlice.items.map((scene, idx) => renderSceneCard(scene, idx))
                     )}
                 </div>
             </div>

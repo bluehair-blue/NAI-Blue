@@ -498,26 +498,25 @@ export function EditorBlock({
                                     {meta.step === 1 && (
                                         <>
                                             <div className="nb-model-grid" role="group" data-testid="editor-model-bar" aria-label="모델 및 옵션">
-                                                <div className="nb-model-row nb-model-row-top">
-                                                    <select
-                                                        aria-label="이미지 모델"
-                                                        className="nb-field-input nb-model-select"
-                                                        value={normalizedSettings.model}
-                                                        onChange={event => onPatchSettings({ model: event.target.value })}
-                                                    >
-                                                        {NAI_MODEL_CAPABILITY_TABLE.map(model => (
-                                                            <option key={model.id} value={model.id}>
-                                                                {model.name}
-                                                            </option>
-                                                        ))}
-                                                    </select>
+                                                <select
+                                                    aria-label="이미지 모델"
+                                                    data-testid="editor-model-select"
+                                                    className="nb-field-input nb-model-select"
+                                                    value={normalizedSettings.model}
+                                                    onChange={event => onPatchSettings({ model: event.target.value })}
+                                                >
+                                                    {NAI_MODEL_CAPABILITY_TABLE.map(model => (
+                                                        <option key={model.id} value={model.id}>
+                                                            {model.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
 
-                                                    <div className="nb-model-scope">
-                                                        {renderScopeToggle('settings', '모델·옵션')}
-                                                    </div>
+                                                <div className="nb-model-scope" data-testid="editor-model-scope">
+                                                    {renderScopeToggle('settings', '모델·옵션')}
                                                 </div>
 
-                                                <div className="nb-model-row nb-model-row-opts">
+                                                <div className="nb-model-cell" data-testid="editor-model-mode">
                                                     <SwitchControl<NaiPromptMode>
                                                         ariaLabel="프롬프트 Mode"
                                                         value={normalizedSettings.mode}
@@ -527,7 +526,9 @@ export function EditorBlock({
                                                             { value: 'furry', label: 'Furry' },
                                                         ]}
                                                     />
+                                                </div>
 
+                                                <div className="nb-model-cell" data-testid="editor-model-quality">
                                                     <SwitchControl<NaiQualityPresetId>
                                                         ariaLabel="Quality Tags"
                                                         value={normalizedSettings.quality}
@@ -537,19 +538,21 @@ export function EditorBlock({
                                                             label: QUALITY_LABELS[q],
                                                         }))}
                                                     />
+                                                </div>
 
-                                                    {caps.transparentBackground && (
+                                                {caps.transparentBackground && (
+                                                    <div className="nb-model-row-full">
                                                         <button
                                                             type="button"
                                                             aria-pressed={normalizedSettings.transparent}
-                                                            className="nb-act min-h-8 px-2.5 text-xs"
+                                                            className="nb-act w-full min-h-10 px-3"
                                                             data-current={normalizedSettings.transparent ? 'true' : undefined}
                                                             onClick={() => onPatchSettings({ transparent: !normalizedSettings.transparent })}
                                                         >
-                                                            <span>{normalizedSettings.transparent ? '투명 BG' : '불투명'}</span>
+                                                            <span>{normalizedSettings.transparent ? '투명 배경 켜짐' : '투명 배경 끄기 (불투명)'}</span>
                                                         </button>
-                                                    )}
-                                                </div>
+                                                    </div>
+                                                )}
 
                                                 {isShared('settings') && (
                                                     <p className="nb-model-shared-note">

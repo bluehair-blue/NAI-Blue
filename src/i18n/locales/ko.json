@@ -869,14 +869,14 @@
           "subfoldersHelp": "끄면 각 씬 폴더를 만들지 않고 모든 결과를 해당 상위 폴더에 바로 저장합니다."
         },
         "styleLab": {
-          "label": "StyleLab 출력 폴더",
+          "label": "그림체 연구소 출력 폴더",
           "help": "기본값: Pictures/nai-blue-style",
-          "selectFolder": "StyleLab 폴더 선택"
+          "selectFolder": "그림체 연구소 폴더 선택"
         },
         "tools": {
-          "label": "Tools 출력 폴더",
+          "label": "스마트 툴 출력 폴더",
           "help": "기본값: Pictures/nai-blue-tools",
-          "selectFolder": "Tools 폴더 선택"
+          "selectFolder": "스마트 툴 폴더 선택"
         }
       },
       "imageFormat": {
