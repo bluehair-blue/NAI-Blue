@@ -114,6 +114,30 @@ describe('justified-rows (Mondrian orthogonal aspect-aware layout)', () => {
         }
     })
 
+    it('keeps near-full uniform tail rows (13 and 20 items, one short of full row) aligned <= 1px without stretching', () => {
+        for (const total of [13, 20]) {
+            const items = Array.from({ length: total }, (_, idx) => ({
+                id: `img-${idx + 1}`,
+                aspectRatio: 832 / 1216,
+            }))
+            const rows = computeJustifiedRows({
+                items,
+                containerWidth: 1094,
+                targetRowHeight: 224,
+                maxRowHeight: 292,
+                gap: 12,
+            })
+            const first = rows[0]
+            const last = rows[rows.length - 1]
+            expect(last.justified).toBe(false)
+            expect(last.height).toBe(first.height)
+            for (let i = 0; i < last.items.length; i += 1) {
+                expect(Math.abs(first.items[i].width - last.items[i].width)).toBeLessThanOrEqual(1)
+                expect(Math.abs(first.items[i].x - last.items[i].x)).toBeLessThanOrEqual(1)
+            }
+        }
+    })
+
     it('navigates vertically to the spatially nearest centerX across variable-column rows', () => {
         const items = [
             // Row 0: two landscapes (0 on left, 1 on right)

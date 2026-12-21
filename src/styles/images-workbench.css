@@ -242,7 +242,7 @@
 }
 
 /* Priority+ stage 2: structured 2-row header + View popover (zero orphan flex-wrap) */
-@container gallery-block (max-width: 780px) {
+@container gallery-block (max-width: 920px) {
   .nb-gallery-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -256,6 +256,7 @@
 
   .nb-gallery-actions {
     margin-left: 0;
+    width: 100%;
     justify-content: flex-start;
     gap: 6px;
     min-width: 0;
@@ -269,11 +270,11 @@
     display: inline-flex;
     margin-left: auto;
   }
+}
 
-  .nb-gallery-search {
-    width: auto;
-    flex: 1 1 110px;
-    min-width: 96px;
+@container gallery-block (max-width: 580px) {
+  .nb-gallery-img-act-label {
+    display: none;
   }
 }
 
@@ -612,6 +613,7 @@
 }
 
 .nb-sheet-rename-btn {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -637,12 +639,12 @@
   margin-left: auto;
 }
 
-/* De-clutter dense <kbd> box chrome inside EditSheet so visual focus stays on controls */
-.nb-sheet .nb-kbd {
+/* De-clutter dense <kbd> box chrome inside EditSheet while preserving active zone highlight & >=4.5:1 contrast */
+.nb-sheet .nb-kbd:not(.nb-zone-key):not(.nb-primary .nb-kbd) {
   padding: 0 2px;
   border: 0;
   background: transparent;
-  color: oklch(var(--muted-foreground) / 0.68);
+  color: oklch(var(--muted-foreground));
   font-weight: 500;
 }
 
@@ -1094,17 +1096,26 @@
 
 .nb-model-scope {
   flex: none;
-  margin-left: auto;
 }
 
 .nb-model-row-opts {
   justify-content: flex-start;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: nowrap;
+  gap: 10px;
 }
 
-.nb-model-row-opts::-webkit-scrollbar {
-  display: none;
+@container (max-width: 460px) {
+  .nb-model-row-opts {
+    gap: 6px;
+  }
+
+  .nb-model-row-opts .nb-switch-opt {
+    padding: 0 7px;
+  }
+
+  .nb-model-row-opts .nb-act {
+    padding-inline: 8px;
+  }
 }
 
 .nb-model-shared-note {
@@ -1238,12 +1249,8 @@
 }
 
 @container (max-width: 660px) {
-  .nb-editor-block .nb-kbd {
+  .nb-editor-block .nb-kbd:not(.nb-primary .nb-kbd):not(.nb-zone-key) {
     display: none;
-  }
-
-  .nb-editor-block .nb-primary .nb-kbd {
-    display: inline-flex;
   }
 }
 
@@ -2041,6 +2048,14 @@
   background: oklch(var(--canvas));
 }
 
+@container gallery-block (max-width: 920px) {
+  .nb-gallery-search {
+    width: auto;
+    flex: 1 1 88px;
+    min-width: 0;
+  }
+}
+
 .nb-gallery-search:has(input:focus-visible) {
   outline: 2px solid oklch(var(--primary));
   outline-offset: 1px;
@@ -2484,7 +2499,8 @@
     min-height: var(--touch-target, 44px);
   }
 
-  .nb-cols-toggle button {
+  .nb-cols-toggle button,
+  .nb-gallery-view-pop .nb-switch-opt {
     min-width: var(--touch-target, 44px);
     min-height: var(--touch-target, 44px);
   }
@@ -2499,10 +2515,15 @@
   .nb-rec-head .nb-act,
   .nb-rec-info .nb-act,
   .nb-folders-head .nb-act,
-  .nb-sheet-head .nb-act,
-  .nb-sheet-rename-btn {
-    min-width: var(--touch-target, 44px);
+  .nb-sheet-head .nb-act {
     min-height: var(--touch-target, 44px);
+  }
+
+  /* Keep visual pencil close (6px) to title while providing a full 44x44 touch hit box */
+  .nb-sheet-rename-btn::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
   }
 
   .nb-step-line {

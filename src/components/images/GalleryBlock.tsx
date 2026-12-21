@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
 import {
     ArrowUpDown,
     CheckSquare,
@@ -318,6 +318,7 @@ export function GalleryBlock({
     const [scenePage, setScenePage] = useState(1)
     const [hasMoreBelow, setHasMoreBelow] = useState(false)
     const [viewPopOpen, setViewPopOpen] = useState(false)
+    const viewPopId = useId()
     const [internalSceneSelectMode, setInternalSceneSelectMode] = useState(false)
     const [isCompactViewport, setIsCompactViewport] = useState(() => (
         typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -352,11 +353,33 @@ export function GalleryBlock({
                 requestAnimationFrame(() => viewPopBtnRef.current?.focus())
             }
         }
+        const handleFocusOut = (event: FocusEvent) => {
+            const next = event.relatedTarget as Node | null
+            if (!next) return
+            if (viewPopMenuRef.current?.contains(next) || viewPopBtnRef.current?.contains(next)) return
+            setViewPopOpen(false)
+        }
+        const menuEl = viewPopMenuRef.current
+        const btnEl = viewPopBtnRef.current
+        let resizeObserver: ResizeObserver | null = null
+        if (typeof ResizeObserver !== 'undefined' && blockRef.current) {
+            resizeObserver = new ResizeObserver(() => {
+                if (viewPopBtnRef.current && viewPopBtnRef.current.offsetParent === null) {
+                    setViewPopOpen(false)
+                }
+            })
+            resizeObserver.observe(blockRef.current)
+        }
         document.addEventListener('pointerdown', handlePointerDown, true)
         window.addEventListener('keydown', handleKeyDown, true)
+        menuEl?.addEventListener('focusout', handleFocusOut)
+        btnEl?.addEventListener('focusout', handleFocusOut)
         return () => {
             document.removeEventListener('pointerdown', handlePointerDown, true)
             window.removeEventListener('keydown', handleKeyDown, true)
+            menuEl?.removeEventListener('focusout', handleFocusOut)
+            btnEl?.removeEventListener('focusout', handleFocusOut)
+            resizeObserver?.disconnect()
         }
     }, [viewPopOpen])
 
@@ -1215,10 +1238,11 @@ export function GalleryBlock({
                                     className="nb-act nb-gallery-desktop-only text-xs"
                                     disabled={imagesTotalCount === 0}
                                     onClick={onExportFolderImages}
+                                    aria-label="사진 보관함으로 내보내기"
                                     title="현재 폴더 이미지를 휴대폰 사진 보관함으로 내보내기"
                                 >
                                     <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>사진 보관함</span>
+                                    <span className="nb-gallery-img-act-label">사진 보관함</span>
                                 </button>
                             )}
 
@@ -1226,10 +1250,12 @@ export function GalleryBlock({
                                 <button
                                     type="button"
                                     className="nb-act nb-gallery-desktop-only text-xs"
+                                    aria-label="이미지 가져오기"
+                                    title="이미지 파일 가져오기"
                                     onClick={triggerImportFilePicker}
                                 >
                                     <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>가져오기</span>
+                                    <span className="nb-gallery-img-act-label">가져오기</span>
                                 </button>
                             )}
                         </>
@@ -1314,6 +1340,7 @@ export function GalleryBlock({
                             className="nb-act text-xs"
                             aria-expanded={viewPopOpen}
                             aria-haspopup="dialog"
+                            aria-controls={viewPopId}
                             aria-label="보기 및 밀도 설정"
                             data-current={viewPopOpen ? 'true' : undefined}
                             data-testid="gallery-view-popover-trigger"
@@ -1324,13 +1351,14 @@ export function GalleryBlock({
                         </button>
                         {viewPopOpen && (
                             <div
+                                id={viewPopId}
                                 ref={viewPopMenuRef}
                                 role="dialog"
                                 aria-label="보기 및 밀도"
                                 className="nb-gallery-view-pop"
                             >
                                 <div className="nb-gallery-view-pop-row">
-                                    <span className="text-xs font-semibold text-muted-foreground">배치</span>
+                                    <span className="nb-gallery-view-pop-label">배치</span>
                                     <div className="nb-switch" role="radiogroup" aria-label="배치 방식 선택">
                                         <button
                                             type="button"
@@ -1356,7 +1384,7 @@ export function GalleryBlock({
                                 </div>
                                 {viewMode === 'grid' && (
                                     <div className="nb-gallery-view-pop-row">
-                                        <span className="text-xs font-semibold text-muted-foreground">밀도</span>
+                                        <span className="nb-gallery-view-pop-label">밀도</span>
                                         <div className="nb-cols-toggle" role="radiogroup" aria-label="카드 밀도 선택">
                                             {([2, 4, 8] as const).map(col => (
                                                 <button

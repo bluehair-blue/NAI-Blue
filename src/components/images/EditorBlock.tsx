@@ -497,7 +497,7 @@ export function EditorBlock({
                                     {/* ---- STEP 1: 프롬프트 ---- */}
                                     {meta.step === 1 && (
                                         <>
-                                            <div className="nb-model-grid" data-testid="editor-model-bar" aria-label="모델 및 옵션">
+                                            <div className="nb-model-grid" role="group" data-testid="editor-model-bar" aria-label="모델 및 옵션">
                                                 <div className="nb-model-row nb-model-row-top">
                                                     <select
                                                         aria-label="이미지 모델"

@@ -962,8 +962,11 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
         if (!legend || !wrap) return
 
         let rafId: number | null = null
+        let lastHeight = -1
+        let disposed = false
         const syncPriority = () => {
             rafId = null
+            if (disposed) return
             const children = Array.from(wrap.children) as HTMLElement[]
             for (const child of children) {
                 child.removeAttribute('data-overflow-hidden')
@@ -975,18 +978,26 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
                     child.setAttribute('data-overflow-hidden', 'true')
                 }
             }
-            document.documentElement.style.setProperty('--legend', `${legend.offsetHeight}px`)
+            const nextHeight = legend.offsetHeight
+            if (nextHeight !== lastHeight) {
+                lastHeight = nextHeight
+                document.documentElement.style.setProperty('--legend', `${nextHeight}px`)
+            }
         }
 
         const schedule = () => {
-            if (rafId !== null) return
+            if (rafId !== null || disposed) return
             rafId = window.requestAnimationFrame(syncPriority)
         }
 
         syncPriority()
+        if (typeof document !== 'undefined' && 'fonts' in document && document.fonts?.ready) {
+            void document.fonts.ready.then(() => schedule())
+        }
         if (typeof ResizeObserver === 'undefined') {
             window.addEventListener('resize', schedule)
             return () => {
+                disposed = true
                 if (rafId !== null) window.cancelAnimationFrame(rafId)
                 window.removeEventListener('resize', schedule)
             }
@@ -995,6 +1006,7 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
         observer.observe(legend)
         observer.observe(wrap)
         return () => {
+            disposed = true
             if (rafId !== null) window.cancelAnimationFrame(rafId)
             observer.disconnect()
         }

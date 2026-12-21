@@ -794,8 +794,11 @@
 }
 
 .nb-legend-zone {
-  flex: none;
-  min-width: 44px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 700;
   color: oklch(var(--foreground));
 }
