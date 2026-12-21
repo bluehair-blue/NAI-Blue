@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
     Check,
     ChevronDown,
@@ -7,6 +7,8 @@ import {
     Folder,
     FolderInput,
     HelpCircle,
+    Menu,
+    MoreHorizontal,
     Plus,
     Search,
     Trash2,
@@ -23,7 +25,13 @@ import { Pager, paginateList } from '@/components/workbench/Pager'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import type { WorkbenchPageId } from '@/domain/shortcuts/types'
+import {
+    computeJustifiedRows,
+    findNearestIndexInRow,
+    type JustifiedRow,
+} from '@/domain/workbench/justified-rows'
 import { DEFAULT_LIBRARY_FOLDER_NAME } from '@/domain/workbench/types'
+import { useJustifiedContainerWidth } from '@/hooks/useJustifiedContainerWidth'
 import { isEditableTarget } from '@/lib/keyboard/shortcut-scope'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import type { LibraryItemKind } from '@/domain/workbench/library-json-codec'
@@ -54,6 +62,9 @@ export interface LibraryListBlockProps {
     readonly onOpenEditor: (id: string, target: 'prompt' | 'name') => void
     readonly mobileFoldersOpen?: boolean
     readonly onToggleMobileFolders?: () => void
+    readonly mobileRemoteOpen?: boolean
+    readonly onToggleMobileRemote?: () => void
+    readonly mobileMoreTriggerRef?: RefObject<HTMLButtonElement | null>
     readonly onViewModeChange: (mode: LibraryViewMode) => void
     readonly onSearchChange: (q: string) => void
     readonly onPageChange: (page: number) => void
@@ -94,6 +105,9 @@ export function LibraryListBlock({
     onOpenEditor,
     mobileFoldersOpen = false,
     onToggleMobileFolders,
+    mobileRemoteOpen = false,
+    onToggleMobileRemote,
+    mobileMoreTriggerRef,
     onViewModeChange,
     onSearchChange,
     onPageChange,
@@ -106,15 +120,86 @@ export function LibraryListBlock({
     onExportJson,
 }: LibraryListBlockProps) {
     const mainRef = useRef<HTMLElement | null>(null)
+    const scrollRef = useRef<HTMLDivElement | null>(null)
     const searchInputRef = useRef<HTMLInputElement | null>(null)
     const importInputRef = useRef<HTMLInputElement | null>(null)
+    const moreBtnRef = useRef<HTMLButtonElement | null>(null)
+    const moreMenuRef = useRef<HTMLDivElement | null>(null)
     const [guideOpen, setGuideOpen] = useState(false)
+    const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+    const [coverAspects, setCoverAspects] = useState<Readonly<Record<string, number>>>({})
+
+    const recordCoverAspect = useCallback((id: string, img: HTMLImageElement) => {
+        if (!img.naturalWidth || !img.naturalHeight) return
+        const ratio = img.naturalWidth / img.naturalHeight
+        setCoverAspects(prev => {
+            const existing = prev[id]
+            if (existing !== undefined && Math.abs(existing - ratio) < 0.02) return prev
+            return { ...prev, [id]: ratio }
+        })
+    }, [])
+
+    useEffect(() => {
+        if (!moreMenuOpen) return
+        const handlePointerDown = (event: PointerEvent) => {
+            const target = event.target as Node | null
+            if (!target) return
+            if (moreMenuRef.current?.contains(target) || moreBtnRef.current?.contains(target)) return
+            setMoreMenuOpen(false)
+        }
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.isComposing) return
+            if (event.key === 'Escape') {
+                event.preventDefault()
+                setMoreMenuOpen(false)
+                requestAnimationFrame(() => moreBtnRef.current?.focus())
+            }
+        }
+        document.addEventListener('pointerdown', handlePointerDown, true)
+        window.addEventListener('keydown', handleKeyDown, true)
+        return () => {
+            document.removeEventListener('pointerdown', handlePointerDown, true)
+            window.removeEventListener('keydown', handleKeyDown, true)
+        }
+    }, [moreMenuOpen])
 
     const isPreset = kind === 'preset'
     const title = isPreset ? '프리셋' : '캐릭터'
     const newLabel = isPreset ? '새 프리셋' : '새 캐릭터'
     const pageSize = viewMode === 'card' ? 16 : 24
     const paged = useMemo(() => paginateList(items, page, pageSize), [items, page, pageSize])
+
+    const cardContainerWidth = useJustifiedContainerWidth(scrollRef, viewMode === 'card' && !isPreset)
+    const cardJustifiedSpec = useMemo(() => {
+        const isNarrow = cardContainerWidth > 0 && cardContainerWidth < 460
+        const target = isNarrow ? 172 : 214
+        const max = isNarrow ? Math.max(180, Math.round(cardContainerWidth * 0.68)) : 276
+        return { targetRowHeight: Math.min(target, max), maxRowHeight: max, gap: isNarrow ? 8 : 12 }
+    }, [cardContainerWidth])
+
+    const computeGroupJustifiedRows = useCallback((
+        groupItems: readonly LibraryListRowItem[],
+    ): readonly JustifiedRow<{ readonly id: string; readonly aspectRatio: number; readonly row: LibraryListRowItem }>[] => {
+        if (viewMode !== 'card' || isPreset || cardContainerWidth <= 0) return []
+        return computeJustifiedRows({
+            items: groupItems.map(row => ({
+                id: row.id,
+                // Coverless monogram cards default to 1:1 square; covered cards use measured natural aspect (fallback 2:3).
+                aspectRatio: row.cover ? (coverAspects[row.id] ?? (832 / 1216)) : 1,
+                row,
+            })),
+            containerWidth: cardContainerWidth,
+            targetRowHeight: cardJustifiedSpec.targetRowHeight,
+            maxRowHeight: cardJustifiedSpec.maxRowHeight,
+            gap: cardJustifiedSpec.gap,
+        })
+    }, [viewMode, isPreset, cardContainerWidth, coverAspects, cardJustifiedSpec])
+
+    // Flat justified rows across paged items for Spatial Nearest-X vertical keyboard navigation.
+    const flatJustifiedRows = useMemo(
+        () => computeGroupJustifiedRows(paged.items),
+        [computeGroupJustifiedRows, paged.items],
+    )
 
     // Group paged items by folder when viewing '전체'
     const groups = useMemo(() => {
@@ -295,18 +380,25 @@ export function LibraryListBlock({
 
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || (viewMode === 'card' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight'))) {
             event.preventDefault()
-            let delta = 0
+            let nextIdx = safeIndex
             if (viewMode === 'list') {
-                delta = event.key === 'ArrowDown' ? 1 : -1
+                nextIdx = safeIndex + (event.key === 'ArrowDown' ? 1 : -1)
+            } else if (event.key === 'ArrowRight') {
+                nextIdx = safeIndex + 1
+            } else if (event.key === 'ArrowLeft') {
+                nextIdx = safeIndex - 1
+            } else if (flatJustifiedRows.length > 0) {
+                nextIdx = findNearestIndexInRow(
+                    flatJustifiedRows,
+                    safeIndex,
+                    event.key === 'ArrowDown' ? 1 : -1,
+                )
             } else {
                 const cardsEl = mainRef.current?.querySelector<HTMLElement>('.nb-lib-cards')
                 const cols = cardsEl ? Math.max(1, Math.floor((cardsEl.clientWidth + 14) / 190)) : 3
-                if (event.key === 'ArrowRight') delta = 1
-                else if (event.key === 'ArrowLeft') delta = -1
-                else if (event.key === 'ArrowDown') delta = cols
-                else if (event.key === 'ArrowUp') delta = -cols
+                nextIdx = safeIndex + (event.key === 'ArrowDown' ? cols : -cols)
             }
-            const nextIdx = Math.max(0, Math.min(paged.items.length - 1, safeIndex + delta))
+            nextIdx = Math.max(0, Math.min(paged.items.length - 1, nextIdx))
             const nextItem = paged.items[nextIdx]
             if (nextItem) {
                 onSelectItem(nextItem.id)
@@ -362,17 +454,19 @@ export function LibraryListBlock({
                 className="nb-lib-main-head"
                 actions={
                     <>
-                        <SwitchControl
-                            ariaLabel="보기 방식 전환"
-                            actionId="lib.toggleView"
-                            zoneOnly="lib-list"
-                            value={viewMode}
-                            options={[
-                                { value: 'list', label: '목록' },
-                                { value: 'card', label: '카드' },
-                            ]}
-                            onChange={onViewModeChange}
-                        />
+                        <div className="nb-lib-desktop-only">
+                            <SwitchControl
+                                ariaLabel="보기 방식 전환"
+                                actionId="lib.toggleView"
+                                zoneOnly="lib-list"
+                                value={viewMode}
+                                options={[
+                                    { value: 'list', label: '목록' },
+                                    { value: 'card', label: '카드' },
+                                ]}
+                                onChange={onViewModeChange}
+                            />
+                        </div>
                         <button
                             type="button"
                             className="nb-act text-xs font-semibold"
@@ -386,106 +480,43 @@ export function LibraryListBlock({
                             type="button"
                             aria-label="진행 순서 안내"
                             data-current={guideOpen ? 'true' : undefined}
-                            className="nb-act text-xs"
+                            className="nb-act nb-lib-desktop-only text-xs"
                             onClick={() => setGuideOpen(prev => !prev)}
                         >
                             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
                             <ShortcutBadge actionId="global.help" />
                         </button>
+                        {onToggleMobileRemote && (
+                            <button
+                                ref={mobileMoreTriggerRef}
+                                type="button"
+                                className="nb-act nb-lib-mobile-only"
+                                aria-expanded={mobileRemoteOpen}
+                                aria-label="보기 설정 및 리모컨 열기"
+                                data-testid={`lib-mobile-more-${kind}`}
+                                onClick={onToggleMobileRemote}
+                            >
+                                <Menu className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                        )}
                     </>
                 }
             />
 
-            <div className="nb-lib-head-bar">
-                {onToggleMobileFolders && (
-                    <button
-                        type="button"
-                        className="nb-act nb-lib-mobile-folder-btn text-xs font-semibold"
-                        aria-expanded={mobileFoldersOpen}
-                        aria-label="폴더 목록 열기"
-                        data-testid="lib-mobile-folder-trigger"
-                        onClick={onToggleMobileFolders}
-                    >
-                        <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{activeFolder === 'ALL' ? '전체' : activeFolder}</span>
-                        <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    </button>
-                )}
-
-                <div className="nb-lib-search-wrap">
-                    <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                    <input
-                        ref={searchInputRef}
-                        type="search"
-                        value={searchQuery}
-                        placeholder={`${title} 이름이나 프롬프트 찾기`}
-                        aria-label={`${title} 검색`}
-                        className="nb-lib-search-input"
-                        onChange={e => onSearchChange(e.target.value)}
-                        onKeyDown={e => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault()
-                                const first = paged.items[0]
-                                if (first) {
-                                    onSelectItem(first.id)
-                                    requestAnimationFrame(() => {
-                                        mainRef.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(first.id)}"]`)?.focus()
-                                    })
-                                }
-                            } else if (e.key === 'Escape') {
-                                e.preventDefault()
-                                if (searchQuery) onSearchChange('')
-                                else mainRef.current?.focus()
-                            }
-                        }}
-                    />
-                    {searchQuery ? (
+            {selectedIds.size > 0 ? (
+                <div className="nb-lib-head-bar nb-lib-batch-bar" role="region" aria-label="선택 항목 일괄 작업">
+                    <span className="font-semibold text-foreground font-mono">{selectedIds.size}개 선택</span>
+                    {searchQuery.trim() && (
                         <button
                             type="button"
-                            aria-label="검색어 지우기"
-                            className="absolute right-2 inline-grid h-6 w-6 place-items-center rounded text-muted-foreground hover:text-foreground"
+                            className="nb-act text-xs"
+                            aria-label="검색 필터 지우기"
                             onClick={() => onSearchChange('')}
                         >
+                            <span className="max-w-[120px] truncate">검색: {searchQuery}</span>
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
-                    ) : (
-                        <span className="pointer-events-none absolute right-2">
-                            <ShortcutBadge actionId="lib.search" zoneOnly="lib-list" />
-                        </span>
                     )}
-                </div>
-
-                <div className="nb-lib-head-actions ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <span className="text-xs text-muted-foreground font-mono">
-                        {activeFolder === 'ALL' ? '전체' : activeFolder} · {items.length}
-                    </span>
-                    <button
-                        type="button"
-                        className="nb-act text-xs"
-                        title="JSON 가져오기"
-                        onClick={() => importInputRef.current?.click()}
-                    >
-                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>가져오기</span>
-                        <ShortcutBadge actionId="lib.import" zoneOnly="lib-list" />
-                    </button>
-                    <button
-                        type="button"
-                        className="nb-act text-xs"
-                        title="JSON 내보내기"
-                        aria-disabled={items.length === 0 ? 'true' : undefined}
-                        onClick={() => onExportJson(selectedIds.size > 0 ? Array.from(selectedIds) : undefined)}
-                    >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>내보내기</span>
-                        <ShortcutBadge actionId="lib.export" zoneOnly="lib-list" />
-                    </button>
-                </div>
-            </div>
-
-            {selectedIds.size > 0 && (
-                <div className="nb-lib-batch-bar" role="region" aria-label="선택 항목 일괄 작업">
-                    <span className="font-semibold text-foreground">{selectedIds.size}개 선택됨</span>
                     <button
                         type="button"
                         className="nb-act text-xs"
@@ -521,9 +552,128 @@ export function LibraryListBlock({
                         선택 해제
                     </button>
                 </div>
+            ) : (
+                <div className="nb-lib-head-bar">
+                    {onToggleMobileFolders && (
+                        <button
+                            type="button"
+                            className="nb-act nb-lib-mobile-folder-btn text-xs font-semibold"
+                            aria-expanded={mobileFoldersOpen}
+                            aria-label="폴더 목록 열기"
+                            data-testid="lib-mobile-folder-trigger"
+                            onClick={onToggleMobileFolders}
+                        >
+                            <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{activeFolder === 'ALL' ? '전체' : activeFolder}</span>
+                            <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        </button>
+                    )}
+
+                    <div className="nb-lib-search-wrap">
+                        <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                        <input
+                            ref={searchInputRef}
+                            type="search"
+                            value={searchQuery}
+                            placeholder={`${title} 이름이나 프롬프트 찾기`}
+                            aria-label={`${title} 검색`}
+                            className="nb-lib-search-input"
+                            onChange={e => onSearchChange(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault()
+                                    const first = paged.items[0]
+                                    if (first) {
+                                        onSelectItem(first.id)
+                                        requestAnimationFrame(() => {
+                                            mainRef.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(first.id)}"]`)?.focus()
+                                        })
+                                    }
+                                } else if (e.key === 'Escape') {
+                                    e.preventDefault()
+                                    if (searchQuery) onSearchChange('')
+                                    else mainRef.current?.focus()
+                                }
+                            }}
+                        />
+                        {searchQuery ? (
+                            <button
+                                type="button"
+                                aria-label="검색어 지우기"
+                                className="absolute right-2 inline-grid h-6 w-6 place-items-center rounded text-muted-foreground hover:text-foreground"
+                                onClick={() => onSearchChange('')}
+                            >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                        ) : (
+                            <span className="pointer-events-none absolute right-2">
+                                <ShortcutBadge actionId="lib.search" zoneOnly="lib-list" />
+                            </span>
+                        )}
+                    </div>
+
+                    <div className="nb-lib-head-actions ml-auto flex items-center gap-2">
+                        {(searchQuery.trim() || activeFolder === 'ALL') && (
+                            <span className="font-mono text-xs text-muted-foreground">
+                                {searchQuery.trim() ? `검색 ${items.length}` : `${items.length}`}
+                            </span>
+                        )}
+                        <div className="relative">
+                            <button
+                                ref={moreBtnRef}
+                                type="button"
+                                className="nb-act text-xs"
+                                aria-expanded={moreMenuOpen}
+                                aria-haspopup="menu"
+                                aria-label="가져오기 및 내보내기 메뉴"
+                                data-testid={`lib-more-menu-${kind}`}
+                                onClick={() => setMoreMenuOpen(prev => !prev)}
+                            >
+                                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                                <span>더보기</span>
+                            </button>
+                            {moreMenuOpen && (
+                                <div
+                                    ref={moreMenuRef}
+                                    role="menu"
+                                    aria-label="가져오기 및 내보내기"
+                                    className="nb-lib-more-pop"
+                                >
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="nb-pop-item"
+                                        onClick={() => {
+                                            setMoreMenuOpen(false)
+                                            importInputRef.current?.click()
+                                        }}
+                                    >
+                                        <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                        <span>JSON 가져오기</span>
+                                        <ShortcutBadge actionId="lib.import" zoneOnly="lib-list" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="nb-pop-item"
+                                        aria-disabled={items.length === 0 ? 'true' : undefined}
+                                        onClick={() => {
+                                            setMoreMenuOpen(false)
+                                            if (items.length > 0) onExportJson(undefined)
+                                        }}
+                                    >
+                                        <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                        <span>JSON 내보내기</span>
+                                        <ShortcutBadge actionId="lib.export" zoneOnly="lib-list" />
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
             )}
 
-            <div className="nb-lib-list-scroll nb-scroll-hint" onKeyDown={handleListKeyDown}>
+            <div ref={scrollRef} className="nb-lib-list-scroll nb-scroll-hint" onKeyDown={handleListKeyDown}>
                 {showEmptyGuide ? (
                     <div className="nb-guide">
                         <h3>{title} 시작하기</h3>
@@ -568,6 +718,7 @@ export function LibraryListBlock({
                                                 data-item-id={item.id}
                                                 data-current={isCurrent ? 'true' : undefined}
                                                 data-selected={isSelected ? 'true' : undefined}
+                                                data-has-thumb={!isPreset ? 'true' : undefined}
                                                 className="nb-lib-row"
                                                 onClick={() => (onTapItem ? onTapItem(item.id) : onSelectItem(item.id))}
                                                 onDoubleClick={() => onOpenEditor(item.id, 'prompt')}
@@ -577,15 +728,26 @@ export function LibraryListBlock({
                                                     tabIndex={-1}
                                                     aria-label={`${item.name} 선택`}
                                                     aria-pressed={isSelected}
-                                                    className="inline-grid h-6 w-6 place-items-center rounded border border-input bg-canvas text-primary-foreground"
-                                                    style={isSelected ? { background: 'oklch(var(--primary))', borderColor: 'oklch(var(--primary))' } : undefined}
+                                                    className="nb-lib-row-check"
+                                                    data-selected={isSelected ? 'true' : undefined}
                                                     onClick={e => {
                                                         e.stopPropagation()
                                                         toggleSelectId(item.id)
                                                     }}
                                                 >
-                                                    {isSelected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                                                    <span className="nb-lib-check-visual">
+                                                        {isSelected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                                                    </span>
                                                 </button>
+                                                {!isPreset && (
+                                                    <span className="nb-lib-row-thumb" aria-hidden="true">
+                                                        {item.cover ? (
+                                                            <img src={item.cover} alt="" loading="lazy" />
+                                                        ) : (
+                                                            <span>{item.name.trim().slice(0, 1) || '?'}</span>
+                                                        )}
+                                                    </span>
+                                                )}
                                                 <span className="nb-lib-row-name">
                                                     <span className="truncate">{item.name}</span>
                                                 </span>
@@ -594,7 +756,7 @@ export function LibraryListBlock({
                                                 </span>
                                                 <span className="nb-lib-row-meta">
                                                     {item.badgeText && (
-                                                        <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-foreground">
+                                                        <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-foreground">
                                                             {item.badgeText}
                                                         </span>
                                                     )}
@@ -604,63 +766,99 @@ export function LibraryListBlock({
                                         )
                                     })}
                                 </div>
-                            ) : (
-                                <div className="nb-lib-cards" role="listbox" aria-label={`${group.folder} 카드 목록`}>
-                                    {group.items.map(item => {
-                                        const isCurrent = item.id === activeItemId
-                                        const isSelected = selectedIds.has(item.id)
-                                        return (
+                            ) : (() => {
+                                const groupRows = computeGroupJustifiedRows(group.items)
+                                const renderCard = (item: LibraryListRowItem, widthPx?: number, heightPx?: number) => {
+                                    const isCurrent = item.id === activeItemId
+                                    const isSelected = selectedIds.has(item.id)
+                                    return (
+                                        <div
+                                            key={item.id}
+                                            role="option"
+                                            tabIndex={isCurrent ? 0 : -1}
+                                            aria-selected={isCurrent}
+                                            data-item-id={item.id}
+                                            data-current={isCurrent ? 'true' : undefined}
+                                            data-selected={isSelected ? 'true' : undefined}
+                                            className="nb-lib-card"
+                                            style={widthPx ? { width: `${widthPx}px` } : undefined}
+                                            onClick={() => (onTapItem ? onTapItem(item.id) : onSelectItem(item.id))}
+                                            onDoubleClick={() => onOpenEditor(item.id, 'prompt')}
+                                        >
                                             <div
-                                                key={item.id}
-                                                role="option"
-                                                tabIndex={isCurrent ? 0 : -1}
-                                                aria-selected={isCurrent}
-                                                data-item-id={item.id}
-                                                data-current={isCurrent ? 'true' : undefined}
-                                                data-selected={isSelected ? 'true' : undefined}
-                                                className="nb-lib-card"
-                                                onClick={() => (onTapItem ? onTapItem(item.id) : onSelectItem(item.id))}
-                                                onDoubleClick={() => onOpenEditor(item.id, 'prompt')}
+                                                className="nb-lib-card-cover"
+                                                data-coverless={item.cover ? undefined : 'true'}
+                                                style={heightPx ? { height: `${heightPx}px`, aspectRatio: 'auto' } : undefined}
                                             >
-                                                <div className="nb-lib-card-cover">
-                                                    {item.cover ? (
-                                                        <img src={item.cover} alt={item.name} loading="lazy" />
-                                                    ) : (
-                                                        <span className="nb-lib-card-monogram">
-                                                            {item.name.trim().slice(0, 1) || '?'}
-                                                        </span>
-                                                    )}
-                                                    <button
-                                                        type="button"
-                                                        tabIndex={-1}
-                                                        aria-label={`${item.name} 선택`}
-                                                        aria-pressed={isSelected}
-                                                        className="nb-lib-card-check"
-                                                        onClick={e => {
-                                                            e.stopPropagation()
-                                                            toggleSelectId(item.id)
-                                                        }}
-                                                    >
+                                                {item.cover ? (
+                                                    <img
+                                                        src={item.cover}
+                                                        alt={item.name}
+                                                        loading="lazy"
+                                                        onLoad={e => recordCoverAspect(item.id, e.currentTarget)}
+                                                    />
+                                                ) : (
+                                                    <span className="nb-lib-card-monogram">
+                                                        {item.name.trim().slice(0, 1) || '?'}
+                                                    </span>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    tabIndex={-1}
+                                                    aria-label={`${item.name} 선택`}
+                                                    aria-pressed={isSelected}
+                                                    className="nb-lib-card-check"
+                                                    onClick={e => {
+                                                        e.stopPropagation()
+                                                        toggleSelectId(item.id)
+                                                    }}
+                                                >
+                                                    <span className="nb-lib-card-check-visual">
                                                         {isSelected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
-                                                    </button>
-                                                    {item.badgeText && (
-                                                        <span className="nb-lib-card-badge">{item.badgeText}</span>
-                                                    )}
-                                                </div>
-                                                <div className="nb-lib-card-body">
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <span className="nb-lib-card-name">{item.name}</span>
-                                                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                                                            {item.usedCount > 0 ? `씬 ${item.usedCount}` : ''}
-                                                        </span>
-                                                    </div>
-                                                    <p className="nb-lib-card-sub">{item.summary || '(프롬프트 없음)'}</p>
-                                                </div>
+                                                    </span>
+                                                </button>
+                                                {item.badgeText && (
+                                                    <span className="nb-lib-card-badge">{item.badgeText}</span>
+                                                )}
                                             </div>
-                                        )
-                                    })}
-                                </div>
-                            )}
+                                            <div className="nb-lib-card-body">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="nb-lib-card-name">{item.name}</span>
+                                                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                                                        {item.usedCount > 0 ? `씬 ${item.usedCount}` : ''}
+                                                    </span>
+                                                </div>
+                                                <p className="nb-lib-card-sub">{item.summary || '(프롬프트 없음)'}</p>
+                                            </div>
+                                        </div>
+                                    )
+                                }
+                                if (groupRows.length > 0) {
+                                    return (
+                                        <div
+                                            className="nb-justified-rows"
+                                            role="listbox"
+                                            aria-label={`${group.folder} 카드 목록`}
+                                            style={{ gap: `${cardJustifiedSpec.gap}px` }}
+                                        >
+                                            {groupRows.map(row => (
+                                                <div
+                                                    key={row.rowIndex}
+                                                    className="nb-justified-row"
+                                                    style={{ gap: `${cardJustifiedSpec.gap}px` }}
+                                                >
+                                                    {row.items.map(entry => renderCard(entry.item.row, entry.width, entry.height))}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )
+                                }
+                                return (
+                                    <div className="nb-lib-cards" role="listbox" aria-label={`${group.folder} 카드 목록`}>
+                                        {group.items.map(item => renderCard(item))}
+                                    </div>
+                                )
+                            })()}
                         </section>
                     ))
                 )}

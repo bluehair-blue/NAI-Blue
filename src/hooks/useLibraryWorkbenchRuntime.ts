@@ -109,6 +109,30 @@ import type { PendingConsentRequest } from '@/hooks/useWorkbenchImagesRuntime'
 
 export type LibraryViewMode = 'list' | 'card'
 
+function getLibraryViewStorageKey(kind: LibraryItemKind): string {
+    return kind === 'character' ? 'nai-blue-lib-view-character-v1' : 'nai-blue-lib-view-preset-v1'
+}
+
+function loadSavedLibraryViewMode(kind: LibraryItemKind): LibraryViewMode {
+    const fallback: LibraryViewMode = kind === 'character' ? 'card' : 'list'
+    if (typeof window === 'undefined') return fallback
+    try {
+        const saved = window.localStorage.getItem(getLibraryViewStorageKey(kind))
+        return saved === 'list' || saved === 'card' ? saved : fallback
+    } catch {
+        return fallback
+    }
+}
+
+function saveLibraryViewMode(kind: LibraryItemKind, mode: LibraryViewMode): void {
+    if (typeof window === 'undefined') return
+    try {
+        window.localStorage.setItem(getLibraryViewStorageKey(kind), mode)
+    } catch {
+        // Ignore storage write failure.
+    }
+}
+
 export interface LibraryFolderStatus {
     readonly name: string
     readonly count: number
@@ -214,7 +238,15 @@ export function useLibraryWorkbenchRuntime(
     // Local view state
     const [activeFolder, setActiveFolder] = useState<string>('ALL')
     const [activeItemId, setActiveItemId] = useState<string | null>(null)
-    const [viewMode, setViewMode] = useState<LibraryViewMode>(kind === 'character' ? 'card' : 'list')
+    const [viewMode, setViewModeState] = useState<LibraryViewMode>(() => loadSavedLibraryViewMode(kind))
+    const setViewMode = useCallback((next: LibraryViewMode) => {
+        setViewModeState(next)
+        saveLibraryViewMode(kind, next)
+    }, [kind])
+
+    useEffect(() => {
+        setViewModeState(loadSavedLibraryViewMode(kind))
+    }, [kind])
     const [searchQuery, setSearchQuery] = useState('')
     const [page, setPage] = useState(1)
     const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set())

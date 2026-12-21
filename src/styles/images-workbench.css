@@ -293,8 +293,9 @@
 .nb-scene-card {
   position: relative;
   flex: none;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 6px;
   padding: 0 0 8px;
   border: 0;

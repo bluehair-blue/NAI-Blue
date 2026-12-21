@@ -117,6 +117,7 @@ export function LibraryFoldersBlock({
                             onClick={onAddFolder}
                         >
                             <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>추가</span>
                             <ShortcutBadge actionId="lib.newFolder" zoneOnly="lib-folders" />
                         </button>
                         {onCloseMobileFolders && (

@@ -85,9 +85,9 @@ export interface CharacterEditorPanelProps {
 const STEP_META: readonly { readonly step: CharacterEditStep; readonly label: string }[] = [
     { step: 1, label: '1 프롬프트' },
     { step: 2, label: '2 UC' },
-    { step: 3, label: '3 레퍼런스' },
-    { step: 4, label: '4 시험 생성' },
-    { step: 5, label: '5 쓰는 씬' },
+    { step: 3, label: '3 참조' },
+    { step: 4, label: '4 시험' },
+    { step: 5, label: '5 씬' },
 ]
 
 const PRECISE_TYPE_LABELS: Readonly<Record<PreciseReferenceType, string>> = {
@@ -465,7 +465,7 @@ export function CharacterEditorPanel({
                                             {thumbSrc ? (
                                                 <img src={thumbSrc} alt={item.name} loading="lazy" />
                                             ) : (
-                                                <span className="text-[11px] text-muted-foreground">미리보기 없음</span>
+                                                <span className="text-xs text-muted-foreground">미리보기 없음</span>
                                             )}
                                         </div>
                                         <div className="min-w-0 space-y-2.5">

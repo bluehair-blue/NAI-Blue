@@ -57,10 +57,12 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
     const sideRef = useRef<HTMLElement | null>(null)
     const nameInputRef = useRef<HTMLInputElement | null>(null)
     const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+    const mobileMoreTriggerRef = useRef<HTMLButtonElement | null>(null)
 
     const [presetStep, setPresetStep] = useState<PresetEditStep>(1)
     const [charStep, setCharStep] = useState<CharacterEditStep>(1)
     const [mobilePane, setMobilePane] = useState<MobileLibraryPane>('list')
+    const [mobileRemoteOpen, setMobileRemoteOpen] = useState(false)
 
     // Modal states
     const [newFolderOpen, setNewFolderOpen] = useState(false)
@@ -353,6 +355,9 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
                     if (mobilePane === 'folders') closeMobilePane()
                     else setMobilePane('folders')
                 }}
+                mobileRemoteOpen={mobileRemoteOpen}
+                onToggleMobileRemote={() => setMobileRemoteOpen(prev => !prev)}
+                mobileMoreTriggerRef={mobileMoreTriggerRef}
                 onViewModeChange={rt.setViewMode}
                 onSearchChange={rt.setSearchQuery}
                 onPageChange={rt.setPage}
@@ -393,6 +398,25 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
                         </button>
                     }
                 />
+                {kind === 'preset' && rt.activePreset && (
+                    <div className="nb-lib-identity-anchor" data-testid="lib-identity-anchor">
+                        <b className="truncate">{rt.activePreset.name || '(이름 없음)'}</b>
+                        <span className="truncate">
+                            {rt.activePreset.folder} · 쓰는 곳 {activePresetUsedIn.scenes.length + activePresetUsedIn.characters.length}
+                        </span>
+                    </div>
+                )}
+                {kind === 'character' && rt.activeCharacter && (
+                    <div className="nb-lib-identity-anchor" data-testid="lib-identity-anchor">
+                        <b className="truncate">{rt.activeCharacter.name || '(이름 없음)'}</b>
+                        <span className="truncate">
+                            {rt.activeCharacter.folder} · 씬 {activeCharUsedIn.scenes.length}
+                            {rt.activeCharacter.precise && rt.activeCharacter.refImages.filter(r => r.enabled !== false).length > 0
+                                ? ` · Ref ${rt.activeCharacter.refImages.filter(r => r.enabled !== false).length}`
+                                : ''}
+                        </span>
+                    </div>
+                )}
                 {kind === 'preset' ? (
                     <PresetEditorPanel
                         state={rt.state}
@@ -537,6 +561,10 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
             )}
 
             <MobileFloatingRemote
+                variant="sheet"
+                open={mobileRemoteOpen}
+                onOpenChange={setMobileRemoteOpen}
+                triggerRef={mobileMoreTriggerRef}
                 title={remoteTitle}
                 blocks={remoteBlocks}
                 actions={remoteActions}
