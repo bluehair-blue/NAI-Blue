@@ -4,7 +4,7 @@
 
 ## 지금 상태
 
-- 사용본: 등록된 Windows 설치 `E:/AI_Project_Library/projects/nais/NAI Blue/NAI-Blue.exe` 하나만 쓴다. 1.6.1 로컬 설치본(`2026-12-17`, SHA-256 `f49caf1513dd1b3a26b02ce5557998babf0db53d9ddc8305ad493088e9f356d6`, 소스 `a4f6be3` — V5 전용 마크다운 계층 보존 로직·UI 하이라이트 + V5 프롬프팅/레퍼런스 가이드 + `artifact.upscale` 포함). `scripts/inspect-agent-runtime.ps1`로 다시 확인한다.
+- 사용본: 등록된 Windows 설치 `E:/AI_Project_Library/projects/nais/NAI Blue/NAI-Blue.exe` 하나만 쓴다. 1.6.1 로컬 설치본(`2026-12-21`, SHA-256 `ac69cdf1f5dc21d73893b9565b5804372b4d35a92daff7d75ab8d99b847d6b2b`, 소스 `ecad08d` — MCP 모니터링·로컬 폴더 갤러리 Phase 1·2, SQLite v2, Win32 네이티브 감시기·RAII guard·`emit_to("main")` 푸시 포함). `scripts/inspect-agent-runtime.ps1`로 다시 확인한다.
 - 릴리즈: 1.6.1(태그 `v1.6.1`, 커밋 `8ebaffd`)이 2026-12-08에 게시됐다(Windows·macOS 설치 파일과 Android APK). 같은 날 1.6.0(`78130ea`)도 게시됐다. 절차는 [RELEASING.md](../RELEASING.md).
 - MCP 어댑터는 이 체크아웃의 최신 커밋을 쓴다. 소스가 바뀌면 기존 MCP 연결을 다시 연결한다.
 
