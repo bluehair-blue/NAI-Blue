@@ -42,7 +42,8 @@ const revision = number(0, Number.MAX_SAFE_INTEGER - 1)
 const prompts = object({}, Object.fromEntries(['base', 'additional', 'character', 'negative', 'characterNegative'].map(key => [key, text(16_384)])))
 const generation = object({}, { model: text(100, 1), sampler: text(100, 1), scheduler: text(100, 1), steps: number(1, 50),
     cfgScale: number(0, 100, false), cfgRescale: number(0, 1, false), smea: literal(false), smeaDyn: literal(false),
-    variety: boolean, qualityToggle: boolean, ucPreset: number(0, 4), seed: number(0, 0xffff_ffff), seedLocked: boolean })
+    variety: boolean, qualityToggle: boolean, ucPreset: number(0, 4), transparentBackground: boolean,
+    seed: number(0, 0xffff_ffff), seedLocked: boolean })
 const preciseReferenceShape = object({ artifactId: id, contentChecksum: hash,
     referenceType: { schema: { enum: [...PRECISE_REFERENCE_TYPES] }, valid: value => PRECISE_REFERENCE_TYPES.some(type => type === value) },
     strength: number(0, MAX_PRECISE_REFERENCE_STRENGTH, false) }, { fidelity: number(0, 1, false), preferSameOutfit: boolean })

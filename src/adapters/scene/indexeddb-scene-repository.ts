@@ -95,11 +95,11 @@ function isCharacterCaption(value: unknown): boolean {
 function isGenerationConfig(value: unknown): value is SceneV1GenerationConfig {
     if (!isRecord(value) || !hasOnlyKeys(value, [
         'model', 'steps', 'cfgScale', 'cfgRescale', 'sampler', 'scheduler', 'smea', 'smeaDyn',
-        'variety', 'qualityToggle', 'ucPreset', 'seed', 'seedLocked',
+        'variety', 'qualityToggle', 'ucPreset', 'transparentBackground', 'seed', 'seedLocked',
     ])) return false
     const strings = ['model', 'sampler', 'scheduler'] as const
     const numbers = ['steps', 'cfgScale', 'cfgRescale', 'ucPreset', 'seed'] as const
-    const booleans = ['smea', 'smeaDyn', 'variety', 'qualityToggle', 'seedLocked'] as const
+    const booleans = ['smea', 'smeaDyn', 'variety', 'qualityToggle', 'transparentBackground', 'seedLocked'] as const
     return strings.every(key => value[key] === undefined || typeof value[key] === 'string')
         && numbers.every(key => value[key] === undefined
             || (typeof value[key] === 'number' && Number.isFinite(value[key])))

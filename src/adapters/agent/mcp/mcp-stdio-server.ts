@@ -50,16 +50,23 @@ const maxPreviewBytesPerCall = 2_500_000
 // Newest command; an installed build one release older reports every command but this one.
 const LATEST_COMMAND: AgentCommandName = 'artifact.upscale'
 const olderBuildUpscaleHint = 'The installed NAI Blue build refused artifact.upscale and may predate it. Ask the human to update NAI Blue; other calls still work.'
-const PREVIOUS_SCHEMA_HASHES: Partial<Record<AgentCommandName, string>> = {
+const previousScenePatchWithoutTransparent = (() => {
+    const schema = structuredClone(getAgentCommandInputContract('scene.patch_many')!.schema) as Record<string, any>
+    delete schema.properties.changes.items.properties.generation.properties.transparentBackground
+    return `sha256:${hashCanonicalValue(schema)}`
+})()
+const PREVIOUS_SCHEMA_HASHES: Partial<Record<AgentCommandName, readonly string[]>> = {
     // That older build's artifact.get_image took { artifactId } only, which still serves calls without maxSide and region.
-    'artifact.get_image': `sha256:${hashCanonicalValue({
+    'artifact.get_image': [`sha256:${hashCanonicalValue({
         $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', required: ['artifactId'], additionalProperties: false,
-        properties: { artifactId: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$' } } })}`,
-    // The installed build predates V5 Precise Reference: its preciseReferences take strength 0-1 and a required fidelity,
-    // and no "outfit" or preferSameOutfit. Calls that stay inside that shape still work.
-    'scene.patch_many': 'sha256:356ba02f547a41b3291226cd0df9bbc37abc8f7ff1c65c94a5f1771778db1134',
+        properties: { artifactId: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$' } } })}`],
+    // Older installed builds predate either V5 Precise Reference or generation.transparentBackground.
+    'scene.patch_many': [
+        'sha256:356ba02f547a41b3291226cd0df9bbc37abc8f7ff1c65c94a5f1771778db1134',
+        previousScenePatchWithoutTransparent,
+    ],
 }
-const olderBuildReferenceHint = 'The installed NAI Blue build refused these preciseReferences and may predate V5 Precise Reference (outfit, preferSameOutfit, strength above 1, omitted fidelity). Ask the human to update NAI Blue; other calls still work.'
+const olderBuildReferenceHint = 'The installed NAI Blue build refused this scene.patch_many input and may predate V5 Precise Reference or generation.transparentBackground. Ask the human to update NAI Blue; other calls still work.'
 const usesV5ReferenceShape = (reference: JsonObject): boolean => reference.referenceType === 'outfit'
     || reference.preferSameOutfit !== undefined || reference.fidelity === undefined || Number(reference.strength) > 1
 
@@ -193,7 +200,8 @@ export function createAgentMcpServer(inbox: McpAgentInbox): Server {
                 const contract = getAgentCommandInputContract(descriptor.command)
                 if (descriptor.available && (contract === undefined
                     || (descriptor.inputSchemaHash !== `sha256:${hashCanonicalValue(contract.schema)}`
-                        && (descriptor.inputSchemaHash === undefined || descriptor.inputSchemaHash !== PREVIOUS_SCHEMA_HASHES[descriptor.command])))) {
+                        && (descriptor.inputSchemaHash === undefined
+                            || !(PREVIOUS_SCHEMA_HASHES[descriptor.command] ?? []).includes(descriptor.inputSchemaHash))))) {
                     schemaMismatches.push(descriptor.command)
                     return { ...descriptor, available: false, reason: 'schema-version-mismatch' }
                 }
@@ -293,7 +301,9 @@ export function createAgentMcpServer(inbox: McpAgentInbox): Server {
         const compact = compactObservation(observed, result && summarizeResult(command, result, args.include))
         // The input already passed this checkout's contract, so the application refusing it means its contract is older.
         const newerField = command === 'scene.patch_many' && (input.changes as JsonObject[])
-            .some(change => Array.isArray(change.preciseReferences) && (change.preciseReferences as JsonObject[]).some(usesV5ReferenceShape))
+            .some(change => (Array.isArray(change.preciseReferences) && (change.preciseReferences as JsonObject[]).some(usesV5ReferenceShape))
+                || (change.generation !== null && typeof change.generation === 'object'
+                    && (change.generation as JsonObject).transparentBackground !== undefined))
         const olderBuild = newerField && observed.status === 'inbox-rejection' && observed.code === 'INVALID_COMMAND_INPUT'
         const olderUpscale = command === 'artifact.upscale' && observed.status === 'inbox-rejection'
             && ['INVALID_COMMAND_INPUT', 'AUTHENTICATION_FAILED', 'E_AGENT_AUTHENTICATION_FAILED'].includes(String(observed.code))

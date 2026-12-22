@@ -332,7 +332,7 @@ async function createSceneCompositionSnapshot(
             seed,
             qualityToggle: sceneGeneration.qualityToggle,
             ucPreset: sceneGeneration.ucPreset,
-            transparentBackground: false,
+            transparentBackground: sceneGeneration.transparentBackground ?? false,
             sourceMode: 'text-to-image',
             strength: generation.strength,
             noise: generation.noise,

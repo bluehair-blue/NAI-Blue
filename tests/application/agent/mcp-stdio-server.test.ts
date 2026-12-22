@@ -336,8 +336,9 @@ describe('Phase 10 official SDK server with simulated inbox', () => {
     })
 
     it('accepts an installed build that predates V5 Precise Reference', async () => {
-        // The installed build's scene.patch_many is today's with the earlier reference shape, so the hash is derived rather than copied.
+        // The installed build's scene.patch_many is today's without V5 Precise Reference or transparentBackground, so the hash is derived rather than copied.
         const patch = structuredClone(getAgentCommandInputContract('scene.patch_many')!.schema) as Record<string, any>
+        delete patch.properties.changes.items.properties.generation.properties.transparentBackground
         const reference = patch.properties.changes.items.properties.preciseReferences.oneOf[1].items
         reference.properties.referenceType = { enum: ['character', 'style', 'character&style'] }
         reference.properties.strength = { type: 'number', minimum: 0, maximum: 1 }

@@ -100,6 +100,8 @@ export function publicAgentScenePreview(plan: GenerationPlan<AgentScenePreparedJ
             promptTextMode: (job.semantic.generationParameters as JsonObject).promptTextMode,
             ucPreset: (job.semantic.generationParameters as JsonObject).ucPreset,
             qualityToggle: (job.semantic.generationParameters as JsonObject).qualityToggle }),
+        ...((job.semantic.generationParameters as JsonObject).transparentBackground === true ? {
+            transparentBackground: true } : {}),
         compatibility: { ...job.compatibility },
         destination: { generationFolderId: job.destination.generationFolderId === null ? null
             : previewText(job.destination.generationFolderId, 200, 'generationFolderId'),

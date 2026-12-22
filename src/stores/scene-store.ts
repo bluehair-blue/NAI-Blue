@@ -62,6 +62,7 @@ export interface SceneGenerationConfig {
     variety: boolean
     qualityToggle: boolean
     ucPreset: number
+    transparentBackground?: boolean
     seed: number
     seedLocked: boolean
 }

@@ -75,6 +75,7 @@ const DEFAULT_GENERATION: Required<SceneV1GenerationConfig> = {
     variety: false,
     qualityToggle: true,
     ucPreset: 0,
+    transparentBackground: false,
     seed: 0,
     seedLocked: false,
 }
@@ -176,7 +177,7 @@ function pickGenerationParams(params: Readonly<ParamsOverride>): SceneV1Generati
     const result: SceneV1GenerationConfig = {}
     for (const key of [
         'model', 'steps', 'cfgScale', 'cfgRescale', 'sampler', 'scheduler',
-        'smea', 'smeaDyn', 'variety', 'qualityToggle', 'ucPreset', 'seed', 'seedLocked',
+        'smea', 'smeaDyn', 'variety', 'qualityToggle', 'ucPreset', 'transparentBackground', 'seed', 'seedLocked',
     ] as const) {
         const value = params[key]
         if (value !== undefined) Object.assign(result, { [key]: value })

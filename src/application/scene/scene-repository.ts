@@ -38,6 +38,7 @@ export interface SceneV1GenerationConfig {
     readonly variety?: boolean
     readonly qualityToggle?: boolean
     readonly ucPreset?: number
+    readonly transparentBackground?: boolean
     readonly seed?: number
     readonly seedLocked?: boolean
 }
