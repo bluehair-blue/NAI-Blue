@@ -6,6 +6,7 @@ import { StoreSnapshotRestoreDialog } from '@/components/backup/StoreSnapshotRes
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/use-toast'
+import { OverflowRow } from '@/components/workbench/OverflowRow'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import type { CacheStats } from '@/domain/image-index/types'
 import {
@@ -506,7 +507,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                             '폴더 · 씬 · 프리셋 · 캐릭터 · 대기열 · 그림체 연구소 · 설정 · 단축키 · 이미지 주석을 JSON 파일 하나로 내보내고 복원해요. API 토큰과 R2 비밀 키는 백업에 들어가지 않아요.',
                         )}
                     </p>
-                    <div className="flex flex-wrap gap-2.5">
+                    <OverflowRow label="백업 파일" align="start">
                         <Button
                             type="button"
                             disabled={isExporting || isImporting}
@@ -526,7 +527,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                             {t('settingsPage.backup.importBtn', '백업 복원')}
                             <ShortcutBadge actionId="data.openFile" />
                         </Button>
-                    </div>
+                    </OverflowRow>
                 </section>
 
                 <section className="nb-ds-sect">
@@ -540,7 +541,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                             '문제가 생겼을 때 이전 시점으로 되돌아갈 수 있어요. 전체 스냅샷은 Pictures/NAI_Blue_Backup에 보관돼요.',
                         )}
                     </p>
-                    <div className="flex flex-wrap gap-2.5">
+                    <OverflowRow label="복구 스냅샷" align="start">
                         <Button
                             type="button"
                             variant="secondary"
@@ -566,7 +567,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                         >
                             {t('settingsPage.backup.openStoreSnapshots', '항목별 스냅샷에서 복원')}
                         </Button>
-                    </div>
+                    </OverflowRow>
                 </section>
 
                 <section className="nb-ds-sect">

@@ -71,9 +71,10 @@ import {
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
+import { useAnchoredCard } from '@/lib/workbench/use-anchored-card'
 import type { TagAutocompletePort } from '@/application/autocomplete/tag-autocomplete-port'
 import { useSceneTokenBreakdown } from '@/hooks/useSceneTokenBreakdown'
-import { PromptFlowEditor } from './PromptFlowEditor'
+import { PromptFlowEditor, type FlowRestoreOption } from './PromptFlowEditor'
 import { PromptSyntaxTextarea } from './PromptSyntaxTextarea'
 import { TokenBreakdownDialog, type TokenBreakdownTab } from './TokenBreakdownDialog'
 import { TokenGaugeBar } from './TokenGaugeBar'
@@ -144,6 +145,9 @@ export interface EditorBlockProps {
     readonly onSetFlowSlot: (channel: 'prompt' | 'uc', slotIndex: number, text: string) => void
     readonly onMoveFlowItem: (channel: 'prompt' | 'uc', from: number, to: number) => void
     readonly onDropFlowItem: (channel: 'prompt' | 'uc', index: number) => void
+    readonly onRestoreGlobal: (channel: 'prompt' | 'uc') => void
+    readonly onRestorePresetUc: (presetId: string) => void
+    readonly onSetUcPreset: (ucPreset: NaiUcPresetId) => void
     readonly onToggleFlowBreak: (channel: 'prompt' | 'uc', atIndex: number) => void
     readonly onLinkPreset: (presetId: string, afterIndex?: number) => void
     readonly onUnlinkPreset: (channel: 'prompt' | 'uc', presetId: string) => void
@@ -207,6 +211,9 @@ export function EditorBlock({
     onSetFlowSlot,
     onMoveFlowItem,
     onDropFlowItem,
+    onRestoreGlobal,
+    onRestorePresetUc,
+    onSetUcPreset,
     onToggleFlowBreak,
     onLinkPreset,
     onUnlinkPreset,
@@ -308,6 +315,37 @@ export function EditorBlock({
         const table = UC_PRESETS_BY_SELECTABLE_MODEL[normalizedSettings.model] ?? UC_PRESETS_V45_FULL
         return table[idx] ?? ''
     }, [normalizedSettings.model, normalizedSettings.ucPreset])
+
+    const promptRestoreOptions = useMemo<readonly FlowRestoreOption[]>(() => (
+        state.base.trim() && !scene.flow.some(entry => entry.kind === 'base')
+            ? [{ key: 'base', name: '베이스', hint: '모든 씬 공통', onRestore: () => onRestoreGlobal('prompt') }]
+            : []
+    ), [state.base, scene.flow, onRestoreGlobal])
+
+    const ucRestoreOptions = useMemo<readonly FlowRestoreOption[]>(() => [
+        ...(state.uc.trim() && !scene.ucFlow.some(entry => entry.kind === 'globalUc')
+            ? [{ key: 'global-uc', name: '글로벌 UC', hint: '모든 씬 공통', onRestore: () => onRestoreGlobal('uc') }]
+            : []),
+        ...(normalizedSettings.ucPreset === 'none'
+            ? caps.ucPresets.filter(id => id !== 'none').map(id => ({
+                key: `uc-preset-${id}`,
+                name: `UC 프리셋 · ${UC_PRESET_LABELS[id]}`,
+                hint: '모델 내장',
+                onRestore: () => onSetUcPreset(id),
+            }))
+            : []),
+        ...presets
+            .filter(preset => preset.uc.trim()
+                && scene.flow.some(entry => entry.kind === 'preset' && entry.presetId === preset.id)
+                && !scene.ucFlow.some(entry => entry.kind === 'preset' && entry.presetId === preset.id))
+            .map(preset => ({ key: preset.id, name: preset.name, hint: '프리셋 UC', onRestore: () => onRestorePresetUc(preset.id) })),
+    ], [state.uc, scene.ucFlow, scene.flow, normalizedSettings.ucPreset, caps.ucPresets, presets, onRestoreGlobal, onSetUcPreset, onRestorePresetUc])
+
+    const closePosPopup = () => {
+        const trigger = blockRef.current?.querySelector<HTMLElement>(`[data-char-pos-btn="${posPopup?.charId}"]`)
+        setPosPopup(null)
+        trigger?.focus()
+    }
 
     const focusEditor = useCallback(() => {
         if (activeStep === 1 && primaryPromptRef.current) {
@@ -584,6 +622,8 @@ export function EditorBlock({
                                                 entries={scene.flow}
                                                 presets={presets}
                                                 usedInPreset={usedInPreset}
+                                                restoreOptions={promptRestoreOptions}
+                                                ownerWord={destination.kind === 'single' ? '단일 이미지' : '이 씬'}
                                                 placeholder="태그를 적어 주세요 (쉼표로 구분, Enter 줄바꿈)…"
                                                 modelId={normalizedSettings.model}
                                                 autocompletePort={autocompletePort}
@@ -648,6 +688,9 @@ export function EditorBlock({
                                                             ? { name: UC_PRESET_LABELS[normalizedSettings.ucPreset], text: ucPresetText }
                                                             : null
                                                     }
+                                                    restoreOptions={ucRestoreOptions}
+                                                    onRemoveUcPreset={caps.ucPresets.includes('none') ? () => onSetUcPreset('none') : undefined}
+                                                    ownerWord={destination.kind === 'single' ? '단일 이미지' : '이 씬'}
                                                     placeholder="제외할 태그를 적어 주세요…"
                                                     modelId={normalizedSettings.model}
                                                     autocompletePort={autocompletePort}
@@ -674,29 +717,29 @@ export function EditorBlock({
                                                 />
 
                                                 {/* Model UC Preset placed below the UC box so narrow windows never clip focus/Tab */}
-                                                <div className="flex flex-wrap items-end justify-between gap-3">
-                                                    <div className="nb-field">
+                                                <div className="nb-field">
+                                                    <div className="flex min-w-0 items-center justify-between gap-3">
                                                         <span className="nb-field-label">모델 UC 프리셋</span>
-                                                        <SwitchControl<NaiUcPresetId>
-                                                            ariaLabel="모델 UC 프리셋"
-                                                            value={normalizedSettings.ucPreset}
-                                                            onChange={ucPreset => onPatchSettings({ ucPreset })}
-                                                            options={caps.ucPresets.map(id => ({
-                                                                value: id,
-                                                                label: UC_PRESET_LABELS[id],
-                                                            }))}
-                                                        />
+                                                        {normalizedSettings.ucPreset !== 'none' && ucPresetText && (
+                                                            <button
+                                                                type="button"
+                                                                className="nb-act min-h-8 px-3 text-xs"
+                                                                onClick={() => onUnpackUcPreset(ucPresetText)}
+                                                            >
+                                                                <span>이 씬 UC로 풀기</span>
+                                                            </button>
+                                                        )}
                                                     </div>
-
-                                                    {normalizedSettings.ucPreset !== 'none' && ucPresetText && (
-                                                        <button
-                                                            type="button"
-                                                            className="nb-act min-h-8 px-3 text-xs"
-                                                            onClick={() => onUnpackUcPreset(ucPresetText)}
-                                                        >
-                                                            <span>이 씬 UC로 풀기</span>
-                                                        </button>
-                                                    )}
+                                                    <SwitchControl<NaiUcPresetId>
+                                                        ariaLabel="모델 UC 프리셋"
+                                                        className="justify-self-start"
+                                                        value={normalizedSettings.ucPreset}
+                                                        onChange={ucPreset => onPatchSettings({ ucPreset })}
+                                                        options={caps.ucPresets.map(id => ({
+                                                            value: id,
+                                                            label: UC_PRESET_LABELS[id],
+                                                        }))}
+                                                    />
                                                 </div>
                                             </>
                                         )
@@ -839,7 +882,7 @@ export function EditorBlock({
                                             {/* 4-A. Precise Reference */}
                                             {caps.preciseReference && preciseRules && (
                                                 <section className="nb-ref-section" data-ref-section="precise">
-                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div className="nb-ref-head">
                                                         <button
                                                             type="button"
                                                             aria-pressed={effective.refs.precise}
@@ -925,10 +968,10 @@ export function EditorBlock({
                                                                         </button>
                                                                     </div>
 
-                                                                    <div className="flex flex-wrap items-center gap-2">
+                                                                    <div className="flex items-center gap-2">
                                                                         <select
                                                                             aria-label="Precise Reference 유형"
-                                                                            className="nb-field-input h-8 text-xs"
+                                                                            className="nb-field-input h-8 min-w-0 flex-1 text-xs"
                                                                             value={effectiveType}
                                                                             onChange={e => onUpdateRefItem('precise', item.id, { referenceType: e.target.value })}
                                                                         >
@@ -996,7 +1039,7 @@ export function EditorBlock({
                                             {/* 4-B. Vibe Transfer (V4 / V4.5 only; official exclusivity with Precise Reference) */}
                                             {caps.vibeTransfer && (
                                                 <section className="nb-ref-section" data-ref-section="vibe">
-                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div className="nb-ref-head">
                                                         <button
                                                             type="button"
                                                             aria-pressed={effective.refs.vibe}
@@ -1069,8 +1112,8 @@ export function EditorBlock({
                                                                     {item.thumbnail && <img src={item.thumbnail} alt={item.name} />}
                                                                 </div>
                                                                 <div className="min-w-0 space-y-2.5">
-                                                                    <div className="flex flex-wrap items-center gap-2">
-                                                                        <label className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
+                                                                    <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+                                                                        <label className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
                                                                             <input
                                                                                 type="checkbox"
                                                                                 checked={item.enabled !== false}
@@ -1149,7 +1192,7 @@ export function EditorBlock({
 
                                             {/* 4-C. Image2Image */}
                                             <section className="nb-ref-section" data-ref-section="i2i">
-                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="nb-ref-head">
                                                     <button
                                                         type="button"
                                                         aria-pressed={effective.refs.i2i}
@@ -1160,7 +1203,7 @@ export function EditorBlock({
                                                         <span>Image2Image · {effective.refs.i2i ? '켜짐' : '꺼짐'}</span>
                                                     </button>
                                                     {normalizedRefs.i2i && (
-                                                        <span className="font-mono text-xs text-muted-foreground">
+                                                        <span className="text-xs tabular-nums text-muted-foreground">
                                                             원본 기준 {cost.effectiveWidth}×{cost.effectiveHeight}
                                                         </span>
                                                     )}
@@ -1590,7 +1633,7 @@ export function EditorBlock({
                     </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+                <div className="flex min-w-0 items-center gap-3">
                     <button
                         type="button"
                         data-generate-btn="true"
@@ -1604,8 +1647,8 @@ export function EditorBlock({
                         <ShortcutBadge actionId="global.generate" />
                     </button>
 
-                    <div className="min-w-[140px] flex-1 text-xs leading-snug text-muted-foreground">
-                        <p className="whitespace-nowrap">
+                    <div className="min-w-0 flex-1 text-xs leading-snug text-muted-foreground">
+                        <p className="truncate">
                             {cost.effectiveWidth}×{cost.effectiveHeight} · {state.count}장 · {normalizedSettings.steps}스텝
                         </p>
                         <button
@@ -1617,7 +1660,7 @@ export function EditorBlock({
                             저장: {destination.folderLabel}
                         </button>
                         {caps.opusUsageLimitBar && opusUsagePercent !== null && (
-                            <p className="whitespace-nowrap font-mono text-[11px] text-primary">
+                            <p className="truncate font-mono text-[11px] text-primary">
                                 V5 Opus 무료 한도 {opusUsagePercent}% 남음
                             </p>
                         )}
@@ -1632,9 +1675,9 @@ export function EditorBlock({
                     value={scene.positions[posPopup.charId] ?? 'auto'}
                     onPick={(next) => {
                         onSetCharacterPosition(posPopup.charId, next)
-                        setPosPopup(null)
+                        closePosPopup()
                     }}
-                    onClose={() => setPosPopup(null)}
+                    onClose={closePosPopup}
                 />
             )}
 
@@ -1726,17 +1769,19 @@ function CharacterPositionPopup({
             kind: 'menu',
             onClose: () => onCloseRef.current(),
         })
-        requestAnimationFrame(() => cardRef.current?.focus())
         return () => {
             releaseBack()
             releaseFocus()
         }
     }, [overlayId])
 
-    if (typeof document === 'undefined') return null
+    const cardStyle = useAnchoredCard(cardRef, rect)
+    const placed = cardStyle.visibility !== 'hidden'
+    useEffect(() => {
+        if (placed) cardRef.current?.focus()
+    }, [placed])
 
-    const top = Math.min(window.innerHeight - 280, Math.max(12, rect.bottom + 6))
-    const left = Math.min(window.innerWidth - 270, Math.max(12, rect.left))
+    if (typeof document === 'undefined') return null
 
     return createPortal(
         <div
@@ -1752,7 +1797,7 @@ function CharacterPositionPopup({
                 aria-label={`${charName} 위치 고르기`}
                 tabIndex={0}
                 className="nb-pos-card outline-none"
-                style={{ top, left }}
+                style={cardStyle}
                 onKeyDown={(event) => {
                     event.stopPropagation()
                     if (event.key === 'Escape') {

@@ -22,6 +22,7 @@ import type {
     SmartToolTrailStep,
 } from '@/domain/smart-tools/types'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
+import { OverflowItem, OverflowRow } from '@/components/workbench/OverflowRow'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
@@ -488,7 +489,7 @@ export function ToolStageBlock({
                     </>
                 )}
 
-                <div className="nb-tool-stage-head-actions ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+                <OverflowRow label="작업대">
                     {variants.length > 1 && activeStep?.activeVariantId && (
                         <SwitchControl<string>
                             ariaLabel="배경 제거 결과 선택"
@@ -527,29 +528,33 @@ export function ToolStageBlock({
                         </button>
                     )}
 
-                    <button
-                        type="button"
-                        tabIndex={-1}
-                        className="nb-act text-xs"
-                        onClick={triggerFilePicker}
-                    >
-                        <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>열기</span>
-                        <ShortcutBadge actionId="tools.openImage" />
-                    </button>
+                    <OverflowItem key="open" keep={3}>
+                        <button
+                            type="button"
+                            tabIndex={-1}
+                            className="nb-act text-xs"
+                            onClick={triggerFilePicker}
+                        >
+                            <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>열기</span>
+                            <ShortcutBadge actionId="tools.openImage" />
+                        </button>
+                    </OverflowItem>
 
-                    <button
-                        type="button"
-                        tabIndex={-1}
-                        className="nb-act text-xs"
-                        disabled={!activeStep}
-                        onClick={onSaveActive}
-                    >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>저장</span>
-                        <ShortcutBadge actionId="tools.saveImage" />
-                    </button>
-                </div>
+                    <OverflowItem key="save" keep={4}>
+                        <button
+                            type="button"
+                            tabIndex={-1}
+                            className="nb-act text-xs"
+                            disabled={!activeStep}
+                            onClick={onSaveActive}
+                        >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>저장</span>
+                            <ShortcutBadge actionId="tools.saveImage" />
+                        </button>
+                    </OverflowItem>
+                </OverflowRow>
             </header>
 
             {activeStep && recentDrawerOpen && recentImages.length > 0 && (

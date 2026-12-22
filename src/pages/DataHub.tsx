@@ -27,6 +27,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/use-toast'
 import { MobileUnsupportedNotice } from '@/components/workbench/MobileUnsupportedNotice'
 import { PageFrame, PageMain, ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
+import { OverflowItem, overflowNote, OverflowRow } from '@/components/workbench/OverflowRow'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { DATA_SECTIONS, parseDataSection, type DataSectionId } from '@/domain/workbench/section-routes'
@@ -1075,14 +1076,122 @@ export default function DataHub() {
                 </div>
 
                 <header className="nb-ds-head">
-                    <ZoneHead
-                        title={currentSectionMeta.label}
-                        zoneId="data-main"
-                        slot="main"
-                        actions={
+                    <ZoneHead title={currentSectionMeta.label} zoneId="data-main" slot="main" />
+                    <OverflowRow label={currentSectionMeta.label}>
+                        {activeSection === 'info' && infoItems.length > 0
+                            && overflowNote(`${infoItems.length}장 · 메타데이터 ${infoItems.filter(item => item.status === 'found').length}장`)}
+                        {activeSection === 'trash' && allTrashRows.length > 0
+                            && overflowNote(`${visibleTrashRows.length}개 · 30일 후 자동 삭제`)}
+                        {activeSection === 'sync' && overflowNote(syncPhaseLabel)}
+                        {activeSection === 'logs' && diagnosticEvents.length > 0
+                            && overflowNote(`최근 ${diagnosticEvents.length}건 · 민감한 정보 제외`)}
+                        {activeSection === 'info' && (
+                            <>
+                                    <Button type="button" size="sm" variant="outline" disabled={infoLoading} onClick={() => infoFileInputRef.current?.click()}>
+                                        <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                                        이미지 고르기
+                                        <ShortcutBadge actionId="data.openFile" />
+                                    </Button>
+                                    <Button type="button" size="sm" variant="secondary" disabled={infoLoading} onClick={() => void handleLoadRecentGenerated()}>
+                                        {infoLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ScanSearch className="h-3.5 w-3.5" />}
+                                        최근 생성 이미지 읽기
+                                    </Button>
+                                    {infoItems.length > 0 && (
+                                        <Button type="button" size="sm" variant="outline" onClick={() => void handleExportInfo()}>
+                                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                            결과 내보내기
+                                            <ShortcutBadge actionId="data.export" />
+                                        </Button>
+                                    )}
+                            </>
+                        )}
+
+                        {activeSection === 'trash' && (
+                            <>
+                                    <div className="nb-ds-choice" role="tablist" aria-label="휴지통 종류 필터">
+                                        {TRASH_FILTER_OPTIONS.map(opt => (
+                                            <button
+                                                key={opt.id}
+                                                type="button"
+                                                role="tab"
+                                                aria-selected={trashFilter === opt.id}
+                                                data-current={trashFilter === opt.id ? 'true' : undefined}
+                                                className="nb-ds-choice-btn"
+                                                onClick={() => handleSelectTrashFilter(opt.id)}
+                                            >
+                                                {opt.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    {trashFilter !== 'all' && visibleTrashRows.length > 0 && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="text-destructive"
+                                            data-testid="trash-clear-filter-btn"
+                                            onClick={() => setConfirmPurgeMode('filter')}
+                                        >
+                                            현재 필터 비우기 ({visibleTrashRows.length})
+                                        </Button>
+                                    )}
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="text-destructive"
+                                        disabled={allTrashRows.length === 0}
+                                        onClick={() => setConfirmPurgeMode('all')}
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                        전체 비우기
+                                    </Button>
+                            </>
+                        )}
+
+                        {activeSection === 'logs' && (
+                            <>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={!selectedLogEvent}
+                                        onClick={() => {
+                                            if (selectedLogEvent) {
+                                                void copyDiagnosticEvent(selectedLogEvent, 'summary')
+                                                toast({ title: '요약을 복사했어요' })
+                                            }
+                                        }}
+                                    >
+                                        <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
+                                        요약 복사
+                                        <ShortcutBadge actionId="data.copySummary" />
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={diagnosticEvents.length === 0}
+                                        onClick={() => {
+                                            downloadDiagnosticsExport(diagnosticEvents)
+                                            toast({ title: '진단 기록을 내보냈어요', variant: 'success' })
+                                        }}
+                                    >
+                                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                        JSON 내보내기
+                                        <ShortcutBadge actionId="data.export" />
+                                    </Button>
+                                    {diagnosticEvents.length > 0 && (
+                                        <Button type="button" size="sm" variant="ghost" onClick={clearDiagnostics}>
+                                            목록 비우기
+                                        </Button>
+                                    )}
+                            </>
+                        )}
+                        <OverflowItem key="detail" keep={9} className="nb-ds-mobile-only">
                             <button
                                 type="button"
-                                className="nb-act nb-ds-mobile-only text-xs"
+                                className="nb-act text-xs"
                                 aria-expanded={mobileDetailOpen}
                                 data-current={mobileDetailOpen ? 'true' : undefined}
                                 data-testid="data-mobile-detail-trigger"
@@ -1094,137 +1203,8 @@ export default function DataHub() {
                                 <Info className="h-4 w-4" aria-hidden="true" />
                                 <span>상세</span>
                             </button>
-                        }
-                    />
-
-                    {activeSection === 'info' && (
-                        <>
-                            {infoItems.length > 0 && (
-                                <span className="nb-ds-head-meta">
-                                    {infoItems.length}장 · 메타데이터 {infoItems.filter(i => i.status === 'found').length}장
-                                </span>
-                            )}
-                            <div className="nb-ds-head-right">
-                                <Button type="button" size="sm" variant="outline" disabled={infoLoading} onClick={() => infoFileInputRef.current?.click()}>
-                                    <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                                    이미지 고르기
-                                    <ShortcutBadge actionId="data.openFile" />
-                                </Button>
-                                <Button type="button" size="sm" variant="secondary" disabled={infoLoading} onClick={() => void handleLoadRecentGenerated()}>
-                                    {infoLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ScanSearch className="h-3.5 w-3.5" />}
-                                    최근 생성 이미지 읽기
-                                </Button>
-                                {infoItems.length > 0 && (
-                                    <Button type="button" size="sm" variant="outline" onClick={() => void handleExportInfo()}>
-                                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                                        결과 내보내기
-                                        <ShortcutBadge actionId="data.export" />
-                                    </Button>
-                                )}
-                            </div>
-                        </>
-                    )}
-
-                    {activeSection === 'trash' && (
-                        <>
-                            {allTrashRows.length > 0 && (
-                                <span className="nb-ds-head-meta">
-                                    {visibleTrashRows.length}개 · 30일 후 자동 삭제
-                                </span>
-                            )}
-                            <div className="nb-ds-head-right">
-                                <div className="nb-ds-choice" role="tablist" aria-label="휴지통 종류 필터">
-                                    {TRASH_FILTER_OPTIONS.map(opt => (
-                                        <button
-                                            key={opt.id}
-                                            type="button"
-                                            role="tab"
-                                            aria-selected={trashFilter === opt.id}
-                                            data-current={trashFilter === opt.id ? 'true' : undefined}
-                                            className="nb-ds-choice-btn"
-                                            onClick={() => handleSelectTrashFilter(opt.id)}
-                                        >
-                                            {opt.label}
-                                        </button>
-                                    ))}
-                                </div>
-                                {trashFilter !== 'all' && visibleTrashRows.length > 0 && (
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        className="text-destructive"
-                                        data-testid="trash-clear-filter-btn"
-                                        onClick={() => setConfirmPurgeMode('filter')}
-                                    >
-                                        현재 필터 비우기 ({visibleTrashRows.length})
-                                    </Button>
-                                )}
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    className="text-destructive"
-                                    disabled={allTrashRows.length === 0}
-                                    onClick={() => setConfirmPurgeMode('all')}
-                                >
-                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                    전체 비우기
-                                </Button>
-                            </div>
-                        </>
-                    )}
-
-                    {activeSection === 'sync' && (
-                        <span className="nb-ds-head-meta">{syncPhaseLabel}</span>
-                    )}
-
-                    {activeSection === 'logs' && (
-                        <>
-                            {diagnosticEvents.length > 0 && (
-                                <span className="nb-ds-head-meta">
-                                    최근 {diagnosticEvents.length}건 · 민감한 정보 제외
-                                </span>
-                            )}
-                            <div className="nb-ds-head-right">
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={!selectedLogEvent}
-                                    onClick={() => {
-                                        if (selectedLogEvent) {
-                                            void copyDiagnosticEvent(selectedLogEvent, 'summary')
-                                            toast({ title: '요약을 복사했어요' })
-                                        }
-                                    }}
-                                >
-                                    <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
-                                    요약 복사
-                                    <ShortcutBadge actionId="data.copySummary" />
-                                </Button>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={diagnosticEvents.length === 0}
-                                    onClick={() => {
-                                        downloadDiagnosticsExport(diagnosticEvents)
-                                        toast({ title: '진단 기록을 내보냈어요', variant: 'success' })
-                                    }}
-                                >
-                                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                                    JSON 내보내기
-                                    <ShortcutBadge actionId="data.export" />
-                                </Button>
-                                {diagnosticEvents.length > 0 && (
-                                    <Button type="button" size="sm" variant="ghost" onClick={clearDiagnostics}>
-                                        목록 비우기
-                                    </Button>
-                                )}
-                            </div>
-                        </>
-                    )}
+                        </OverflowItem>
+                    </OverflowRow>
                 </header>
 
                 <div
@@ -1310,9 +1290,9 @@ export default function DataHub() {
                         visibleTrashRows.length > 0 ? (
                             <div data-testid="data-trash-list">
                                 {trashPickedIds.size > 0 && (
-                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-control border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
-                                        <span>{trashPickedIds.size}개 선택됨</span>
-                                        <div className="flex flex-wrap items-center gap-2.5">
+                                    <div className="mb-3 flex items-center gap-2.5 whitespace-nowrap rounded-control border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
+                                        <span className="flex-none">{trashPickedIds.size}개 선택됨</span>
+                                        <OverflowRow label="고른 휴지통 항목">
                                             <Button type="button" size="sm" onClick={() => void handleRestoreTrashRows()}>
                                                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                                                 선택 되살리기
@@ -1324,7 +1304,7 @@ export default function DataHub() {
                                             <Button type="button" size="sm" variant="ghost" onClick={() => setTrashPickedIds(new Set())}>
                                                 선택 해제
                                             </Button>
-                                        </div>
+                                        </OverflowRow>
                                     </div>
                                 )}
                                 <div className="nb-ds-items">

@@ -439,7 +439,7 @@ export function unlinkPresetInOwner<T extends FlowOwnerLike>(
     }
 }
 
-/** Removes a preset or line break at visible `index`; on `'uc'`, excludes preset from UC only (`ucUnpacked`). */
+/** Removes a chip or line break at visible `index`; on `'uc'`, excludes a preset from UC only (`ucUnpacked`). */
 export function dropFlowItemInOwner<T extends FlowOwnerLike>(
     owner: T,
     channel: FlowChannel,
@@ -469,7 +469,58 @@ export function dropFlowItemInOwner<T extends FlowOwnerLike>(
         return { owner: next, dropped: true }
     }
 
+    if (item.kind === 'base' || item.kind === 'globalUc') return removeGlobalFromOwner(owner, channel)
+
     return { owner, dropped: false }
+}
+
+/** Takes the shared base (or global UC) out of this owner only; the shared text itself stays as it is. */
+export function removeGlobalFromOwner<T extends FlowOwnerLike>(
+    owner: T,
+    channel: FlowChannel,
+): { readonly owner: T; readonly dropped: boolean; readonly flowIndex: number } {
+    const flow = channel === 'uc' ? owner.ucFlow : owner.flow
+    const flowIndex = flow.findIndex(entry => entry.kind === (channel === 'uc' ? 'globalUc' : 'base'))
+    if (flowIndex < 0) return { owner, dropped: false, flowIndex }
+    const next = flow.filter((_, index) => index !== flowIndex)
+    return {
+        owner: {
+            ...owner,
+            ...(channel === 'uc'
+                ? { ucFlow: next as UcFlowEntry[], globalUcUnpacked: true }
+                : { flow: next as PromptFlowEntry[], baseUnpacked: true }),
+            rawLegacyBlock: false,
+        },
+        dropped: true,
+        flowIndex,
+    }
+}
+
+/** Puts the shared base (or global UC) back, first in line unless an undo names its old place. */
+export function restoreGlobalToOwner<T extends FlowOwnerLike>(owner: T, channel: FlowChannel, flowIndex = 0): T {
+    const kind = channel === 'uc' ? 'globalUc' : 'base'
+    const flow: FlowEntry[] = [...(channel === 'uc' ? owner.ucFlow : owner.flow)]
+    if (flow.some(entry => entry.kind === kind)) return owner
+    flow.splice(clamp(flowIndex, 0, flow.length), 0, { kind })
+    return {
+        ...owner,
+        ...(channel === 'uc'
+            ? { ucFlow: flow as UcFlowEntry[], globalUcUnpacked: false }
+            : { flow: flow as PromptFlowEntry[], baseUnpacked: false }),
+        rawLegacyBlock: false,
+    }
+}
+
+/** Brings back the UC of a preset that is still linked in the prompt but was taken out of UC. */
+export function restorePresetUcInOwner<T extends FlowOwnerLike>(owner: T, presetId: string, ctx: FlowContext): T {
+    if (!owner.flow.some(entry => entry.kind === 'preset' && entry.presetId === presetId)) return owner
+    const ucUnpacked = owner.ucUnpacked.filter(id => id !== presetId)
+    return {
+        ...owner,
+        ucUnpacked,
+        ucFlow: syncUcPresetsFlow(owner.flow, owner.ucFlow, ucUnpacked, ctx.presetById),
+        rawLegacyBlock: false,
+    }
 }
 
 /** Swaps `oldPresetId` with `newPresetId` in place across `flow` and `ucFlow` (used by `forkPreset`). */

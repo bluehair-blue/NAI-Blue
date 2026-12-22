@@ -452,6 +452,14 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+  container-type: inline-size;
+}
+
+@container (max-width: 620px) {
+  .nb-tray-acts .nb-kbd,
+  .nb-tray-center .nb-kbd {
+    display: none;
+  }
 }
 
 .nb-tray-left {
@@ -1102,6 +1110,15 @@
   min-height: var(--head-row);
 }
 
+.nb-zone-actions {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+
 .nb-zone-head > b {
   font-size: var(--text-head);
   font-weight: 700;
@@ -1111,9 +1128,120 @@
   white-space: nowrap;
 }
 
+/* One-row action bar; controls that do not fit move into its menu (OverflowRow). */
+.nb-overflow-row {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: nowrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 36px;
+}
+
+.nb-overflow-row[data-align="end"] {
+  justify-content: flex-end;
+}
+
+.nb-overflow-row[data-compact="true"] > .nb-overflow-item .nb-kbd {
+  display: none;
+}
+
+.nb-overflow-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* Explains the bar rather than acting; it sits by the title and is the first to move into the menu. */
+.nb-overflow-lead {
+  margin-right: auto;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--muted-foreground));
+}
+
+.nb-overflow-menu > .nb-overflow-lead {
+  order: -1;
+  max-width: 320px;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: var(--text-meta);
+}
+
+.nb-overflow-more {
+  flex: none;
+  width: 36px;
+}
+
+.nb-overflow-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+
+.nb-overflow-menu {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: max-content;
+  min-width: 200px;
+  max-width: calc(100vw - 24px);
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid oklch(var(--border));
+  border-radius: var(--radius-card);
+  background: oklch(var(--popover));
+  color: oklch(var(--popover-foreground));
+  box-shadow: var(--shadow-overlay);
+}
+
+.nb-overflow-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-inline);
+}
+
+.nb-overflow-menu-label {
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: oklch(var(--muted-foreground));
+}
+
+.nb-overflow-menu-item > :only-child {
+  flex: 1 1 auto;
+}
+
+.nb-overflow-menu-item > .nb-act:only-child,
+.nb-overflow-menu-item > button:only-child {
+  justify-content: flex-start;
+  min-height: 36px;
+}
+
+.nb-overflow-menu-item > button:only-child > .nb-kbd {
+  margin-left: auto;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .nb-overflow-row {
+    min-width: var(--touch-target, 44px);
+  }
+
+  .nb-overflow-more {
+    width: var(--touch-target, 44px);
+  }
+
+  .nb-overflow-menu-item button,
+  .nb-overflow-menu-item > .nb-act:only-child,
+  .nb-overflow-menu-item > button:only-child {
+    min-height: var(--touch-target, 44px);
+  }
+}
+
 .nb-pg-head {
   display: flex;
-  flex-wrap: wrap;
   gap: 12px 16px;
   align-items: center;
   padding: 14px 24px 16px;
@@ -1305,11 +1433,14 @@
   font-family: var(--font-mono);
 }
 
+/* Grows with its text, then scrolls; a browser without field-sizing starts scrolling right away. */
 .nb-field-textarea {
   display: block;
   resize: none;
-  overflow: hidden;
-  min-height: var(--touch-target);
+  field-sizing: content;
+  overflow-y: auto;
+  min-height: calc(var(--rows, 2) * 1lh + 18px);
+  max-height: min(34dvh, 340px);
   font-size: var(--prompt-font-size, var(--text-body));
 }
 
@@ -1600,6 +1731,11 @@
     border: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+
+  /* The sheet sits above the popup, so the popup ends where the sheet begins. */
+  .nb-app[data-sheet-open="true"] .nb-production-popup {
+    right: var(--sheet);
   }
 }
 

@@ -384,7 +384,7 @@ export function CharacterEditorPanel({
                 {/* ---- STEP 3: 레퍼런스 (Precise Reference up to 10 images) ---- */}
                 {activeStep === 3 && (
                     <section className="nb-ref-section" data-ref-section="character-precise">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="nb-ref-head">
                             <button
                                 type="button"
                                 aria-pressed={character.precise}

@@ -4,28 +4,11 @@ import { HelpCircle } from 'lucide-react'
 import { formatKeyChordDisplay, normalizeKeyboardEvent } from '@/domain/shortcuts/normalize'
 import type { ActionId } from '@/domain/shortcuts/types'
 import { mobileBackStack } from '@/domain/mobile/back-stack'
+import { trapTabKey } from '@/lib/workbench/focus-trap'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { cn } from '@/lib/utils'
 import { useShortcutStore } from '@/stores/shortcut-store'
 import { ShortcutBadge } from './ShortcutBadge'
-
-const FOCUSABLE_SELECTOR = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-
-function trapTabKey(container: HTMLElement | null, event: React.KeyboardEvent): void {
-    if (event.key !== 'Tab' || !container) return
-    const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-        .filter(el => el.offsetParent !== null)
-    if (focusables.length === 0) return
-    const first = focusables[0]
-    const last = focusables[focusables.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-    }
-}
 
 export interface EditModalField {
     readonly key: string

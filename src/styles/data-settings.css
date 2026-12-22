@@ -94,26 +94,26 @@
 /* ---- Main pane header & scrollable body ---- */
 .nb-ds-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
+  gap: 14px;
   min-height: 52px;
   padding: 10px 24px;
   border-bottom: 1px solid oklch(var(--border) / 0.45);
   flex: none;
 }
 
-.nb-ds-head-meta {
-  font-size: var(--text-label);
-  color: oklch(var(--muted-foreground));
+.nb-ds-head > .nb-zone-head {
+  flex: none;
 }
 
-.nb-ds-head-right {
-  margin-left: auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--gap-inline);
+.nb-ds-head-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-label);
+  color: oklch(var(--muted-foreground));
 }
 
 .nb-ds-body {
@@ -255,9 +255,12 @@
 }
 
 /* Matte tonal summary box for nested metrics without card-in-card borders */
+.nb-ds-summary-box > :not(:first-child) {
+  flex: none;
+}
+
 .nb-ds-summary-box {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
@@ -614,14 +617,13 @@
 /* ---- Shortcut Editor ---- */
 .nb-keys-toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
 
 .nb-keys-search-wrap {
   position: relative;
-  flex: 1 1 240px;
+  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -885,7 +887,6 @@
 
 .nb-agent-section-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -994,20 +995,7 @@
 
   .nb-ds-head {
     padding: 10px 12px;
-    gap: 8px 10px;
-  }
-
-  .nb-ds-head > .nb-zone-head {
-    width: 100%;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .nb-ds-head-right {
-    margin-left: 0;
-    width: 100%;
-    justify-content: flex-start;
-    gap: 8px;
+    gap: 10px;
   }
 
   .nb-ds-body {

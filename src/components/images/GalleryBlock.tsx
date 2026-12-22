@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
     ArrowUpDown,
     CheckSquare,
@@ -38,6 +38,7 @@ import type {
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { Pager, paginateList } from '@/components/workbench/Pager'
 import { SafeThumbImage } from '@/components/workbench/SafeThumbImage'
+import { OverflowItem, OverflowRow, type OverflowRowHandle } from '@/components/workbench/OverflowRow'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import {
@@ -309,9 +310,7 @@ export function GalleryBlock({
 }: GalleryBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const scrollRef = useRef<HTMLDivElement | null>(null)
-    const searchInputRef = useRef<HTMLInputElement | null>(null)
-    const viewPopBtnRef = useRef<HTMLButtonElement | null>(null)
-    const viewPopMenuRef = useRef<HTMLDivElement | null>(null)
+    const headActionsRef = useRef<OverflowRowHandle | null>(null)
     const swallowContextMenuUntilRef = useRef(0)
     const suppressClickUntilRef = useRef(0)
     const longPressRef = useRef<{
@@ -323,8 +322,6 @@ export function GalleryBlock({
     const lastScenePickAnchorRef = useRef<string | null>(null)
     const [scenePage, setScenePage] = useState(1)
     const [hasMoreBelow, setHasMoreBelow] = useState(false)
-    const [viewPopOpen, setViewPopOpen] = useState(false)
-    const viewPopId = useId()
     const [internalSceneSelectMode, setInternalSceneSelectMode] = useState(false)
     const [isCompactViewport, setIsCompactViewport] = useState(() => (
         typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -342,52 +339,6 @@ export function GalleryBlock({
             setInternalSceneSelectMode(next)
         }
     }, [onSceneSelectModeChange, sceneSelectMode])
-
-    useEffect(() => {
-        if (!viewPopOpen) return
-        const handlePointerDown = (event: PointerEvent) => {
-            const target = event.target as Node | null
-            if (!target) return
-            if (viewPopMenuRef.current?.contains(target) || viewPopBtnRef.current?.contains(target)) return
-            setViewPopOpen(false)
-        }
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.isComposing) return
-            if (event.key === 'Escape') {
-                event.preventDefault()
-                setViewPopOpen(false)
-                requestAnimationFrame(() => viewPopBtnRef.current?.focus())
-            }
-        }
-        const handleFocusOut = (event: FocusEvent) => {
-            const next = event.relatedTarget as Node | null
-            if (!next) return
-            if (viewPopMenuRef.current?.contains(next) || viewPopBtnRef.current?.contains(next)) return
-            setViewPopOpen(false)
-        }
-        const menuEl = viewPopMenuRef.current
-        const btnEl = viewPopBtnRef.current
-        let resizeObserver: ResizeObserver | null = null
-        if (typeof ResizeObserver !== 'undefined' && blockRef.current) {
-            resizeObserver = new ResizeObserver(() => {
-                if (viewPopBtnRef.current && viewPopBtnRef.current.offsetParent === null) {
-                    setViewPopOpen(false)
-                }
-            })
-            resizeObserver.observe(blockRef.current)
-        }
-        document.addEventListener('pointerdown', handlePointerDown, true)
-        window.addEventListener('keydown', handleKeyDown, true)
-        menuEl?.addEventListener('focusout', handleFocusOut)
-        btnEl?.addEventListener('focusout', handleFocusOut)
-        return () => {
-            document.removeEventListener('pointerdown', handlePointerDown, true)
-            window.removeEventListener('keydown', handleKeyDown, true)
-            menuEl?.removeEventListener('focusout', handleFocusOut)
-            btnEl?.removeEventListener('focusout', handleFocusOut)
-            resizeObserver?.disconnect()
-        }
-    }, [viewPopOpen])
 
     useEffect(() => {
         if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
@@ -632,8 +583,7 @@ export function GalleryBlock({
         page: 'images',
         when: () => galleryMode === 'images',
         run: () => {
-            searchInputRef.current?.focus()
-            searchInputRef.current?.select()
+            headActionsRef.current?.focusItem('search')
             return true
         },
     })
@@ -1163,266 +1113,218 @@ export function GalleryBlock({
                     </span>
                 </div>
 
-                <div className="nb-gallery-actions">
-                    <SwitchControl
-                        ariaLabel="갤러리 보기 대상"
-                        value={galleryMode}
-                        onChange={onGalleryModeChange}
-                        actionId="gallery.toggleMode"
-                        zoneOnly="gallery"
-                        options={[
-                            { value: 'scenes', label: '씬' },
-                            { value: 'images', label: '이미지' },
-                        ]}
-                    />
+                <OverflowRow label="갤러리" className="nb-gallery-actions" handleRef={headActionsRef}>
+                    <OverflowItem key="mode" keep={9}>
+                        <SwitchControl
+                            ariaLabel="갤러리 보기 대상"
+                            value={galleryMode}
+                            onChange={onGalleryModeChange}
+                            actionId="gallery.toggleMode"
+                            zoneOnly="gallery"
+                            options={[
+                                { value: 'scenes', label: '씬' },
+                                { value: 'images', label: '이미지' },
+                            ]}
+                        />
+                    </OverflowItem>
 
                     {galleryMode === 'images' ? (
                         <>
-                            <div className="nb-gallery-search nb-gallery-desktop-only">
-                                <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                                <input
-                                    ref={searchInputRef}
-                                    type="text"
-                                    spellCheck={false}
-                                    aria-label="이미지 검색"
-                                    placeholder="태그·파일명 검색"
-                                    value={imageSearch}
-                                    onChange={e => onImageSearchChange?.(e.target.value)}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Escape') {
-                                            e.preventDefault()
-                                            if (imageSearch) onImageSearchChange?.('')
-                                            scrollRef.current?.focus()
-                                        }
-                                    }}
-                                />
-                                {imageSearch ? (
-                                    <button
-                                        type="button"
-                                        aria-label="검색 지우기"
-                                        className="text-muted-foreground hover:text-foreground"
-                                        onClick={() => onImageSearchChange?.('')}
-                                    >
-                                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                    </button>
-                                ) : (
-                                    <ShortcutBadge actionId="gallery.search" zoneOnly="gallery" />
-                                )}
-                            </div>
+                            <OverflowItem key="search" keep={8} className="nb-gallery-desktop-only">
+                                <div className="nb-gallery-search">
+                                    <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                    <input
+                                        type="text"
+                                        spellCheck={false}
+                                        aria-label="이미지 검색"
+                                        placeholder="태그·파일명 검색"
+                                        value={imageSearch}
+                                        onChange={e => onImageSearchChange?.(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Escape') {
+                                                e.preventDefault()
+                                                if (imageSearch) onImageSearchChange?.('')
+                                                scrollRef.current?.focus()
+                                            }
+                                        }}
+                                    />
+                                    {imageSearch ? (
+                                        <button
+                                            type="button"
+                                            aria-label="검색 지우기"
+                                            className="text-muted-foreground hover:text-foreground"
+                                            onClick={(e) => {
+                                                e.currentTarget.parentElement?.querySelector('input')?.focus()
+                                                onImageSearchChange?.('')
+                                            }}
+                                        >
+                                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                        </button>
+                                    ) : (
+                                        <ShortcutBadge actionId="gallery.search" zoneOnly="gallery" />
+                                    )}
+                                </div>
+                            </OverflowItem>
 
-                            <label className="nb-gallery-sort nb-gallery-desktop-only">
-                                <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                                <select
-                                    aria-label="이미지 정렬"
-                                    value={imageSort}
-                                    onChange={e => onImageSortChange?.(e.target.value as ImageSortKey)}
-                                >
-                                    {IMAGE_SORT_OPTIONS.map(opt => (
-                                        <option key={opt.key} value={opt.key}>{opt.label}</option>
-                                    ))}
-                                </select>
-                                <ShortcutBadge actionId="gallery.sortImage" zoneOnly="gallery" />
-                            </label>
+                            <OverflowItem key="sort" keep={3} className="nb-gallery-desktop-only">
+                                <label className="nb-gallery-sort">
+                                    <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                    <select
+                                        aria-label="이미지 정렬"
+                                        value={imageSort}
+                                        onChange={e => onImageSortChange?.(e.target.value as ImageSortKey)}
+                                    >
+                                        {IMAGE_SORT_OPTIONS.map(opt => (
+                                            <option key={opt.key} value={opt.key}>{opt.label}</option>
+                                        ))}
+                                    </select>
+                                    <ShortcutBadge actionId="gallery.sortImage" zoneOnly="gallery" />
+                                </label>
+                            </OverflowItem>
 
                             {onExportFolderImages && (
-                                <button
-                                    type="button"
-                                    className="nb-act nb-gallery-desktop-only text-xs"
-                                    disabled={imagesTotalCount === 0}
-                                    onClick={onExportFolderImages}
-                                    aria-label="사진 보관함으로 내보내기"
-                                    title="현재 폴더 이미지를 휴대폰 사진 보관함으로 내보내기"
-                                >
-                                    <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span className="nb-gallery-img-act-label">사진 보관함</span>
-                                </button>
+                                <OverflowItem key="export" keep={1} className="nb-gallery-desktop-only">
+                                    <button
+                                        type="button"
+                                        className="nb-act text-xs"
+                                        disabled={imagesTotalCount === 0}
+                                        onClick={onExportFolderImages}
+                                        aria-label="사진 보관함으로 내보내기"
+                                        title="현재 폴더 이미지를 휴대폰 사진 보관함으로 내보내기"
+                                    >
+                                        <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>사진 보관함</span>
+                                    </button>
+                                </OverflowItem>
                             )}
 
                             {onImportFilesPicked && (
-                                <button
-                                    type="button"
-                                    className="nb-act nb-gallery-desktop-only text-xs"
-                                    aria-label="이미지 가져오기"
-                                    title="이미지 파일 가져오기"
-                                    onClick={triggerImportFilePicker}
-                                >
-                                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span className="nb-gallery-img-act-label">가져오기</span>
-                                </button>
+                                <OverflowItem key="import" keep={2} className="nb-gallery-desktop-only">
+                                    <button
+                                        type="button"
+                                        className="nb-act text-xs"
+                                        aria-label="이미지 가져오기"
+                                        title="이미지 파일 가져오기"
+                                        onClick={triggerImportFilePicker}
+                                    >
+                                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>가져오기</span>
+                                    </button>
+                                </OverflowItem>
                             )}
                         </>
                     ) : (
                         <>
-                            <button
-                                type="button"
-                                className="nb-act nb-gallery-desktop-only text-xs"
-                                data-current={sceneSelectMode ? 'true' : undefined}
-                                onClick={() => setSceneSelectMode(prev => !prev)}
-                            >
-                                <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>씬 선택</span>
-                                <ShortcutBadge actionId="gallery.selectMode" zoneOnly="gallery" />
-                            </button>
-                            <button
-                                type="button"
-                                className="nb-act nb-gallery-new-btn text-xs"
-                                onClick={onNewScene}
-                            >
-                                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>새 씬</span>
-                                <ShortcutBadge actionId="gallery.newScene" zoneOnly="gallery" />
-                            </button>
+                            <OverflowItem key="select" keep={2} className="nb-gallery-desktop-only">
+                                <button
+                                    type="button"
+                                    className="nb-act text-xs"
+                                    aria-pressed={sceneSelectMode}
+                                    data-current={sceneSelectMode ? 'true' : undefined}
+                                    onClick={() => setSceneSelectMode(prev => !prev)}
+                                >
+                                    <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>씬 선택</span>
+                                    <ShortcutBadge actionId="gallery.selectMode" zoneOnly="gallery" />
+                                </button>
+                            </OverflowItem>
+                            <OverflowItem key="new" keep={6}>
+                                <button
+                                    type="button"
+                                    className="nb-act nb-gallery-new-btn text-xs"
+                                    onClick={onNewScene}
+                                >
+                                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>새 씬</span>
+                                    <ShortcutBadge actionId="gallery.newScene" zoneOnly="gallery" />
+                                </button>
+                            </OverflowItem>
                         </>
                     )}
 
-                    <button
-                        type="button"
-                        className="nb-act nb-gallery-desktop-only nb-gallery-single-btn text-xs"
-                        aria-expanded={singleSheetOpen}
-                        data-current={singleSheetOpen ? 'true' : undefined}
-                        title="씬을 만들지 않고 한 장씩 생성"
-                        onClick={onToggleSingleImage}
-                    >
-                        <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>단일 이미지</span>
-                        <ShortcutBadge actionId="images.single" />
-                    </button>
-
-                    {viewMode === 'grid' && !sheetOpen && (
-                        <div className="nb-cols-toggle nb-gallery-desktop-only nb-gallery-view-inline" role="radiogroup" aria-label="카드 열 수">
-                            {([
-                                { col: 2 as const, label: '2' },
-                                { col: 4 as const, label: '4' },
-                            ]).map(opt => (
-                                <button
-                                    key={opt.col}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={effectiveCols === opt.col}
-                                    data-current={effectiveCols === opt.col ? 'true' : undefined}
-                                    onClick={() => onGalleryColsChange(opt.col)}
-                                >
-                                    {opt.label}
-                                </button>
-                            ))}
-                        </div>
-                    )}
-
-                    <div className="nb-switch nb-gallery-desktop-only nb-gallery-view-inline" role="radiogroup" aria-label="배치 방식">
+                    <OverflowItem key="single" keep={5} className="nb-gallery-desktop-only">
                         <button
-                            type="button"
-                            role="radio"
-                            aria-checked={viewMode === 'grid'}
-                            aria-label="카드 보기"
-                            data-current={viewMode === 'grid' ? 'true' : undefined}
-                            data-icon-only="true"
-                            className="nb-switch-opt"
-                            onClick={() => onViewModeChange('grid')}
-                        >
-                            <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                        <button
-                            type="button"
-                            role="radio"
-                            aria-checked={viewMode === 'list'}
-                            aria-label="목록 보기"
-                            data-current={viewMode === 'list' ? 'true' : undefined}
-                            data-icon-only="true"
-                            className="nb-switch-opt"
-                            onClick={() => onViewModeChange('list')}
-                        >
-                            <List className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                        <ShortcutBadge actionId="gallery.toggleView" zoneOnly="gallery" />
-                    </div>
-
-                    {/* Priority+ compact View popover shown when desktop gallery width narrows (e.g. EditSheet open) */}
-                    <div className="nb-gallery-view-pop-wrap nb-gallery-desktop-only">
-                        <button
-                            ref={viewPopBtnRef}
                             type="button"
                             className="nb-act text-xs"
-                            aria-expanded={viewPopOpen}
-                            aria-haspopup="dialog"
-                            aria-controls={viewPopId}
-                            aria-label="보기 및 밀도 설정"
-                            data-current={viewPopOpen ? 'true' : undefined}
-                            data-testid="gallery-view-popover-trigger"
-                            onClick={() => setViewPopOpen(prev => !prev)}
+                            aria-expanded={singleSheetOpen}
+                            data-current={singleSheetOpen ? 'true' : undefined}
+                            title="씬을 만들지 않고 한 장씩 생성"
+                            onClick={onToggleSingleImage}
                         >
-                            <span>보기</span>
-                            <ChevronDown className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
+                            <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>단일 이미지</span>
+                            <ShortcutBadge actionId="images.single" />
                         </button>
-                        {viewPopOpen && (
-                            <div
-                                id={viewPopId}
-                                ref={viewPopMenuRef}
-                                role="dialog"
-                                aria-label="보기 및 밀도"
-                                className="nb-gallery-view-pop"
-                            >
-                                <div className="nb-gallery-view-pop-row">
-                                    <span className="nb-gallery-view-pop-label">배치</span>
-                                    <div className="nb-switch" role="radiogroup" aria-label="배치 방식 선택">
-                                        <button
-                                            type="button"
-                                            role="radio"
-                                            aria-checked={viewMode === 'grid'}
-                                            data-current={viewMode === 'grid' ? 'true' : undefined}
-                                            className="nb-switch-opt"
-                                            onClick={() => onViewModeChange('grid')}
-                                        >
-                                            카드
-                                        </button>
-                                        <button
-                                            type="button"
-                                            role="radio"
-                                            aria-checked={viewMode === 'list'}
-                                            data-current={viewMode === 'list' ? 'true' : undefined}
-                                            className="nb-switch-opt"
-                                            onClick={() => onViewModeChange('list')}
-                                        >
-                                            목록
-                                        </button>
-                                    </div>
-                                </div>
-                                {viewMode === 'grid' && !sheetOpen && (
-                                    <div className="nb-gallery-view-pop-row">
-                                        <span className="nb-gallery-view-pop-label">열 수</span>
-                                        <div className="nb-cols-toggle" role="radiogroup" aria-label="카드 열 수 선택">
-                                            {([2, 4] as const).map(col => (
-                                                <button
-                                                    key={col}
-                                                    type="button"
-                                                    role="radio"
-                                                    aria-checked={effectiveCols === col}
-                                                    data-current={effectiveCols === col ? 'true' : undefined}
-                                                    onClick={() => onGalleryColsChange(col)}
-                                                >
-                                                    {col}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
+                    </OverflowItem>
+
+                    {viewMode === 'grid' && !sheetOpen && (
+                        <OverflowItem key="cols" keep={0} menuLabel="열 수" className="nb-gallery-desktop-only">
+                            <div className="nb-cols-toggle" role="radiogroup" aria-label="카드 열 수">
+                                {([
+                                    { col: 2 as const, label: '2' },
+                                    { col: 4 as const, label: '4' },
+                                ]).map(opt => (
+                                    <button
+                                        key={opt.col}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={effectiveCols === opt.col}
+                                        data-current={effectiveCols === opt.col ? 'true' : undefined}
+                                        onClick={() => onGalleryColsChange(opt.col)}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                ))}
                             </div>
-                        )}
-                    </div>
+                        </OverflowItem>
+                    )}
+
+                    <OverflowItem key="view" keep={1} menuLabel="배치" className="nb-gallery-desktop-only">
+                        <div className="nb-switch" role="radiogroup" aria-label="배치 방식">
+                            <button
+                                type="button"
+                                role="radio"
+                                aria-checked={viewMode === 'grid'}
+                                aria-label="카드 보기"
+                                data-current={viewMode === 'grid' ? 'true' : undefined}
+                                data-icon-only="true"
+                                className="nb-switch-opt"
+                                onClick={() => onViewModeChange('grid')}
+                            >
+                                <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                role="radio"
+                                aria-checked={viewMode === 'list'}
+                                aria-label="목록 보기"
+                                data-current={viewMode === 'list' ? 'true' : undefined}
+                                data-icon-only="true"
+                                className="nb-switch-opt"
+                                onClick={() => onViewModeChange('list')}
+                            >
+                                <List className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <ShortcutBadge actionId="gallery.toggleView" zoneOnly="gallery" />
+                        </div>
+                    </OverflowItem>
 
                     {onToggleMobileRemote && (
-                        <button
-                            ref={mobileMoreTriggerRef}
-                            type="button"
-                            className="nb-act nb-mobile-more-btn"
-                            aria-expanded={mobileRemoteOpen}
-                            aria-label="보기 설정 및 리모컨 열기"
-                            data-testid="mobile-gallery-more-trigger"
-                            onClick={onToggleMobileRemote}
-                        >
-                            <Menu className="h-4 w-4" aria-hidden="true" />
-                        </button>
+                        <OverflowItem key="remote" keep={10} className="nb-gallery-mobile-only">
+                            <button
+                                ref={mobileMoreTriggerRef}
+                                type="button"
+                                className="nb-act nb-mobile-more-btn"
+                                aria-expanded={mobileRemoteOpen}
+                                aria-label="보기 설정 및 리모컨 열기"
+                                data-testid="mobile-gallery-more-trigger"
+                                onClick={onToggleMobileRemote}
+                            >
+                                <Menu className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                        </OverflowItem>
                     )}
-                </div>
+                </OverflowRow>
             </div>
 
             {galleryMode === 'images' && (
@@ -1431,13 +1333,15 @@ export function GalleryBlock({
 
             {galleryMode === 'scenes' && sceneSelectMode && (
                 <div className="nb-batch-bar" role="toolbar" aria-label="씬 선택 일괄 장수 조절">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                        <CheckSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                        {queuedSceneIdsInFolder.length > 0
-                            ? `${queuedSceneIdsInFolder.length}개 씬 고름`
-                            : '카드를 클릭해 대량 생산에 넣을 씬을 고르세요'}
-                    </span>
-                    <div className="ml-auto flex flex-wrap items-center gap-2.5">
+                    <OverflowRow label="씬 선택">
+                        <OverflowItem key="count" keep={-1} className="nb-overflow-lead">
+                            <span className="nb-batch-count">
+                                <CheckSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                                {queuedSceneIdsInFolder.length > 0
+                                    ? `${queuedSceneIdsInFolder.length}개 씬 고름`
+                                    : '카드를 클릭해 대량 생산에 넣을 씬을 고르세요'}
+                            </span>
+                        </OverflowItem>
                         <button
                             type="button"
                             className="nb-act min-h-7 text-xs"
@@ -1445,48 +1349,58 @@ export function GalleryBlock({
                         >
                             모두 선택
                         </button>
-                        <button
-                            type="button"
-                            className="nb-act min-h-7 font-mono text-xs"
-                            disabled={queuedSceneIdsInFolder.length === 0}
-                            onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, -1)}
-                        >
-                            −1
-                        </button>
-                        <button
-                            type="button"
-                            className="nb-act min-h-7 font-mono text-xs"
-                            disabled={queuedSceneIdsInFolder.length === 0}
-                            onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, 1)}
-                        >
-                            +1
-                        </button>
-                        <button
-                            type="button"
-                            className="nb-act min-h-7 font-mono text-xs"
-                            disabled={queuedSceneIdsInFolder.length === 0}
-                            onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, 5)}
-                        >
-                            +5
-                        </button>
-                        <button
-                            type="button"
-                            className="nb-primary h-7 px-2.5 text-xs"
-                            onClick={() => setSceneSelectMode(false)}
-                        >
-                            완료
-                        </button>
-                    </div>
+                        <OverflowItem key="count-1" keepOpen>
+                            <button
+                                type="button"
+                                className="nb-act min-h-7 font-mono text-xs"
+                                disabled={queuedSceneIdsInFolder.length === 0}
+                                onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, -1)}
+                            >
+                                −1
+                            </button>
+                        </OverflowItem>
+                        <OverflowItem key="count1" keepOpen>
+                            <button
+                                type="button"
+                                className="nb-act min-h-7 font-mono text-xs"
+                                disabled={queuedSceneIdsInFolder.length === 0}
+                                onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, 1)}
+                            >
+                                +1
+                            </button>
+                        </OverflowItem>
+                        <OverflowItem key="count5" keepOpen>
+                            <button
+                                type="button"
+                                className="nb-act min-h-7 font-mono text-xs"
+                                disabled={queuedSceneIdsInFolder.length === 0}
+                                onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, 5)}
+                            >
+                                +5
+                            </button>
+                        </OverflowItem>
+                        <OverflowItem key="done" keep={9}>
+                            <button
+                                type="button"
+                                className="nb-primary h-7 px-2.5 text-xs"
+                                onClick={() => setSceneSelectMode(false)}
+                            >
+                                완료
+                            </button>
+                        </OverflowItem>
+                    </OverflowRow>
                 </div>
             )}
 
             {galleryMode === 'images' && activeSelectedList.length > 0 && (
                 <div className="nb-batch-bar">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                        <CheckSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                        현재 페이지 {activeSelectedList.length}장 선택됨
-                    </span>
-                    <div className="ml-auto flex flex-wrap items-center gap-2.5">
+                    <OverflowRow label="고른 이미지">
+                        <OverflowItem key="count" keep={-1} className="nb-overflow-lead">
+                            <span className="nb-batch-count">
+                                <CheckSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                                현재 페이지 {activeSelectedList.length}장 선택됨
+                            </span>
+                        </OverflowItem>
                         <button
                             type="button"
                             className="nb-act min-h-7 text-xs"
@@ -1529,7 +1443,7 @@ export function GalleryBlock({
                             <X className="h-3 w-3" aria-hidden="true" />
                             <span>해제</span>
                         </button>
-                    </div>
+                    </OverflowRow>
                 </div>
             )}
 

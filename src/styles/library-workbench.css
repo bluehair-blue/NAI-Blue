@@ -65,9 +65,23 @@
 }
 
 /* Main list toolbar & search */
+.nb-lib-head-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.nb-lib-head-count {
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: oklch(var(--muted-foreground));
+}
+
 .nb-lib-head-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   min-height: 54px;
   gap: var(--gap-inline);
@@ -697,17 +711,14 @@
     min-height: var(--touch-target, 44px);
   }
 
-  /* Header wraps cleanly at 384~390px so '+ 새 프리셋' / '+ 새 캐릭터' never clips */
   .nb-lib-main-head {
-    flex-wrap: wrap;
-    gap: 8px 10px;
+    gap: 10px;
     padding: 10px 12px 8px;
   }
 
-  .nb-lib-main-head > div {
-    flex-wrap: wrap;
-    gap: 8px;
-    max-width: 100%;
+  .nb-lib-more-label,
+  .nb-lib-head-count {
+    display: none;
   }
 
   .nb-lib-main-head .nb-act {
@@ -725,7 +736,7 @@
     align-items: center;
     gap: 6px;
     min-height: var(--touch-target, 44px);
-    max-width: 100%;
+    max-width: 40%;
     padding: 0 12px;
     background: oklch(var(--card));
     flex: 0 1 auto;
@@ -733,20 +744,13 @@
   }
 
   .nb-lib-search-wrap {
-    flex: 1 1 180px;
+    flex: 1 1 0;
     min-width: 0;
     max-width: none;
   }
 
   .nb-lib-search-input {
     height: var(--touch-target, 44px);
-  }
-
-  .nb-lib-head-actions {
-    margin-left: 0;
-    width: 100%;
-    justify-content: space-between;
-    gap: 8px;
   }
 
   .nb-lib-head-actions .nb-act {

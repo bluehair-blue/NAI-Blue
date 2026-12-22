@@ -147,6 +147,27 @@ describe('NAI Blue executable design & workspace contracts', () => {
         expect(indexHtml).not.toMatch(/drop-shadow\(|linear-gradient\(/i)
     })
 
+    it('keeps header and action bars on one row', () => {
+        const oneRowBars = [
+            'nb-overflow-row', 'nb-gallery-head', 'nb-batch-bar', 'nb-fp-head', 'nb-sheet-head', 'nb-editor-foot',
+            'nb-pe-head', 'nb-pe-foot', 'nb-fp-order-bar', 'nb-ref-head', 'nb-rec-head', 'nb-rec-info', 'nb-prod-head',
+            'nb-lib-main-head', 'nb-lib-batch-bar', 'nb-lab-head', 'nb-lib-head-bar', 'nb-tool-stage-head', 'nb-ds-head',
+            'nb-agent-section-head', 'nb-zone-actions',
+        ]
+        const css = walkSourceFiles(join(SRC_DIR, 'styles'), ['.css'])
+            .map(file => stripCommentsPreservingStrings(readFileSync(file, 'utf8')))
+            .join('\n')
+        for (const bar of oneRowBars) {
+            const rules = [...css.matchAll(new RegExp(`([^{}]*\\.${bar}(?![\\w-])[^{}]*)\\{([^{}]*)\\}`, 'g'))]
+            expect(rules.length, `.${bar} is not styled anymore; update this list`).toBeGreaterThan(0)
+            const wrapping = rules
+                .filter(([, selector, body]) => /flex-wrap\s*:\s*wrap/.test(body)
+                    && selector.split(',').some(part => part.trim().endsWith(`.${bar}`)))
+                .map(([, selector]) => selector.trim())
+            expect(wrapping, `Bars that wrap to a second row: ${wrapping.join(', ')}`).toEqual([])
+        }
+    })
+
     it('ignores generated .vitest artifacts in .gitignore', () => {
         const gitignore = readFileSync(join(ROOT, '.gitignore'), 'utf8')
         expect(gitignore).toMatch(/^\.vitest\/?$/m)

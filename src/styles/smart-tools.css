@@ -148,7 +148,6 @@
 
 .nb-tool-stage-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--gap-inline);
   min-height: var(--head-row, 36px);
@@ -157,7 +156,14 @@
   flex: none;
 }
 
+.nb-tool-stage-head > .nb-zone-head,
+.nb-tool-stage-size {
+  flex: none;
+}
+
 .nb-tool-stage-name {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 240px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -892,11 +898,8 @@
     gap: 8px;
   }
 
-  .nb-tool-stage-head-actions {
-    margin-left: 0;
-    width: 100%;
-    justify-content: flex-start;
-    gap: 8px;
+  .nb-tool-stage-size {
+    display: none;
   }
 
   .nb-tool-stage-head .nb-act,

@@ -33,6 +33,7 @@ import {
 } from '@/domain/style-lab/workbench-workflow'
 import type { EvolutionLogItem, StyleCombination, StyleLabSettings } from '@/stores/style-lab-store'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
+import { OverflowItem, overflowNote, OverflowRow } from '@/components/workbench/OverflowRow'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
@@ -821,30 +822,20 @@ export function LabMainBlock({
         switch (step) {
             case 'artists':
                 return (
-                    <>
-                        <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept="image/png,image/webp,image/jpeg,.png,.webp,.jpg,.jpeg"
-                            multiple
-                            className="hidden"
-                            onChange={e => void handlePickFiles(e.target.files)}
-                        />
-                        <button
-                            type="button"
-                            className="nb-act"
-                            disabled={extracting}
-                            onClick={() => fileInputRef.current?.click()}
-                        >
-                            {extracting ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                            ) : (
-                                <ImageUp className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            <span>{extracting ? '읽는 중…' : '이미지에서 뽑기'}</span>
-                            <ShortcutBadge actionId="lab.openImage" />
-                        </button>
-                    </>
+                    <button
+                        type="button"
+                        className="nb-act"
+                        disabled={extracting}
+                        onClick={() => fileInputRef.current?.click()}
+                    >
+                        {extracting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                            <ImageUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>{extracting ? '읽는 중…' : '이미지에서 뽑기'}</span>
+                        <ShortcutBadge actionId="lab.openImage" />
+                    </button>
                 )
             case 'combos':
                 return (
@@ -882,9 +873,11 @@ export function LabMainBlock({
             case 'duel':
                 return (
                     <>
-                        <span className="nb-lab-main-head-meta">
-                            {describeDuelUndoResult(lastDuelEntry, displayNumbers)}
-                        </span>
+                        <OverflowItem key="undo-note" keep={-1}>
+                            <span className="nb-lab-main-head-meta">
+                                {describeDuelUndoResult(lastDuelEntry, displayNumbers)}
+                            </span>
+                        </OverflowItem>
                         <button
                             type="button"
                             className="nb-act"
@@ -1480,6 +1473,14 @@ export function LabMainBlock({
             onDragLeave={() => setDragActive(false)}
             onDrop={e => void handleFileDrop(e)}
         >
+            <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/webp,image/jpeg,.png,.webp,.jpg,.jpeg"
+                    multiple
+                    className="hidden"
+                    onChange={e => void handlePickFiles(e.target.files)}
+                />
             <header className="nb-lab-head">
                 <ZoneHead title={stepDef.label} zoneId="lab-main" slot="main" />
                 <button
@@ -1496,10 +1497,10 @@ export function LabMainBlock({
                     <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     <ShortcutBadge actionId="global.help" />
                 </button>
-                {headerMeta && <span className="nb-lab-main-head-meta">{headerMeta}</span>}
-                <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+                <OverflowRow label={stepDef.label}>
+                    {headerMeta && overflowNote(headerMeta)}
                     {headerActions}
-                </div>
+                </OverflowRow>
             </header>
 
             <div

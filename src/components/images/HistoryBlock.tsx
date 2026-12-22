@@ -4,6 +4,7 @@ import type { WorkbenchRefKind } from '@/domain/workbench/types'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { Pager, paginateList } from '@/components/workbench/Pager'
 import { SafeThumbImage } from '@/components/workbench/SafeThumbImage'
+import { OverflowItem, overflowNote, OverflowRow } from '@/components/workbench/OverflowRow'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import {
@@ -428,7 +429,7 @@ export function HistoryBlock({
             <header className="nb-rec-head">
                 <ZoneHead title="기록" zoneId="history" slot="side" />
 
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="nb-rec-scene">
                     <button
                         type="button"
                         aria-label="이전 씬"
@@ -438,7 +439,7 @@ export function HistoryBlock({
                     >
                         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                     </button>
-                    <b className="max-w-[220px] truncate text-sm font-semibold text-foreground" title={sceneName}>
+                    <b title={sceneName}>
                         {sceneName}
                     </b>
                     <button
@@ -455,7 +456,7 @@ export function HistoryBlock({
                     </span>
                 </div>
 
-                <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+                <OverflowRow label="기록">
                     {onHistoryScopeChange && (
                         <SwitchControl<HistoryScopeMode>
                             ariaLabel="기록 범위"
@@ -480,16 +481,18 @@ export function HistoryBlock({
                             { value: 'all', label: '전체' },
                         ]}
                     />
-                    <button
-                        type="button"
-                        className="nb-act text-xs"
-                        onClick={onClose}
-                    >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>닫기</span>
-                        <kbd className="nb-kbd">Esc</kbd>
-                    </button>
-                </div>
+                    <OverflowItem key="close" keep={9}>
+                        <button
+                            type="button"
+                            className="nb-act text-xs"
+                            onClick={onClose}
+                        >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>닫기</span>
+                            <kbd className="nb-kbd">Esc</kbd>
+                        </button>
+                    </OverflowItem>
+                </OverflowRow>
             </header>
 
             {viewMode === 'one' && (
@@ -542,19 +545,19 @@ export function HistoryBlock({
 
                     {currentShot && (
                         <div className="nb-rec-info">
-                            <span className="font-mono text-xs text-muted-foreground">
-                                {currentShot.pairLabel ? `${currentShot.pairLabel} · ` : ''}
-                                {currentShot.width}×{currentShot.height}
-                                {currentShot.seed !== null ? ` · seed ${currentShot.seed}` : ''}
-                                {currentShot.model ? ` · ${currentShot.model}` : ''}
-                            </span>
                             {currentShot.excluded && (
-                                <span className="inline-flex items-center rounded bg-destructive/15 px-2 py-0.5 text-xs font-semibold text-destructive">
+                                <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-destructive/15 px-2 py-0.5 text-xs font-semibold text-destructive">
                                     제외됨 (다시 생성 대기)
                                 </span>
                             )}
 
-                            <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+                            <OverflowRow label="이 이미지">
+                                {overflowNote([
+                                    currentShot.pairLabel,
+                                    `${currentShot.width}×${currentShot.height}`,
+                                    currentShot.seed !== null ? `seed ${currentShot.seed}` : null,
+                                    currentShot.model,
+                                ].filter(Boolean).join(' · '))}
                                 {historyScope === 'queue' && onToggleExcludeShot && (
                                     <button
                                         type="button"
@@ -627,18 +630,20 @@ export function HistoryBlock({
                                 </div>
 
                                 {onOpenImageContextMenu && (
-                                    <button
-                                        type="button"
-                                        className="nb-act text-xs"
-                                        onClick={(event) => {
-                                            const rect = event.currentTarget.getBoundingClientRect()
-                                            openMenuForShot(currentShot, { x: rect.left, y: rect.bottom + 4 })
-                                        }}
-                                    >
-                                        <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                                        <span>메뉴</span>
-                                        <ShortcutBadge actionId="history.contextMenu" zoneOnly="history" />
-                                    </button>
+                                    <OverflowItem key="menu" keep={5}>
+                                        <button
+                                            type="button"
+                                            className="nb-act text-xs"
+                                            onClick={(event) => {
+                                                const rect = event.currentTarget.getBoundingClientRect()
+                                                openMenuForShot(currentShot, { x: rect.left, y: rect.bottom + 4 })
+                                            }}
+                                        >
+                                            <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                                            <span>메뉴</span>
+                                            <ShortcutBadge actionId="history.contextMenu" zoneOnly="history" />
+                                        </button>
+                                    </OverflowItem>
                                 )}
 
                                 {currentShot.matchesEditor ? (
@@ -656,7 +661,7 @@ export function HistoryBlock({
                                         <kbd className="nb-kbd">Enter</kbd>
                                     </button>
                                 )}
-                            </div>
+                            </OverflowRow>
 
                             {currentShot.prompt && (
                                 <p className="w-full truncate text-xs text-muted-foreground" title={currentShot.prompt}>

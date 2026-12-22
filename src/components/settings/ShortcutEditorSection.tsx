@@ -395,7 +395,7 @@ export function ShortcutEditorSection() {
     return (
         <div className="nb-ds-form nb-ds-form-wide" data-testid="shortcut-editor-section">
             <section className="nb-ds-sect">
-                <div className="nb-ds-row">
+                <div className="nb-ds-row nb-ds-toggle-row">
                     <div>
                         <div className="nb-ds-field-label">{t('settingsPage.shortcuts.enable', '단축키 쓰기')}</div>
                         <p className="nb-ds-note">

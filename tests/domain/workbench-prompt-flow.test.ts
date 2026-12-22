@@ -11,8 +11,11 @@ import {
     linkPresetInOwner,
     moveFlowItemInOwner,
     parsePromptToFlow,
+    removeGlobalFromOwner,
     resolveEffectiveSceneParts,
+    restoreGlobalToOwner,
     restorePresetLinkToOwner,
+    restorePresetUcInOwner,
     serializeOwnFlow,
     setFlowSlotInOwner,
     swapPresetInOwner,
@@ -217,6 +220,50 @@ describe('domain/workbench/prompt-flow', () => {
         const removed = dropFlowItemInOwner(inserted.owner, 'prompt', inserted.index, ctx)
         expect(removed.dropped).toBe(true)
         expect(removed.owner.flow.some(e => e.kind === 'break')).toBe(false)
+    })
+
+    it('takes the shared base and global UC out of one scene and puts them back without touching own text', () => {
+        const ctx = makeContext()
+        for (const channel of ['prompt', 'uc'] as const) {
+            const scene = makeScene()
+            const { owner: without, dropped } = dropFlowItemInOwner(scene, channel, 0, ctx)
+            expect(dropped).toBe(true)
+            const kinds = getVisibleFlowItems(without, channel, ctx).map(item => item.kind)
+            expect(kinds).not.toContain(channel === 'uc' ? 'globalUc' : 'base')
+            expect([without.prompt, without.uc]).toEqual([scene.prompt, scene.uc])
+            expect(channel === 'uc' ? without.globalUcUnpacked : without.baseUnpacked).toBe(true)
+
+            const back = restoreGlobalToOwner(without, channel)
+            expect(getVisibleFlowItems(back, channel, ctx)).toEqual(getVisibleFlowItems(scene, channel, ctx))
+            expect(channel === 'uc' ? back.globalUcUnpacked : back.baseUnpacked).toBe(false)
+            expect(restoreGlobalToOwner(back, channel)).toBe(back)
+        }
+    })
+
+    it('undoes a removed base into its old place', () => {
+        const scene = makeScene({ flow: [{ kind: 'tag', text: 'first' }, { kind: 'base' }, { kind: 'tag', text: 'last' }] })
+        const removed = removeGlobalFromOwner(scene, 'prompt')
+        expect(removed.flowIndex).toBe(1)
+        expect(restoreGlobalToOwner(removed.owner, 'prompt', removed.flowIndex).flow).toEqual(scene.flow)
+    })
+
+    it('takes a preset out of UC only and brings its UC back', () => {
+        const ctx = makeContext()
+        const { owner: without } = dropFlowItemInOwner(makeScene(), 'uc', 1, ctx)
+        expect(without.ucFlow.some(entry => entry.kind === 'preset')).toBe(false)
+        expect(without.flow).toContainEqual({ kind: 'preset', presetId: 'p-cel' })
+
+        const back = restorePresetUcInOwner(without, 'p-cel', ctx)
+        expect(back.ucFlow).toContainEqual({ kind: 'preset', presetId: 'p-cel' })
+        expect(back.ucUnpacked).toEqual([])
+        expect(restorePresetUcInOwner(back, 'p-water', ctx)).toBe(back)
+    })
+
+    it('drops the chip the user sees when an empty base is hidden', () => {
+        const ctx = { ...makeContext(), base: '' }
+        const { owner } = dropFlowItemInOwner(makeScene(), 'prompt', 0, ctx)
+        expect(owner.flow.some(entry => entry.kind === 'preset')).toBe(false)
+        expect(owner.flow.some(entry => entry.kind === 'base')).toBe(true)
     })
 
     it('restores deleted presets to their exact flow/ucFlow slot from trash links', () => {

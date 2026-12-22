@@ -1092,6 +1092,9 @@ export function ImagesPage() {
                             onSetFlowSlot={rt.setFlowSlot}
                             onMoveFlowItem={rt.moveFlowItem}
                             onDropFlowItem={rt.dropFlowItem}
+                            onRestoreGlobal={rt.restoreGlobal}
+                            onRestorePresetUc={rt.restorePresetUc}
+                            onSetUcPreset={rt.setUcPreset}
                             onToggleFlowBreak={rt.toggleFlowBreak}
                             onLinkPreset={rt.linkPreset}
                             onUnlinkPreset={rt.unlinkPreset}

@@ -116,8 +116,11 @@ export function PromptSyntaxTextarea({
         const ta = innerRef.current
         if (!ta) return
         if (autoResize) {
+            const box = ta.closest<HTMLElement>('.nb-fp-box')
+            const scrollTop = box?.scrollTop ?? 0
             ta.style.height = 'auto'
             ta.style.height = `${Math.max(minHeightPx, ta.scrollHeight)}px`
+            if (box) box.scrollTop = scrollTop
         }
         if (mirrorRef.current) {
             mirrorRef.current.scrollTop = ta.scrollTop
@@ -350,13 +353,15 @@ export function PromptSyntaxTextarea({
         }
 
         if (popupOpen && suggestions.length > 0) {
-            if (event.key === 'ArrowDown') {
+            // Only the plain keys move through the list; with a modifier they still extend or move the caret.
+            const plain = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+            if (plain && event.key === 'ArrowDown') {
                 event.preventDefault()
                 event.stopPropagation()
                 setSelectedIndex(prev => (prev + 1) % suggestions.length)
                 return
             }
-            if (event.key === 'ArrowUp') {
+            if (plain && event.key === 'ArrowUp') {
                 event.preventDefault()
                 event.stopPropagation()
                 setSelectedIndex(prev => (prev - 1 + suggestions.length) % suggestions.length)

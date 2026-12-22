@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react'
+import { OverflowRow } from '@/components/workbench/OverflowRow'
 import { useTranslation } from 'react-i18next'
 import { ClipboardCopy, RotateCcw, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -208,7 +209,7 @@ export function DataDetailBlock({
                             <KvRow label="UC" value={selectedTrash.negativePromptSummary} />
                         </dl>
 
-                        <div className="flex flex-wrap gap-2 pt-2">
+                        <OverflowRow label="휴지통 항목" align="start" className="pt-2">
                             <Button type="button" size="sm" onClick={onRestoreTrash}>
                                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                                 {selectedTrashCount > 1 ? `고른 ${selectedTrashCount}개 되살리기` : '되살리기'}
@@ -217,7 +218,7 @@ export function DataDetailBlock({
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                 {selectedTrashCount > 1 ? `${selectedTrashCount}개 영구 삭제` : '영구 삭제'}
                             </Button>
-                        </div>
+                        </OverflowRow>
                     </div>
                 ) : (
                     <p className="nb-ds-note py-6 text-center">
@@ -321,7 +322,7 @@ export function DataDetailBlock({
                             testId="data-detail-guidance-card"
                         />
 
-                        <div className="flex flex-wrap gap-2">
+                        <OverflowRow label="진단 기록" align="start">
                             <Button
                                 type="button"
                                 size="sm"
@@ -340,7 +341,7 @@ export function DataDetailBlock({
                                 <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
                                 전체 로그 복사
                             </Button>
-                        </div>
+                        </OverflowRow>
                     </div>
                 ) : (
                     <p className="nb-ds-note py-6 text-center">

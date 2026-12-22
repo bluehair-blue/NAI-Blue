@@ -50,6 +50,7 @@ import {
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { ErrorGuidanceCard } from '@/components/diagnostics/ErrorGuidanceCard'
 import { Pager, paginateList } from '@/components/workbench/Pager'
+import { OverflowItem, OverflowRow } from '@/components/workbench/OverflowRow'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import {
@@ -1380,69 +1381,76 @@ function ProductionPopupContent({
                             <i style={{ width: `${progressPercent.toFixed(1)}%` }} />
                         </span>
                     )}
-                    <span className="nb-prod-grow" />
-                    <span className="nb-prod-desktop-view-switch">
-                        <SwitchControl<'plan' | 'run'>
-                            ariaLabel="생산 보기"
-                            value={view}
-                            onChange={next => scheduler.setView(next)}
-                            actionId="production.toggleView"
-                            zoneOnly="production"
-                            options={[
-                                { value: 'plan', label: '세팅' },
-                                { value: 'run', label: '진행' },
-                            ]}
-                        />
-                    </span>
-                    {running && !stopping ? (
-                        <button
-                            type="button"
-                            className="nb-act nb-prod-go-btn"
-                            onClick={() => scheduler.pause()}
-                        >
-                            <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>일시정지</span>
-                            <ShortcutBadge actionId="global.queuePause" />
-                        </button>
-                    ) : running && stopping ? (
-                        <button
-                            type="button"
-                            className="nb-act nb-prod-go-btn"
-                            onClick={() => void scheduler.start()}
-                        >
-                            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>멈추는 중 · 이어서</span>
-                            <ShortcutBadge actionId="global.generate" />
-                        </button>
-                    ) : stats.runnableLeft === 0 && stats.done > 0 ? (
-                        <button
-                            type="button"
-                            className="nb-act nb-prod-go-btn"
-                            onClick={() => onOpenShotInQueueHistory(plan.recentShots[0]?.imageId ?? '')}
-                        >
-                            <span>결과 보기 ({stats.done.toLocaleString('ko-KR')}장)</span>
-                        </button>
-                    ) : (
-                        <button
-                            type="button"
-                            className="nb-act nb-prod-go-btn"
-                            onClick={() => void scheduler.start()}
-                        >
-                            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{stats.hasPartialProgress && stats.runnableLeft > 0 ? '이어서 시작' : '시작'}</span>
-                            <ShortcutBadge actionId="global.generate" />
-                        </button>
-                    )}
-                    <button
-                        type="button"
-                        className="nb-act"
-                        onClick={handleClose}
-                    >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>닫기</span>
-                        <kbd className="nb-kbd">Esc</kbd>
-                    </button>
+                    <OverflowRow label="생산" className="nb-prod-head-acts">
+                        <OverflowItem key="view" keep={3} className="nb-prod-desktop-view-switch">
+                            <SwitchControl<'plan' | 'run'>
+                                ariaLabel="생산 보기"
+                                value={view}
+                                onChange={next => scheduler.setView(next)}
+                                actionId="production.toggleView"
+                                zoneOnly="production"
+                                options={[
+                                    { value: 'plan', label: '세팅' },
+                                    { value: 'run', label: '진행' },
+                                ]}
+                            />
+                        </OverflowItem>
+                        <OverflowItem key="go" keep={9}>
+                            {running && !stopping ? (
+                                <button
+                                    type="button"
+                                    className="nb-act nb-prod-go-btn"
+                                    onClick={() => scheduler.pause()}
+                                >
+                                    <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>일시정지</span>
+                                    <ShortcutBadge actionId="global.queuePause" />
+                                </button>
+                            ) : running && stopping ? (
+                                <button
+                                    type="button"
+                                    className="nb-act nb-prod-go-btn"
+                                    onClick={() => void scheduler.start()}
+                                >
+                                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>멈추는 중 · 이어서</span>
+                                    <ShortcutBadge actionId="global.generate" />
+                                </button>
+                            ) : stats.runnableLeft === 0 && stats.done > 0 ? (
+                                <button
+                                    type="button"
+                                    className="nb-act nb-prod-go-btn"
+                                    onClick={() => onOpenShotInQueueHistory(plan.recentShots[0]?.imageId ?? '')}
+                                >
+                                    <span>결과 보기 ({stats.done.toLocaleString('ko-KR')}장)</span>
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    className="nb-act nb-prod-go-btn"
+                                    onClick={() => void scheduler.start()}
+                                >
+                                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>{stats.hasPartialProgress && stats.runnableLeft > 0 ? '이어서 시작' : '시작'}</span>
+                                    <ShortcutBadge actionId="global.generate" />
+                                </button>
+                            )}
+                        </OverflowItem>
+                        <OverflowItem key="close" keep={8}>
+                            <button
+                                type="button"
+                                className="nb-act"
+                                onClick={handleClose}
+                            >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>닫기</span>
+                                <kbd className="nb-kbd">Esc</kbd>
+                            </button>
+                        </OverflowItem>
+                    </OverflowRow>
                 </header>
+                {/* The plan and its cost stay readable where the title row has no room for them. */}
+                <p className="nb-prod-formula nb-prod-formula-line">{formulaNode}</p>
 
                 <div
                     role="tablist"

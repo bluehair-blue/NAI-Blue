@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { OverflowRow } from '@/components/workbench/OverflowRow'
 import { ClipboardCopy, Download, ListTree } from 'lucide-react'
 import {
     Dialog,
@@ -77,7 +78,7 @@ export function DiagnosticDrawer() {
                                         return false
                                     }}
                                 />
-                                <div className="flex flex-wrap gap-2">
+                                <OverflowRow label="진단 기록" align="start">
                                     <Button variant="outline" size="sm" onClick={() => { void copyDiagnosticEvent(selectedEvent, 'summary') }}>
                                         <ClipboardCopy className="h-4 w-4" />{t('diagnosticDrawer.copySummary')}
                                     </Button>
@@ -87,7 +88,7 @@ export function DiagnosticDrawer() {
                                     <Button variant="outline" size="sm" onClick={() => downloadDiagnosticsExport(events)}>
                                         <Download className="h-4 w-4" />{t('diagnosticDrawer.exportJson')}
                                     </Button>
-                                </div>
+                                </OverflowRow>
                             </div>
                         )}
                     </div>

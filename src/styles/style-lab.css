@@ -29,7 +29,6 @@
 
 .nb-lab-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--gap-inline);
   min-height: 52px;
@@ -139,7 +138,16 @@
   outline: none;
 }
 
+.nb-lab-main .nb-lab-head > .nb-zone-head {
+  flex: none;
+}
+
 .nb-lab-main-head-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-label);
   color: oklch(var(--muted-foreground));
 }

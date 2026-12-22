@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { OverflowRow } from '@/components/workbench/OverflowRow'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import QRCode from 'qrcode'
@@ -234,11 +235,11 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                         <p className="mt-3 text-sm leading-6 text-muted-foreground">
                             {t('dataHub.sync.codeDescription', 'Android 화면에 이 6자리를 입력하세요. 코드는 QR과 분리되어 있으며 2분 뒤 만료됩니다.')}
                         </p>
-                        <div className="mt-4 flex flex-wrap gap-2">
+                        <OverflowRow label="연결 코드" align="start" className="mt-4">
                             <Button variant="outline" onClick={() => void copyInvitation()}><ClipboardCopy className="h-4 w-4" />{t('dataHub.sync.copyInstead', 'QR 대신 복사')}</Button>
                             <Button variant="ghost" disabled={busy} onClick={() => void run(() => session.refreshInvitation())}><RefreshCw className="h-4 w-4" />{t('dataHub.sync.newCode', '새 코드')}</Button>
                             <Button variant="ghost" disabled={busy} onClick={() => void run(() => session.stop())}><Unplug className="h-4 w-4" />{t('dataHub.sync.cancel', '취소')}</Button>
-                        </div>
+                        </OverflowRow>
                     </div>
                 </div>
             )}

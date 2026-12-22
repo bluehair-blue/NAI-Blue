@@ -209,17 +209,33 @@
   outline: none;
 }
 
+.nb-prod-formula-line {
+  display: none;
+}
+
+/* No room for the plan and its cost beside the title: they move to a line of their own under the header. */
 @container (max-width: 960px) {
-  .nb-prod-head {
-    flex-wrap: wrap;
-    row-gap: 6px;
-    padding-block: 10px;
+  .nb-prod-head > .nb-prod-formula {
+    display: none;
   }
 
-  .nb-prod-head > .nb-prod-formula {
-    order: 1;
-    flex: 1 0 100%;
+  /* A key of what the marks mean, not a bar of controls: it may use a second line instead of being cut. */
+  .nb-prod-foot {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-block: 8px;
   }
+
+  .nb-prod-formula-line {
+    display: block;
+    flex: none;
+    padding: 10px 20px 0;
+    background: oklch(var(--surface-edit));
+  }
+}
+
+.nb-prod-head-acts {
+  gap: var(--gap-inline);
 }
 
 .nb-prod-head,
@@ -1114,12 +1130,6 @@
 }
 
 /* Responsive: under 1200px, edit sheet overlays production popup */
-@media (max-width: 1200px) {
-  .nb-app[data-sheet-open="true"] .nb-production-popup {
-    right: var(--gap-field);
-  }
-}
-
 /* ==========================================================================
    Phase 13B: Mobile Production Popup (3-tab split, foreground notice,
    chip long-press/auxiliary touch sheet, 44px coarse-pointer targets)
@@ -1354,43 +1364,27 @@
   }
 
   .nb-prod-head {
-    flex-wrap: wrap;
     padding: 8px 12px;
     gap: 8px;
     min-height: auto;
-    white-space: normal;
   }
 
-  .nb-prod-formula {
-    order: 2;
-    flex: 1 0 100%;
+  .nb-prod-formula-line {
+    padding: 8px 12px 0;
     white-space: normal;
     font-size: var(--text-label);
   }
 
-  .nb-prod-grow {
-    display: none;
-  }
-
-  .nb-prod-go-btn {
-    min-width: 0;
-    flex: 1 1 auto;
-    min-height: var(--touch-target, 44px);
-  }
-
-  .nb-prod-head > .nb-act {
+  .nb-prod-head .nb-act {
     min-height: var(--touch-target, 44px);
   }
 
   .nb-prod-rule {
-    flex-wrap: wrap;
-    white-space: normal;
     padding: 8px 12px;
     gap: 8px;
   }
 
   .nb-prod-rule-sum {
-    white-space: normal;
     font-size: var(--text-meta);
   }
 

@@ -251,10 +251,6 @@ export function FoldersBlock({
                         } else if (event.key === 'Enter' && rows.length > 0) {
                             event.preventDefault()
                             onSelectFolder(rows[0], true)
-                        } else if (event.key === 'ArrowDown' && rows.length > 0) {
-                            event.preventDefault()
-                            setCursorIndex(0)
-                            treeRef.current?.focus()
                         }
                     }}
                 />

@@ -71,9 +71,12 @@ import {
 import {
     assembleScenePrompts,
     dropFlowItemInOwner,
+    getVisibleFlowItems,
     linkPresetInOwner,
     moveFlowItemInOwner,
     resolveEffectiveSceneParts,
+    restoreGlobalToOwner,
+    restorePresetUcInOwner,
     setFlowSlotInOwner,
     swapPresetInOwner,
     syncFlowFromRawText,
@@ -85,6 +88,7 @@ import {
     unpackUcPresetInScene,
     type FlowContext,
 } from '@/domain/workbench/prompt-flow'
+import type { NaiUcPresetId } from '@/domain/generation/model-capability-table'
 import { normalizeWorkbenchSettingsForModel } from '@/domain/workbench/model-normalization'
 import {
     createDefaultWorkbenchParts,
@@ -2119,8 +2123,15 @@ export function useWorkbenchImagesRuntime() {
         })
     }, [mutateWorkbench])
 
-    const patchSettings = useCallback((patch: Partial<WorkbenchSettingsPart>) => {
+    const patchSettings = useCallback((
+        patch: Partial<WorkbenchSettingsPart>,
+        applies?: (cur: {
+            readonly state: WorkbenchStateDocument
+            readonly scenes: Readonly<Record<string, SceneWorkbenchRecord>>
+        }) => boolean,
+    ) => {
         void mutateWorkbench(cur => {
+            if (applies && !applies(cur)) return null
             if (cur.state.pins.includes('settings')) {
                 return {
                     state: {
@@ -2215,8 +2226,25 @@ export function useWorkbenchImagesRuntime() {
         updateActiveScene((rec, curState) => moveFlowItemInOwner(rec, channel, from, to, makeFlowCtx(curState, presets)).owner)
     }, [updateActiveScene, makeFlowCtx, presets])
 
+    const restoreGlobal = useCallback((channel: FlowChannel, flowIndex?: number) => {
+        updateActiveScene(rec => restoreGlobalToOwner(rec, channel, flowIndex))
+    }, [updateActiveScene])
+
     const dropFlowItem = useCallback((channel: FlowChannel, index: number) => {
+        const item = activeSceneRecord
+            ? getVisibleFlowItems(activeSceneRecord, channel, makeFlowCtx(state, presets))[index]
+            : undefined
         updateActiveScene((rec, curState) => dropFlowItemInOwner(rec, channel, index, makeFlowCtx(curState, presets)).owner)
+        if (item?.kind !== 'base' && item?.kind !== 'globalUc') return
+        toast({
+            title: `${item.kind === 'base' ? '베이스를' : '글로벌 UC를'} 여기서만 뺐어요 · 프리셋 연결에서 다시 추가`,
+            undoLabel: '되돌리기',
+            onUndo: () => restoreGlobal(channel, item.flowIndex),
+        })
+    }, [activeSceneRecord, state, updateActiveScene, makeFlowCtx, presets, restoreGlobal])
+
+    const restorePresetUc = useCallback((presetId: string) => {
+        updateActiveScene((rec, curState) => restorePresetUcInOwner(rec, presetId, makeFlowCtx(curState, presets)))
     }, [updateActiveScene, makeFlowCtx, presets])
 
     const toggleFlowBreak = useCallback((channel: FlowChannel, atIndex: number) => {
@@ -2231,7 +2259,7 @@ export function useWorkbenchImagesRuntime() {
         updateActiveScene((rec, curState) => {
             const ctx = makeFlowCtx(curState, presets)
             if (channel === 'uc') {
-                const idx = rec.ucFlow.findIndex(e => e.kind === 'preset' && e.presetId === presetId)
+                const idx = getVisibleFlowItems(rec, 'uc', ctx).findIndex(e => e.kind === 'preset' && e.presetId === presetId)
                 return idx >= 0 ? dropFlowItemInOwner(rec, 'uc', idx, ctx).owner : rec
             }
             return unlinkPresetInOwner(rec, presetId, ctx).owner
@@ -2318,6 +2346,26 @@ export function useWorkbenchImagesRuntime() {
                 : 'UC 프리셋을 이 씬 UC로 풀고 프리셋을 None으로 바꿨어요',
         })
     }, [state.pins, updateActiveScene, patchSettings])
+
+    const setUcPreset = useCallback((ucPreset: NaiUcPresetId) => {
+        if (!activeSceneRecord) return
+        const { sceneId } = activeSceneRecord
+        const previous = resolveEffectiveSceneParts(state, activeSceneRecord).settings.ucPreset
+        const wasShared = state.pins.includes('settings')
+        patchSettings({ ucPreset })
+        if (ucPreset !== 'none') return
+        toast({
+            title: `UC 프리셋을 ${wasShared ? '공통 설정에서(모든 씬)' : '여기서만'} 뺐어요 · 프리셋 연결에서 다시 추가`,
+            undoLabel: '되돌리기',
+            // Undo leaves a preset picked since then alone, and never writes to the other scope.
+            onUndo: () => patchSettings({ ucPreset: previous }, cur => {
+                const scene = cur.scenes[sceneId]
+                return scene !== undefined
+                    && cur.state.pins.includes('settings') === wasShared
+                    && resolveEffectiveSceneParts(cur.state, scene).settings.ucPreset === 'none'
+            }),
+        })
+    }, [activeSceneRecord, state, patchSettings])
 
     const saveSceneAsPreset = useCallback((folder: string, name: string) => {
         if (!activeSceneRecord) return
@@ -3812,6 +3860,9 @@ export function useWorkbenchImagesRuntime() {
         setFlowSlot,
         moveFlowItem,
         dropFlowItem,
+        restoreGlobal,
+        restorePresetUc,
+        setUcPreset,
         toggleFlowBreak,
         linkPreset,
         unlinkPreset,

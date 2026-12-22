@@ -18,11 +18,15 @@ import type {
 } from '@/domain/workbench/types'
 import {
     getFlowSlots,
+    isVisibleFlowEntry,
     shouldSyncSlotDraftFromExternal,
     type FlowContext,
 } from '@/domain/workbench/prompt-flow'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
+import { OverflowItem, OverflowRow } from '@/components/workbench/OverflowRow'
+import { trapTabKey } from '@/lib/workbench/focus-trap'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
+import { useAnchoredCard } from '@/lib/workbench/use-anchored-card'
 import { isMobileRuntime } from '@/platform/runtime'
 import type { TagAutocompletePort } from '@/application/autocomplete/tag-autocomplete-port'
 import { PromptSyntaxTextarea } from './PromptSyntaxTextarea'
@@ -32,6 +36,14 @@ export type FlowMode = 'write' | 'order'
 export interface UcPresetChipInfo {
     readonly name: string
     readonly text: string
+}
+
+/** Something that was taken out of this owner and can come back from the link picker. */
+export interface FlowRestoreOption {
+    readonly key: string
+    readonly name: string
+    readonly hint: string
+    readonly onRestore: () => void
 }
 
 export interface PromptFlowEditorProps {
@@ -61,6 +73,9 @@ export interface PromptFlowEditorProps {
     readonly onSaveGlobal: (text: string) => void
     readonly onUnpackGlobal: (text: string) => void
     readonly onUnpackUcPreset?: (text: string) => void
+    readonly onRemoveUcPreset?: () => void
+    /** Offered first in the link picker, next to presets that are not linked yet. */
+    readonly restoreOptions?: readonly FlowRestoreOption[]
     /** Optional ref callback to focus the primary writing textarea (used by Alt+N new scene). */
     readonly primaryTextareaRef?: React.MutableRefObject<HTMLTextAreaElement | null>
     /** Tracks IME composition state so parent Ctrl+Enter can flush cleanly. */
@@ -77,19 +92,80 @@ function cutText(value: string, max = 34): string {
     return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
 }
 
-function caretAtEdge(ta: HTMLTextAreaElement, edge: 'start' | 'end' | 'top' | 'bottom'): boolean {
-    if (ta.selectionStart !== ta.selectionEnd) return false
-    const pos = ta.selectionStart
-    if (edge === 'start') return pos === 0
-    if (edge === 'end') return pos === ta.value.length
-    if (edge === 'top') return ta.value.lastIndexOf('\n', pos - 1) === -1
-    return ta.value.indexOf('\n', pos) === -1
-}
-
-function autoSizeTextarea(el: HTMLTextAreaElement | null): void {
-    if (!el) return
+function autoSizeTextarea(el: HTMLTextAreaElement): void {
+    // Collapsing the field to measure it makes a scrolled box jump, so its position is put back.
+    const box = el.closest<HTMLElement>('.nb-fp-box')
+    const scrollTop = box?.scrollTop ?? 0
     el.style.height = 'auto'
     el.style.height = `${Math.max(48, el.scrollHeight)}px`
+    if (box) box.scrollTop = scrollTop
+}
+
+interface FlowChipProps {
+    readonly tone: 'base' | 'preset'
+    readonly name: string
+    readonly snippet?: string
+    readonly removeLabel?: string
+    readonly onRemove?: () => void
+    /** Write mode: the chip is a button that opens its editor in place. */
+    readonly edit?: {
+        readonly node: string
+        readonly presetId?: string
+        readonly onOpen: (anchor: HTMLElement) => void
+        readonly onStep: (from: HTMLElement, direction: -1 | 1) => boolean
+    }
+    readonly chipProps?: React.HTMLAttributes<HTMLSpanElement>
+}
+
+/** One look and one set of controls for every linked block: base, global UC, UC preset and preset. */
+function FlowChip({ tone, name, snippet, removeLabel, onRemove, edit, chipProps }: FlowChipProps) {
+    const label = (
+        <>
+            <span className="nb-fp-chip-name">{name}</span>
+            {snippet && <small className="nb-fp-chip-snippet">{snippet}</small>}
+        </>
+    )
+    return (
+        <span className={`nb-fp-chip nb-fp-${tone}`} {...chipProps}>
+            {edit ? (
+                <button
+                    type="button"
+                    data-fp-node={edit.node}
+                    data-preset-id={edit.presetId}
+                    className="nb-fp-chip-edit"
+                    onClick={event => edit.onOpen(event.currentTarget)}
+                    onKeyDown={(event) => {
+                        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+                            if (edit.onStep(event.currentTarget, 1)) event.preventDefault()
+                        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+                            if (edit.onStep(event.currentTarget, -1)) event.preventDefault()
+                        } else if ((event.key === 'Delete' || event.key === 'Backspace') && onRemove) {
+                            event.preventDefault()
+                            onRemove()
+                        }
+                    }}
+                >
+                    {label}
+                    <Pencil className="h-3 w-3 shrink-0 opacity-65" aria-hidden="true" />
+                </button>
+            ) : label}
+            {onRemove && (
+                <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={removeLabel}
+                    title={removeLabel}
+                    className="nb-fp-chip-x"
+                    onClick={(event) => {
+                        event.stopPropagation()
+                        onRemove()
+                    }}
+                >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+            )}
+        </span>
+    )
 }
 
 interface FlowSlotTextareaProps {
@@ -104,7 +180,6 @@ interface FlowSlotTextareaProps {
     readonly onBlurSlot: (slotIndex: number, dirty: boolean, latestText: string) => void
     readonly onCommitText: (slotIndex: number, nextVal: string) => void
     readonly onCompositionStateChange?: (composing: boolean, el: HTMLTextAreaElement | null) => void
-    readonly onKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void
 }
 
 function FlowSlotTextarea({
@@ -119,7 +194,6 @@ function FlowSlotTextarea({
     onBlurSlot,
     onCommitText,
     onCompositionStateChange,
-    onKeyDown,
 }: FlowSlotTextareaProps) {
     const [draft, setDraft] = useState(externalText)
     const draftRef = useRef(externalText)
@@ -175,7 +249,6 @@ function FlowSlotTextarea({
                 setDraft(nextVal)
                 onCommitText(slotIndex, nextVal)
             }}
-            onKeyDown={onKeyDown}
         />
     )
 }
@@ -186,7 +259,7 @@ export function PromptFlowEditor({
     channel,
     ownerWord = '이 씬',
     globalText,
-    entries,
+    entries: allEntries,
     presets,
     usedInPreset,
     ucPresetChip = null,
@@ -207,6 +280,8 @@ export function PromptFlowEditor({
     onSaveGlobal,
     onUnpackGlobal,
     onUnpackUcPreset,
+    onRemoveUcPreset,
+    restoreOptions = [],
     primaryTextareaRef,
     onCompositionChange,
 }: PromptFlowEditorProps) {
@@ -223,6 +298,33 @@ export function PromptFlowEditor({
     const [presetPickerOpen, setPresetPickerOpen] = useState(false)
     const [presetSearch, setPresetSearch] = useState('')
 
+    const presetById = useMemo(() => {
+        const map = new Map<string, PromptPresetRecord>()
+        for (const p of presets) map.set(p.id, p)
+        return map
+    }, [presets])
+
+    const flowCtx = useMemo<FlowContext>(() => {
+        const lookup: Record<string, PromptPresetRecord | undefined> = {}
+        for (const p of presets) lookup[p.id] = p
+        return {
+            base: isUc ? '' : globalText,
+            uc: isUc ? globalText : '',
+            presetById: lookup,
+        }
+    }, [presets, isUc, globalText])
+
+    // Order mode addresses chips by position among visible ones, exactly as the flow commands count them.
+    const entries = useMemo(
+        () => allEntries.filter(entry => isVisibleFlowEntry(entry, channel, flowCtx)),
+        [allEntries, channel, flowCtx],
+    )
+
+    const linkedPresetIds = useMemo(
+        () => new Set(entries.filter((e): e is { readonly kind: 'preset'; readonly presetId: string } => e.kind === 'preset').map(e => e.presetId)),
+        [entries],
+    )
+
     useEffect(() => {
         if (!presetPickerOpen) return
         return mobileBackStack.push({
@@ -237,27 +339,6 @@ export function PromptFlowEditor({
             setOrderChipSelected(false)
         }
     }, [mode, entries.length])
-
-    const presetById = useMemo(() => {
-        const map = new Map<string, PromptPresetRecord>()
-        for (const p of presets) map.set(p.id, p)
-        return map
-    }, [presets])
-
-    const linkedPresetIds = useMemo(
-        () => new Set(entries.filter((e): e is { readonly kind: 'preset'; readonly presetId: string } => e.kind === 'preset').map(e => e.presetId)),
-        [entries],
-    )
-
-    const flowCtx = useMemo<FlowContext>(() => {
-        const lookup: Record<string, PromptPresetRecord | undefined> = {}
-        for (const p of presets) lookup[p.id] = p
-        return {
-            base: isUc ? '' : globalText,
-            uc: isUc ? globalText : '',
-            presetById: lookup,
-        }
-    }, [presets, isUc, globalText])
 
     const blocks = useMemo(
         () => getFlowSlots(
@@ -323,12 +404,38 @@ export function PromptFlowEditor({
         })
     }, [focusWriteNode])
 
+    const canLink = !isUc || restoreOptions.length > 0
+    const shownRestoreOptions = restoreOptions.filter(option => (
+        `${option.name} ${option.hint}`.toLowerCase().includes(presetSearch.trim().toLowerCase())
+    ))
+    // A control that disappears takes focus with it; the box keeps Alt+O and the step keys working.
+    const keepFocusInBox = () => requestAnimationFrame(() => {
+        if (document.activeElement === document.body) boxRef.current?.focus()
+    })
+    const closePicker = () => {
+        setPresetPickerOpen(false)
+        setPresetSearch('')
+        keepFocusInBox()
+    }
+
+    // An undo or another control can take away the last thing to pick or the preset being edited.
+    useEffect(() => {
+        if (canLink) return
+        setPresetPickerOpen(false)
+        setPresetSearch('')
+    }, [canLink])
+    const editedPresetGone = editCard?.kind === 'preset' && !presetById.has(editCard.presetId)
+    useEffect(() => {
+        if (editedPresetGone) setEditCard(null)
+    }, [editedPresetGone])
+
     const availablePresets = useMemo(() => {
         const q = presetSearch.trim().toLowerCase()
-        return presets.filter(p => !linkedPresetIds.has(p.id) && (
+        // A preset links through the prompt; from UC only what was taken out of UC can come back.
+        return isUc ? [] : presets.filter(p => !linkedPresetIds.has(p.id) && (
             !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q) || p.prompt.toLowerCase().includes(q)
         ))
-    }, [presets, linkedPresetIds, presetSearch])
+    }, [isUc, presets, linkedPresetIds, presetSearch])
 
     const openEditCardForElement = (kind: ActiveEditCard['kind'], anchor: HTMLElement | null, presetId?: string) => {
         const rect = anchor?.getBoundingClientRect() ?? boxRef.current?.getBoundingClientRect()
@@ -378,7 +485,7 @@ export function PromptFlowEditor({
             } else if (event.key === 'Delete' || event.key === 'Backspace') {
                 event.preventDefault()
                 const item = entries[orderCursor]
-                if (item && item.kind !== 'base' && item.kind !== 'globalUc' && item.kind !== 'tag') {
+                if (item && item.kind !== 'tag') {
                     onDropItem(orderCursor)
                 }
             } else if (event.key === 'F2') {
@@ -388,7 +495,7 @@ export function PromptFlowEditor({
                 if (item?.kind === 'preset') openEditCardForElement('preset', chip, item.presetId)
                 else if (item?.kind === 'base' || item?.kind === 'globalUc') openEditCardForElement('global', chip)
                 else if (item?.kind === 'tag') setMode('write')
-            } else if (event.key === '/' && !isUc) {
+            } else if (event.key === '/' && canLink) {
                 event.preventDefault()
                 setPresetPickerOpen(true)
             }
@@ -427,13 +534,23 @@ export function PromptFlowEditor({
         return rows
     }, [blocks])
 
+    const removeChip = (remove: () => void) => () => {
+        remove()
+        keepFocusInBox()
+    }
+
+    const removeGlobal = () => {
+        const index = entries.findIndex(entry => entry.kind === 'base' || entry.kind === 'globalUc')
+        if (index >= 0) onDropItem(index)
+    }
+
     let assignedPrimaryRef = false
 
     return (
         <div className="nb-fp-field" data-flow-root={id}>
             <div className="nb-fp-head">
                 <div className="nb-fp-head-left">
-                    <span>{title}</span>
+                    <span title={title}>{title}</span>
                     <SwitchControl
                         ariaLabel={`${title} 편집 방식`}
                         value={mode}
@@ -446,33 +563,39 @@ export function PromptFlowEditor({
                         ]}
                     />
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    {!isUc && (
-                        <button
-                            type="button"
-                            className="nb-act min-h-7 px-2.5 text-xs"
-                            onClick={() => setPresetPickerOpen(prev => !prev)}
-                        >
-                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>프리셋 연결</span>
-                        </button>
+                <OverflowRow label={title}>
+                    {canLink && (
+                        <OverflowItem key="link" keep={3}>
+                            <button
+                                type="button"
+                                className="nb-act min-h-7 px-2.5 text-xs"
+                                aria-expanded={presetPickerOpen}
+                                data-current={presetPickerOpen ? 'true' : undefined}
+                                onClick={() => setPresetPickerOpen(prev => !prev)}
+                            >
+                                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>프리셋 연결</span>
+                            </button>
+                        </OverflowItem>
                     )}
                     {mode === 'order' && (
-                        <button
-                            type="button"
-                            className="nb-act min-h-7 px-2.5 text-xs"
-                            onClick={() => onToggleBreak(orderCursor)}
-                        >
-                            <CornerDownLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>줄바꿈</span>
-                            <kbd className="nb-kbd">Shift+Enter</kbd>
-                        </button>
+                        <OverflowItem key="break" keep={2}>
+                            <button
+                                type="button"
+                                className="nb-act min-h-7 px-2.5 text-xs"
+                                onClick={() => onToggleBreak(orderCursor)}
+                            >
+                                <CornerDownLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>줄바꿈</span>
+                                <kbd className="nb-kbd">Shift+Enter</kbd>
+                            </button>
+                        </OverflowItem>
                     )}
                     {headActions}
-                </div>
+                </OverflowRow>
             </div>
 
-            {presetPickerOpen && !isUc && (
+            {presetPickerOpen && canLink && (
                 <div className="rounded-md bg-card p-2.5 space-y-2 border border-input/70">
                     <div className="flex items-center gap-2">
                         <input
@@ -486,12 +609,12 @@ export function PromptFlowEditor({
                                 if (e.nativeEvent.isComposing || e.keyCode === 229) return
                                 if (e.key === 'Escape') {
                                     e.preventDefault()
-                                    setPresetPickerOpen(false)
-                                } else if (e.key === 'Enter' && availablePresets.length > 0) {
+                                    closePicker()
+                                } else if (e.key === 'Enter' && shownRestoreOptions.length + availablePresets.length > 0) {
                                     e.preventDefault()
-                                    onLinkPreset(availablePresets[0].id, mode === 'order' ? orderCursor : undefined)
-                                    setPresetPickerOpen(false)
-                                    setPresetSearch('')
+                                    if (shownRestoreOptions.length > 0) shownRestoreOptions[0].onRestore()
+                                    else onLinkPreset(availablePresets[0].id, mode === 'order' ? orderCursor : undefined)
+                                    closePicker()
                                 }
                             }}
                             className="nb-field-input h-8 flex-1 text-sm"
@@ -499,14 +622,31 @@ export function PromptFlowEditor({
                         <button
                             type="button"
                             className="nb-act min-h-8 px-2"
-                            onClick={() => setPresetPickerOpen(false)}
+                            aria-label="프리셋 연결 닫기"
+                            onClick={closePicker}
                         >
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                     </div>
                     <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                        {shownRestoreOptions.map(option => (
+                            <button
+                                key={option.key}
+                                type="button"
+                                className="nb-act min-h-7 px-2.5 text-xs"
+                                onClick={() => {
+                                    option.onRestore()
+                                    closePicker()
+                                }}
+                            >
+                                <span className="font-semibold">{option.name}</span>
+                                <span className="text-muted-foreground">{option.hint}</span>
+                            </button>
+                        ))}
                         {availablePresets.length === 0 ? (
-                            <span className="text-xs text-muted-foreground">연결할 프리셋이 없어요.</span>
+                            shownRestoreOptions.length === 0 && (
+                                <span className="text-xs text-muted-foreground">연결할 프리셋이 없어요.</span>
+                            )
                         ) : (
                             availablePresets.map(preset => (
                                 <button
@@ -515,8 +655,7 @@ export function PromptFlowEditor({
                                     className="nb-act min-h-7 px-2.5 text-xs"
                                     onClick={() => {
                                         onLinkPreset(preset.id, mode === 'order' ? orderCursor : undefined)
-                                        setPresetPickerOpen(false)
-                                        setPresetSearch('')
+                                        closePicker()
                                     }}
                                 >
                                     <span className="font-semibold text-primary">{preset.name}</span>
@@ -532,7 +671,7 @@ export function PromptFlowEditor({
                 ref={boxRef}
                 data-flow={id}
                 data-mode={mode}
-                tabIndex={mode === 'order' ? 0 : undefined}
+                tabIndex={mode === 'order' ? 0 : -1}
                 role={mode === 'order' ? 'listbox' : undefined}
                 aria-label={title}
                 className="nb-fp-box"
@@ -548,23 +687,18 @@ export function PromptFlowEditor({
                     <>
                         {isUc && ucPresetChip && (
                             <div className="nb-fp-row-chips">
-                                <button
-                                    type="button"
-                                    data-fp-node="uc-preset"
-                                    className="nb-fp-chip nb-fp-base"
-                                    onClick={event => openEditCardForElement('uc-preset', event.currentTarget)}
-                                    onKeyDown={(event) => {
-                                        if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-                                            if (stepWriteNode(event.currentTarget, 1)) event.preventDefault()
-                                        } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-                                            if (stepWriteNode(event.currentTarget, -1)) event.preventDefault()
-                                        }
+                                <FlowChip
+                                    tone="base"
+                                    name={`UC 프리셋 · ${ucPresetChip.name}`}
+                                    snippet={cutText(ucPresetChip.text, 30)}
+                                    removeLabel="UC 프리셋 빼기"
+                                    onRemove={onRemoveUcPreset && removeChip(onRemoveUcPreset)}
+                                    edit={{
+                                        node: 'uc-preset',
+                                        onOpen: anchor => openEditCardForElement('uc-preset', anchor),
+                                        onStep: stepWriteNode,
                                     }}
-                                >
-                                    <em className="not-italic text-xs font-bold text-foreground">UC 프리셋 · {ucPresetChip.name}</em>
-                                    <span className="truncate text-xs">{cutText(ucPresetChip.text, 30)}</span>
-                                    <Pencil className="h-3 w-3 opacity-65" aria-hidden="true" />
-                                </button>
+                                />
                             </div>
                         )}
 
@@ -589,19 +723,6 @@ export function PromptFlowEditor({
                                         }}
                                         onCompositionStateChange={onCompositionChange}
                                         onCommitText={onSetSlot}
-                                        onKeyDown={(event) => {
-                                            if (event.nativeEvent.isComposing || event.keyCode === 229) return
-                                            const key = event.key
-                                            if (key === 'ArrowLeft' && caretAtEdge(event.currentTarget, 'start')) {
-                                                if (stepWriteNode(event.currentTarget, -1)) event.preventDefault()
-                                            } else if (key === 'ArrowRight' && caretAtEdge(event.currentTarget, 'end')) {
-                                                if (stepWriteNode(event.currentTarget, 1)) event.preventDefault()
-                                            } else if (key === 'ArrowUp' && caretAtEdge(event.currentTarget, 'top')) {
-                                                if (stepWriteNode(event.currentTarget, -1)) event.preventDefault()
-                                            } else if (key === 'ArrowDown' && caretAtEdge(event.currentTarget, 'bottom')) {
-                                                if (stepWriteNode(event.currentTarget, 1)) event.preventDefault()
-                                            }
-                                        }}
                                     />
                                 )
                             }
@@ -611,67 +732,39 @@ export function PromptFlowEditor({
                                     {row.items.map(({ entry, idx }) => {
                                         if (entry.kind === 'base' || entry.kind === 'globalUc') {
                                             return (
-                                                <button
+                                                <FlowChip
                                                     key={`global-${idx}`}
-                                                    type="button"
-                                                    data-fp-node="global"
-                                                    className="nb-fp-chip nb-fp-base"
-                                                    onClick={event => openEditCardForElement('global', event.currentTarget)}
-                                                    onKeyDown={(event) => {
-                                                        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-                                                            if (stepWriteNode(event.currentTarget, 1)) event.preventDefault()
-                                                        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-                                                            if (stepWriteNode(event.currentTarget, -1)) event.preventDefault()
-                                                        }
+                                                    tone="base"
+                                                    name={globalWord}
+                                                    snippet={cutText(globalText, 28)}
+                                                    removeLabel={`${globalWord} ${ownerWord}에서 빼기`}
+                                                    onRemove={removeChip(removeGlobal)}
+                                                    edit={{
+                                                        node: 'global',
+                                                        onOpen: anchor => openEditCardForElement('global', anchor),
+                                                        onStep: stepWriteNode,
                                                     }}
-                                                >
-                                                    <em className="not-italic text-xs font-bold text-foreground">{globalWord}</em>
-                                                    <span className="truncate text-xs">{cutText(globalText || '(비어 있음)', 28)}</span>
-                                                    <Pencil className="h-3 w-3 opacity-65" aria-hidden="true" />
-                                                </button>
+                                                />
                                             )
                                         }
                                         if (entry.kind === 'preset') {
                                             const preset = presetById.get(entry.presetId)
                                             if (!preset) return null
-                                            const snippet = isUc ? preset.uc : preset.prompt
                                             return (
-                                                <span key={`preset-${preset.id}-${idx}`} className="nb-fp-chip nb-fp-preset">
-                                                    <button
-                                                        type="button"
-                                                        data-fp-node="preset"
-                                                        data-preset-id={preset.id}
-                                                        className="inline-flex min-w-0 items-center gap-1.5 text-left"
-                                                        onClick={event => openEditCardForElement('preset', event.currentTarget, preset.id)}
-                                                        onKeyDown={(event) => {
-                                                            if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-                                                                if (stepWriteNode(event.currentTarget, 1)) event.preventDefault()
-                                                            } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-                                                                if (stepWriteNode(event.currentTarget, -1)) event.preventDefault()
-                                                            } else if (event.key === 'Delete' || event.key === 'Backspace') {
-                                                                event.preventDefault()
-                                                                onUnlinkPreset(preset.id)
-                                                            }
-                                                        }}
-                                                    >
-                                                        <span className="text-xs font-bold text-primary whitespace-nowrap">{preset.name}</span>
-                                                        {snippet && (
-                                                            <small className="truncate text-xs text-muted-foreground max-w-[160px]">
-                                                                {cutText(snippet, 26)}
-                                                            </small>
-                                                        )}
-                                                        <Pencil className="h-3 w-3 shrink-0 opacity-65" aria-hidden="true" />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        tabIndex={-1}
-                                                        aria-label={`${preset.name} 연결 끊기`}
-                                                        className="inline-grid h-5 w-5 place-items-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
-                                                        onClick={() => onUnlinkPreset(preset.id)}
-                                                    >
-                                                        <X className="h-3 w-3" aria-hidden="true" />
-                                                    </button>
-                                                </span>
+                                                <FlowChip
+                                                    key={`preset-${preset.id}-${idx}`}
+                                                    tone="preset"
+                                                    name={preset.name}
+                                                    snippet={cutText(isUc ? preset.uc : preset.prompt, 28)}
+                                                    removeLabel={`${preset.name} 연결 끊기`}
+                                                    onRemove={removeChip(() => onUnlinkPreset(preset.id))}
+                                                    edit={{
+                                                        node: 'preset',
+                                                        presetId: preset.id,
+                                                        onOpen: anchor => openEditCardForElement('preset', anchor, preset.id),
+                                                        onStep: stepWriteNode,
+                                                    }}
+                                                />
                                             )
                                         }
                                         if (entry.kind === 'break') {
@@ -739,31 +832,29 @@ export function PromptFlowEditor({
 
                         if (entry.kind === 'base' || entry.kind === 'globalUc') {
                             return (
-                                <span key={`o-global-${idx}`} className="nb-fp-chip nb-fp-base" {...commonDragProps}>
-                                    <em className="not-italic text-xs font-bold text-foreground">{globalWord}</em>
-                                    <span className="truncate text-xs max-w-[140px]">{cutText(globalText || '(비어 있음)', 20)}</span>
-                                </span>
+                                <FlowChip
+                                    key={`o-global-${idx}`}
+                                    tone="base"
+                                    name={globalWord}
+                                    snippet={cutText(globalText, 20)}
+                                    removeLabel={`${globalWord} ${ownerWord}에서 빼기`}
+                                    onRemove={removeChip(() => onDropItem(idx))}
+                                    chipProps={commonDragProps}
+                                />
                             )
                         }
                         if (entry.kind === 'preset') {
                             const preset = presetById.get(entry.presetId)
                             if (!preset) return null
                             return (
-                                <span key={`o-preset-${preset.id}-${idx}`} className="nb-fp-chip nb-fp-preset" {...commonDragProps}>
-                                    <span className="text-xs font-bold text-primary">{preset.name}</span>
-                                    <button
-                                        type="button"
-                                        tabIndex={-1}
-                                        aria-label={`${preset.name} 끊기`}
-                                        className="inline-grid h-5 w-5 place-items-center rounded text-muted-foreground hover:text-foreground"
-                                        onClick={(e) => {
-                                            e.stopPropagation()
-                                            onDropItem(idx)
-                                        }}
-                                    >
-                                        <X className="h-3 w-3" aria-hidden="true" />
-                                    </button>
-                                </span>
+                                <FlowChip
+                                    key={`o-preset-${preset.id}-${idx}`}
+                                    tone="preset"
+                                    name={preset.name}
+                                    removeLabel={`${preset.name} 연결 끊기`}
+                                    onRemove={removeChip(() => onDropItem(idx))}
+                                    chipProps={commonDragProps}
+                                />
                             )
                         }
                         if (entry.kind === 'break') {
@@ -778,7 +869,7 @@ export function PromptFlowEditor({
                                             className="inline-grid h-4 w-4 place-items-center rounded text-muted-foreground hover:text-foreground"
                                             onClick={(e) => {
                                                 e.stopPropagation()
-                                                onDropItem(idx)
+                                                removeChip(() => onDropItem(idx))()
                                             }}
                                         >
                                             <X className="h-3 w-3" aria-hidden="true" />
@@ -807,9 +898,7 @@ export function PromptFlowEditor({
                             ? '줄바꿈'
                             : cutText(selectedEntry.text, 20)
                 const canEditSelected = selectedEntry.kind !== 'break'
-                const canDropSelected = selectedEntry.kind !== 'base'
-                    && selectedEntry.kind !== 'globalUc'
-                    && selectedEntry.kind !== 'tag'
+                const canDropSelected = selectedEntry.kind !== 'tag'
                 return (
                     <div
                         role="toolbar"
@@ -908,22 +997,18 @@ export function PromptFlowEditor({
                     preset={editCard.kind === 'preset' ? (presetById.get(editCard.presetId) ?? null) : null}
                     usedIn={editCard.kind === 'preset' ? usedInPreset(editCard.presetId) : { sceneCount: 0, charCount: 0 }}
                     ucPresetChip={ucPresetChip}
-                    onClose={(arrowDir) => {
-                        const closedCard = editCard
+                    onClose={() => {
+                        const selector = editCard.kind === 'preset'
+                            ? `[data-fp-node="preset"][data-preset-id="${editCard.presetId}"]`
+                            : editCard.kind === 'global' ? '[data-fp-node="global"]' : '[data-fp-node="uc-preset"]'
                         setEditCard(null)
-                        if (arrowDir && boxRef.current && mode === 'write') {
-                            requestAnimationFrame(() => {
-                                const selector = closedCard.kind === 'preset'
-                                    ? `[data-fp-node="preset"][data-preset-id="${closedCard.presetId}"]`
-                                    : closedCard.kind === 'global'
-                                        ? '[data-fp-node="global"]'
-                                        : '[data-fp-node="uc-preset"]'
-                                const chipBtn = boxRef.current?.querySelector<HTMLElement>(selector) ?? null
-                                if (chipBtn && !stepWriteNode(chipBtn, arrowDir)) {
-                                    focusWriteNode(chipBtn, 'start')
-                                }
-                            })
-                        }
+                        // The chip itself is gone after "풀기"; the box then keeps the keyboard in this editor.
+                        requestAnimationFrame(() => {
+                            const chip = boxRef.current?.querySelector<HTMLElement>(selector)
+                            if (chip) chip.focus()
+                            else if (mode === 'order') boxRef.current?.focus()
+                            else boxRef.current?.querySelector<HTMLElement>('textarea[data-flow-seg]')?.focus()
+                        })
                     }}
                     onForkPreset={onForkPreset}
                     onOverwritePreset={onOverwritePreset}
@@ -946,7 +1031,7 @@ interface InPlaceEditCardProps {
     readonly preset: PromptPresetRecord | null
     readonly usedIn: { readonly sceneCount: number; readonly charCount: number }
     readonly ucPresetChip: UcPresetChipInfo | null
-    readonly onClose: (arrowExit?: -1 | 1) => void
+    readonly onClose: () => void
     readonly onForkPreset: PromptFlowEditorProps['onForkPreset']
     readonly onOverwritePreset: PromptFlowEditorProps['onOverwritePreset']
     readonly onUnpackPreset: PromptFlowEditorProps['onUnpackPreset']
@@ -984,9 +1069,10 @@ function InPlaceEditCard({
     const [forkMode, setForkMode] = useState(false)
     const [forkName, setForkName] = useState(() => preset ? `${preset.folder}/${preset.name} 사본` : '')
 
+    const cardRef = useRef<HTMLDivElement | null>(null)
     const promptRef = useRef<HTMLTextAreaElement | null>(null)
     const ucRef = useRef<HTMLTextAreaElement | null>(null)
-    const actsRef = useRef<HTMLDivElement | null>(null)
+    const footRef = useRef<HTMLDivElement | null>(null)
     const forkInputRef = useRef<HTMLInputElement | null>(null)
     const onCloseRef = useRef(onClose)
     onCloseRef.current = onClose
@@ -1002,21 +1088,24 @@ function InPlaceEditCard({
             kind: 'modal',
             onClose: () => onCloseRef.current(),
         })
-        requestAnimationFrame(() => {
-            const first = card.kind === 'preset' && isUc ? ucRef.current : promptRef.current
-            first?.focus()
-            if (first) first.setSelectionRange(first.value.length, first.value.length)
-        })
         return () => {
             releaseBack()
             releaseFocus()
         }
-    }, [overlayId, card.kind, isUc])
+    }, [overlayId])
+
+    const cardStyle = useAnchoredCard(cardRef, card.rect)
+    const placed = cardStyle.visibility !== 'hidden'
+    const startsInUc = card.kind === 'preset' && isUc
+
+    useEffect(() => {
+        const first = startsInUc ? ucRef.current : promptRef.current
+        if (!placed || !first) return
+        first.focus()
+        first.setSelectionRange(first.value.length, first.value.length)
+    }, [placed, startsInUc])
 
     if (typeof document === 'undefined') return null
-
-    const top = Math.min(window.innerHeight - 360, Math.max(12, card.rect.bottom + 8))
-    const left = Math.min(window.innerWidth - 472, Math.max(12, card.rect.left))
 
     const usageParts = [
         usedIn.sceneCount > 0 ? `씬 ${usedIn.sceneCount}` : '',
@@ -1035,55 +1124,65 @@ function InPlaceEditCard({
         onClose()
     }
 
+    // The field that had focus disappears with the mode, and Escape must keep reaching this card.
+    const leaveFork = () => {
+        setForkMode(false)
+        promptRef.current?.focus()
+    }
+
+    const finish = (run: () => void) => () => {
+        run()
+        onClose()
+    }
+    const actions: readonly { readonly label: string; readonly primary?: boolean; readonly run: () => void }[] = forkMode
+        ? [
+            { label: '저장 후 교체', primary: true, run: commitFork },
+            { label: '취소', run: leaveFork },
+        ]
+        : card.kind === 'preset' && preset
+            ? [
+                {
+                    label: '새 프리셋으로 저장(자동 교체)',
+                    primary: true,
+                    run: () => {
+                        setForkMode(true)
+                        requestAnimationFrame(() => forkInputRef.current?.focus())
+                    },
+                },
+                { label: '원본 덮어쓰기', run: finish(() => onOverwritePreset(preset.id, { prompt: promptVal, uc: ucVal })) },
+                {
+                    label: `${ownerWord}${isUc ? ' UC' : ''}에 풀기`,
+                    run: finish(() => onUnpackPreset(preset.id, isUc ? ucVal : promptVal)),
+                },
+            ]
+            : card.kind === 'global'
+                ? [
+                    { label: '모든 씬에 반영', primary: true, run: finish(() => onSaveGlobal(promptVal)) },
+                    { label: `${ownerWord}에 풀기`, run: finish(() => onUnpackGlobal(promptVal)) },
+                ]
+                : [
+                    { label: `${ownerWord} UC로 풀기`, primary: true, run: finish(() => onUnpackUcPreset?.(promptVal)) },
+                    { label: '닫기', run: onClose },
+                ]
+
     const handleCardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
         event.stopPropagation()
+        trapTabKey(cardRef.current, event)
         if (event.nativeEvent.isComposing || event.keyCode === 229) return
 
         if (event.key === 'Escape') {
             event.preventDefault()
-            if (forkMode) setForkMode(false)
+            if (forkMode) leaveFork()
             else onClose()
             return
         }
 
-        const active = document.activeElement
-        if (active === promptRef.current && promptRef.current) {
-            if (event.key === 'ArrowDown' && caretAtEdge(promptRef.current, 'bottom')) {
-                event.preventDefault()
-                if (card.kind === 'preset' && ucRef.current) {
-                    ucRef.current.focus()
-                    ucRef.current.setSelectionRange(0, 0)
-                } else {
-                    actsRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
-                }
-            } else if (event.key === 'ArrowUp' && caretAtEdge(promptRef.current, 'top')) {
-                event.preventDefault()
-                onClose(-1)
-            }
-        } else if (active === ucRef.current && ucRef.current) {
-            if (event.key === 'ArrowUp' && caretAtEdge(ucRef.current, 'top')) {
-                event.preventDefault()
-                promptRef.current?.focus()
-                if (promptRef.current) promptRef.current.setSelectionRange(promptRef.current.value.length, promptRef.current.value.length)
-            } else if (event.key === 'ArrowDown' && caretAtEdge(ucRef.current, 'bottom')) {
-                event.preventDefault()
-                if (forkMode) forkInputRef.current?.focus()
-                else actsRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
-            }
-        } else if (actsRef.current && actsRef.current.contains(active)) {
-            const btns = Array.from(actsRef.current.querySelectorAll<HTMLButtonElement>('button'))
-            const idx = btns.indexOf(active as HTMLButtonElement)
-            if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-                event.preventDefault()
-                btns[(idx + (event.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length]?.focus()
-            } else if (event.key === 'ArrowUp') {
-                event.preventDefault()
-                const target = card.kind === 'preset' ? ucRef.current : promptRef.current
-                target?.focus()
-            } else if (event.key === 'ArrowDown') {
-                event.preventDefault()
-                onClose(1)
-            }
+        // Text fields keep every arrow key for the caret; only the footer buttons are walked with ← →.
+        const buttons = Array.from(footRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+        const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+        if (index >= 0 && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+            event.preventDefault()
+            buttons[(index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length].focus()
         }
     }
 
@@ -1095,64 +1194,54 @@ function InPlaceEditCard({
             }}
         >
             <div
+                ref={cardRef}
                 role="dialog"
                 aria-modal="true"
                 aria-label={card.kind === 'preset' ? `프리셋 편집 · ${preset?.name ?? ''}` : globalWord}
                 className="nb-pe-card"
-                style={{ top, left }}
+                style={cardStyle}
                 onKeyDown={handleCardKeyDown}
             >
-                <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-baseline gap-2 min-w-0">
-                        <b className="text-sm font-bold text-foreground">
-                            {card.kind === 'preset'
-                                ? preset?.name
-                                : card.kind === 'global'
-                                    ? `${globalWord} 편집`
-                                    : `UC 프리셋 · ${ucPresetChip?.name ?? ''}`}
-                        </b>
-                        {card.kind === 'preset' && preset && (
-                            <>
-                                <span className="text-xs text-muted-foreground">{preset.folder}</span>
-                                <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-primary">
-                                    {usageText}
-                                </span>
-                            </>
-                        )}
-                        {card.kind === 'global' && (
-                            <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-primary">
-                                모든 씬에 공통 적용
-                            </span>
-                        )}
-                    </div>
-                    <button
-                        type="button"
-                        aria-label="닫기"
-                        className="inline-grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                        onClick={() => onClose()}
-                    >
+                <div className="nb-pe-head">
+                    <b className="nb-pe-title">
+                        {card.kind === 'preset'
+                            ? preset?.name
+                            : card.kind === 'global'
+                                ? `${globalWord} 편집`
+                                : `UC 프리셋 · ${ucPresetChip?.name ?? ''}`}
+                    </b>
+                    {card.kind === 'preset' && preset && <span className="nb-pe-folder">{preset.folder}</span>}
+                    <button type="button" aria-label="닫기" className="nb-pe-close" onClick={onClose}>
                         <X className="h-4 w-4" aria-hidden="true" />
                     </button>
                 </div>
 
-                {card.kind === 'preset' && preset && (
-                    <>
-                        <label className="nb-field">
-                            <span className="nb-field-label">프롬프트</span>
-                            <textarea
-                                ref={promptRef}
-                                rows={3}
-                                spellCheck={false}
-                                value={promptVal}
-                                onChange={e => setPromptVal(e.target.value)}
-                                className="nb-field-textarea text-sm"
-                            />
-                        </label>
+                <div className="nb-pe-body">
+                    {card.kind !== 'uc-preset' && (
+                        <p className="nb-pe-usage">{card.kind === 'preset' ? usageText : '모든 씬에 공통 적용'}</p>
+                    )}
+                    <label className="nb-field">
+                        <span className="nb-field-label">
+                            {card.kind === 'preset'
+                                ? '프롬프트'
+                                : card.kind === 'global'
+                                    ? `${globalWord} 내용`
+                                    : '포함된 제외 태그 (일부만 빼려면 아래 버튼으로 풀어 주세요)'}
+                        </span>
+                        <textarea
+                            ref={promptRef}
+                            spellCheck={false}
+                            value={promptVal}
+                            onChange={e => setPromptVal(e.target.value)}
+                            className="nb-field-textarea text-sm"
+                            style={{ '--rows': 3 } as React.CSSProperties}
+                        />
+                    </label>
+                    {card.kind === 'preset' && (
                         <label className="nb-field">
                             <span className="nb-field-label">UC</span>
                             <textarea
                                 ref={ucRef}
-                                rows={2}
                                 spellCheck={false}
                                 placeholder="없음"
                                 value={ucVal}
@@ -1160,141 +1249,44 @@ function InPlaceEditCard({
                                 className="nb-field-textarea text-sm"
                             />
                         </label>
-
-                        {forkMode ? (
-                            <div className="space-y-2.5 border-t border-input/50 pt-3">
-                                <label className="nb-field">
-                                    <span className="nb-field-label">새 프리셋 폴더/이름</span>
-                                    <input
-                                        ref={forkInputRef}
-                                        type="text"
-                                        spellCheck={false}
-                                        value={forkName}
-                                        onChange={e => setForkName(e.target.value)}
-                                        onKeyDown={(e) => {
-                                            if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                                            if (e.key === 'Enter') {
-                                                e.preventDefault()
-                                                commitFork()
-                                            }
-                                        }}
-                                        className="nb-field-input text-sm"
-                                    />
-                                </label>
-                                <div className="flex items-center gap-2">
-                                    <button type="button" className="nb-primary h-8 px-3 text-xs" onClick={commitFork}>
-                                        저장 후 교체
-                                    </button>
-                                    <button type="button" className="nb-act min-h-8 px-3 text-xs" onClick={() => setForkMode(false)}>
-                                        취소
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div ref={actsRef} className="flex flex-wrap items-center gap-2">
-                                <button
-                                    type="button"
-                                    className="nb-primary h-8 px-3 text-xs"
-                                    onClick={() => {
-                                        setForkMode(true)
-                                        requestAnimationFrame(() => forkInputRef.current?.focus())
-                                    }}
-                                >
-                                    새 프리셋으로 저장(자동 교체)
-                                </button>
-                                <button
-                                    type="button"
-                                    className="nb-act min-h-8 px-3 text-xs"
-                                    onClick={() => {
-                                        onOverwritePreset(preset.id, { prompt: promptVal, uc: ucVal })
-                                        onClose()
-                                    }}
-                                >
-                                    원본 덮어쓰기
-                                </button>
-                                <button
-                                    type="button"
-                                    className="nb-act min-h-8 px-3 text-xs"
-                                    onClick={() => {
-                                        onUnpackPreset(preset.id, isUc ? ucVal : promptVal)
-                                        onClose()
-                                    }}
-                                >
-                                    {ownerWord}{isUc ? ' UC' : ''}에 풀기
-                                </button>
-                            </div>
-                        )}
-                    </>
-                )}
-
-                {card.kind === 'global' && (
-                    <>
+                    )}
+                    {forkMode && (
                         <label className="nb-field">
-                            <span className="nb-field-label">{globalWord} 내용</span>
-                            <textarea
-                                ref={promptRef}
-                                rows={3}
+                            <span className="nb-field-label">새 프리셋 폴더/이름</span>
+                            <input
+                                ref={forkInputRef}
+                                type="text"
                                 spellCheck={false}
-                                value={promptVal}
-                                onChange={e => setPromptVal(e.target.value)}
-                                className="nb-field-textarea text-sm"
+                                value={forkName}
+                                onChange={e => setForkName(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault()
+                                        commitFork()
+                                    }
+                                }}
+                                className="nb-field-input text-sm"
                             />
                         </label>
-                        <div ref={actsRef} className="flex flex-wrap items-center gap-2">
-                            <button
-                                type="button"
-                                className="nb-primary h-8 px-3 text-xs"
-                                onClick={() => {
-                                    onSaveGlobal(promptVal)
-                                    onClose()
-                                }}
-                            >
-                                모든 씬에 반영
-                            </button>
-                            <button
-                                type="button"
-                                className="nb-act min-h-8 px-3 text-xs"
-                                onClick={() => {
-                                    onUnpackGlobal(promptVal)
-                                    onClose()
-                                }}
-                            >
-                                {ownerWord}에 풀기
-                            </button>
-                        </div>
-                    </>
-                )}
+                    )}
+                </div>
 
-                {card.kind === 'uc-preset' && (
-                    <>
-                        <label className="nb-field">
-                            <span className="nb-field-label">포함된 제외 태그 (일부만 빼려면 아래 버튼으로 풀어 주세요)</span>
-                            <textarea
-                                ref={promptRef}
-                                rows={4}
-                                spellCheck={false}
-                                value={promptVal}
-                                onChange={e => setPromptVal(e.target.value)}
-                                className="nb-field-textarea text-sm"
-                            />
-                        </label>
-                        <div ref={actsRef} className="flex flex-wrap items-center gap-2">
-                            <button
-                                type="button"
-                                className="nb-primary h-8 px-3 text-xs"
-                                onClick={() => {
-                                    onUnpackUcPreset?.(promptVal)
-                                    onClose()
-                                }}
-                            >
-                                이 씬 UC로 풀기
-                            </button>
-                            <button type="button" className="nb-act min-h-8 px-3 text-xs" onClick={() => onClose()}>
-                                닫기
-                            </button>
-                        </div>
-                    </>
-                )}
+                <div ref={footRef} className="nb-pe-foot">
+                    <OverflowRow label="프리셋 편집" align="start">
+                        {actions.map(action => (
+                            <OverflowItem key={action.label} keep={action.primary ? 1 : 0}>
+                                <button
+                                    type="button"
+                                    className={action.primary ? 'nb-primary h-8 px-3 text-xs' : 'nb-act min-h-8 px-3 text-xs'}
+                                    onClick={action.run}
+                                >
+                                    {action.label}
+                                </button>
+                            </OverflowItem>
+                        ))}
+                    </OverflowRow>
+                </div>
             </div>
         </div>,
         document.body,

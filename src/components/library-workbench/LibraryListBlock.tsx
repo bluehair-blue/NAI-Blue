@@ -22,6 +22,7 @@ import {
     ZoneHead,
 } from '@/components/workbench/PageFrame'
 import { Pager, paginateList } from '@/components/workbench/Pager'
+import { OverflowItem, OverflowRow } from '@/components/workbench/OverflowRow'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import type { WorkbenchPageId } from '@/domain/shortcuts/types'
@@ -501,8 +502,8 @@ export function LibraryListBlock({
                 slot="main"
                 className="nb-lib-main-head"
                 actions={
-                    <>
-                        <div className="nb-lib-desktop-only">
+                    <OverflowRow label={title}>
+                        <OverflowItem key="view" keep={1} className="nb-lib-desktop-only">
                             <SwitchControl
                                 ariaLabel="보기 방식 전환"
                                 actionId="lib.toggleView"
@@ -514,91 +515,103 @@ export function LibraryListBlock({
                                 ]}
                                 onChange={onViewModeChange}
                             />
-                        </div>
-                        <button
-                            type="button"
-                            className="nb-act text-xs font-semibold"
-                            onClick={onNewItem}
-                        >
-                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{newLabel}</span>
-                            <ShortcutBadge actionId="lib.newItem" zoneOnly="lib-list" />
-                        </button>
-                        <button
-                            type="button"
-                            aria-label="진행 순서 안내"
-                            data-current={guideOpen ? 'true' : undefined}
-                            className="nb-act nb-lib-desktop-only text-xs"
-                            onClick={() => setGuideOpen(prev => !prev)}
-                        >
-                            <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                            <ShortcutBadge actionId="global.help" />
-                        </button>
-                        {onToggleMobileRemote && (
+                        </OverflowItem>
+                        <OverflowItem key="new" keep={3}>
                             <button
-                                ref={mobileMoreTriggerRef}
                                 type="button"
-                                className="nb-act nb-lib-mobile-only"
-                                aria-expanded={mobileRemoteOpen}
-                                aria-label="보기 설정 및 리모컨 열기"
-                                data-testid={`lib-mobile-more-${kind}`}
-                                onClick={onToggleMobileRemote}
+                                className="nb-act text-xs font-semibold"
+                                onClick={onNewItem}
                             >
-                                <Menu className="h-4 w-4" aria-hidden="true" />
+                                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{newLabel}</span>
+                                <ShortcutBadge actionId="lib.newItem" zoneOnly="lib-list" />
                             </button>
+                        </OverflowItem>
+                        <OverflowItem key="help" menuLabel="진행 순서 안내" className="nb-lib-desktop-only">
+                            <button
+                                type="button"
+                                aria-label="진행 순서 안내"
+                                data-current={guideOpen ? 'true' : undefined}
+                                className="nb-act text-xs"
+                                onClick={() => setGuideOpen(prev => !prev)}
+                            >
+                                <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                <ShortcutBadge actionId="global.help" />
+                            </button>
+                        </OverflowItem>
+                        {onToggleMobileRemote && (
+                            <OverflowItem key="remote" keep={9} className="nb-lib-mobile-only">
+                                <button
+                                    ref={mobileMoreTriggerRef}
+                                    type="button"
+                                    className="nb-act"
+                                    aria-expanded={mobileRemoteOpen}
+                                    aria-label="보기 설정 및 리모컨 열기"
+                                    data-testid={`lib-mobile-more-${kind}`}
+                                    onClick={onToggleMobileRemote}
+                                >
+                                    <Menu className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                            </OverflowItem>
                         )}
-                    </>
+                    </OverflowRow>
                 }
             />
 
             {selectedIds.size > 0 ? (
                 <div className="nb-lib-head-bar nb-lib-batch-bar" role="region" aria-label="선택 항목 일괄 작업">
-                    <span className="font-semibold text-foreground font-mono">{selectedIds.size}개 선택</span>
-                    {searchQuery.trim() && (
+                    <OverflowRow label="고른 항목">
+                        <OverflowItem key="count" keep={8} className="nb-overflow-lead">
+                            <span className="nb-batch-count">{selectedIds.size}개 선택</span>
+                        </OverflowItem>
+                        {searchQuery.trim() && (
+                            <button
+                                type="button"
+                                className="nb-act text-xs"
+                                aria-label="검색 필터 지우기"
+                                onClick={() => onSearchChange('')}
+                            >
+                                <span className="max-w-[120px] truncate">검색: {searchQuery}</span>
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                        )}
                         <button
                             type="button"
                             className="nb-act text-xs"
-                            aria-label="검색 필터 지우기"
-                            onClick={() => onSearchChange('')}
+                            onClick={() => onMoveItems(Array.from(selectedIds))}
                         >
-                            <span className="max-w-[120px] truncate">검색: {searchQuery}</span>
-                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>폴더 옮기기</span>
+                            <ShortcutBadge actionId="lib.moveFolder" zoneOnly="lib-list" />
                         </button>
-                    )}
-                    <button
-                        type="button"
-                        className="nb-act text-xs"
-                        onClick={() => onMoveItems(Array.from(selectedIds))}
-                    >
-                        <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>폴더 옮기기</span>
-                        <ShortcutBadge actionId="lib.moveFolder" zoneOnly="lib-list" />
-                    </button>
-                    <button
-                        type="button"
-                        className="nb-act text-xs"
-                        onClick={() => onDuplicateItems(Array.from(selectedIds))}
-                    >
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>복제</span>
-                        <ShortcutBadge actionId="lib.duplicate" zoneOnly="lib-list" />
-                    </button>
-                    <button
-                        type="button"
-                        className="nb-act text-xs text-destructive"
-                        onClick={() => onTrashItems(Array.from(selectedIds))}
-                    >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>삭제</span>
-                        <ShortcutBadge actionId="lib.delete" zoneOnly="lib-list" />
-                    </button>
-                    <button
-                        type="button"
-                        className="nb-act ml-auto text-xs"
-                        onClick={() => onSelectedIdsChange(new Set())}
-                    >
-                        선택 해제
-                    </button>
+                        <button
+                            type="button"
+                            className="nb-act text-xs"
+                            onClick={() => onDuplicateItems(Array.from(selectedIds))}
+                        >
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>복제</span>
+                            <ShortcutBadge actionId="lib.duplicate" zoneOnly="lib-list" />
+                        </button>
+                        <button
+                            type="button"
+                            className="nb-act text-xs text-destructive"
+                            onClick={() => onTrashItems(Array.from(selectedIds))}
+                        >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>삭제</span>
+                            <ShortcutBadge actionId="lib.delete" zoneOnly="lib-list" />
+                        </button>
+                        <OverflowItem key="clear" keep={9}>
+                            <button
+                                type="button"
+                                className="nb-act text-xs"
+                                onClick={() => onSelectedIdsChange(new Set())}
+                            >
+                                선택 해제
+                            </button>
+                        </OverflowItem>
+                    </OverflowRow>
                 </div>
             ) : (
                 <div className="nb-lib-head-bar">
@@ -660,9 +673,9 @@ export function LibraryListBlock({
                         )}
                     </div>
 
-                    <div className="nb-lib-head-actions ml-auto flex items-center gap-2">
+                    <div className="nb-lib-head-actions">
                         {(searchQuery.trim() || activeFolder === 'ALL') && (
-                            <span className="font-mono text-xs text-muted-foreground">
+                            <span className="nb-lib-head-count">
                                 {searchQuery.trim() ? `검색 ${items.length}` : `${items.length}`}
                             </span>
                         )}
@@ -678,7 +691,7 @@ export function LibraryListBlock({
                                 onClick={() => setMoreMenuOpen(prev => !prev)}
                             >
                                 <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                                <span>더보기</span>
+                                <span className="nb-lib-more-label">더보기</span>
                             </button>
                             {moreMenuOpen && (
                                 <div
