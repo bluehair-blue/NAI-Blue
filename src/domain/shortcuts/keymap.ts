@@ -155,7 +155,7 @@ export const DEFAULT_ACTIONS: readonly ActionDefinition[] = Object.freeze([
         customizable: true,
         allowInInput: true,
         labelKey: 'shortcuts.v2.zoneEdit',
-        defaultLabel: '오른쪽 편집 블록으로 이동',
+        defaultLabel: '편집 시트 열기 · 닫기',
         blockTitleKey: 'shortcuts.v2.blocks.zones',
         defaultBlockTitle: '블록 이동',
     },
@@ -183,7 +183,7 @@ export const DEFAULT_ACTIONS: readonly ActionDefinition[] = Object.freeze([
         customizable: true,
         allowInInput: true,
         labelKey: 'shortcuts.v2.zoneBottom',
-        defaultLabel: '생산 팝업 · 아래 띠 열기',
+        defaultLabel: '생산 세팅 열기 · 닫기 (여러 씬)',
         blockTitleKey: 'shortcuts.v2.blocks.zones',
         defaultBlockTitle: '블록 이동',
     },
@@ -245,6 +245,21 @@ export const DEFAULT_ACTIONS: readonly ActionDefinition[] = Object.freeze([
         defaultBlockTitle: '폴더',
     },
 
+    // ---- Images: Single image (opens a tool, so it carries Alt; plain I only switches the gallery list) ----
+    {
+        id: 'images.single',
+        scope: 'global',
+        page: 'images',
+        blockId: '*',
+        defaultKey: 'Alt+I',
+        customizable: true,
+        allowInInput: true,
+        labelKey: 'shortcuts.v2.imagesSingle',
+        defaultLabel: '단일 이미지 시트 열기 · 닫기',
+        blockTitleKey: 'shortcuts.v2.blocks.gallery',
+        defaultBlockTitle: '이미지',
+    },
+
     // ---- Images: Gallery ----
     {
         id: 'gallery.newScene',
@@ -279,7 +294,7 @@ export const DEFAULT_ACTIONS: readonly ActionDefinition[] = Object.freeze([
         defaultKey: 'I',
         customizable: true,
         labelKey: 'shortcuts.v2.galleryToggleMode',
-        defaultLabel: '씬 · 이미지 보기 전환',
+        defaultLabel: '갤러리 목록 전환 (씬 · 이미지)',
         blockTitleKey: 'shortcuts.v2.blocks.gallery',
         defaultBlockTitle: '이미지',
     },

@@ -92,7 +92,13 @@ import {
     dehydrateGenerationParams,
     getRuntimeQueueResourceMaterializer,
 } from '@/services/queue/queue-resource-materializer'
-import { ensureImageFileExtension } from '@/services/output/filename-policy'
+import { sequenceFileStem } from '@/domain/image-output/output-naming'
+import { withDuplicateSuffix } from '@/services/output/filename-policy'
+import { resolveSceneOutputTarget, type SceneOutputCollection, type SceneOutputTargetInput } from '@/domain/image-output/scene-output-target'
+import { readSceneOutputs, recordSceneOutputAllocation } from '@/services/output/scene-output-store'
+import { generationFolderDocumentMutationKey } from '@/application/workspace/workspace-mutation-gate'
+import { DEFAULT_GENERATION_FOLDER_ID } from '@/domain/generation-folders'
+import { runtimeWorkspaceMutationGate } from '@/lib/workspace-mutation-gate'
 import { loadReferenceImage } from '@/lib/image-utils'
 import { getReferenceAsset, getVibeEncoding } from './reference-asset-store'
 import { readOriginalImageAsDataUrl } from './reference-image-service'
@@ -121,9 +127,9 @@ export interface ProductionGenerationOverride {
     readonly extraPrompt?: string
     /** `'off'` suppresses character-owned Precise References while keeping scene-owned refs. */
     readonly characterRefMode?: ProductionCharacterRefMode
-    /** Subfolder segment appended under outputDirectory when subfolderMode !== 'none'. */
+    /** Extra folder inside the Scene folder when the run splits by character. */
     readonly subfolderName?: string | null
-    /** True when the user specified an explicit per-pair folderOverride outside the scene's folder. */
+    /** True when the user picked an exact folder for this pair; images go straight into it. */
     readonly isCustomFolderOverride?: boolean
     readonly productionRunId: string
     readonly productionJobKey: string
@@ -141,10 +147,13 @@ export interface WorkbenchGenerationPlan {
     readonly sceneName: string
     readonly presetId: string
     readonly folderId: string | null
+    /** Final directory as resolved while planning; enqueue resolves it again from `outputTarget`. */
     readonly outputDirectory: string
+    readonly outputTarget: Omit<SceneOutputTargetInput, 'at' | 'sceneOutputs'>
+    /** Naming settings captured with the plan, used where the live workbench document is unavailable. */
+    readonly sceneOutputs: SceneOutputCollection | undefined
     readonly defaultOutputRoot?: string
     readonly useAbsolutePath: boolean
-    readonly hasSubfolder?: boolean
     readonly isCustomFolderOverride?: boolean
     readonly count: number
     readonly baseSeed: number | null
@@ -337,7 +346,10 @@ export async function buildWorkbenchGenerationPlan(input: {
     readonly scene: SceneWorkbenchRecord
     readonly sceneName: string
     readonly folderId: string | null
+    /** Folder chosen for the Scene or the single image; the Scene folder is added below it. */
     readonly outputDirectory: string
+    /** Directories of registered folders, kept apart from Scene folders. */
+    readonly folderPaths?: Iterable<string>
     readonly defaultOutputRoot?: string
     readonly useAbsolutePath: boolean
     readonly presets: readonly PromptPresetRecord[]
@@ -543,11 +555,21 @@ export async function buildWorkbenchGenerationPlan(input: {
         characterRefMode: prod?.characterRefMode,
     })
 
-    const cleanSubfolder = prod?.subfolderName ? sanitizeSubfolderSegment(prod.subfolderName) : null
-    const baseDirNormalized = normalizeDiskPath(input.outputDirectory)
-    const finalOutputDirectory = cleanSubfolder
-        ? `${baseDirNormalized}/${cleanSubfolder}`
-        : input.outputDirectory
+    const outputTarget: WorkbenchGenerationPlan['outputTarget'] = {
+        sceneId: input.scene.sceneId,
+        sceneName: input.sceneName,
+        parentFolderId: input.folderId ?? DEFAULT_GENERATION_FOLDER_ID,
+        parentDirectory: input.outputDirectory,
+        folderPaths: [...(input.folderPaths ?? [])],
+        childSegment: prod?.subfolderName ? sanitizeSubfolderSegment(prod.subfolderName) : null,
+        exactDirectory: prod?.isCustomFolderOverride === true,
+        allowOverwrite: prod === undefined,
+    }
+    const finalOutputDirectory = resolveSceneOutputTarget({
+        ...outputTarget,
+        sceneOutputs: input.state.sceneOutputs,
+        at: new Date(),
+    }).directory
 
     const planId = globalThis.crypto?.randomUUID?.()
         ?? `wb-plan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
@@ -559,9 +581,10 @@ export async function buildWorkbenchGenerationPlan(input: {
         presetId: input.scene.presetId,
         folderId: input.folderId,
         outputDirectory: finalOutputDirectory,
+        outputTarget,
+        sceneOutputs: input.state.sceneOutputs,
         ...(input.defaultOutputRoot === undefined ? {} : { defaultOutputRoot: input.defaultOutputRoot }),
         useAbsolutePath: input.useAbsolutePath,
-        ...(cleanSubfolder ? { hasSubfolder: true } : {}),
         ...(prod?.isCustomFolderOverride ? { isCustomFolderOverride: true } : {}),
         count: Math.max(1, Math.min(50, Math.round(input.count) || 1)),
         baseSeed,
@@ -599,6 +622,22 @@ export async function enqueueRealWorkbenchGeneration(input: {
     readonly sceneRevision?: number
     readonly streaming?: boolean
 }): Promise<{ readonly batchId: string; readonly jobIds: readonly string[] }> {
+    const operationId = useQueueStore.getState().beginEnqueueOperation('scene')
+    try {
+        // The folder, the file names and the Queue rows are decided in one turn, so a concurrent rename or
+        // another run can neither move the folder away nor take the same number.
+        return await runtimeWorkspaceMutationGate.runExclusive(
+            generationFolderDocumentMutationKey(DEFAULT_GENERATION_FOLDER_WORKSPACE_ID),
+            () => enqueueReservedWorkbenchGeneration(input),
+        )
+    } finally {
+        useQueueStore.getState().completeEnqueueOperation('scene', operationId)
+    }
+}
+
+async function enqueueReservedWorkbenchGeneration(
+    input: Parameters<typeof enqueueRealWorkbenchGeneration>[0],
+): Promise<{ readonly batchId: string; readonly jobIds: readonly string[] }> {
     const { plan } = input
     if (!Number.isSafeInteger(input.approvedTotalAnlas) || input.approvedTotalAnlas < plan.cost.totalAnlas) {
         throw new Error('승인된 Anlas 한도가 예상 비용보다 작아 생성을 시작할 수 없어요.')
@@ -640,261 +679,263 @@ export async function enqueueRealWorkbenchGeneration(input: {
         contentHash: batchPlanHash,
     })
 
-    const operationId = useQueueStore.getState().beginEnqueueOperation('scene')
-    try {
-        const deps = getRuntimeMainQueueDependencies()
-        const authoritativeBinding = await deps.outputReservations.getAuthoritativeFolderBinding(DEFAULT_GENERATION_FOLDER_WORKSPACE_ID)
-        const currentBinding = deps.outputReservations.getCurrentFolderBinding()
-        if (!authoritativeBinding || !currentBinding || canonicalSerialize(authoritativeBinding) !== canonicalSerialize(currentBinding)) {
-            throw new Error('출력 폴더 설정이 변경되었어요. 잠시 후 다시 시도해 주세요.')
-        }
-        const folderBinding = authoritativeBinding
-        if (plan.folderId && !plan.isCustomFolderOverride) {
-            const authDoc = await new IndexedDbGenerationFolderRepository().getDocument(DEFAULT_GENERATION_FOLDER_WORKSPACE_ID)
-            if (authDoc && authDoc.folders.some(f => f.id === plan.folderId)) {
-                const resolvedAuthDir = resolveGenerationFolderDiskPath(
-                    plan.folderId,
-                    authDoc.folders,
-                    plan.defaultOutputRoot ?? plan.outputDirectory,
-                )
-                const authNorm = normalizeDiskPath(resolvedAuthDir).toLowerCase()
-                const outNorm = normalizeDiskPath(plan.outputDirectory).toLowerCase()
-                const validDir = plan.hasSubfolder
-                    ? (outNorm === authNorm || outNorm.startsWith(`${authNorm}/`))
-                    : outNorm === authNorm
-                if (!validDir) {
-                    throw new Error('선택한 폴더 경로가 최신 설정과 달라졌어요. 폴더를 다시 확인해 주세요.')
-                }
+    const deps = getRuntimeMainQueueDependencies()
+    const authoritativeBinding = await deps.outputReservations.getAuthoritativeFolderBinding(DEFAULT_GENERATION_FOLDER_WORKSPACE_ID)
+    const currentBinding = deps.outputReservations.getCurrentFolderBinding()
+    if (!authoritativeBinding || !currentBinding || canonicalSerialize(authoritativeBinding) !== canonicalSerialize(currentBinding)) {
+        throw new Error('출력 폴더 설정이 변경되었어요. 잠시 후 다시 시도해 주세요.')
+    }
+    const folderBinding = authoritativeBinding
+    if (plan.folderId && !plan.isCustomFolderOverride) {
+        const authDoc = await new IndexedDbGenerationFolderRepository().getDocument(DEFAULT_GENERATION_FOLDER_WORKSPACE_ID)
+        if (authDoc && authDoc.folders.some(f => f.id === plan.folderId)) {
+            const resolvedAuthDir = resolveGenerationFolderDiskPath(
+                plan.folderId,
+                authDoc.folders,
+                plan.defaultOutputRoot ?? plan.outputTarget.parentDirectory,
+            )
+            if (normalizeDiskPath(resolvedAuthDir).toLowerCase()
+                !== normalizeDiskPath(plan.outputTarget.parentDirectory).toLowerCase()) {
+                throw new Error('선택한 폴더 경로가 최신 설정과 달라졌어요. 폴더를 다시 확인해 주세요.')
             }
         }
-        if (isDesktopRuntime && plan.useAbsolutePath) {
-            await authorizeNativeDirectory(plan.outputDirectory)
+    }
+    if (isDesktopRuntime && plan.useAbsolutePath) {
+        await authorizeNativeDirectory(plan.outputTarget.parentDirectory)
+    }
+
+    const output = resolveSceneOutputTarget({
+        ...plan.outputTarget,
+        sceneOutputs: await readSceneOutputs() ?? plan.sceneOutputs,
+        at: now,
+    })
+    const fileName = `${output.fileStem}.${extension}`
+    const preparedJobs: Array<{
+        readonly ordinal: number
+        readonly jobId: string
+        readonly seed: number
+        readonly params: GenerationParams
+        readonly allocationRequest: OutputCommitSetPlanningRequest
+    }> = []
+
+    for (let ordinal = 0; ordinal < plan.count; ordinal++) {
+        const seed = plan.baseSeed !== null ? ((plan.baseSeed + ordinal) % 4_294_967_296) : randomSeed()
+        const params: GenerationParams = {
+            ...plan.paramsTemplate,
+            seed,
         }
-
-        const safeName = plan.sceneName.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'scene'
-        const preparedJobs: Array<{
-            readonly ordinal: number
-            readonly jobId: string
-            readonly seed: number
-            readonly params: GenerationParams
-            readonly fileName: string
-            readonly allocationRequest: OutputCommitSetPlanningRequest
-        }> = []
-
-        for (let ordinal = 0; ordinal < plan.count; ordinal++) {
-            const seed = plan.baseSeed !== null ? ((plan.baseSeed + ordinal) % 4_294_967_296) : randomSeed()
-            const params: GenerationParams = {
-                ...plan.paramsTemplate,
-                seed,
-            }
-            const jobId = (plan.count === 1 && plan.production?.queueJobId)
-                ? plan.production.queueJobId
-                : `${batchId}-job-${ordinal + 1}`
-            const fileName = ensureImageFileExtension(
-                `${safeName}_${seed}_${now.getTime().toString(36)}_${ordinal + 1}`,
-                extension,
-            ) ?? `scene_${seed}_${ordinal + 1}.${extension}`
-            preparedJobs.push({
-                ordinal,
-                jobId,
-                seed,
-                params,
-                fileName,
-                allocationRequest: {
-                    destination: {
-                        directory: plan.outputDirectory,
-                        useAbsolutePath: plan.useAbsolutePath,
-                        workflowDefaultDirectory: 'NAI_Blue_Scene',
-                        fileName,
-                        extension,
-                        collisionPolicy: 'error',
-                    },
-                    claimPlan: {
-                        fileName,
-                        imageFormat: extension,
-                        metadataMode: useSettingsStore.getState().metadataMode,
-                        preserveProviderOriginal: false,
-                    },
-                    collisionPolicy: 'fail',
-                    directoryAuthorityId: folderBinding.resourceId,
-                    folderBinding,
-                    reservationIdentity: {
-                        reservationId: `output-reservation:${jobId}`,
-                        batchId,
-                        jobId,
-                    },
+        const jobId = (plan.count === 1 && plan.production?.queueJobId)
+            ? plan.production.queueJobId
+            : `${batchId}-job-${ordinal + 1}`
+        preparedJobs.push({
+            ordinal,
+            jobId,
+            seed,
+            params,
+            allocationRequest: {
+                destination: {
+                    directory: output.directory,
+                    useAbsolutePath: plan.useAbsolutePath,
+                    workflowDefaultDirectory: 'NAI_Blue_Scene',
+                    fileName,
+                    extension,
+                    collisionPolicy: 'error',
                 },
-            })
-        }
-
-        const allocations = await deps.outputReservations.planBatch(preparedJobs.map(item => item.allocationRequest))
-        if (allocations.length !== preparedJobs.length) {
-            throw new Error('출력 파일 예약 개수가 일치하지 않아요')
-        }
-
-        const reservations: OutputCommitSetReservation[] = []
-        const v5AllowanceForConsent = plan.cost.pricingBasis === 'all-active-opus'
-        let totalVerifiedJobAnlas = 0
-
-        for (let index = 0; index < preparedJobs.length; index++) {
-            const item = preparedJobs[index]
-            const allocation = allocations[index]
-            assertExactOutputCommitSetAllocation({
-                ...item.allocationRequest.claimPlan,
-                collisionPolicy: 'fail',
+                claimPlan: {
+                    fileName,
+                    imageFormat: extension,
+                    metadataMode: useSettingsStore.getState().metadataMode,
+                    preserveProviderOriginal: false,
+                },
+                collisionPolicy: 'suffix',
+                ...(output.name.kind === 'sequence'
+                    ? { sequence: { rule: output.name.rule, issued: output.name.issued } }
+                    : output.name.replaceExisting ? { replaceExisting: true } : {}),
                 directoryAuthorityId: folderBinding.resourceId,
-            }, allocation, outputFilesystemSemantics())
-
-            const dehydrated = await dehydrateGenerationParams(item.params, materializer, cache)
-            for (const record of dehydrated.records) {
-                resourceRecordsMap.set(record.id, record)
-            }
-
-            const perJobAnlas = calculateGenerationParamsAnlasCost(
-                item.params,
-                plan.cost.pricingBasis,
-                v5AllowanceForConsent,
-            )
-            totalVerifiedJobAnlas += perJobAnlas
-            if (totalVerifiedJobAnlas > input.approvedTotalAnlas) {
-                throw new Error(
-                    `실제 잡 예상 비용(${totalVerifiedJobAnlas} Anlas)이 승인된 금액(${input.approvedTotalAnlas} Anlas)을 넘어 생성을 중단했어요.`,
-                )
-            }
-            const jobCostConsent = createAnlasCostConsentSnapshot({
-                estimatedAnlas: perJobAnlas,
-                maxAnlas: perJobAnlas,
-                pricingBasis: plan.cost.pricingBasis,
-                // User approval timestamp is captured before async output reservation & asset
-                // dehydration, so clamp estimatedAt <= approvedAt after verifying perJobAnlas.
-                estimatedAt: approvedAt < createdAt ? approvedAt : createdAt,
-                approvedAt,
-            })
-
-            const reservation: OutputCommitSetReservation = {
-                reservationSchemaVersion: 1,
-                reservationId: `output-reservation:${item.jobId}`,
-                batchId,
-                jobId: item.jobId,
                 folderBinding,
-                directoryIdentity: allocation.directoryIdentity,
-                relativePath: allocation.fileName,
-                collisionPolicy: 'fail',
-                expectedExistingDigest: null,
-                commitSet: allocation.commitSet,
-                commitSetHash: allocation.commitSetHash,
-                state: 'reserved',
-                version: 1,
-                updatedAt: createdAt,
-            }
-            const {
-                batchId: _resBatchId,
-                jobId: _resJobId,
-                state: _resState,
-                version: _resVersion,
-                updatedAt: _resUpdatedAt,
-                ...reservationSnapshot
-            } = reservation
-
-            const destinationBoundPlanHash: `sha256:${string}` = `sha256:${hashCanonicalValue({
-                scenePlanHash: batchPlanHash,
-                outputCommitSetHash: allocation.commitSetHash,
-            })}`
-
-            const encoded = encodeSceneJobSnapshot(
-                {
-                    scene: { id: plan.sceneId, name: plan.sceneName },
-                    params: item.params,
-                    finalPrompt: plan.assembledPrompt,
-                    mimeType,
-                    saveContext: {
-                        activePresetId: plan.presetId,
-                        sceneSavePath: plan.outputDirectory,
-                    },
-                    outputContext: {
-                        useAbsoluteScenePath: plan.useAbsolutePath,
-                        metadataMode: useSettingsStore.getState().metadataMode,
-                        presetName: plan.presetId,
-                        sceneName: plan.sceneName,
-                        generationFolderId: plan.folderId,
-                        generationFolderPath: plan.outputDirectory,
-                        directory: plan.outputDirectory,
-                        sceneSubfoldersEnabled: false,
-                        fileName: allocation.fileName,
-                    },
-                    streaming: input.streaming ?? (useSettingsStore.getState().useStreaming && !plan.paramsTemplate.sourceImage),
-                    sequenceCommitProposal: null,
-                    planHash: compositionPlanHash,
-                    sceneBinding,
-                    batch: {
-                        request: {
-                            actor: { kind: 'user', id: 'local-user' },
-                            preset: { id: plan.presetId, expectedRevision: sceneRevision },
-                            items: [{ sceneId: plan.sceneId, count: plan.count }],
-                            seedPolicy: plan.baseSeed !== null
-                                ? { kind: 'increment', firstSeed: plan.baseSeed }
-                                : { kind: 'random' },
-                            execution: { failurePolicy: 'continue' },
-                            budget: { maxImages: plan.count, maxAnlas: plan.cost.totalAnlas },
-                        },
-                        count: plan.count,
-                        estimatedAnlas: plan.cost.totalAnlas,
-                        planHash: destinationBoundPlanHash,
-                    },
-                    costConsent: jobCostConsent,
-                    ...(plan.production
-                        ? {
-                            production: {
-                                runId: plan.production.runId,
-                                jobKey: plan.production.jobKey,
-                                slotKey: plan.production.slotKey,
-                            },
-                        }
-                        : {}),
+                reservationIdentity: {
+                    reservationId: `output-reservation:${jobId}`,
+                    batchId,
+                    jobId,
                 },
-                dehydrated,
-            )
+            },
+        })
+    }
 
-            jobIds.push(item.jobId)
-            reservations.push(reservation)
-            jobs.push({
-                id: item.jobId,
-                batchId,
-                workflow: 'scene',
-                sceneId: plan.sceneId,
-                createdAt,
-                priority: 100,
-                ordinal: item.ordinal,
-                compositionPlanHash: destinationBoundPlanHash,
-                snapshot: bindOutputReservationSnapshot(encoded.snapshot, reservationSnapshot),
-                maxAttempts: plan.production?.maxAttempts ?? 2,
-                idempotencyKey: (plan.count === 1 && plan.production?.idempotencyKey)
-                    ? plan.production.idempotencyKey
-                    : `wb-job:${batchId}:${item.ordinal}`,
-            })
+    const allocations = await deps.outputReservations.planBatch(preparedJobs.map(item => item.allocationRequest))
+    if (allocations.length !== preparedJobs.length) {
+        throw new Error('출력 파일 예약 개수가 일치하지 않아요')
+    }
+
+    const reservations: OutputCommitSetReservation[] = []
+    const v5AllowanceForConsent = plan.cost.pricingBasis === 'all-active-opus'
+    let totalVerifiedJobAnlas = 0
+
+    for (let index = 0; index < preparedJobs.length; index++) {
+        const item = preparedJobs[index]
+        const allocation = allocations[index]
+        assertExactOutputCommitSetAllocation({
+            ...item.allocationRequest.claimPlan,
+            collisionPolicy: 'suffix',
+            directoryAuthorityId: folderBinding.resourceId,
+        }, allocation, outputFilesystemSemantics())
+
+        const dehydrated = await dehydrateGenerationParams(item.params, materializer, cache)
+        for (const record of dehydrated.records) {
+            resourceRecordsMap.set(record.id, record)
         }
 
-        const repo = getRuntimeQueueRepository()
-        await repo.createBatchAndEnqueue({
-            batch: {
-                id: batchId,
-                workflow: 'scene',
-                origin: 'fresh',
-                failurePolicy: 'continue',
-                idempotencyKey: plan.production?.queueBatchId
-                    ? `wb-batch:${plan.production.queueBatchId}`
-                    : `wb-batch:${plan.planId}`,
-                createdAt,
-            },
-            jobs,
-            resources: [...resourceRecordsMap.values()],
-            reservations,
+        const perJobAnlas = calculateGenerationParamsAnlasCost(
+            item.params,
+            plan.cost.pricingBasis,
+            v5AllowanceForConsent,
+        )
+        totalVerifiedJobAnlas += perJobAnlas
+        if (totalVerifiedJobAnlas > input.approvedTotalAnlas) {
+            throw new Error(
+                `실제 잡 예상 비용(${totalVerifiedJobAnlas} Anlas)이 승인된 금액(${input.approvedTotalAnlas} Anlas)을 넘어 생성을 중단했어요.`,
+            )
+        }
+        const jobCostConsent = createAnlasCostConsentSnapshot({
+            estimatedAnlas: perJobAnlas,
+            maxAnlas: perJobAnlas,
+            pricingBasis: plan.cost.pricingBasis,
+            // User approval timestamp is captured before async output reservation & asset
+            // dehydration, so clamp estimatedAt <= approvedAt after verifying perJobAnlas.
+            estimatedAt: approvedAt < createdAt ? approvedAt : createdAt,
+            approvedAt,
         })
 
-        return { batchId, jobIds }
-    } finally {
-        useQueueStore.getState().completeEnqueueOperation('scene', operationId)
+        const reservation: OutputCommitSetReservation = {
+            reservationSchemaVersion: 1,
+            reservationId: `output-reservation:${item.jobId}`,
+            batchId,
+            jobId: item.jobId,
+            folderBinding,
+            directoryIdentity: allocation.directoryIdentity,
+            relativePath: allocation.fileName,
+            collisionPolicy: 'suffix',
+            expectedExistingDigest: null,
+            commitSet: allocation.commitSet,
+            commitSetHash: allocation.commitSetHash,
+            state: 'reserved',
+            version: 1,
+            updatedAt: createdAt,
+        }
+        const {
+            batchId: _resBatchId,
+            jobId: _resJobId,
+            state: _resState,
+            version: _resVersion,
+            updatedAt: _resUpdatedAt,
+            ...reservationSnapshot
+        } = reservation
+
+        const destinationBoundPlanHash: `sha256:${string}` = `sha256:${hashCanonicalValue({
+            scenePlanHash: batchPlanHash,
+            outputCommitSetHash: allocation.commitSetHash,
+        })}`
+
+        const encoded = encodeSceneJobSnapshot(
+            {
+                scene: { id: plan.sceneId, name: plan.sceneName },
+                params: item.params,
+                finalPrompt: plan.assembledPrompt,
+                mimeType,
+                saveContext: {
+                    activePresetId: plan.presetId,
+                    sceneSavePath: output.directory,
+                },
+                outputContext: {
+                    useAbsoluteScenePath: plan.useAbsolutePath,
+                    metadataMode: useSettingsStore.getState().metadataMode,
+                    presetName: plan.presetId,
+                    sceneName: plan.sceneName,
+                    generationFolderId: plan.folderId,
+                    generationFolderPath: output.parentDirectory,
+                    directory: output.directory,
+                    directorySegments: output.segments,
+                    ...(allocation.replacesExisting ? { replaceExisting: true } : {}),
+                    sceneSubfoldersEnabled: false,
+                    fileName: allocation.fileName,
+                },
+                streaming: input.streaming ?? (useSettingsStore.getState().useStreaming && !plan.paramsTemplate.sourceImage),
+                sequenceCommitProposal: null,
+                planHash: compositionPlanHash,
+                sceneBinding,
+                batch: {
+                    request: {
+                        actor: { kind: 'user', id: 'local-user' },
+                        preset: { id: plan.presetId, expectedRevision: sceneRevision },
+                        items: [{ sceneId: plan.sceneId, count: plan.count }],
+                        seedPolicy: plan.baseSeed !== null
+                            ? { kind: 'increment', firstSeed: plan.baseSeed }
+                            : { kind: 'random' },
+                        execution: { failurePolicy: 'continue' },
+                        budget: { maxImages: plan.count, maxAnlas: plan.cost.totalAnlas },
+                    },
+                    count: plan.count,
+                    estimatedAnlas: plan.cost.totalAnlas,
+                    planHash: destinationBoundPlanHash,
+                },
+                costConsent: jobCostConsent,
+                ...(plan.production
+                    ? {
+                        production: {
+                            runId: plan.production.runId,
+                            jobKey: plan.production.jobKey,
+                            slotKey: plan.production.slotKey,
+                        },
+                    }
+                    : {}),
+            },
+            dehydrated,
+        )
+
+        jobIds.push(item.jobId)
+        reservations.push(reservation)
+        jobs.push({
+            id: item.jobId,
+            batchId,
+            workflow: 'scene',
+            sceneId: plan.sceneId,
+            createdAt,
+            priority: 100,
+            ordinal: item.ordinal,
+            compositionPlanHash: destinationBoundPlanHash,
+            snapshot: bindOutputReservationSnapshot(encoded.snapshot, reservationSnapshot),
+            maxAttempts: plan.production?.maxAttempts ?? 2,
+            idempotencyKey: (plan.count === 1 && plan.production?.idempotencyKey)
+                ? plan.production.idempotencyKey
+                : `wb-job:${batchId}:${item.ordinal}`,
+        })
     }
+
+    const repo = getRuntimeQueueRepository()
+    await repo.createBatchAndEnqueue({
+        batch: {
+            id: batchId,
+            workflow: 'scene',
+            origin: 'fresh',
+            failurePolicy: 'continue',
+            idempotencyKey: plan.production?.queueBatchId
+                ? `wb-batch:${plan.production.queueBatchId}`
+                : `wb-batch:${plan.planId}`,
+            createdAt,
+        },
+        jobs,
+        resources: [...resourceRecordsMap.values()],
+        reservations,
+    })
+
+    await recordSceneOutputAllocation({
+        sceneId: plan.sceneId,
+        folder: output.folder,
+        name: output.name,
+        fileNames: allocations.map(allocation => allocation.fileName),
+    })
+
+    return { batchId, jobIds }
 }
 
 function renderMockSvgDataUrl(input: {
@@ -973,7 +1014,11 @@ export async function runMockWorkbenchGeneration(
             const finalPng = (await svgDataUrlToPngDataUrl(finalSvg, 480, 600)) ?? finalSvg
             const base64Body = finalPng.replace(/^data:[^;]+;base64,/, '')
             const nowMs = Date.now()
-            const fileName = `${plan.sceneName}_${seed}_${nowMs}.png`
+            const output = resolveSceneOutputTarget({ ...plan.outputTarget, sceneOutputs: plan.sceneOutputs, at: new Date(nowMs) })
+            const fileStem = output.name.kind === 'sequence'
+                ? sequenceFileStem(output.name.rule, output.name.issued + 1 + i)
+                : output.fileStem
+            const fileName = withDuplicateSuffix(`${fileStem}.png`, output.name.kind === 'sequence' ? 0 : i)
             const folderId = plan.folderId ?? 'generation-folder-default'
             const ingested = await index.ingestGeneratedImage({
                 id: `mock-img:${jobId}`,

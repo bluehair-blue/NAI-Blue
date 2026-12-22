@@ -44,7 +44,6 @@ import {
     type FolderMigrationMap,
     type FolderMigrationMergedEntry,
     type FolderMigrationRenamedEntry,
-    type MigrationDirIntent,
     type PromptFlowEntry,
     type PromptPresetCollection,
     type PromptPresetRecord,
@@ -140,7 +139,7 @@ interface DurableMigrationSnapshot {
 
 export interface MigrationFaultInjection {
     readonly failOnSnapshot?: boolean
-    readonly failOnMkdirIndex?: number
+    readonly failOnAuthorizeIndex?: number
     readonly failOnCommit?: boolean
 }
 
@@ -166,7 +165,7 @@ export type WorkbenchMigrationResult =
     }
     | {
         readonly status: 'rolled-back'
-        readonly stage: 'snapshot' | 'mkdir' | 'commit'
+        readonly stage: 'snapshot' | 'authorize' | 'commit'
         readonly error: string
     }
 
@@ -1142,34 +1141,14 @@ export async function runLegacyToWorkbenchMigration(input: {
         return { status: 'rolled-back', stage: 'snapshot', error: message }
     }
 
-    // Step 5: Write-ahead disk mkdir loop (record intent BEFORE each mkdir!)
-    const dirIntents: MigrationDirIntent[] = []
+    // Step 5: authorize folders without creating them. Creating one per virtual folder left hundreds of empty
+    // directories behind, because images are saved elsewhere until a Scene is actually generated.
     try {
-        for (let i = 0; i < payload.plannedDirs.length; i++) {
-            const dir = payload.plannedDirs[i]
-            const existedBefore = await input.disk.exists(dir)
-            dirIntents.push({ path: dir, existedBefore, status: 'planned' })
-            currentJournal = {
-                ...currentJournal,
-                phase: 'mkdir-in-progress',
-                dirs: [...dirIntents],
-            }
-            await input.storage.setItem(MIGRATION_KEYS.journal, JSON.stringify(currentJournal))
-
-            if (input.faultInjection?.failOnMkdirIndex === i) {
-                throw new Error(`Injected mkdir failure at index ${i}: ${dir}`)
-            }
-            if (!existedBefore) {
-                await input.disk.mkdir(dir)
+        for (const [index, dir] of payload.plannedDirs.entries()) {
+            if (input.faultInjection?.failOnAuthorizeIndex === index) {
+                throw new Error(`Injected authorization failure at index ${index}: ${dir}`)
             }
             await input.disk.authorizeDirectory(dir)
-
-            dirIntents[dirIntents.length - 1] = { path: dir, existedBefore, status: 'created' }
-            currentJournal = {
-                ...currentJournal,
-                dirs: [...dirIntents],
-            }
-            await input.storage.setItem(MIGRATION_KEYS.journal, JSON.stringify(currentJournal))
         }
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -1180,7 +1159,7 @@ export async function runLegacyToWorkbenchMigration(input: {
             error: message,
             nowIso: now(),
         })
-        return { status: 'rolled-back', stage: 'mkdir', error: message }
+        return { status: 'rolled-back', stage: 'authorize', error: message }
     }
 
     // Step 6: Single atomic IndexedDB readwrite transaction commit

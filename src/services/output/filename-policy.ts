@@ -14,7 +14,9 @@ export type OutputCollisionPolicy = 'unique' | 'overwrite' | 'error'
 export type PlannedOutputCollisionPolicy = 'fail' | 'suffix'
 
 /** Versioned inputs to durable OutputCommitSet hashing. */
-export const OUTPUT_FILENAME_POLICY_REVISION = 'output-filename-policy-v1' as const
+export const OUTPUT_FILENAME_POLICY_REVISION = 'output-filename-policy-v2' as const
+/** Reservations written before ADR-023 numbered duplicates `-2`, `-3`; they are replayed with that rule. */
+export const LEGACY_OUTPUT_FILENAME_POLICY_REVISION = 'output-filename-policy-v1' as const
 export const OUTPUT_PATH_NORMALIZATION_REVISION = 'output-path-normalization-v1' as const
 export const PRIVATE_ORIGINAL_DIRECTORY = '._nai-blue-private' as const
 
@@ -159,10 +161,16 @@ export function splitFileName(fileName: string): { stem: string; extension: stri
         : { stem: match[1], extension: match[2] }
 }
 
-export function withDuplicateSuffix(fileName: string, duplicateIndex: number): string {
+export function withDuplicateSuffix(
+    fileName: string,
+    duplicateIndex: number,
+    policyRevision: string = OUTPUT_FILENAME_POLICY_REVISION,
+): string {
     if (duplicateIndex <= 0) return fileName
     const { stem, extension } = splitFileName(fileName)
-    return `${stem}-${duplicateIndex + 1}${extension}`
+    return policyRevision === LEGACY_OUTPUT_FILENAME_POLICY_REVISION
+        ? `${stem}-${duplicateIndex + 1}${extension}`
+        : `${stem}_${duplicateIndex}${extension}`
 }
 
 export async function resolveCollisionFileName(

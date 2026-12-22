@@ -18,6 +18,7 @@ import { hashOutputCommitSet, parseOutputCommitSet } from '@/domain/output-commi
 import { generationOutputRelativePath, outputFilesystemSemantics } from './generation-output-commit-set'
 import {
     childOutputRef,
+    parentOutputRef,
     directoryIdentityForResolvedOutputDirectory as directoryIdentityForResolvedOutputDirectoryWithSemantics,
     serializeOutputFileRef,
     type OutputDestinationRequest,
@@ -79,6 +80,8 @@ export interface ExactOutputPreflightRequest {
     readonly additionalOccupiedFileNames?: readonly string[]
     /** Execution uses a reversible write/read/remove probe before Provider dispatch. */
     readonly probeWrite?: boolean
+    /** The caller moves the saved file away before writing; unfinished writes still block. */
+    readonly allowExistingFiles?: boolean
 }
 
 export interface ExactOutputPreflightResult {
@@ -603,6 +606,37 @@ export class OutputWriter {
         if (await this.platform.exists(file)) await this.platform.remove(file)
     }
 
+    private directoryTurn: Promise<void> = Promise.resolve()
+
+    /**
+     * Creates and removes directories one operation at a time. Sibling Scene folders share parents, so a
+     * lock per folder would let one job remove a directory another is about to write into.
+     */
+    private changeDirectories<T>(operation: () => Promise<T>): Promise<T> {
+        const run = this.directoryTurn.then(operation)
+        this.directoryTurn = run.then(() => undefined, () => undefined)
+        return run
+    }
+
+    /** The directory and its ancestors that do not exist yet, innermost first. */
+    private async missingDirectories(directory: OutputFileRef): Promise<OutputFileRef[]> {
+        const missing: OutputFileRef[] = []
+        let current: OutputFileRef | null = directory
+        while (current !== null) {
+            // An ancestor outside the granted scope cannot be inspected and is never ours to remove.
+            if (await this.platform.exists(current).catch(() => true)) break
+            missing.push(current)
+            current = parentOutputRef(current)
+        }
+        return missing
+    }
+
+    private async removeEmptyDirectories(directories: readonly OutputFileRef[]): Promise<void> {
+        for (const directory of directories) {
+            try { await this.platform.removeEmptyDirectory?.(directory) } catch { return }
+        }
+    }
+
     private async rollbackArtifacts(journal: OutputRecoveryJournal): Promise<void> {
         const failures: unknown[] = []
         for (const artifact of [...journal.artifacts].reverse()) {
@@ -669,7 +703,6 @@ export class OutputWriter {
      */
     async preflightExactDestination(request: ExactOutputPreflightRequest): Promise<ExactOutputPreflightResult> {
         const directory = await this.platform.resolveDirectory(request.destination)
-        await this.platform.ensureDirectory(directory)
         const requestedFileName = ensureImageFileExtension(request.fileName, request.destination.extension)
         if (requestedFileName === null || requestedFileName !== request.fileName) {
             throw new OutputWriterError('resolve-destination', 'Reserved output filename is not canonical')
@@ -701,7 +734,10 @@ export class OutputWriter {
                 directory,
                 generationOutputRelativePath(kind, candidate),
             ))
-            for (const final of finals) {
+            // A kept provider original is never moved away, so it blocks even an overwrite.
+            for (const final of finals.filter((_, index) => (
+                request.allowExistingFiles !== true || kinds[index] === 'provider-original'
+            ))) {
                 if (await this.platform.exists(final)) return true
             }
             const finalPaths = new Set(finals.map(final => final.path.normalize('NFC').toLowerCase()))
@@ -725,7 +761,10 @@ export class OutputWriter {
             throw new OutputWriterError('resolve-destination', 'Reserved output destination no longer matches')
         }
 
-        if (request.probeWrite === true) {
+        if (request.probeWrite === true) await this.changeDirectories(async () => {
+            // A generation that fails after this check must not leave an empty Scene folder behind.
+            const created = await this.missingDirectories(directory)
+            await this.platform.ensureDirectory(directory)
             const probeId = this.createTransactionId().replace(/[^A-Za-z0-9-]/g, '').slice(0, 128)
             const probe = childOutputRef(directory, `.nai-blue-preflight-${probeId || 'probe'}.tmp`)
             const probeBytes = new Uint8Array([0x4e, 0x41, 0x49, 0x36])
@@ -748,8 +787,9 @@ export class OutputWriter {
                     // A preflight file has no durable transaction; preserve the
                     // primary error and let the next probe detect the residue.
                 }
+                await this.removeEmptyDirectories(created)
             }
-        }
+        })
 
         return {
             fileName,
@@ -774,6 +814,8 @@ export class OutputWriter {
         let phase: OutputWriterPhase = 'resolve-destination'
         let journal: OutputRecoveryJournal | null = null
         let releaseOutputName: (() => void) | null = null
+        let createdDirectories: OutputFileRef[] = []
+        let committed = false
         // A workflow persistence failure is not a file-system failure once file
         // compensation and journal removal finish. This flag lets the outer
         // transaction guard preserve that original error for the Queue boundary.
@@ -787,15 +829,10 @@ export class OutputWriter {
             mark('resolve-destination')
             const directory = await this.platform.resolveDirectory(request.destination)
             if (!request.canCommit()) return { status: 'cancelled' }
-            await this.platform.ensureDirectory(directory)
-            if (!request.canCommit()) return { status: 'cancelled' }
-
             const stripsImageMetadata = request.metadata?.metadataMode === 'strip-and-sidecar'
                 || request.metadata?.metadataMode === 'strip-only'
             const preserveProviderOriginal = request.preserveProviderOriginal === true && stripsImageMetadata
             const privateOriginalDirectory = childOutputRef(directory, PRIVATE_ORIGINAL_DIRECTORY)
-            if (preserveProviderOriginal) await this.platform.ensureDirectory(privateOriginalDirectory)
-            if (!request.canCommit()) return { status: 'cancelled' }
 
             const fallback = `NAI_Blue_${this.now().getTime()}.${request.destination.extension}`
             const requestedFileName = ensureImageFileExtension(
@@ -998,7 +1035,12 @@ export class OutputWriter {
             if (!request.canCommit()) return this.cancelStaged(journal)
 
             mark('write-image-temp')
-            await this.platform.writeFile(artifacts[0].temp, prepared.imageBytes)
+            await this.changeDirectories(async () => {
+                createdDirectories = await this.missingDirectories(preserveProviderOriginal ? privateOriginalDirectory : directory)
+                await this.platform.ensureDirectory(directory)
+                if (preserveProviderOriginal) await this.platform.ensureDirectory(privateOriginalDirectory)
+                await this.platform.writeFile(artifacts[0].temp, prepared.imageBytes)
+            })
             journal.phase = 'image-written'
             await this.persistJournal(journal)
             if (!request.canCommit()) return this.cancelStaged(journal)
@@ -1154,6 +1196,7 @@ export class OutputWriter {
                 throw error
             }
             await this.cleanupCompleted(journal)
+            committed = true
             return { status: 'committed', result }
         } catch (error) {
             if (workflowFailureRolledBack) throw error
@@ -1184,6 +1227,10 @@ export class OutputWriter {
             }).eventId
             throw diagnosticError
         } finally {
+            // Non-recursive removal only succeeds on a folder this write created and left empty.
+            if (!committed && createdDirectories.length > 0) {
+                await this.changeDirectories(() => this.removeEmptyDirectories(createdDirectories))
+            }
             releaseOutputName?.()
             this.activeTransactions.delete(transactionId)
         }

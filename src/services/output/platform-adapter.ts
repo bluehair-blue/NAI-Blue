@@ -51,6 +51,8 @@ export interface OutputPlatformAdapter {
     rename(from: OutputFileRef, to: OutputFileRef): Promise<void>
     commitSiblingIfAbsent(from: OutputFileRef, to: OutputFileRef): Promise<OutputCommitIfAbsentResult>
     remove(file: OutputFileRef): Promise<void>
+    /** Rejects when the directory still holds anything. */
+    removeEmptyDirectory?(directory: OutputFileRef): Promise<void>
     writeJournal(transactionId: string, bytes: Uint8Array): Promise<void>
     readJournal(transactionId: string): Promise<Uint8Array | null>
     removeJournal(transactionId: string): Promise<void>
@@ -76,6 +78,16 @@ export function childOutputRef(directory: OutputFileRef, fileName: string): Outp
         displayPath: `${directory.displayPath}${displaySeparator}${fileName}`,
         ...(directory.baseDir === undefined ? {} : { baseDir: directory.baseDir }),
     }
+}
+
+/** Containing directory, or null at a drive, share or base-directory root. */
+export function parentOutputRef(directory: OutputFileRef): OutputFileRef | null {
+    const cut = (path: string): string | null => /^(.*[^\\/:])[\\/]+[^\\/]+[\\/]*$/.exec(path)?.[1] ?? null
+    const path = cut(directory.path)
+    const displayPath = cut(directory.displayPath)
+    return path === null || displayPath === null
+        ? null
+        : { path, displayPath, ...(directory.baseDir === undefined ? {} : { baseDir: directory.baseDir }) }
 }
 
 export function serializeOutputFileRef(file: OutputFileRef): OutputFileRef {

@@ -57,6 +57,7 @@ function createInMemoryDisk(options?: {
     readonly disk: WorkbenchDiskPort
     readonly dirs: Set<string>
     readonly nonEmpty: Set<string>
+    readonly authorized: Set<string>
 } {
     const roots: WorkbenchStorageRoots = {
         outputRoot: options?.isMobile ? '/data/app/NAI_Blue_Output' : 'E:/QA_AppData/NAI_Blue_Output',
@@ -67,6 +68,7 @@ function createInMemoryDisk(options?: {
     }
     const dirs = new Set<string>(options?.initialDirs ?? [])
     const nonEmpty = new Set<string>(options?.nonEmptyDirs ?? [])
+    const authorized = new Set<string>()
 
     const disk: WorkbenchDiskPort = {
         getStorageRoots: async () => roots,
@@ -80,9 +82,9 @@ function createInMemoryDisk(options?: {
         removeEmptyDir: async path => {
             if (!nonEmpty.has(path)) dirs.delete(path)
         },
-        authorizeDirectory: async () => undefined,
+        authorizeDirectory: async path => { authorized.add(path) },
     }
-    return { disk, dirs, nonEmpty }
+    return { disk, dirs, nonEmpty, authorized }
 }
 
 function makeRichLegacyDataset(): {
@@ -413,7 +415,7 @@ describe('ADR-021 1.5.1 → Workbench Migration', () => {
     it('migrates full 1.5.1 dataset with real folders, legacy presets 1:1 scenes, prompt-library, characters, and folderId map', async () => {
         const { initialStore } = makeRichLegacyDataset()
         const { port, map } = createInMemoryPersistence(initialStore)
-        const { disk, dirs } = createInMemoryDisk()
+        const { disk, dirs, authorized } = createInMemoryDisk()
 
         const plan = await planLegacyToWorkbenchMigration({
             storage: port,
@@ -436,16 +438,19 @@ describe('ADR-021 1.5.1 → Workbench Migration', () => {
         expect(res.status).toBe('committed')
         if (res.status !== 'committed') return
 
-        // Real disk folders created for output, virtual folder, 옛 프리셋, Presets/*, Characters/*
-        expect(dirs.has('E:/QA_AppData/NAI_Blue_Output')).toBe(true)
-        expect(dirs.has(`E:/QA_AppData/NAI_Blue_Output/${LEGACY_PRESETS_FOLDER_NAME}`)).toBe(true)
-        expect(dirs.has(`E:/QA_AppData/NAI_Blue_Library/Presets/${LEGACY_PRESETS_FOLDER_NAME}`)).toBe(true)
-        expect(dirs.has(`E:/QA_AppData/NAI_Blue_Library/Presets/${LEGACY_PROMPT_LIBRARY_FOLDER_NAME}`)).toBe(true)
-        expect(dirs.has('E:/QA_AppData/NAI_Blue_Library/Characters/주인공')).toBe(true)
-        expect(dirs.has('E:/QA_AppData/NAI_Blue_Library/Characters/CON_folder')).toBe(true)
-        expect(dirs.has('E:/QA_AppData/NAI_Blue_Library/Characters/미분류')).toBe(true)
-        // Archived virtual folder does NOT create an active disk folder
-        expect(Array.from(dirs).some(d => d.includes('보관됨'))).toBe(false)
+        // Folders are registered and authorized, but none is created before an image is saved into it.
+        expect(dirs.size).toBe(0)
+        for (const path of [
+            'E:/QA_AppData/NAI_Blue_Output',
+            `E:/QA_AppData/NAI_Blue_Output/${LEGACY_PRESETS_FOLDER_NAME}`,
+            `E:/QA_AppData/NAI_Blue_Library/Presets/${LEGACY_PRESETS_FOLDER_NAME}`,
+            `E:/QA_AppData/NAI_Blue_Library/Presets/${LEGACY_PROMPT_LIBRARY_FOLDER_NAME}`,
+            'E:/QA_AppData/NAI_Blue_Library/Characters/주인공',
+            'E:/QA_AppData/NAI_Blue_Library/Characters/CON_folder',
+            'E:/QA_AppData/NAI_Blue_Library/Characters/미분류',
+        ]) expect(authorized.has(path), path).toBe(true)
+        // Archived virtual folder does NOT become an active folder
+        expect(Array.from(authorized).some(d => d.includes('보관됨'))).toBe(false)
 
         // Presets count = 2 legacy presets + 1 prompt-library item = 3
         const presetsCol = JSON.parse(map.get(MIGRATION_KEYS.promptPresets)!) as PromptPresetCollection
@@ -606,21 +611,21 @@ describe('ADR-021 1.5.1 → Workbench Migration', () => {
         }
     })
 
-    it('rolls back newly created empty directories and restores IndexedDB on mkdir and commit fault injections', async () => {
+    it('leaves the disk untouched and restores IndexedDB on authorization and commit fault injections', async () => {
         const { initialStore } = makeRichLegacyDataset()
         const preExistingDir = 'E:/QA_AppData/NAI_Blue_Output'
 
-        // Case A: fault injected on 3rd mkdir
+        // Case A: fault injected on 3rd authorization
         const memA = createInMemoryPersistence(initialStore)
         const diskA = createInMemoryDisk({ initialDirs: [preExistingDir] })
         const resA = await runLegacyToWorkbenchMigration({
             storage: memA.port,
             disk: diskA.disk,
-            faultInjection: { failOnMkdirIndex: 2 },
+            faultInjection: { failOnAuthorizeIndex: 2 },
         })
         expect(resA.status).toBe('rolled-back')
-        if (resA.status === 'rolled-back') expect(resA.stage).toBe('mkdir')
-        // Pre-existing dir preserved; newly created dirs cleaned up!
+        if (resA.status === 'rolled-back') expect(resA.stage).toBe('authorize')
+        // Only the pre-existing dir is there; the migration never created another.
         expect(diskA.dirs.has(preExistingDir)).toBe(true)
         expect(diskA.dirs.size).toBe(1)
         expect(memA.map.has(MIGRATION_KEYS.workbenchState)).toBe(false)

@@ -72,6 +72,7 @@ import {
     type WorkbenchStateDocument,
 } from '@/domain/workbench/types'
 import { normalizeWorkbenchSettingsForModel } from '@/domain/workbench/model-normalization'
+import { SINGLE_IMAGE_SCENE_ID } from '@/domain/image-output/output-naming'
 import type { SceneAuthoringRecord, SceneDocument } from '@/application/scene/scene-repository'
 import type { WorkbenchDiskPort, WorkbenchStorageRoots } from './workbench-repository'
 
@@ -152,6 +153,11 @@ export function resolveGenerationFolderDiskPath(
                 : joinDiskPath(normOutputRoot, normRootDir))
             : normOutputRoot
     return joinDiskPath(base, ...segments)
+}
+
+/** Every registered folder's directory; Scene folders are named around these. */
+export function generationFolderDiskPaths(folders: readonly GenerationFolderV2[], defaultOutputRoot: string): string[] {
+    return folders.map(folder => resolveGenerationFolderDiskPath(folder.id, folders, defaultOutputRoot))
 }
 
 /**
@@ -254,7 +260,8 @@ export function queryUsedIn(
     kind: 'preset' | 'character',
     id: string,
 ): { readonly sceneIds: readonly string[]; readonly characterIds: readonly string[] } {
-    const sceneList = Object.values(dataset.scenes)
+    // The single-image draft is not a Scene the user could open from a usage list.
+    const sceneList = Object.values(dataset.scenes).filter(scene => scene.sceneId !== SINGLE_IMAGE_SCENE_ID)
     if (kind === 'preset') {
         const sceneIds = sceneList
             .filter(scene => scene.flow.some(entry => entry.kind === 'preset' && entry.presetId === id))

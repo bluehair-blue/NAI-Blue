@@ -72,7 +72,7 @@ function applySplitsToRoot(splits: SavedSplits): void {
 
 export interface WorkbenchShellState extends SavedSplits {
     sheetOpen: boolean
-    sheetKind: 'scene' | 'character'
+    sheetKind: 'scene' | 'character' | 'single'
     activeCharacterId: string | null
     sheetFromProduction: boolean
     productionOpen: boolean
@@ -91,7 +91,7 @@ export interface WorkbenchShellState extends SavedSplits {
     lastDataSection: DataSectionId
     setLastSettingsSection: (section: SettingsSectionId) => void
     setLastDataSection: (section: DataSectionId) => void
-    openSheet: (kind?: 'scene' | 'character', fromProduction?: boolean) => void
+    openSheet: (kind?: 'scene' | 'character' | 'single', fromProduction?: boolean) => void
     openCharacterSheet: (characterId: string, fromProduction?: boolean) => void
     closeSheet: () => void
     toggleSheet: () => void
@@ -141,6 +141,8 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
         sheetOpen: true,
         sheetKind: kind,
         sheetFromProduction: fromProduction,
+        // One image and a run over many Scenes both answer Ctrl+Enter, so only one of them is open.
+        ...(kind === 'single' ? { productionOpen: false } : {}),
     }),
     openCharacterSheet: (characterId, fromProduction = false) => set({
         sheetOpen: true,
@@ -154,9 +156,12 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
         sheetFromProduction: state.sheetOpen ? false : state.sheetFromProduction,
     })),
 
-    openProduction: () => set({ productionOpen: true }),
+    openProduction: () => set(state => ({
+        productionOpen: true,
+        ...(state.sheetKind === 'single' ? { sheetOpen: false } : {}),
+    })),
     closeProduction: () => set({ productionOpen: false }),
-    toggleProduction: () => set(state => ({ productionOpen: !state.productionOpen })),
+    toggleProduction: () => (get().productionOpen ? get().closeProduction() : get().openProduction()),
 
     openHistory: () => set({ historyOpen: true }),
     closeHistory: () => set({ historyOpen: false }),

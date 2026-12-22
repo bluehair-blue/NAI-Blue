@@ -14,6 +14,8 @@ export interface ImageMoveDialogProps {
     readonly open: boolean
     readonly title?: string
     readonly itemCount: number
+    /** Replaces the move button when the dialog only picks a folder. */
+    readonly confirmLabel?: string
     readonly currentFolderId?: string | null
     readonly folders: readonly MoveFolderOption[]
     readonly onConfirm: (targetFolderId: string, targetFolderPath: string) => Promise<void> | void
@@ -24,6 +26,7 @@ export function ImageMoveDialog({
     open,
     title,
     itemCount,
+    confirmLabel,
     currentFolderId = null,
     folders,
     onConfirm,
@@ -142,7 +145,7 @@ export function ImageMoveDialog({
                         onClick={() => void handleMove()}
                     >
                         <FolderInput className="h-4 w-4" aria-hidden="true" />
-                        <span>{busy ? '이동 중…' : '여기로 이동'}</span>
+                        <span>{confirmLabel ?? (busy ? '이동 중…' : '여기로 이동')}</span>
                     </button>
                 </div>
             </div>

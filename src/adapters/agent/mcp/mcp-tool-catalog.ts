@@ -67,6 +67,8 @@ function scenePatchInput(): JsonObject {
     const generation = (change.generation as JsonObject).properties as JsonObject
     delete generation.smea
     delete generation.smeaDyn
+    // Described here, not in the contract: a contract change would refuse apps installed before it.
+    change.filenameTemplate = { type: 'string', description: 'Readable, no hashes' }
     return input
 }
 // include:["archived"] is the advertised spelling; the adapter turns it into includeArchived, so the field is not listed twice.

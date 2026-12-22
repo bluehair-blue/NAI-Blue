@@ -50,6 +50,9 @@ import { assertRequiredR2DispatchReady } from './required-r2-dispatch-readiness'
 import { getRuntimeImageIndex } from '@/services/image-index/runtime'
 import { notifyImageIndexChanged } from '@/services/workbench/image-index-events'
 import type { OutputWriteResult } from '@/services/output/output-writer'
+import { DEFAULT_GENERATION_FOLDER_ID } from '@/domain/generation-folders'
+import { SINGLE_IMAGE_SCENE_ID } from '@/domain/image-output/output-naming'
+import { retireReplacedImage } from '@/services/output/replace-existing-image'
 
 function decodeImageBytes(imageData: string): Uint8Array {
     const encoded = imageData.replace(/^data:image\/[^;]+;base64,/, '')
@@ -182,6 +185,7 @@ export async function executeSceneQueueJob(
         job,
         context,
         reservedSceneDestination(payload, imageFormat),
+        { replaceExisting: payload.sceneWorkflow.outputContext.replaceExisting },
     )
     const sequenceLease = payload.sceneWorkflow.sequenceCommitProposal === null
         ? null
@@ -353,7 +357,18 @@ export async function executeSceneQueueJob(
                 })
             }
         }
+        let restoreReplaced: (() => Promise<void>) | null = null
         try {
+            // The provider already delivered the image, so the old file only gives way to a real result.
+            if (payload.sceneWorkflow.outputContext.replaceExisting === true) {
+                restoreReplaced = await retireReplacedImage(
+                    reservedSceneDestination(payload, imageFormat),
+                    {
+                        id: payload.sceneWorkflow.outputContext.generationFolderId ?? DEFAULT_GENERATION_FOLDER_ID,
+                        depth: payload.sceneWorkflow.outputContext.directorySegments?.length ?? 0,
+                    },
+                )
+            }
             const saved = await saveSceneResult(
                 payload.sceneWorkflow.scene,
                 payload.sceneWorkflow.saveContext,
@@ -437,6 +452,7 @@ export async function executeSceneQueueJob(
                             }
                     },
                     linkArtifact: async lineage => {
+                        if (payload.sceneWorkflow.scene.id === SINGLE_IMAGE_SCENE_ID) return
                         const linked = await linkSceneArtifact(getRuntimeSceneRepository(), {
                             presetId: payload.sceneWorkflow.saveContext.activePresetId,
                             sceneId: payload.sceneWorkflow.scene.id,
@@ -457,6 +473,7 @@ export async function executeSceneQueueJob(
                     commitDurable: () => context.commitOutput(transactionId, artifactReference),
                 },
             )
+            if (saved) restoreReplaced = null
             if (!saved && !context.signal.aborted) {
                 throw new QueueExecutionError('transient', 'Scene output was not committed')
             }
@@ -470,6 +487,11 @@ export async function executeSceneQueueJob(
                 throw new QueueExecutionError('fatal', 'Reserved Scene output collided during final commit')
             }
             throw error
+        } finally {
+            // A failed restore leaves the old image in the trash; the save error stays the one that is reported.
+            await restoreReplaced?.().catch((error: unknown) => {
+                reportDiagnostic(error, { operation: 'queue.scene.overwrite', stage: 'restore-replaced', jobId: job.id })
+            })
         }
     } finally {
         sequenceLease?.release()

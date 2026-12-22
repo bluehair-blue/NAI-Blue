@@ -41,6 +41,7 @@ export type ActionId =
     | 'pager.next'
     | 'folders.add'
     | 'folders.search'
+    | 'images.single'
     | 'gallery.newScene'
     | 'gallery.toggleView'
     | 'gallery.toggleMode'

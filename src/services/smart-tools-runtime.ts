@@ -76,6 +76,7 @@ import {
 import { useSettingsStore } from '@/stores/settings-store'
 import { useToolsStore } from '@/stores/tools-store'
 import { useWorkbenchDataStore } from '@/stores/workbench-data-store'
+import { timestampFileStem } from '@/domain/image-output/output-naming'
 import { REMOTE_IMAGE_PROCESSING_POLICY_VERSION } from '@/services/privacy/remote-image-processing'
 
 export interface PendingSmartToolConsent {
@@ -253,7 +254,7 @@ async function persistAndIndexToolOutput(
     const stamp = Date.now()
     const tag = input.toolId.toUpperCase().replace(/[^A-Z0-9]+/g, '_')
     const suffix = input.variantSuffix ? `_${input.variantSuffix}` : ''
-    const fileName = `NAI_Blue_${tag}${suffix}_${stamp}.png`
+    const fileName = `NAI_Blue_${tag}${suffix}_${timestampFileStem(new Date(stamp))}_${String(stamp % 1000).padStart(3, '0')}.png`
 
     const metadataParams: NaiBlueParams | null = input.preserveOriginalMetadata
         ? null

@@ -4,7 +4,7 @@ import { createAssessmentRequirement } from '@/domain/assessment/visual-rubric'
 
 import type { GenerationFolderDocument, GenerationFolderV2 } from '@/domain/generation-folders'
 import { createR2ProfileV2, hashR2ProfileV2 } from '@/domain/r2/types'
-import { createGenerationOutputCommitSet } from '@/services/output/generation-output-commit-set'
+import { allocateExactOutputCommitSets } from '@/services/output/generation-output-commit-set'
 import type { OutputCommitSetPlanningRequest } from '@/services/queue/main-queue-runtime-dependencies'
 
 const runtime = vi.hoisted(() => ({
@@ -121,12 +121,13 @@ beforeEach(() => {
         generationParams: value, resourceBindings: [], resourceArrayLengths: {},
     }, records: [], resources: [] }))
     runtime.enqueue.mockResolvedValue({ batch: {}, jobs: [] })
-    runtime.allocation.mockImplementation(async (requests: readonly OutputCommitSetPlanningRequest[]) => requests.map(request => ({
-        fileName: request.claimPlan.fileName, directoryIdentity: `sha256:${'b'.repeat(64)}`,
-        imageDisplayPath: `output/${request.claimPlan.fileName}`,
-        ...createGenerationOutputCommitSet({ ...request.claimPlan, directoryAuthorityId: request.directoryAuthorityId,
-            directoryAuthorityFingerprint: `sha256:${'b'.repeat(64)}` }),
-    })))
+    // The real allocator over an empty directory: images of one batch must still get distinct names.
+    runtime.allocation.mockImplementation(async (requests: readonly OutputCommitSetPlanningRequest[]) => allocateExactOutputCommitSets({
+        requests: requests.map(request => ({ ...request.claimPlan, collisionPolicy: request.collisionPolicy,
+            directoryAuthorityId: request.directoryAuthorityId, directoryAuthorityFingerprint: `sha256:${'b'.repeat(64)}` })),
+        occupiedCollisionKeys: new Set(),
+    }).map((allocation, index) => ({ ...allocation, directoryIdentity: `sha256:${'b'.repeat(64)}`,
+        imageDisplayPath: `${requests[index].destination.directory}/${allocation.fileName}` })))
 })
 
 const agentInput: AgentSceneGenerationInput = {
@@ -501,7 +502,7 @@ describe('Scene Queue R2 reviewed planning', () => {
         })
         expect(JSON.stringify(prepared!.review)).not.toContain('credential')
         expect(prepared!.review.outputs).toEqual([expect.objectContaining({
-            fileName: 'scene.png', localPath: 'output/scene.png',
+            fileName: 'scene.png', localPath: 'output/child/Scene/scene.png',
             r2Bucket: destination.bucket, r2Key: destination.key, publicUrl: null,
         })])
         await enqueueReviewedSceneQueue(prepared!.submission)
@@ -513,6 +514,31 @@ describe('Scene Queue R2 reviewed planning', () => {
         } })
         expect(workflow.batch!.planHash).toBe(queued.compositionPlanHash)
         expect(selected).toEqual(unchanged)
+    })
+
+    it('names unnamed agent images by the Scene rule and keeps the Scene folder in the remote key', async () => {
+        const unnamed = { presetId: 'preset', sceneId: 'scene', count: 2, r2Requirement: { mode: 'required' as const, profileId: selected.id } }
+        const prepared = (await prepareSceneQueueReview([unnamed]))!
+        const [first, second] = prepared.review.outputs
+        expect(first.fileName).toMatch(/^\d{8}_\d{6}\.png$/)
+        expect(second.fileName).toBe(first.fileName.replace('.png', '_1.png'))
+        expect(first.localPath).toBe(`output/child/Scene/${first.fileName}`)
+        expect(prepared.review.r2Destinations.map(destination => destination.key))
+            .toEqual([first, second].map(output => `ancestor/child/Scene/${output.fileName}`))
+        await enqueueReviewedSceneQueue(prepared.submission)
+        const { jobs, reservations } = runtime.enqueue.mock.calls[0][0]
+        expect(reservations.map((reservation: { relativePath: string }) => reservation.relativePath)).toEqual([first.fileName, second.fileName])
+        expect(decodeSceneJobSnapshot(jobs[1].snapshot).sceneWorkflow.outputContext)
+            .toMatchObject({ directory: 'output/child/Scene', directorySegments: ['Scene'], fileName: second.fileName })
+    })
+
+    it('refuses a requested name that is taken instead of renumbering it', async () => {
+        runtime.allocation.mockImplementation(async (requests: readonly OutputCommitSetPlanningRequest[]) => {
+            expect(requests.map(request => request.collisionPolicy)).toEqual(['fail'])
+            throw new Error('Output destination is already occupied: scene.png')
+        })
+        await expect(prepareSceneQueueReview([target])).rejects.toThrow('already occupied')
+        expect(runtime.enqueue).not.toHaveBeenCalled()
     })
 
     it('blocks required readiness before Queue writes and rechecks after review', async () => {

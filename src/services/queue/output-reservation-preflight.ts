@@ -61,6 +61,7 @@ export async function preflightReservedQueueOutput(
     job: GenerationJob,
     context: QueueExecutorContext,
     destination: OutputWriterDestination,
+    options: { readonly replaceExisting?: boolean } = {},
 ): Promise<ExactOutputReservationIdentity | null> {
     const snapshot = job.snapshot.outputReservation
     if (snapshot === undefined) return null
@@ -100,6 +101,7 @@ export async function preflightReservedQueueOutput(
             fileName: snapshot.relativePath,
             reservation: identity,
             collisionPolicy: 'fail',
+            allowExistingFiles: options.replaceExisting === true,
             probeWrite: true,
         })
     } catch (error) {

@@ -53,6 +53,7 @@ import { notifyImageIndexChanged } from './image-index-events'
 import { putReferenceAsset } from './reference-asset-store'
 import { createTauriWorkbenchDiskPort } from './tauri-workbench-disk'
 import { hydratePreciseReferenceItems } from './workbench-scene-generation'
+import { timestampFileStem } from '@/domain/image-output/output-naming'
 
 export const CHARACTER_TEST_FOLDER_ID = '__character_tests__' as const
 
@@ -413,7 +414,7 @@ export async function runCharacterTestGeneration(input: RunCharacterTestInput): 
         const safeName = sanitizeDiskFolderSegment(plan.characterName || 'character').segment
         const safeCharDir = sanitizeDiskFolderSegment(plan.characterId).segment
         const fileName = ensureImageFileExtension(
-            `${safeName}_test_${seed}_${nowMs.toString(36)}`,
+            `${safeName}_test_${timestampFileStem(new Date(nowMs))}`,
             extension,
         ) ?? `character_test_${seed}.${extension}`
 

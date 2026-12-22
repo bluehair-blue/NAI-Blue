@@ -294,6 +294,13 @@ export function decodeSceneJobSnapshot(snapshot: GenerationJobSnapshot): SceneQu
             && typeof candidate.sceneWorkflow.outputContext.directory !== 'string')
         || (candidate.sceneWorkflow.outputContext.capabilityFallbackDirectory !== undefined
             && typeof candidate.sceneWorkflow.outputContext.capabilityFallbackDirectory !== 'string')
+        || (candidate.sceneWorkflow.outputContext.directorySegments !== undefined
+            && (!Array.isArray(candidate.sceneWorkflow.outputContext.directorySegments)
+                || !candidate.sceneWorkflow.outputContext.directorySegments.every(segment => (
+                    typeof segment === 'string' && segment.length > 0 && !/[\\/\r\n]/.test(segment)
+                ))))
+        || (candidate.sceneWorkflow.outputContext.replaceExisting !== undefined
+            && typeof candidate.sceneWorkflow.outputContext.replaceExisting !== 'boolean')
         || (candidate.sceneWorkflow.outputContext.autoR2UploadProfileId !== undefined
             && candidate.sceneWorkflow.outputContext.autoR2UploadProfileId !== null
             && typeof candidate.sceneWorkflow.outputContext.autoR2UploadProfileId !== 'string')

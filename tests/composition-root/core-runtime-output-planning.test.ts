@@ -70,6 +70,7 @@ function existingReservation(input: {
     readonly fileName: string
     readonly collisionPolicy: 'fail' | 'suffix'
     readonly state: 'reserved' | 'committed' | 'abandoned'
+    readonly policyRevision?: string
 }) {
     const directoryIdentity = directoryIdentityForResolvedOutputDirectory({
         path: 'output', displayPath: 'output', baseDir: 1, capabilityFallbackUsed: false,
@@ -82,6 +83,7 @@ function existingReservation(input: {
         directoryAuthorityId: folderBinding.resourceId,
         directoryAuthorityFingerprint: directoryIdentity,
         filesystemSemantics: 'windows',
+        filenamePolicyRevision: input.policyRevision,
     })
     return {
         reservationSchemaVersion: 1 as const,
@@ -143,12 +145,12 @@ describe('runtime output batch planning', () => {
         expect(runtime.readDirectoryEntries.mock.calls.map(([directory]) => directory.path).sort()).toEqual([
             'output', 'output/._nai-blue-private',
         ])
-        expect(result.map(allocation => allocation.fileName)).toEqual(['portrait-2.png', 'portrait-3.png'])
-        expect(result.map(allocation => allocation.imageDisplayPath)).toEqual(['output/portrait-2.png', 'output/portrait-3.png'])
+        expect(result.map(allocation => allocation.fileName)).toEqual(['portrait_1.png', 'portrait_2.png'])
+        expect(result.map(allocation => allocation.imageDisplayPath)).toEqual(['output/portrait_1.png', 'output/portrait_2.png'])
     })
 
     it('hashes each shared directory entry once per batch, not once per image, with unchanged allocations', async () => {
-        const entries = ['portrait.png', 'portrait-2.png', 'portrait-4.nai-blue.json', 'other.png', 'notes.txt']
+        const entries = ['portrait.png', 'portrait_1.png', 'portrait_3.nai-blue.json', 'other.png', 'notes.txt']
         runtime.entries.set('output', entries)
         runtime.pending.push({ path: 'output/pending.png', displayPath: 'pending', baseDir: 1 })
         const requests = [0, 1, 2].map(ordinal => ({
@@ -175,17 +177,21 @@ describe('runtime output batch planning', () => {
             .toMatchObject({ items: 3, directoriesRead: 1, entriesHashed: readEntries, pendingFinals: 1 })
         expect(vi.mocked(createOutputCollisionKey)).toHaveBeenCalledTimes(readEntries + runtime.pending.length)
         expect(readEntries).toBe(entries.length)
-        // portrait-4 is taken by its sidecar, so the allocator skips it exactly as before.
-        expect(result.map(allocation => allocation.fileName)).toEqual(['portrait-3.png', 'portrait-5.png', 'portrait-6.png'])
+        // portrait_3 is taken by its sidecar, so the allocator skips it exactly as before.
+        expect(result.map(allocation => allocation.fileName)).toEqual(['portrait_2.png', 'portrait_4.png', 'portrait_5.png'])
     })
 
     it.each([
-        ['reserved', 'suffix', 'portrait-2.png'],
-        ['committed', 'fail', 'portrait.png'],
-    ] as const)('reuses a matching %s %s reservation despite its own final files', async (state, policy, fileName) => {
-        runtime.entries.set('output', ['portrait.png', 'portrait-2.png', 'portrait.nai-blue.json', 'portrait-2.nai-blue.json'])
+        ['reserved', 'suffix', 'portrait_1.png', undefined],
+        ['committed', 'fail', 'portrait.png', undefined],
+        // Jobs queued before the `_1` rule still have to run after an update.
+        ['reserved', 'suffix', 'portrait-2.png', 'output-filename-policy-v1'],
+        ['committed', 'fail', 'portrait.png', 'output-filename-policy-v1'],
+    ] as const)('reuses a matching %s %s reservation %s (%s) despite its own final files', async (state, policy, fileName, policyRevision) => {
+        const stem = fileName.replace('.png', '')
+        runtime.entries.set('output', ['portrait.png', fileName, 'portrait.nai-blue.json', `${stem}.nai-blue.json`])
         runtime.reservations.set('reservation:0', existingReservation({
-            reservationId: 'reservation:0', jobId: 'job:0', fileName, collisionPolicy: policy, state,
+            reservationId: 'reservation:0', jobId: 'job:0', fileName, collisionPolicy: policy, state, policyRevision,
         }))
 
         const replayRequest = [{
@@ -213,7 +219,7 @@ describe('runtime output batch planning', () => {
 
     it('keeps replay claims occupied for fresh jobs in the same batch', async () => {
         runtime.reservations.set('reservation:0', existingReservation({
-            reservationId: 'reservation:0', jobId: 'job:0', fileName: 'portrait-2.png',
+            reservationId: 'reservation:0', jobId: 'job:0', fileName: 'portrait_1.png',
             collisionPolicy: 'suffix', state: 'reserved',
         }))
         const requests = [0, 1].map(ordinal => ({
@@ -234,8 +240,8 @@ describe('runtime output batch planning', () => {
         }))
 
         await expect(planOutputCommitSetBatch(requests)).resolves.toEqual([
-            expect.objectContaining({ fileName: 'portrait-2.png' }),
-            expect.objectContaining({ fileName: 'portrait-3.png' }),
+            expect.objectContaining({ fileName: 'portrait_1.png' }),
+            expect.objectContaining({ fileName: 'portrait_2.png' }),
         ])
     })
 

@@ -3,12 +3,6 @@ import type { SceneImageSource } from '@/application/scene/scene-image-source'
 import type { ScenePreciseReference } from '@/application/scene/scene-precise-references'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { indexedDBStorage } from '@/lib/indexed-db'
-import {
-    nativePathExists as exists,
-    renameNativePath as rename,
-} from '@/platform/native-file-system'
-import { joinNativePath } from '@/platform/native-path'
-import { getMediaStorageRoot, shouldUseAbsoluteMediaPath } from '@/platform/storage'
 import type { CompositionPlanHash } from '@/domain/composition/canonical-serialize'
 import type { CompositionEngineIssue } from '@/domain/composition/engine'
 import type { DeepReadonly } from '@/domain/composition/provenance'
@@ -151,9 +145,12 @@ export interface SceneQueueClaim {
     filenameTemplate?: string
 }
 
-export interface SceneRenameStorageContext {
-    sceneSavePath: string
-    useAbsoluteScenePath: boolean
+/** Follows a renamed Scene folder; paths may use either separator and any casing on Windows. */
+function movedImageUrl(url: string, moved: { readonly from: string; readonly to: string }): string {
+    const normalized = url.replace(/\\/g, '/')
+    return normalized.toLowerCase().startsWith(`${moved.from.toLowerCase()}/`)
+        ? `${moved.to}${normalized.slice(moved.from.length)}`
+        : url
 }
 
 /** Old Scene cards remain readable while all new edits use the modular prompt shape. */
@@ -339,8 +336,9 @@ interface SceneState {
         presetId: string,
         sceneId: string,
         name: string,
-        storage: SceneRenameStorageContext,
-    ) => Promise<void>
+        /** Set when the Scene folder moved on disk with the name. */
+        moved?: { readonly from: string; readonly to: string },
+    ) => void
     updateScenePrompt: (presetId: string, sceneId: string, prompt: string) => void
     updateScenePrompts: (presetId: string, sceneId: string, prompts: Partial<ScenePromptConfig>) => void
     updateSceneCharacterCaptions: (presetId: string, sceneId: string, captions: readonly SceneCharacterCaption[], positionEnabled?: boolean) => void
@@ -875,81 +873,18 @@ export const useSceneStore = create<SceneState>()(
                 }))
             },
 
-            renameScene: async (presetId, sceneId, name, storage) => {
-                const state = get()
-                const preset = state.presets.find(p => p.id === presetId)
-                const scene = preset?.scenes.find(s => s.id === sceneId)
-                
-                if (!scene || scene.name === name) return
-                
-                const oldName = scene.name
-                const safeOldName = oldName.replace(/[<>:"/\\|?*]/g, '_').trim() || 'Untitled_Scene'
-                const safeNewName = name.replace(/[<>:"/\\|?*]/g, '_').trim() || 'Untitled_Scene'
-                const safePresetSegments = getScenePresetPathSegments(state.presets, presetId)
-                    .map(segment => segment.replace(/[<>:"/\\|?*]/g, '_').trim() || 'Default')
-                
-                // B's rename behavior intentionally covers only the direct
-                // preset/scene folder in this phase. Rotation character
-                // subfolders are left untouched to avoid cross-character
-                // collisions until a dedicated migration pass owns that scan.
-                try {
-                    const { sceneSavePath, useAbsoluteScenePath } = storage
-                    let oldFolderPath: string
-                    let newFolderPath: string
-                    
-                    if (shouldUseAbsoluteMediaPath(useAbsoluteScenePath) && sceneSavePath) {
-                        oldFolderPath = await joinNativePath(sceneSavePath, ...safePresetSegments, safeOldName)
-                        newFolderPath = await joinNativePath(sceneSavePath, ...safePresetSegments, safeNewName)
-                    } else {
-                        const baseDir = await getMediaStorageRoot()
-                        const sceneRoot = (sceneSavePath || 'NAI_Blue_Scene').replace(/[<>:"/\\|?*]/g, '_').trim() || 'NAI_Blue_Scene'
-                        oldFolderPath = await joinNativePath(baseDir, sceneRoot, ...safePresetSegments, safeOldName)
-                        newFolderPath = await joinNativePath(baseDir, sceneRoot, ...safePresetSegments, safeNewName)
-                    }
-                    
-                    if (await exists(oldFolderPath) && !(await exists(newFolderPath))) {
-                        await rename(oldFolderPath, newFolderPath)
-                        set(state => ({
-                            presets: state.presets.map(p =>
-                                p.id === presetId
-                                    ? {
-                                        ...p,
-                                        scenes: p.scenes.map(s =>
-                                            s.id === sceneId 
-                                                ? { 
-                                                    ...s, 
-                                                    name,
-                                                    images: s.images.map(img => ({
-                                                        ...img,
-                                                        url: img.url.replace(oldFolderPath, newFolderPath)
-                                                    }))
-                                                } 
-                                                : s
-                                        ),
-                                    }
-                                    : p
-                            ),
-                        }))
-                        return
-                    }
-                } catch (e) {
-                    console.warn('Failed to rename scene folder:', e)
-                }
-                
-                // Fallback: just update the name without folder rename
-                set(state => ({
-                    presets: state.presets.map(p =>
-                        p.id === presetId
-                            ? {
-                                ...p,
-                                scenes: p.scenes.map(s =>
-                                    s.id === sceneId ? { ...s, name } : s
-                                ),
-                            }
-                            : p
-                    ),
-                }))
-            },
+            renameScene: (presetId, sceneId, name, moved) => set(state => ({
+                presets: state.presets.map(preset => preset.id !== presetId ? preset : {
+                    ...preset,
+                    scenes: preset.scenes.map(scene => scene.id !== sceneId ? scene : {
+                        ...scene,
+                        name,
+                        ...(moved === undefined ? {} : {
+                            images: scene.images.map(image => ({ ...image, url: movedImageUrl(image.url, moved) })),
+                        }),
+                    }),
+                }),
+            })),
 
             updateScenePrompt: (presetId, sceneId, prompt) => set((state) => ({
                 presets: state.presets.map((preset) =>

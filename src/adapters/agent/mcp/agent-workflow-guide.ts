@@ -9,12 +9,12 @@ export const AGENT_MCP_INSTRUCTIONS = `Tools work directly; no guide read is req
 
 export const AGENT_TOOL_DESCRIPTIONS = {
     'workspace.get_snapshot': 'Consent status, queue activity and totals. Lists only when named in include (pages: input.offset/limit).',
-    'scene.resolve_many': 'Revision, size, model and artifactIds of existing Scenes; detail:"full" adds prompts and settings.',
-    'scene.patch_many': `Create/edit up to 100 Scenes at preset revision. New Scene needs sceneId and name; new preset also presetName, expectedRevision 0. presetArchived archives/restores (changes may be []). V5 guide: ${AGENT_V5_PROMPTING_GUIDE_URI}. Does not generate.`,
+    'scene.resolve_many': 'Revision, size, model and artifactIds of Scenes; detail:"full" adds prompts and settings.',
+    'scene.patch_many': `Create/edit up to 100 Scenes at preset revision. New Scenes need sceneId, name; unclear Scene folder or file naming: ask the human. New preset also presetName, expectedRevision 0. presetArchived archives/restores (changes may be []). V5 guide: ${AGENT_V5_PROMPTING_GUIDE_URI}. Never generates.`,
     'generation.run': 'Plan, enqueue and wait in one call, at most 100 images. Returns complete, counts and artifacts (artifactId, sceneId, seed, fileName) and outputDirectory; an unfinished stage returns its requestId or runId. planOnly:true only previews cost and planId/planHash. If a stage is unfinished or cut off, repeat the same requestId and input; nothing is submitted twice.',
     'generation.enqueue': 'Queue an exact planId and planHash (from planOnly or production.plan_next); returns runId. Repeating the requestId only observes it; never use a new requestId to force a result.',
     'generation.get_run': 'Run progress: complete, counts, artifacts, next action. waitSeconds waits to finish. jobId with detail:"full" inspects one job.',
-    'generation.cancel': 'Request run cancellation; then read the run for the outcome.',
+    'generation.cancel': 'Request run cancellation; then read the run.',
     'generation.retry_storage': 'Re-save retained output of one job without regenerating.',
     'artifact.get_images': 'Up to 4 saved images: checksum, size and a JPEG preview. maxSide (64-1536) enlarges; region {x,y,width,height} in 0-1 zooms in.',
     'artifact.import': 'Register a .png/.webp from Pictures/NAI_Blue_Import as an artifact for imageSource. Needs editing consent.',
@@ -37,8 +37,8 @@ Facts that prevent mistakes
 - requestId is required on generation.run/enqueue, optional elsewhere. Repeating same ID + input continues/replays without resubmitting; same ID with different input is refused. Never use a new ID to force a result. Reusing a read ID replays the old observation. generation.run stages: {requestId}-plan, {requestId}-enq.
 - Results are summaries. detail:"full" returns the whole receipt (prompts, hashes, attempt history).
 - Saved results name fileName and directory {root, segments}: root "pictures" is the user's Pictures folder, "bookmark" a folder the human chose in NAI Blue. No disk search is needed.
-- To iterate on one Scene, put {seed} or {timestamp} in filenameTemplate (default name collides as output-destination-occupied). Do not create a preset per attempt.
-- Archive throw-away preset: scene.patch_many presetArchived:true, changes [] (no Scene/result changes; false restores; include:["archived"] lists). Only human deletes.
+- A Scene saves into a folder of its name. Files: filenameTemplate, else the app's Scene rule. Keep both readable, no random tails. If unclear, ask the human; never guess.
+- Archive throw-away preset: scene.patch_many presetArchived:true, changes [] (false restores; include:["archived"] lists). Only human deletes.
 - Completed command != completed generation. Report generated, stored, uploaded and fulfilled counts separately.
 - The application decides approval. If a result asks for it, the human approves in NAI Blue and you read nai-blue://requests/{requestId}. With always-approve consent active, add no confirmation, preview gate or self-imposed time, count, cost or concurrency quota.
 - V5 Scenes: promptTextMode "standard". Finished V4.5 prompt text: "verbatim" with generation.ucPreset 4 and qualityToggle false.
@@ -70,7 +70,7 @@ const RECOVERY = `# Recovery
 - recoveryActions retry-storage: generation.retry_storage {runId, jobId} re-saves retained output without regenerating. Read the run afterwards.
 - generation.cancel only requests cancellation. Read the run afterwards.
 - One job in depth (its jobId is the artifactId without the "artifact:" prefix): generation.get_run with jobId and detail:"full" shows attempts, the retained response checksum, the output reservation and the committed original. localOutputVerified is retained-byte evidence only, not a Provider outcome or billing fact.
-- output-destination-occupied / revise-scene-filename-template: that exact filename exists. Change filenameTemplate with scene.patch_many; never overwrite or delete the existing result. It is not a revision error. A Scene's default file name is fixed, so generating it again always collides: set filenameTemplate with {seed} or {timestamp} once and keep iterating on the same Scene instead of creating a new preset per attempt.
+- output-destination-occupied / revise-scene-filename-template: that exact filename exists. Without a template the app names files by creation time or 1, 2, 3 and adds _1, _2 itself. Clear or change filenameTemplate with scene.patch_many ({seed} or {datetime:YYYYMMDD_HHmmss} keep it unique and readable); never overwrite or delete the existing result. It is not a revision error. Keep iterating on the same Scene instead of creating a new preset per attempt. Renaming a Scene here keeps the folder it already has; the human's rename in the app moves it.
 - A rejected plan has no planId. Use its issue fieldPath and nextAction to repair, then plan again.
 - scene-preset-archived / restore-preset, AGENT_PRESET_ARCHIVED, or scene.resolve_many archived:true: the preset is archived. Restore it with scene.patch_many presetArchived:false, then continue.
 - draft-resolution-required on a workflow draft: its saved resolution is empty. Ask the human to repair the draft, or use Scene targets. It is not an approval denial.

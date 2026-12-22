@@ -167,14 +167,10 @@ function formatRuleSummary(rules: ProductionRules): string {
         : rules.delayMode === 'random'
             ? `${rules.delayRandomMinSec}~${rules.delayRandomMaxSec}초 대기`
             : '대기 없음'
-    const sub = rules.subfolderMode === 'character'
-        ? '캐릭터 이름'
-        : rules.subfolderMode === 'scene'
-            ? '씬 이름'
-            : '없음'
+    const sub = rules.subfolderMode === 'character' ? '씬 › 캐릭터' : '씬'
     const fill = rules.fillMode === 'fill' ? '빼고 채우기' : '그대로 더하기'
     const charRef = rules.characterRefMode === 'off' ? '레퍼런스 끄기' : '캐릭터 설정 그대로'
-    return `기본 ${rules.defaultCount.toLocaleString('ko-KR')}장 · ${order} · ${delay} · 재시도 ${rules.retryPerJob}회 · 연속 ${rules.pauseOnErrorStreak}회 멈춤 · 하위 폴더 ${sub} · ${fill} · ${charRef}`
+    return `기본 ${rules.defaultCount.toLocaleString('ko-KR')}장 · ${order} · ${delay} · 재시도 ${rules.retryPerJob}회 · 연속 ${rules.pauseOnErrorStreak}회 멈춤 · 저장 폴더 ${sub} · ${fill} · ${charRef}`
 }
 
 interface SceneRowProps {
@@ -1850,15 +1846,15 @@ function ProductionPopupContent({
                                     </div>
 
                                     <div className="nb-prod-rule-row">
-                                        <span className="nb-prod-rule-key">저장 하위 폴더</span>
+                                        <span className="nb-prod-rule-key">씬 폴더 안에서</span>
                                         <SwitchControl<ProductionSubfolderMode>
-                                            ariaLabel="저장 하위 폴더"
-                                            value={plan.rules.subfolderMode}
+                                            ariaLabel="씬 폴더 안 나누기"
+                                            // Every Scene has its own folder now, so the older per-Scene choice means no extra level.
+                                            value={plan.rules.subfolderMode === 'character' ? 'character' : 'none'}
                                             onChange={subfolderMode => scheduler.updateRules({ subfolderMode })}
                                             options={[
-                                                { value: 'none', label: '없음' },
-                                                { value: 'character', label: '캐릭터 이름' },
-                                                { value: 'scene', label: '씬 이름' },
+                                                { value: 'none', label: '한곳에 저장' },
+                                                { value: 'character', label: '캐릭터별 폴더' },
                                             ]}
                                         />
                                     </div>

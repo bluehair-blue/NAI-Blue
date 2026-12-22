@@ -73,6 +73,10 @@ export interface SaveSceneResultOptions {
         filenameTemplate?: string
         /** Exact planned filename for durable Queue jobs. */
         fileName?: string
+        /** Trailing folders of `directory` below the folder the user chose (Scene, then character). */
+        directorySegments?: readonly string[]
+        /** The user chose to overwrite: the image already at `fileName` goes to the trash first. */
+        replaceExisting?: boolean
     }
 }
 
@@ -171,13 +175,19 @@ async function durableSceneOutputDirectory(
 ): Promise<PortablePathRef | undefined> {
     if (useAbsoluteScenePath) {
         const exactDirectory = options.outputContext?.directory?.trim()
-        const root = exactDirectory || ctx.sceneSavePath.trim()
+        const nested = options.outputContext?.directorySegments ?? []
+        const suffix = nested.length === 0 ? '' : `/${nested.join('/')}`
+        // Bookmarking the chosen folder keeps one bookmark per folder and names the Scene folder to agents.
+        const splitsScene = exactDirectory !== undefined && suffix !== '' && exactDirectory.endsWith(suffix)
+        const root = splitsScene
+            ? exactDirectory.slice(0, -suffix.length)
+            : exactDirectory || ctx.sceneSavePath.trim()
         if (!root) return undefined
         const bookmarkId = await bindDurableSceneOutputDirectory(root)
         return {
             kind: 'bookmark',
             bookmarkId,
-            segments: exactDirectory ? [] : [...destination.nestedSegments],
+            segments: splitsScene ? [...nested] : exactDirectory ? [] : [...destination.nestedSegments],
         }
     }
     if (params.portableOutputDirectory === undefined || options.outputContext?.directory !== undefined) {

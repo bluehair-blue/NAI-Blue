@@ -4,6 +4,7 @@ import {
     CheckSquare,
     Folder,
     History,
+    Image as ImageIcon,
     ImageDown,
     Layers,
     LayoutGrid,
@@ -150,6 +151,8 @@ export function ImagesPage() {
     }, [])
 
     const isCharacterSheet = rt.sheetOpen && rt.sheetKind === 'character' && Boolean(rt.activeCharacterId)
+    const isSingleSheet = rt.sheetOpen && rt.sheetKind === 'single'
+    const [pickingSingleFolder, setPickingSingleFolder] = useState(false)
     const openSceneById = rt.openSceneById
 
     // Consume `?openScene=<sceneId>` deep-links from Presets / Characters `쓰는 곳` (preserving `?backend=mock`).
@@ -274,6 +277,51 @@ export function ImagesPage() {
         rt.closeSheet()
         workbenchFocusRegistry.goToZone(returnToProduction ? 'production' : 'gallery', false)
     }, [rt])
+
+    const toggleSingleSheet = useCallback(() => {
+        if (isSingleSheet) {
+            handleCloseSheet()
+            return
+        }
+        rt.setBoardOpen(false)
+        rt.setActiveStep(1)
+        rt.openSheet('single')
+        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
+    }, [rt, isSingleSheet, handleCloseSheet])
+
+    // Alt+I: one image without a Scene. Plain I only switches the gallery list, Alt+V runs many Scenes.
+    useWorkbenchAction({
+        actionId: 'images.single',
+        blockId: '*',
+        page: 'images',
+        when: () => !workbenchFocusRegistry.hasOpenOverlay(),
+        run: () => {
+            toggleSingleSheet()
+            return true
+        },
+    })
+
+    // Alt+C: open the active Scene's sheet, focus it when it is open elsewhere, close it from inside.
+    useWorkbenchAction({
+        actionId: 'zone.edit',
+        blockId: '*',
+        page: 'images',
+        when: () => !workbenchFocusRegistry.hasOpenOverlay(),
+        run: () => {
+            if (rt.sheetOpen) {
+                if (workbenchFocusRegistry.getActiveZone()?.slot === 'edit') handleCloseSheet()
+                else workbenchFocusRegistry.goToSlot('edit', false)
+                return true
+            }
+            if (!rt.activeSceneId) {
+                toast({ title: '편집할 씬이 없어요', description: '새 씬은 Alt+N, 씬 없이 한 장만 만들려면 Alt+I를 눌러 주세요.' })
+                return true
+            }
+            rt.openSheet('scene')
+            requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
+            return true
+        },
+    })
 
     const handleCloseProduction = useCallback(() => {
         rt.closeProduction()
@@ -692,7 +740,7 @@ export function ImagesPage() {
             id: 'editor',
             label: '편집',
             icon: <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />,
-            active: rt.sheetOpen,
+            active: rt.sheetOpen && !isSingleSheet,
             disabled: !rt.activeSceneRecord && !isCharacterSheet,
             onTrigger: () => {
                 setMobileFoldersOpen(false)
@@ -706,6 +754,17 @@ export function ImagesPage() {
             },
         },
         {
+            id: 'single',
+            label: '단일 이미지',
+            icon: <ImageIcon className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: isSingleSheet,
+            onTrigger: () => {
+                setMobileFoldersOpen(false)
+                if (rt.historyOpen) rt.closeHistory()
+                toggleSingleSheet()
+            },
+        },
+        {
             id: 'history',
             label: '기록',
             icon: <History className="h-4 w-4 shrink-0" aria-hidden="true" />,
@@ -715,7 +774,7 @@ export function ImagesPage() {
                 handleToggleHistory()
             },
         },
-    ], [mobileFoldersOpen, rt, isCharacterSheet, handleCloseSheet, handleToggleHistory])
+    ], [mobileFoldersOpen, rt, isCharacterSheet, isSingleSheet, handleCloseSheet, handleToggleHistory, toggleSingleSheet])
 
     const mobileRemoteActions = useMemo<readonly MobileRemoteAction[]>(() => [
         {
@@ -847,6 +906,8 @@ export function ImagesPage() {
                 }}
                 onOpenHistory={handleOpenHistoryForScene}
                 onNewScene={rt.createNewScene}
+                singleSheetOpen={isSingleSheet}
+                onToggleSingleImage={toggleSingleSheet}
                 onRenameScene={sceneId => setRenameSceneId(sceneId)}
                 onStepFolder={rt.stepFolder}
                 onCloseSheet={handleCloseSheet}
@@ -944,7 +1005,14 @@ export function ImagesPage() {
 
             <EditSheet
                 open={rt.sheetOpen}
-                kind={isCharacterSheet ? 'character' : 'scene'}
+                kind={isCharacterSheet ? 'character' : isSingleSheet ? 'single' : 'scene'}
+                destinationFolder={isSingleSheet
+                    ? {
+                        name: rt.activeDestination.folderLabel,
+                        path: rt.activeDestination.directory,
+                        onPick: () => setPickingSingleFolder(true),
+                    }
+                    : undefined}
                 boardOpen={!isCharacterSheet && rt.boardOpen}
                 historyOpen={rt.historyOpen}
                 title={
@@ -1045,6 +1113,9 @@ export function ImagesPage() {
                             onRemoveRefItem={rt.removeRefItem}
                             onEncodeVibeRef={itemId => void rt.encodeVibeRef(itemId)}
                             autocompletePort={defaultTagAutocompleteService}
+                            destination={rt.activeDestination}
+                            onChangeDestination={rt.patchActiveOutput}
+                            onPickDestinationFolder={isSingleSheet ? () => setPickingSingleFolder(true) : undefined}
                             onGenerate={() => void rt.requestGenerate()}
                         />
                     </>
@@ -1086,6 +1157,17 @@ export function ImagesPage() {
                     moveImageIds ? rt.moveImages(moveImageIds, targetFolderId, targetFolderPath) : undefined
                 )}
                 onClose={() => setMoveImageIds(null)}
+            />
+
+            <ImageMoveDialog
+                open={pickingSingleFolder}
+                title="단일 이미지를 저장할 폴더"
+                itemCount={1}
+                confirmLabel="이 폴더에 저장"
+                currentFolderId={rt.singleImageFolderId}
+                folders={rt.moveFolderOptions}
+                onConfirm={folderId => rt.setSingleImageFolder(folderId)}
+                onClose={() => setPickingSingleFolder(false)}
             />
 
             <ImageMoveDialog

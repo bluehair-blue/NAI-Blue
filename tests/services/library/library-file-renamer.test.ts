@@ -53,7 +53,7 @@ describe('Library file renaming', () => {
             { id: '1', name: 'old', path: 'C:\\Library\\old.png' },
         ], 'new', fs)
 
-        expect(result).toMatchObject({ name: 'new-2', path: 'C:\\Library\\new-2.png' })
+        expect(result).toMatchObject({ name: 'new_1', path: 'C:\\Library\\new_1.png' })
         expect(fs.files.has('c:\\library\\new.png')).toBe(true)
     })
 

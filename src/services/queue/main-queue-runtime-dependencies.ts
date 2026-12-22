@@ -11,6 +11,7 @@ import type {
     ExactOutputCommitSetAllocation,
     GenerationOutputClaimPlan,
 } from '@/services/output/generation-output-commit-set'
+import type { OutputNamingRule } from '@/domain/image-output/output-naming'
 import type { PlannedOutputCollisionPolicy } from '@/services/output/filename-policy'
 import type { PlanR2ReleaseDependencies } from '@/application/r2/plan-r2-release'
 import type { EnqueueR2ReleasePort } from '@/application/r2/enqueue-r2-release'
@@ -19,6 +20,10 @@ export interface OutputCommitSetPlanningRequest {
     readonly destination: OutputWriterDestination
     readonly claimPlan: GenerationOutputClaimPlan
     readonly collisionPolicy: PlannedOutputCollisionPolicy
+    /** Scene sequence rule; the planner reads the directory to find the next number. */
+    readonly sequence?: { readonly rule: OutputNamingRule; readonly issued: number }
+    /** Explicit user choice to replace a same-named image that is already saved. */
+    readonly replaceExisting?: boolean
     readonly directoryAuthorityId: string
     readonly folderBinding: OutputReservationFolderBinding
     readonly reservationIdentity: {

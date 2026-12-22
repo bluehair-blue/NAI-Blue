@@ -25,6 +25,7 @@ import {
     outputFilesystemSemantics,
 } from '@/services/output/generation-output-commit-set'
 import { createOutputCollisionKey } from '@/domain/output-commit-set'
+import { nextSequenceNumber } from '@/domain/image-output/output-naming'
 import {
     OUTPUT_PATH_NORMALIZATION_REVISION,
     withDuplicateSuffix,
@@ -67,10 +68,16 @@ function isReplayFileName(
     requested: string,
     allocated: string,
     collisionPolicy: 'fail' | 'suffix',
+    policyRevision: string,
+    sequence?: OutputCommitSetPlanningRequest['sequence'],
 ): boolean {
     if (collisionPolicy === 'fail') return requested === allocated
+    if (sequence !== undefined) {
+        return allocated.slice(allocated.lastIndexOf('.')) === requested.slice(requested.lastIndexOf('.'))
+            && nextSequenceNumber(sequence.rule, [allocated]) > 1
+    }
     for (let duplicateIndex = 0; duplicateIndex < 10_000; duplicateIndex += 1) {
-        if (withDuplicateSuffix(requested, duplicateIndex) === allocated) return true
+        if (withDuplicateSuffix(requested, duplicateIndex, policyRevision) === allocated) return true
     }
     return false
 }
@@ -129,7 +136,11 @@ async function planNonEmptyOutputCommitSetBatch(
     // image of a batch that targets the same directory shares one hashing pass.
     const occupiedByDirectory = new Map<string, readonly string[]>()
     const occupied = new Set(reservationSnapshot.activeCollisionKeys)
-    for (const item of resolved) {
+    // Live reservations and unfinished writes belong to other jobs, so only plain files may be replaced.
+    const reservedKeys = new Set(reservationSnapshot.activeCollisionKeys)
+    const savedFileKeys = new Set<string>()
+    const directoryNames = new Map<number, readonly string[]>()
+    for (const [itemIndex, item] of resolved.entries()) {
         const collisionKey = (relativePath: string) => createOutputCollisionKey({
             directoryAuthorityId: item.request.directoryAuthorityId,
             directoryAuthorityFingerprint: item.directoryIdentity,
@@ -166,7 +177,14 @@ async function planNonEmptyOutputCommitSetBatch(
                 detail.entriesHashed += names.length
                 occupiedByDirectory.set(cacheKey, keys)
             }
-            keys.forEach(value => occupied.add(value))
+            keys.forEach(value => {
+                occupied.add(value)
+                // A kept provider original has no trash entry of its own, so its name is never reused.
+                if (parent.relativeParent === '') savedFileKeys.add(value)
+            })
+            if (parent.relativeParent === '' && item.request.sequence !== undefined) {
+                directoryNames.set(itemIndex, await (parentReads.get(key) ?? Promise.resolve([])))
+            }
         }
         // relativeOutputPath reads only the base directory and its normalized segments.
         const pendingKey = `pending\u0000${authority}\u0000${String(item.directory.baseDir)}\u0000${
@@ -179,8 +197,9 @@ async function planNonEmptyOutputCommitSetBatch(
             }))
             occupiedByDirectory.set(pendingKey, pendingKeys)
         }
-        pendingKeys.forEach(value => occupied.add(value))
+        pendingKeys.forEach(value => { occupied.add(value); reservedKeys.add(value) })
     }
+    const replaceableKeys = new Set([...savedFileKeys].filter(key => !reservedKeys.has(key)))
     const replayAllocations = new Map<number, PlannedOutputCommitSet>()
     const freshIndexes: number[] = []
     for (const [index, item] of resolved.entries()) {
@@ -211,6 +230,7 @@ async function planNonEmptyOutputCommitSetBatch(
                 directoryAuthorityId: item.request.directoryAuthorityId,
                 directoryAuthorityFingerprint: item.directoryIdentity,
                 filesystemSemantics: item.semantics,
+                filenamePolicyRevision: existing.commitSet.filenamePolicyRevision,
             }],
             occupiedCollisionKeys: new Set(),
         })[0]
@@ -218,6 +238,8 @@ async function planNonEmptyOutputCommitSetBatch(
             item.request.claimPlan.fileName,
             existing.relativePath,
             item.request.collisionPolicy,
+            existing.commitSet.filenamePolicyRevision,
+            item.request.sequence,
         )
         if (!validAllocatedName
             || expected.commitSetHash !== existing.commitSetHash
@@ -242,6 +264,11 @@ async function planNonEmptyOutputCommitSetBatch(
             directoryAuthorityId: item.request.directoryAuthorityId,
             directoryAuthorityFingerprint: item.directoryIdentity,
             filesystemSemantics: item.semantics,
+            ...(item.request.sequence === undefined ? {} : { sequence: {
+                rule: item.request.sequence.rule,
+                first: nextSequenceNumber(item.request.sequence.rule, directoryNames.get(index) ?? [], item.request.sequence.issued),
+            } }),
+            ...(item.request.replaceExisting === true ? { replaceableCollisionKeys: replaceableKeys } : {}),
             }
         }),
         occupiedCollisionKeys: occupied,

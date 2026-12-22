@@ -63,6 +63,11 @@ import type { WorkbenchCostBreakdown } from '@/services/workbench/workbench-scen
 import { isVibeItemEncodedFor } from '@/services/workbench/reference-image-service'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
+import {
+    OutputDestinationSection,
+    type OutputDestinationSectionProps,
+    type OutputDestinationView,
+} from './OutputDestinationSection'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
@@ -163,6 +168,10 @@ export interface EditorBlockProps {
     readonly onEncodeVibeRef: (itemId: string) => void
     // Autocomplete
     readonly autocompletePort?: TagAutocompletePort | null
+    // Output
+    readonly destination: OutputDestinationView
+    readonly onChangeDestination: OutputDestinationSectionProps['onChange']
+    readonly onPickDestinationFolder?: () => void
     // Generate
     readonly onGenerate: () => void
 }
@@ -219,6 +228,9 @@ export function EditorBlock({
     onRemoveRefItem,
     onEncodeVibeRef,
     autocompletePort = null,
+    destination,
+    onChangeDestination,
+    onPickDestinationFolder,
     onGenerate,
 }: EditorBlockProps) {
     const blockRef = useRef<HTMLDivElement | null>(null)
@@ -390,7 +402,7 @@ export function EditorBlock({
             zoneOnly="editor"
             options={[
                 { value: 'shared', label: '공통' },
-                { value: 'own', label: '이 씬만' },
+                { value: 'own', label: destination.kind === 'single' ? '단일 이미지만' : '이 씬만' },
             ]}
         />
     )
@@ -1508,6 +1520,13 @@ export function EditorBlock({
                                                     </button>
                                                 )}
                                             </div>
+
+                                            {/* 5-5. 저장 */}
+                                            <OutputDestinationSection
+                                                destination={destination}
+                                                onChange={onChangeDestination}
+                                                onPickFolder={onPickDestinationFolder}
+                                            />
                                         </div>
                                     )}
                                 </div>
@@ -1589,6 +1608,14 @@ export function EditorBlock({
                         <p className="whitespace-nowrap">
                             {cost.effectiveWidth}×{cost.effectiveHeight} · {state.count}장 · {normalizedSettings.steps}스텝
                         </p>
+                        <button
+                            type="button"
+                            className="block max-w-full truncate text-left hover:text-foreground"
+                            title={destination.directory}
+                            onClick={() => selectStepPage(5)}
+                        >
+                            저장: {destination.folderLabel}
+                        </button>
                         {caps.opusUsageLimitBar && opusUsagePercent !== null && (
                             <p className="whitespace-nowrap font-mono text-[11px] text-primary">
                                 V5 Opus 무료 한도 {opusUsagePercent}% 남음

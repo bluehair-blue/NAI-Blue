@@ -184,6 +184,10 @@ abstract class TauriOutputPlatformAdapter implements OutputPlatformAdapter {
         return remove(file.path, optionsFor(file))
     }
 
+    removeEmptyDirectory(directory: OutputFileRef): Promise<void> {
+        return remove(directory.path, { ...optionsFor(directory), recursive: false })
+    }
+
     private journalRef(transactionId: string, directory = JOURNAL_DIRECTORY): OutputFileRef {
         const fileName = `${transactionId}${JOURNAL_SUFFIX}`
         return {

@@ -43,10 +43,10 @@ describe('exact output commit-set batch allocation', () => {
             occupiedCollisionKeys: new Set(),
         })
 
-        expect(allocations.map(allocation => allocation.fileName)).toEqual(['portrait.png', 'portrait-2.png'])
+        expect(allocations.map(allocation => allocation.fileName)).toEqual(['portrait.png', 'portrait_1.png'])
         expect(allocations[1].commitSet.claims.map(claim => claim.relativePath)).toEqual([
-            'portrait-2.png',
-            'portrait-2.nai-blue.json',
+            'portrait_1.png',
+            'portrait_1.nai-blue.json',
         ])
     })
 
@@ -83,9 +83,9 @@ describe('exact output commit-set batch allocation', () => {
             })],
             occupiedCollisionKeys: new Set([providerOriginal!.collisionKey]),
         })
-        expect(allocation.fileName).toBe('portrait-2.png')
+        expect(allocation.fileName).toBe('portrait_1.png')
         expect(allocation.commitSet.claims.find(claim => claim.kind === 'provider-original')?.relativePath)
-            .toBe('._nai-blue-private/portrait-2.png')
+            .toBe('._nai-blue-private/portrait_1.png')
     })
 
     it('rejects fingerprint, semantics, sidecar, and provider-original planner tampering', () => {

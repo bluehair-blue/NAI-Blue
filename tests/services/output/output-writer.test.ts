@@ -293,7 +293,7 @@ describe('OutputWriter fault containment', () => {
 
         expect(outcome).toMatchObject({ status: 'committed', result: { fileName: 'result.png' } })
         expect(adapter.file('output/result.png')).toEqual(IMAGE_BYTES)
-        expect(adapter.file('output/result-2.png')).toBeUndefined()
+        expect(adapter.file('output/result_1.png')).toBeUndefined()
     })
 
     it('publishes exactly the image, metadata, and provider-original paths in its commit set', async () => {
@@ -425,11 +425,11 @@ describe('OutputWriter fault containment', () => {
             throw new Error('Expected both output transactions to commit')
         }
         expect([first.result.fileName, second.result.fileName].sort()).toEqual([
-            'result-2.png',
             'result.png',
+            'result_1.png',
         ])
         expect(adapter.file('output/result.png')).toEqual(new Uint8Array([1]))
-        expect(adapter.file('output/result-2.png')).toEqual(new Uint8Array([2]))
+        expect(adapter.file('output/result_1.png')).toEqual(new Uint8Array([2]))
         expectNoTransactionArtifacts(adapter)
     })
 
@@ -1029,13 +1029,13 @@ describe('OutputWriter fault containment', () => {
         expect(outcome).toMatchObject({
             status: 'committed',
             result: {
-                fileName: 'result-2.png',
-                path: '/app-data/output/result-2.png',
+                fileName: 'result_1.png',
+                path: '/app-data/output/result_1.png',
             },
         })
         expect(bytesEqual(adapter.file('output/result.png'), original)).toBe(true)
-        expect(bytesEqual(adapter.file('output/result-2.png'), IMAGE_BYTES)).toBe(true)
-        expect(adapter.paths()).toEqual(['output/result-2.png', 'output/result.png'])
+        expect(bytesEqual(adapter.file('output/result_1.png'), IMAGE_BYTES)).toBe(true)
+        expect(adapter.paths()).toEqual(['output/result.png', 'output/result_1.png'])
         expectNoTransactionArtifacts(adapter)
     })
 
@@ -1122,7 +1122,7 @@ describe('OutputWriter fault containment', () => {
             },
         }))).rejects.toBe(commitFailure)
 
-        expect(attemptedFileName).toBe('result-2.png')
+        expect(attemptedFileName).toBe('result_1.png')
         expect(bytesEqual(adapter.file('output/result.nai-blue.artifact.json'), existing)).toBe(true)
         expect(adapter.paths()).toEqual(['output/result.nai-blue.artifact.json'])
         expectNoTransactionArtifacts(adapter)

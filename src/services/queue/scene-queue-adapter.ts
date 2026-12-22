@@ -35,6 +35,15 @@ import { IndexedDbGenerationFolderRepository } from '@/adapters/folder/indexeddb
 import { DEFAULT_GENERATION_FOLDER_WORKSPACE_ID } from '@/lib/generation-folder-authority-runtime'
 import { resolveGenerationFolderAuthority } from '@/lib/generation-folder-authority-runtime'
 import { DEFAULT_R2_PROFILE_ID } from '@/domain/r2/types'
+import { DEFAULT_GENERATION_FOLDER_ID } from '@/domain/generation-folders'
+import {
+    resolveSceneFolder,
+    resolveSceneOutputTarget,
+    type SceneOutputTarget,
+    type SceneOutputTargetInput,
+} from '@/domain/image-output/scene-output-target'
+import { joinDiskPath } from '@/domain/workbench/folder-tree'
+import { readSceneOutputs, recordSceneOutputAllocation } from '@/services/output/scene-output-store'
 import { plannedR2PublicUrl } from '@/domain/r2/public-url'
 import { buildSceneGenerationParams } from '@/lib/scene-generation/build-scene-params'
 import type { SaveSceneResultContext } from '@/lib/scene-generation/save-scene-result'
@@ -211,6 +220,16 @@ interface PreparedSceneQueueJob {
     readonly reviewDestinationLabel: string
     readonly r2Requirement: R2DeliveryRequirement
     readonly r2Provenance?: R2DestinationProvenance
+    readonly outputTarget: SceneOutputTargetInput
+    readonly output: SceneOutputTarget
+    /** The caller or a filename template fixed this name, so a taken name is refused instead of numbered. */
+    readonly exactFileName: boolean
+}
+
+function sceneNamePolicy(prepared: PreparedSceneQueueJob): Pick<OutputCommitSetPlanningRequest, 'collisionPolicy' | 'sequence'> {
+    if (prepared.exactFileName) return { collisionPolicy: 'fail' }
+    const { name } = prepared.output
+    return { collisionPolicy: 'suffix', ...(name.kind === 'sequence' ? { sequence: { rule: name.rule, issued: name.issued } } : {}) }
 }
 
 interface SceneQueueSubmissionData {
@@ -272,13 +291,13 @@ function planSceneFileName(input: {
     readonly scene: SceneCard
     readonly preset: ScenePreset
     readonly params: { readonly imageFormat?: string; readonly seed: number; readonly assetModulePlan?: { readonly output: { readonly fileName?: string } } }
-    readonly ordinal: number
+    readonly output: SceneOutputTarget
     readonly now: Date
-}): string {
+}): { readonly fileName: string; readonly exact: boolean } {
     const extension = input.params.imageFormat === 'webp' ? 'webp' : 'png'
     const requested = input.targetFileName?.trim()
-    if (requested) return exactSceneFileName(requested, extension)
-    const fallback = `NAI_Blue_SCENE_${input.preset.id}_${input.scene.id}_${input.ordinal}`
+    // A name the caller spelled out is a contract: it is used as is or refused, never renumbered.
+    if (requested) return { fileName: exactSceneFileName(requested, extension), exact: true }
     const template = input.scene.filenameTemplate?.trim()
     const rendered = template
         ? renderFilenameTemplate({
@@ -289,10 +308,12 @@ function planSceneFileName(input: {
                 preset: { id: input.preset.id, name: input.preset.name },
             },
             now: input.now,
-            fallback,
+            fallback: input.output.fileStem,
         })
-        : input.params.assetModulePlan?.output.fileName ?? fallback
-    return exactSceneFileName(rendered, extension)
+        : input.params.assetModulePlan?.output.fileName
+    return rendered === undefined
+        ? { fileName: exactSceneFileName(input.output.fileStem, extension), exact: false }
+        : { fileName: exactSceneFileName(rendered, extension), exact: true }
 }
 
 function normalizeSceneQueueTargets(targets: readonly SceneQueueTarget[]): SceneQueueTarget[] {
@@ -432,6 +453,8 @@ async function prepareSceneQueueReviewOnce(
         }
         const sceneState = useSceneStore.getState()
         const settings = useSettingsStore.getState()
+        const sceneOutputs = await readSceneOutputs()
+        let folderPaths: readonly string[] | undefined
         const folderRepository = new IndexedDbGenerationFolderRepository()
         const folderDocument = await measureSpan('scene-review:folder-read',
             () => folderRepository.getDocument(DEFAULT_GENERATION_FOLDER_WORKSPACE_ID))
@@ -542,6 +565,23 @@ async function prepareSceneQueueReviewOnce(
                 const capabilityFallbackDirectory = generationFolder?.useAbsolutePath
                     ? 'NAI_Blue_Scene'
                     : generationFolder?.directory ?? settings.sceneSavePath
+                folderPaths ??= folderDocument.folders.flatMap(folder => (
+                    resolveGenerationFolderAuthority(folderDocument, settings.generationFolders, folder.id, {
+                        directory: settings.sceneSavePath,
+                        useAbsolutePath: settings.useAbsoluteScenePath,
+                    })?.directory ?? []
+                ))
+                const outputTarget: SceneOutputTargetInput = {
+                    sceneOutputs,
+                    sceneId: scene.id,
+                    sceneName: scene.name,
+                    parentFolderId: generationFolder?.id ?? DEFAULT_GENERATION_FOLDER_ID,
+                    parentDirectory: directory,
+                    folderPaths,
+                    at: new Date(reviewedAt),
+                    allowOverwrite: false,
+                }
+                const output = resolveSceneOutputTarget(outputTarget)
                 const outputContextBase: SceneQueueWorkflowSnapshot['outputContext'] = {
                     useAbsoluteScenePath: generationFolder?.useAbsolutePath ?? settings.useAbsoluteScenePath,
                     metadataMode: r2Requirement.mode !== 'disabled'
@@ -551,8 +591,9 @@ async function prepareSceneQueueReviewOnce(
                     presetPathSegments: getScenePresetPathSegments(sceneState.presets, preset.id),
                     sceneName: scene.name,
                     sceneSubfoldersEnabled: settings.sceneSubfoldersEnabled,
-                    directory,
-                    capabilityFallbackDirectory,
+                    directory: output.directory,
+                    directorySegments: output.segments,
+                    capabilityFallbackDirectory: joinDiskPath(capabilityFallbackDirectory, ...output.segments),
                     autoR2UploadProfileId: r2Requirement.mode === 'disabled' ? null : r2Requirement.profileId,
                     ...(generationFolder === null
                         ? {}
@@ -591,12 +632,12 @@ async function prepareSceneQueueReviewOnce(
                         throw new NovelAiModelCapabilityError(error.message,
                             `source.targets[${targetIndex}].${error.fieldPath}`, error.nextAction)
                     }
-                    const fileName = planSceneFileName({
+                    const { fileName, exact } = planSceneFileName({
                         targetFileName: target.fileNames?.[count],
                         scene,
                         preset,
                         params: built.params,
-                        ordinal,
+                        output,
                         now,
                     })
                     const outputContext = { ...outputContextBase, fileName }
@@ -631,10 +672,13 @@ async function prepareSceneQueueReviewOnce(
                             sceneBinding,
                             costEstimate,
                             imageFormat: built.mimeType === 'image/webp' ? 'webp' : 'png',
+                            outputTarget,
+                            output,
+                            exactFileName: exact,
                             destination: {
-                                directory,
+                                directory: output.directory,
                                 useAbsolutePath: outputContext.useAbsoluteScenePath,
-                                capabilityFallbackDirectory,
+                                capabilityFallbackDirectory: outputContext.capabilityFallbackDirectory,
                                 workflowDefaultDirectory: 'NAI_Blue_Scene',
                                 extension: built.mimeType === 'image/webp' ? 'webp' : 'png',
                                 fileName,
@@ -676,27 +720,6 @@ async function prepareSceneQueueReviewOnce(
         })) {
             throw new QueueExecutionError('fatal', 'Scene document changed before Queue reservation')
         }
-        const plans = new Map<string, ReturnType<typeof planSceneBatch<PreparedSceneQueueJob>>>()
-        measureSpanSync('scene-review:batch-plans', () => {
-            for (const [presetId, authority] of authorityByPreset) {
-                const presetPrepared = prepared.filter(item => item.presetId === presetId)
-                if (presetPrepared.length === 0) continue
-                const request: SceneBatchRequest = {
-                    actor: { kind: 'user', id: 'scene-queue' },
-                    preset: { id: presetId, expectedRevision: authority.revision },
-                    items: selected
-                        .filter(item => item.preset.id === presetId)
-                        .map(({ target }) => ({ sceneId: target.sceneId, count: target.count })),
-                    seedPolicy: { kind: 'replay', traceId: `scene-seeds:${canonicalRequestHash.slice(7, 39)}:${presetId}` },
-                    execution: { failurePolicy: 'continue' },
-                    budget: {
-                        maxImages: presetPrepared.length,
-                        maxAnlas: presetPrepared.reduce((total, item) => total + item.estimatedAnlas, 0),
-                    },
-                }
-                plans.set(presetId, planSceneBatch({ folderBinding, request, jobs: presetPrepared }))
-            }
-        })
         const requestIdentity = canonicalRequestHash.slice('sha256:'.length)
         const batchId = `scene-batch-${requestIdentity}`
         // Queue defaults readyAt to createdAt. The deterministic planning clock can be
@@ -721,7 +744,7 @@ async function prepareSceneQueueReviewOnce(
                 preserveProviderOriginal: item.prepared.outputContext.autoR2UploadProfileId != null
                     && item.prepared.outputContext.metadataMode === 'strip-and-sidecar',
             },
-            collisionPolicy: 'fail' as const,
+            ...sceneNamePolicy(item.prepared),
             directoryAuthorityId: folderBinding.resourceId,
             folderBinding,
             reservationIdentity: {
@@ -734,6 +757,39 @@ async function prepareSceneQueueReviewOnce(
         if (allocations.length !== prepared.length) {
             throw new QueueExecutionError('fatal', 'Scene output allocation did not preserve the requested count')
         }
+        // From here on every record carries the final name: the plan hash and the job snapshot are bound to it.
+        prepared.forEach((item, ordinal) => {
+            const { fileName } = allocations[ordinal]
+            if (item.prepared.exactFileName && fileName !== item.fileName) {
+                throw new QueueExecutionError('fatal', 'Scene output preflight changed the exact filename')
+            }
+            prepared[ordinal] = { ...item, fileName, prepared: {
+                ...item.prepared,
+                outputContext: { ...item.prepared.outputContext, fileName },
+                destination: { ...item.prepared.destination, fileName },
+            } }
+        })
+        const plans = new Map<string, ReturnType<typeof planSceneBatch<PreparedSceneQueueJob>>>()
+        measureSpanSync('scene-review:batch-plans', () => {
+            for (const [presetId, authority] of authorityByPreset) {
+                const presetPrepared = prepared.filter(item => item.presetId === presetId)
+                if (presetPrepared.length === 0) continue
+                const request: SceneBatchRequest = {
+                    actor: { kind: 'user', id: 'scene-queue' },
+                    preset: { id: presetId, expectedRevision: authority.revision },
+                    items: selected
+                        .filter(item => item.preset.id === presetId)
+                        .map(({ target }) => ({ sceneId: target.sceneId, count: target.count })),
+                    seedPolicy: { kind: 'replay', traceId: `scene-seeds:${canonicalRequestHash.slice(7, 39)}:${presetId}` },
+                    execution: { failurePolicy: 'continue' },
+                    budget: {
+                        maxImages: presetPrepared.length,
+                        maxAnlas: presetPrepared.reduce((total, item) => total + item.estimatedAnlas, 0),
+                    },
+                }
+                plans.set(presetId, planSceneBatch({ folderBinding, request, jobs: presetPrepared }))
+            }
+        })
         const r2Deliveries = await measureSpan('scene-review:r2-planning', () => Promise.all(prepared.map(async (item, ordinal): Promise<R2QueueDeliverySnapshot> => {
             const planIdentity = `sha256:${hashCanonicalValue({
                 scenePlanHash: item.prepared.planHash,
@@ -741,7 +797,10 @@ async function prepareSceneQueueReviewOnce(
             })}` as const
             const release = await planR2Release({
                 requirement: item.prepared.r2Requirement,
-                objectName: allocations[ordinal].fileName,
+                // Automatic names repeat between Scenes, so their remote key keeps the Scene folder.
+                objectName: item.prepared.exactFileName
+                    ? allocations[ordinal].fileName
+                    : [...item.prepared.output.segments, allocations[ordinal].fileName].join('/'),
                 planIdentity,
                 ...(item.prepared.r2Provenance === undefined ? {} : { resolvedDestination: {
                     bucket: item.prepared.outputContext.r2Bucket ?? null,
@@ -762,12 +821,9 @@ async function prepareSceneQueueReviewOnce(
         const destinations = new Map<string, { label: string; filenames: string[]; imageCount: number; claimCount: number }>()
         measureSpanSync('scene-review:allocation-check', () => prepared.forEach((item, ordinal) => {
             const allocation = allocations[ordinal]
-            if (allocation.fileName !== item.fileName) {
-                throw new QueueExecutionError('fatal', 'Scene output preflight changed the exact filename')
-            }
             assertExactOutputCommitSetAllocation({
                 ...allocationRequests[ordinal].claimPlan,
-                collisionPolicy: 'fail',
+                collisionPolicy: allocationRequests[ordinal].collisionPolicy,
                 directoryAuthorityId: folderBinding.resourceId,
             }, allocation, outputFilesystemSemantics())
             const destination = destinations.get(item.prepared.reviewDestinationKey) ?? {
@@ -973,6 +1029,13 @@ async function enqueueReviewedSceneQueueOnce(
                     replan('runtime-limit-changed', 'Runtime atomic Queue limits changed after review')
                 }
 
+                // A rename or a new same-named Scene since the review changes where these images belong.
+                const currentOutputs = await readSceneOutputs()
+                if (data.prepared.some(({ prepared }) => prepared.output.folder !== null
+                    && resolveSceneFolder({ ...prepared.outputTarget, sceneOutputs: currentOutputs }).segment !== prepared.output.folder.segment)) {
+                    replan('commit-set-changed', 'Scene output folder changed after review')
+                }
+
                 let currentAllocations: readonly PlannedOutputCommitSet[]
                 try {
                     currentAllocations = await getRuntimeMainQueueDependencies().outputReservations.planBatch(allocationRequests)
@@ -1008,7 +1071,7 @@ async function enqueueReviewedSceneQueueOnce(
                     const allocation = currentAllocations[ordinal]
                     assertExactOutputCommitSetAllocation({
                         ...data.allocationRequests[ordinal].claimPlan,
-                        collisionPolicy: 'fail',
+                        collisionPolicy: data.allocationRequests[ordinal].collisionPolicy,
                         directoryAuthorityId: data.folderBinding.resourceId,
                     }, allocation, outputFilesystemSemantics())
                     const reservation: OutputCommitSetReservation = {
@@ -1018,8 +1081,8 @@ async function enqueueReviewedSceneQueueOnce(
                         jobId,
                         folderBinding: plan.folderBinding,
                         directoryIdentity: allocation.directoryIdentity,
-                        relativePath: item.fileName,
-                        collisionPolicy: 'fail',
+                        relativePath: allocation.fileName,
+                        collisionPolicy: data.allocationRequests[ordinal].collisionPolicy,
                         expectedExistingDigest: null,
                         commitSet: allocation.commitSet,
                         commitSetHash: allocation.commitSetHash,
@@ -1083,10 +1146,10 @@ async function enqueueReviewedSceneQueueOnce(
                     reservations.push(reservation)
                 }))
                 if (production) await measureSpan('scene-enqueue:production-reserve', () => production.reserve(batchId))
-                return measureSpan('scene-enqueue:commit', commit => {
+                return measureSpan('scene-enqueue:commit', async commit => {
                     commit.jobs = jobs.length
                     commit.resources = resources.size
-                    return getRuntimeQueueRepository().createBatchAndEnqueue({
+                    const created = await getRuntimeQueueRepository().createBatchAndEnqueue({
                         batch: {
                             id: batchId,
                             workflow: 'scene',
@@ -1099,6 +1162,16 @@ async function enqueueReviewedSceneQueueOnce(
                         resources: [...resources.values()],
                         reservations,
                     })
+                    for (const sceneId of new Set(data.prepared.map(item => item.sceneId))) {
+                        const items = data.prepared.filter(item => item.sceneId === sceneId)
+                        await recordSceneOutputAllocation({
+                            sceneId,
+                            folder: items[0].prepared.output.folder,
+                            name: items[0].prepared.output.name,
+                            fileNames: items.map(item => item.fileName),
+                        })
+                    }
+                    return created
                 })
             },
         ))

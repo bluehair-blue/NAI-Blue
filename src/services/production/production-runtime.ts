@@ -9,7 +9,9 @@
  */
 
 import type { WorkbenchBackendMode } from '@/application/workbench/ports'
+import { generationFolderDiskPaths } from '@/application/workbench/workbench-commands'
 import { DEFAULT_GENERATION_FOLDER_ID, type GenerationFolderV2 } from '@/domain/generation-folders'
+import { SINGLE_IMAGE_SCENE_ID } from '@/domain/image-output/output-naming'
 import type { ImageIndexItem } from '@/domain/image-index/types'
 import type { GenerationJob } from '@/domain/queue/types'
 import { characterPresetToWorkbench } from '@/domain/workbench/character-adapter'
@@ -103,7 +105,8 @@ function createImageIndexBaselineCounter(): ProductionBaselineCounterPort {
                 }
 
                 for (const item of group) {
-                    const normTarget = normalizeDiskPath(item.targetDirectory).toLowerCase()
+                    const normTargets = [item.targetDirectory, item.legacyDirectory]
+                        .map(directory => normalizeDiskPath(directory).toLowerCase())
                     const allowCurrentRunCleared = clearedSet.has(item.pairKey)
                     let matched = 0
                     for (const row of allRows) {
@@ -116,7 +119,7 @@ function createImageIndexBaselineCounter(): ProductionBaselineCounterPort {
                         const rowNorm = normalizeDiskPath(row.filePath).toLowerCase()
                         const slash = rowNorm.lastIndexOf('/')
                         const rowDir = slash >= 0 ? rowNorm.slice(0, slash) : ''
-                        if (!normTarget || !rowDir || rowDir === normTarget) {
+                        if (!normTargets[0] || !rowDir || normTargets.includes(rowDir)) {
                             matched += 1
                         }
                     }
@@ -183,7 +186,7 @@ function readRealLiveContext(): ProductionLiveContext {
         }
     }
     for (const [id, rec] of Object.entries(wb.scenes)) {
-        if (seenIds.has(id)) continue
+        if (seenIds.has(id) || id === SINGLE_IMAGE_SCENE_ID) continue
         seenIds.add(id)
         sceneMeta.push({
             id,
@@ -501,6 +504,7 @@ function createRealSlotExecutor(): ProductionSlotExecutorPort {
                 sceneName: meta?.name ?? req.job.sceneId,
                 folderId: req.folderId,
                 outputDirectory: req.outputDirectory,
+                folderPaths: generationFolderDiskPaths(ctx.folders, ctx.defaultOutputRoot),
                 defaultOutputRoot: ctx.defaultOutputRoot,
                 useAbsolutePath,
                 presets: ctx.presets,
@@ -680,6 +684,7 @@ function createMockSlotExecutor(): ProductionSlotExecutorPort {
                 sceneName: meta?.name ?? req.job.sceneId,
                 folderId: req.folderId,
                 outputDirectory: req.outputDirectory,
+                folderPaths: generationFolderDiskPaths(ctx.folders, ctx.defaultOutputRoot),
                 defaultOutputRoot: ctx.defaultOutputRoot,
                 useAbsolutePath: true,
                 presets: ctx.presets,

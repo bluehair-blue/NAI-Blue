@@ -5,6 +5,7 @@ import {
     ChevronDown,
     Folder,
     FolderInput,
+    Image as ImageIcon,
     ImageDown,
     LayoutGrid,
     List,
@@ -93,6 +94,8 @@ export interface GalleryBlockProps {
     readonly onSelectScene: (sceneId: string, openSheet?: boolean) => void
     readonly onOpenHistory: (sceneId: string) => void
     readonly onNewScene: () => void
+    readonly singleSheetOpen: boolean
+    readonly onToggleSingleImage: () => void
     readonly onRenameScene: (sceneId: string) => void
     readonly onStepFolder: (delta: -1 | 1) => void
     readonly onCloseSheet: () => void
@@ -257,6 +260,8 @@ export function GalleryBlock({
     onSelectScene,
     onOpenHistory,
     onNewScene,
+    singleSheetOpen,
+    onToggleSingleImage,
     onRenameScene,
     onStepFolder,
     onCloseSheet,
@@ -1269,6 +1274,19 @@ export function GalleryBlock({
                             </button>
                         </>
                     )}
+
+                    <button
+                        type="button"
+                        className="nb-act nb-gallery-desktop-only nb-gallery-single-btn text-xs"
+                        aria-expanded={singleSheetOpen}
+                        data-current={singleSheetOpen ? 'true' : undefined}
+                        title="씬을 만들지 않고 한 장씩 생성"
+                        onClick={onToggleSingleImage}
+                    >
+                        <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>단일 이미지</span>
+                        <ShortcutBadge actionId="images.single" />
+                    </button>
 
                     {viewMode === 'grid' && !sheetOpen && (
                         <div className="nb-cols-toggle nb-gallery-desktop-only nb-gallery-view-inline" role="radiogroup" aria-label="카드 열 수">

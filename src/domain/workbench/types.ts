@@ -17,6 +17,8 @@ import type {
     NaiUcPresetId,
 } from '@/domain/generation/model-capability-table'
 
+import type { SceneOutputSettings } from '@/domain/image-output/output-naming'
+
 export const WORKBENCH_STATE_SCHEMA_VERSION = 1 as const
 export const WORKBENCH_SCENES_SCHEMA_VERSION = 1 as const
 export const PROMPT_PRESETS_SCHEMA_VERSION = 1 as const
@@ -161,6 +163,10 @@ export interface WorkbenchStateDocument {
     readonly galleryMode: GalleryContentMode
     readonly galleryCols: GalleryGridCols
     readonly collapsedFolderIds: readonly string[]
+    /** Scene folder, naming rule and conflict policy per Scene id (ADR-023), apart from Scene authoring data. */
+    readonly sceneOutputs?: Readonly<Record<string, SceneOutputSettings>>
+    /** Destination folder of the single-image mode; null follows the open folder. */
+    readonly singleImageFolderId?: string | null
     readonly updatedAt: string
 }
 

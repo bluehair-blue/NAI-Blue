@@ -1,5 +1,6 @@
 import { createOutputCommitSet } from '@/domain/output-commit-set'
 import { canonicalSerialize } from '@/domain/composition/canonical-serialize'
+import { sequenceFileStem, type OutputNamingRule } from '@/domain/image-output/output-naming'
 import type { OutputCommitSet, OutputPathClaimKind } from '@/domain/queue/types'
 import { shouldWriteNaiBlueSidecar } from '@/lib/generation-metadata'
 import { runtimeCapabilities, type RuntimePlatform } from '@/platform/capabilities'
@@ -29,12 +30,19 @@ export interface ExactOutputCommitSetAllocationRequest extends GenerationOutputC
     readonly directoryAuthorityId: string
     readonly directoryAuthorityFingerprint: `sha256:${string}`
     readonly filesystemSemantics?: OutputCommitSet['filesystemSemantics']
+    readonly filenamePolicyRevision?: string
+    /** Numbers the file by a Scene rule; `fileName` is then the first candidate. */
+    readonly sequence?: { readonly rule: OutputNamingRule; readonly first: number }
+    /** Collision keys of files on disk that this request may replace instead of stepping aside. */
+    readonly replaceableCollisionKeys?: ReadonlySet<string>
 }
 
 export interface ExactOutputCommitSetAllocation {
     readonly fileName: string
     readonly commitSet: OutputCommitSet
     readonly commitSetHash: `sha256:${string}`
+    /** The image at this name already exists and is moved to the trash right before the new one is written. */
+    readonly replacesExisting?: boolean
 }
 
 export function outputFilesystemSemantics(
@@ -80,13 +88,14 @@ export function createGenerationOutputCommitSet(input: GenerationOutputClaimPlan
     readonly directoryAuthorityId: string
     readonly directoryAuthorityFingerprint: `sha256:${string}`
     readonly filesystemSemantics?: OutputCommitSet['filesystemSemantics']
+    readonly filenamePolicyRevision?: string
 }) {
     const kinds = generationOutputClaimKinds(input)
     return createOutputCommitSet({
         directoryAuthorityId: input.directoryAuthorityId,
         directoryAuthorityFingerprint: input.directoryAuthorityFingerprint,
         filesystemSemantics: input.filesystemSemantics ?? outputFilesystemSemantics(),
-        filenamePolicyRevision: OUTPUT_FILENAME_POLICY_REVISION,
+        filenamePolicyRevision: input.filenamePolicyRevision ?? OUTPUT_FILENAME_POLICY_REVISION,
         pathNormalizationRevision: OUTPUT_PATH_NORMALIZATION_REVISION,
         claims: kinds.map(kind => ({
             claimId: kind,
@@ -102,14 +111,25 @@ export function allocateExactOutputCommitSets(input: {
     readonly occupiedCollisionKeys: ReadonlySet<string>
 }): readonly ExactOutputCommitSetAllocation[] {
     const occupied = new Set(input.occupiedCollisionKeys)
+    // Names given out in this batch are never replaceable, or images of one run would overwrite each other.
+    const issued = new Set<string>()
     return Object.freeze(input.requests.map(request => {
         for (let duplicateIndex = 0; duplicateIndex < 10_000; duplicateIndex += 1) {
-            const fileName = withDuplicateSuffix(request.fileName, duplicateIndex)
+            const fileName = request.sequence === undefined
+                ? withDuplicateSuffix(request.fileName, duplicateIndex, request.filenamePolicyRevision)
+                : `${sequenceFileStem(request.sequence.rule, request.sequence.first + duplicateIndex)}.${request.imageFormat}`
             const selected = createGenerationOutputCommitSet({ ...request, fileName })
-            const collides = selected.commitSet.claims.some(claim => occupied.has(claim.collisionKey))
-            if (!collides) {
-                for (const claim of selected.commitSet.claims) occupied.add(claim.collisionKey)
-                return Object.freeze({ fileName, ...selected })
+            const taken = selected.commitSet.claims.filter(claim => occupied.has(claim.collisionKey))
+            // Only the requested name itself gives way; numbered neighbours are other pictures.
+            const replacesExisting = duplicateIndex === 0 && taken.length > 0 && taken.every(claim => (
+                !issued.has(claim.collisionKey) && request.replaceableCollisionKeys?.has(claim.collisionKey) === true
+            ))
+            if (taken.length === 0 || replacesExisting) {
+                for (const claim of selected.commitSet.claims) {
+                    occupied.add(claim.collisionKey)
+                    issued.add(claim.collisionKey)
+                }
+                return Object.freeze({ fileName, ...selected, ...(replacesExisting ? { replacesExisting } : {}) })
             }
             if (request.collisionPolicy === 'fail') break
         }
@@ -131,6 +151,8 @@ export function assertExactOutputCommitSetAllocation(
         fileName: allocation.fileName,
         directoryAuthorityFingerprint: allocation.directoryIdentity,
         filesystemSemantics,
+        // A replayed pre-upgrade reservation keeps the revision it was hashed with.
+        filenamePolicyRevision: allocation.commitSet.filenamePolicyRevision,
     })
     if (allocation.commitSetHash !== expected.commitSetHash
         || canonicalSerialize(allocation.commitSet) !== canonicalSerialize(expected.commitSet)) {

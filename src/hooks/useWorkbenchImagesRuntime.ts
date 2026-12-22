@@ -6,6 +6,16 @@ import {
     useState,
     useSyncExternalStore,
 } from 'react'
+import {
+    normalizeSceneOutputSettings,
+    SINGLE_IMAGE_NAME,
+    SINGLE_IMAGE_SCENE_ID,
+    type SceneOutputSettings,
+} from '@/domain/image-output/output-naming'
+import { nativePathExists } from '@/platform/native-file-system'
+import { resolveSceneOutputTarget } from '@/domain/image-output/scene-output-target'
+import { renameSceneWithFolder } from '@/services/workbench/rename-scene'
+import type { OutputDestinationView } from '@/components/images/OutputDestinationSection'
 import { useWorkbenchBackend } from '@/composition-root/workbench-backend-provider'
 import {
     DEFAULT_GENERATION_FOLDER_ID,
@@ -49,6 +59,7 @@ import {
     buildWorkbenchFolderTree,
     filterWorkbenchFolderRows,
     isPathUnder,
+    joinDiskPath,
     normalizeDiskPath,
 } from '@/domain/workbench/folder-tree'
 import {
@@ -363,6 +374,8 @@ async function runMobileSingleGeneration(ctx: MobileSingleResumeContext): Promis
                 planId: `${ctx.plan.planId}-s-${ordinal + 1}`,
                 count: 1,
                 baseSeed: ctx.plan.baseSeed !== null ? ((ctx.plan.baseSeed + ordinal) % 4_294_967_296) : null,
+                // Only the first image may replace an older file; the rest would replace each other.
+                outputTarget: { ...ctx.plan.outputTarget, allowOverwrite: ctx.plan.outputTarget.allowOverwrite && ordinal === 0 },
                 cost: {
                     ...ctx.plan.cost,
                     totalAnlas: perSlotEstimate,
@@ -531,7 +544,6 @@ export function useWorkbenchImagesRuntime() {
 
     const realScenePresets = useSceneStore(s => s.presets)
     const realActivePresetId = useSceneStore(s => s.activePresetId)
-    const renameLegacyScene = useSceneStore(s => s.renameScene)
 
     const realCharPresets = useCharacterPromptStore(s => s.presets)
     const addCharPreset = useCharacterPromptStore(s => s.addPreset)
@@ -640,6 +652,7 @@ export function useWorkbenchImagesRuntime() {
     const watchedSingleJobsRef = useRef<Map<string, { readonly sceneName: string; readonly expiresAtMs: number }>>(new Map())
     const singleJobPollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
     const scannedFoldersInSessionRef = useRef<Set<string>>(new Set())
+    const lastFocusScanRef = useRef(0)
     const reportedScanFailuresRef = useRef<Set<string>>(new Set())
     const metadataDrainGenerationRef = useRef(0)
     const metadataDrainFolderIdRef = useRef<string | null>(null)
@@ -923,11 +936,27 @@ export function useWorkbenchImagesRuntime() {
         })
     }, [sceneMetaList, activeFolderPath, folderPathById, defaultOutputRoot])
 
-    const activeSceneId = state.activeSceneId && visibleSceneMetas.some(m => m.id === state.activeSceneId)
-        ? state.activeSceneId
-        : (visibleSceneMetas[0]?.id ?? null)
+    const singleMode = sheetOpen && sheetKind === 'single'
+    const activeSceneId = singleMode
+        ? SINGLE_IMAGE_SCENE_ID
+        : state.activeSceneId && visibleSceneMetas.some(m => m.id === state.activeSceneId)
+            ? state.activeSceneId
+            : (visibleSceneMetas[0]?.id ?? null)
 
-    const activeSceneMeta = activeSceneId ? (sceneMetaById.get(activeSceneId) ?? null) : null
+    // Until the user picks a folder, single images follow the folder open in the gallery.
+    const singleImageFolderId = state.singleImageFolderId && folderPathById.has(state.singleImageFolderId)
+        ? state.singleImageFolderId
+        : activeFolderId
+    const singleImageMeta = useMemo<MockSceneMeta>(() => ({
+        id: SINGLE_IMAGE_SCENE_ID,
+        name: SINGLE_IMAGE_NAME,
+        folderId: singleImageFolderId,
+        presetId: SINGLE_IMAGE_SCENE_ID,
+        createdAt: '',
+    }), [singleImageFolderId])
+    const activeSceneMeta = singleMode
+        ? singleImageMeta
+        : activeSceneId ? (sceneMetaById.get(activeSceneId) ?? null) : null
     const activeSceneRecord: SceneWorkbenchRecord | null = useMemo(() => {
         if (!activeSceneId) return null
         return scenes[activeSceneId] ?? createDefaultSceneWorkbenchRecord(
@@ -1498,6 +1527,14 @@ export function useWorkbenchImagesRuntime() {
 
     useEffect(() => () => cancelMetadataDrain(), [cancelMetadataDrain])
 
+    const sceneOutputsRef = useRef(state.sceneOutputs)
+    sceneOutputsRef.current = state.sceneOutputs
+    const sceneFolderPathsOf = useCallback((folderId: string, folderPath: string) => (
+        Object.values(sceneOutputsRef.current ?? {}).flatMap(output => (
+            output.folder?.parentFolderId === folderId ? [joinDiskPath(folderPath, output.folder.segment)] : []
+        ))
+    ), [])
+
     const reportFolderScanFailure = useCallback((error: unknown, stage: string, folderId: string) => {
         reportDiagnostic(error, {
             operation: 'workbench.folder-scan',
@@ -1532,12 +1569,15 @@ export function useWorkbenchImagesRuntime() {
             try {
                 const reachable = disk.restoreDirectoryAccess ? await disk.restoreDirectoryAccess(folderPath) : true
                 if (!reachable) {
+                    // A folder exists on disk only once an image is saved, so an empty one is not a failure.
+                    const known = await getRuntimeImageIndex().queryPage({ folderId, sortBy: 'created_desc', page: 1, pageSize: 1 })
+                    if (known.totalCount === 0) return
                     const missing = new Error(`Folder is inaccessible (${folderPath}): not found or not a directory`)
                     reportFolderScanFailure(missing, 'lazy-restore-access', folderId)
                     notifyOnce('missing', describeFolderScanFailure(missing))
                     return
                 }
-                const result = await getRuntimeImageIndex().scanFolder(folderId, folderPath)
+                const result = await getRuntimeImageIndex().scanFolder(folderId, folderPath, sceneFolderPathsOf(folderId, folderPath))
                 if (result.skippedLocked) {
                     scannedFoldersInSessionRef.current.delete(folderId)
                     return
@@ -1550,6 +1590,31 @@ export function useWorkbenchImagesRuntime() {
             }
         })()
     }, [isMock, state.galleryMode, activeFolderId, folderPathById, settingsSceneSavePath, settingsSavePath, drainPendingMetadata, reportFolderScanFailure])
+
+    // The native watcher covers the folder itself; files changed inside a Scene folder with Explorer are
+    // picked up when the user comes back to the window.
+    useEffect(() => {
+        if (isMock || !isDesktopRuntime) return
+        const folderPath = folderPathById.get(activeFolderId)
+        if (!folderPath || !ABSOLUTE_DISK_PATH_PATTERN.test(folderPath)) return
+        const rescan = () => {
+            const now = Date.now()
+            if (now - lastFocusScanRef.current < 5_000 || !scannedFoldersInSessionRef.current.has(activeFolderId)) return
+            lastFocusScanRef.current = now
+            void nativePathExists(folderPath)
+                .then(found => found
+                    ? getRuntimeImageIndex().scanFolder(activeFolderId, folderPath, sceneFolderPathsOf(activeFolderId, folderPath))
+                    : null)
+                .then(result => {
+                    if (result === null || result.added + result.updated + result.relinked + result.markedMissing === 0) return
+                    notifyImageIndexChanged({ sceneId: null, folderId: activeFolderId })
+                    if (result.pendingMetaCount > 0) void drainPendingMetadata(activeFolderId)
+                })
+                .catch((error: unknown) => reportFolderScanFailure(error, 'focus-rescan', activeFolderId))
+        }
+        window.addEventListener('focus', rescan)
+        return () => window.removeEventListener('focus', rescan)
+    }, [isMock, activeFolderId, folderPathById, sceneFolderPathsOf, drainPendingMetadata, reportFolderScanFailure])
 
     // ---- Native folder watching ----
     const activeFolderIdRef = useRef(activeFolderId)
@@ -1642,9 +1707,14 @@ export function useWorkbenchImagesRuntime() {
                 useAbsoluteOutputPath: ABSOLUTE_DISK_PATH_PATTERN.test(customPath),
             })
             const reachable = disk.restoreDirectoryAccess ? await disk.restoreDirectoryAccess(folderPath) : true
-            if (!reachable) throw new Error(`Folder is inaccessible (${folderPath}): not found or not a directory`)
             const index = getRuntimeImageIndex()
-            const result = await index.scanFolder(folderId, folderPath)
+            if (!reachable) {
+                const known = await index.queryPage({ folderId, sortBy: 'created_desc', page: 1, pageSize: 1 })
+                if (known.totalCount > 0) throw new Error(`Folder is inaccessible (${folderPath}): not found or not a directory`)
+                toast({ title: '아직 저장된 이미지가 없어요', description: '첫 이미지를 저장하면 이 폴더가 만들어져요.' })
+                return
+            }
+            const result = await index.scanFolder(folderId, folderPath, sceneFolderPathsOf(folderId, folderPath))
             if (result.skippedLocked) {
                 toast({ title: '다른 작업이 이 폴더를 읽고 있어요', description: '잠시 후 다시 새로고침해 주세요.' })
                 return
@@ -1892,8 +1962,8 @@ export function useWorkbenchImagesRuntime() {
         void mutateWorkbench(cur => ({
             state: { ...cur.state, activeSceneId: sceneId, updatedAt: new Date().toISOString() },
         }))
-        if (shouldOpenSheet) openSheet('scene')
-    }, [mutateWorkbench, openSheet])
+        if (shouldOpenSheet || singleMode) openSheet('scene')
+    }, [mutateWorkbench, openSheet, singleMode])
 
     const openSceneById = useCallback((sceneId: string): boolean => {
         const meta = sceneMetaList.find(s => s.id === sceneId)
@@ -1971,13 +2041,70 @@ export function useWorkbenchImagesRuntime() {
             return
         }
         const meta = sceneMetaById.get(sceneId)
-        if (meta) {
-            void renameLegacyScene(meta.presetId, sceneId, trimmed, {
-                sceneSavePath: settingsSceneSavePath?.trim() || settingsSavePath?.trim() || '',
-                useAbsoluteScenePath: /^[A-Za-z]:[/\\]|^\//.test(settingsSceneSavePath?.trim() || settingsSavePath?.trim() || ''),
+        if (!meta || meta.name === trimmed) return
+        void renameSceneWithFolder({
+            presetId: meta.presetId,
+            sceneId,
+            name: trimmed,
+            parentFolderId: meta.folderId,
+            parentDirectory: folderPathById.get(meta.folderId) ?? defaultOutputRoot,
+            folderPaths: folderPathById.values(),
+        }).then(result => {
+            if (result.ok) setIndexRevision(v => v + 1)
+            else toast({ title: '씬 이름을 바꾸지 않았어요', description: result.reason, variant: 'destructive' })
+        }).catch((error: unknown) => {
+            reportDiagnostic(error, { operation: 'workbench.rename-scene', stage: 'relocate-folder', sceneId })
+            toast({
+                title: '씬 이름을 바꾸지 못했어요',
+                description: error instanceof Error ? error.message : String(error),
+                variant: 'destructive',
             })
+        })
+    }, [isMock, sceneMetaById, folderPathById, defaultOutputRoot])
+
+    // ---- Output folder & file names (ADR-023) ----
+    const activeOutputTarget = useMemo(() => activeSceneMeta === null ? null : resolveSceneOutputTarget({
+        sceneOutputs: state.sceneOutputs,
+        sceneId: activeSceneMeta.id,
+        sceneName: activeSceneMeta.name,
+        parentFolderId: activeSceneMeta.folderId,
+        parentDirectory: folderPathById.get(activeSceneMeta.folderId) ?? defaultOutputRoot,
+        folderPaths: folderPathById.values(),
+        at: new Date(),
+        allowOverwrite: true,
+    }), [activeSceneMeta, state.sceneOutputs, folderPathById, defaultOutputRoot])
+
+    const activeDestination = useMemo<OutputDestinationView>(() => {
+        const folderName = folderList.find(folder => folder.id === activeSceneMeta?.folderId)?.displayName ?? '기본 출력'
+        return {
+            kind: singleMode ? 'single' : 'scene',
+            folderLabel: [folderName, ...(activeOutputTarget?.segments ?? [])].join(' / '),
+            directory: activeOutputTarget?.directory ?? '',
+            settings: normalizeSceneOutputSettings(activeSceneId ? state.sceneOutputs?.[activeSceneId] : undefined),
         }
-    }, [isMock, sceneMetaById, renameLegacyScene, settingsSceneSavePath, settingsSavePath])
+    }, [activeSceneId, activeSceneMeta, activeOutputTarget, folderList, singleMode, state.sceneOutputs])
+
+    const patchActiveOutput = useCallback((
+        patch: Partial<Pick<SceneOutputSettings, 'fileName' | 'naming' | 'conflict'>>,
+    ) => {
+        if (!activeSceneId) return
+        void mutateWorkbench(cur => ({
+            state: {
+                ...cur.state,
+                sceneOutputs: {
+                    ...cur.state.sceneOutputs,
+                    [activeSceneId]: { ...normalizeSceneOutputSettings(cur.state.sceneOutputs?.[activeSceneId]), ...patch },
+                },
+                updatedAt: new Date().toISOString(),
+            },
+        }))
+    }, [activeSceneId, mutateWorkbench])
+
+    const setSingleImageFolder = useCallback((folderId: string) => {
+        void mutateWorkbench(cur => ({
+            state: { ...cur.state, singleImageFolderId: folderId, updatedAt: new Date().toISOString() },
+        }))
+    }, [mutateWorkbench])
 
     // ---- Settings / Size / Refs / Count / Seed ----
     const togglePinPart = useCallback((part: WorkbenchPartKey) => {
@@ -2745,6 +2872,7 @@ export function useWorkbenchImagesRuntime() {
                 sceneName: activeSceneMeta.name,
                 folderId: activeSceneMeta.folderId,
                 outputDirectory: outputDir,
+                folderPaths: folderPathById.values(),
                 defaultOutputRoot,
                 useAbsolutePath: /^[A-Za-z]:[/\\]|^\//.test(outputDir),
                 presets: latestPresets,
@@ -2998,11 +3126,11 @@ export function useWorkbenchImagesRuntime() {
 
     const stepHistoryScene = useCallback((delta: -1 | 1) => {
         if (visibleSceneMetas.length === 0) return
-        const idx = visibleSceneMetas.findIndex(m => m.id === activeSceneId)
+        const idx = visibleSceneMetas.findIndex(m => m.id === state.activeSceneId)
         const nextIdx = (Math.max(0, idx) + delta + visibleSceneMetas.length) % visibleSceneMetas.length
         const next = visibleSceneMetas[nextIdx]
         if (next) selectScene(next.id, false)
-    }, [visibleSceneMetas, activeSceneId, selectScene])
+    }, [visibleSceneMetas, state.activeSceneId, selectScene])
 
     // ---- Phase 6: Unified 11-item Image Context Menu, Drop Import, & Folder Ops ----
     const buildConvertInputFromImage = useCallback(async (imageId: string): Promise<{
@@ -3668,6 +3796,10 @@ export function useWorkbenchImagesRuntime() {
         openCharacterSheet,
         createNewScene,
         renameScene,
+        activeDestination,
+        patchActiveOutput,
+        singleImageFolderId,
+        setSingleImageFolder,
         setGalleryView: (view: GalleryViewMode) => void mutateWorkbench(cur => ({ state: { ...cur.state, view } })),
         setGalleryMode: (galleryMode: GalleryContentMode) => void mutateWorkbench(cur => ({ state: { ...cur.state, galleryMode } })),
         setGalleryCols: (galleryCols: GalleryGridCols) => void mutateWorkbench(cur => ({ state: { ...cur.state, galleryCols } })),

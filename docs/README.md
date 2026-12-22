@@ -14,6 +14,7 @@
 | MCP 호출 마감·재개·실행 이력 | [ADR-017](./architecture/ADR-017-mcp-call-deadline-and-execution-history.md) | 사용본 |
 | 요청별 구간 시간, 프리뷰, 로컬 이미지 등록 | [ADR-018](./architecture/ADR-018-agent-timings-previews-import-location.md) | 사용본 |
 | Scene의 Precise Reference와 프리셋 보관 | [ADR-019](./architecture/ADR-019-scene-precise-references-and-preset-archive.md) | 사용본. 보관함 화면과 레퍼런스를 묶은 실제 생성은 미확인 |
+| 씬 폴더와 파일 이름 규칙, 단일 이미지 | [ADR-023](./architecture/ADR-023-scene-folders-and-file-names.md) | 검증중. QA 창에서 저장·덮어쓰기·이름 변경을 확인했고 설치본과 실제 생성은 미확인 |
 | V5 Precise Reference | [ADR-020](./architecture/ADR-020-v5-precise-reference.md) | 사용본. NovelAI에 실제로 보낸 생성과 설정 창은 미확인 |
 | 화면 감사 개선 | [의도](./의도/화면%20감사%20개선.md), [구현 계획](./의도/화면%20감사%20개선%20구현%20계획.md) | 사용본. 영어·일본어 헤더 보완은 1.5.0부터 |
 | 의존성 일괄 갱신(Rust 1.93, Tauri 2.12) | 커밋 `f369055`~`18ef534` | 사용본(2026-11-27 설치, 사용자가 이미지 2장 생성 확인, 공개 MCP 읽기 응답 확인). macOS와 Android는 1.5.1 릴리즈 실행에서 빌드가 성공했고 실행 동작은 미확인, 1.5.1부터 |
@@ -26,7 +27,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `architecture/` | 결정 기록 ADR-001~022, [영속화 지도](./architecture/persistence-map.md), import graph |
+| `architecture/` | 결정 기록 ADR-001~023, [영속화 지도](./architecture/persistence-map.md), import graph |
 | `guides/` | [V5 프롬프트 가이드](./guides/v5-prompting.md) (`v5-prompting`), [V5 Precise Reference 가이드](./guides/v5-reference.md) (`v5-reference`) |
 | `research/` | V5 프롬프트와 작가 태그 연구, 프롬프트 메타데이터 빈도 정렬 |
 | `의도/` | 큰 작업의 의도와 구현 계획 |

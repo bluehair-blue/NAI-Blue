@@ -49,7 +49,10 @@ import {
     type ProductionRules,
     type ProductionStats,
 } from '@/domain/production/types'
-import { resolveGenerationFolderDiskPath } from '@/application/workbench/workbench-commands'
+import { generationFolderDiskPaths, resolveGenerationFolderDiskPath } from '@/application/workbench/workbench-commands'
+import { DEFAULT_GENERATION_FOLDER_ID } from '@/domain/generation-folders'
+import { resolveSceneOutputTarget } from '@/domain/image-output/scene-output-target'
+import { joinDiskPath } from '@/domain/workbench/folder-tree'
 import { resolveGuidanceForProductionError } from '@/domain/diagnostics/error-guidance'
 import { resolveEffectiveSceneParts } from '@/domain/workbench/prompt-flow'
 import { resolveAnlasPricingBasis } from '@/lib/anlas-calculator'
@@ -181,6 +184,8 @@ export interface ProductionBaselineQueryItem {
     readonly characterId: string | null
     readonly folderId: string | null
     readonly targetDirectory: string
+    /** Where the same pair was saved before Scenes had their own folder; those images still count. */
+    readonly legacyDirectory: string
 }
 
 export interface ProductionBaselineCounterPort {
@@ -975,6 +980,8 @@ export class ProductionScheduler {
         readonly outputDirectory: string
         readonly subfolderName: string | null
         readonly isCustomFolderOverride: boolean
+        readonly targetDirectory: string
+        readonly legacyDirectory: string
     } {
         const meta = ctx.sceneMeta.find(m => m.id === job.sceneId)
         const char = job.characterId ? ctx.characters.find(c => c.id === job.characterId) : null
@@ -988,15 +995,33 @@ export class ProductionScheduler {
         let subfolderName: string | null = null
         if (rules.subfolderMode === 'character') {
             subfolderName = sanitizeSubfolderSegment(char?.name ?? '씬 그대로', '씬 그대로')
-        } else if (rules.subfolderMode === 'scene') {
+        } else if (rules.subfolderMode === 'scene' && customOverride) {
+            // Everywhere else the Scene folder is already part of the path.
             subfolderName = sanitizeSubfolderSegment(meta?.name ?? job.sceneId, 'scene')
         }
 
+        const target = resolveSceneOutputTarget({
+            sceneOutputs: ctx.state.sceneOutputs,
+            sceneId: job.sceneId,
+            sceneName: meta?.name ?? job.sceneId,
+            parentFolderId: sceneFolderId ?? DEFAULT_GENERATION_FOLDER_ID,
+            parentDirectory: baseDir,
+            folderPaths: generationFolderDiskPaths(ctx.folders, ctx.defaultOutputRoot),
+            childSegment: subfolderName,
+            exactDirectory: customOverride !== null,
+            at: new Date(this.nowIso()),
+            allowOverwrite: false,
+        })
+        const legacySegment = rules.subfolderMode === 'scene'
+            ? sanitizeSubfolderSegment(meta?.name ?? job.sceneId, 'scene')
+            : subfolderName
         return {
             folderId: sceneFolderId,
             outputDirectory: baseDir,
             subfolderName,
             isCustomFolderOverride: Boolean(customOverride),
+            targetDirectory: target.directory,
+            legacyDirectory: legacySegment ? joinDiskPath(baseDir, legacySegment) : baseDir,
         }
     }
 
@@ -1008,15 +1033,13 @@ export class ProductionScheduler {
         const ctx = this.contextProvider.getLiveContext()
         const items: ProductionBaselineQueryItem[] = this.plan.jobs.map(job => {
             const loc = this.resolveOutputLocation(ctx, job, this.plan.rules)
-            const targetDirectory = loc.subfolderName
-                ? `${loc.outputDirectory.replace(/[\\/]+$/, '')}/${loc.subfolderName}`
-                : loc.outputDirectory
             return {
                 pairKey: job.pairKey,
                 sceneId: job.sceneId,
                 characterId: job.characterId,
                 folderId: loc.folderId,
-                targetDirectory,
+                targetDirectory: loc.targetDirectory,
+                legacyDirectory: loc.legacyDirectory,
             }
         })
         const counts = await this.baselineCounter.countExistingForPairs(

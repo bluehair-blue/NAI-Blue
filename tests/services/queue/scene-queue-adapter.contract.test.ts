@@ -24,7 +24,7 @@ describe('Scene Queue boundaries', () => {
         expect(gate).toBeGreaterThan(prepareAllocation)
         expect(approvalAllocation).toBeGreaterThan(gate)
         expect(commit).toBeGreaterThan(approvalAllocation)
-        expect(adapter).toContain('if (allocation.fileName !== item.fileName)')
+        expect(adapter).toContain('if (item.prepared.exactFileName && fileName !== item.fileName)')
         expect(adapter).toContain('assertExactOutputCommitSetAllocation({')
         expect(adapter).toContain('reservationId: `output-reservation:scene-job-${requestIdentity}-${ordinal}`')
         expect(adapter).toContain('jobId: `scene-job-${requestIdentity}-${ordinal}`')

@@ -2920,3 +2920,55 @@
     padding-right: 12px;
   }
 }
+
+/* ---- Output destination (step 5) ---- */
+.nb-output-fields {
+  display: grid;
+  gap: var(--gap-field);
+  margin-top: 16px;
+}
+
+.nb-output-name {
+  font-family: var(--font-sans);
+}
+
+.nb-output-path {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nb-output-path b,
+.nb-output-path span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nb-output-path b {
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: oklch(var(--foreground));
+}
+
+.nb-output-path span,
+.nb-output-help {
+  font-size: var(--text-meta);
+  color: oklch(var(--muted-foreground));
+}
+
+.nb-output-help {
+  margin-top: calc(var(--gap-pair) - var(--gap-field));
+  line-height: 1.45;
+}
+
+.nb-sheet-folder-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.nb-sheet-folder-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
