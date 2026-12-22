@@ -320,7 +320,7 @@ export function GalleryExportDialog({
                             <div className="flex flex-col gap-2" role="status" aria-live="polite">
                                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                                     <span>내보내는 중…</span>
-                                    <span className="font-mono">{progressDone} / {items.length}장 ({progressPct}%)</span>
+                                    <span className="tabular-nums">{progressDone} / {items.length}장 ({progressPct}%)</span>
                                 </div>
                                 <div className="nb-m-export-progress-track">
                                     <div className="nb-m-export-progress-fill" style={{ width: `${progressPct}%` }} />

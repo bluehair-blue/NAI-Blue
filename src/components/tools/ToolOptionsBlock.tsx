@@ -381,7 +381,7 @@ export function ToolOptionsBlock({
                                 ))}
                             </div>
                             {quote.sendWidth > 0 && (
-                                <p className="nb-tool-note font-mono">
+                                <p className="nb-tool-note tabular-nums">
                                     송신 해상도: {quote.sendWidth}×{quote.sendHeight}
                                 </p>
                             )}
@@ -449,7 +449,7 @@ export function ToolOptionsBlock({
                             onChange={steps => onPatchOptions('i2i', { steps })}
                         />
                         {quote.sendWidth > 0 && (
-                            <p className="nb-tool-note font-mono">
+                            <p className="nb-tool-note tabular-nums">
                                 송신 해상도: {quote.sendWidth}×{quote.sendHeight}
                             </p>
                         )}

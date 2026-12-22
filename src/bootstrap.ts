@@ -58,7 +58,7 @@ function showBootErrorOverlay(message: string) {
         'max-width: 720px',
         'max-height: 50vh',
         'overflow: auto',
-        'font: 12px/1.4 monospace',
+        'font: 12px/1.5 var(--font-mono, monospace)',
         'white-space: pre-wrap',
         'user-select: text',
     ].join(';')
@@ -107,7 +107,7 @@ function showBootError(message: string) {
         'padding: 10px',
         'max-width: 720px',
         'text-align: center',
-        'font: 12px/1.4 monospace',
+        'font: 12px/1.5 var(--font-mono, monospace)',
         'white-space: pre-wrap',
     ].join(';')
     errorDiv.textContent = message

@@ -474,7 +474,7 @@ export default function Settings() {
                                 <div className="nb-ds-field">
                                     <div className="nb-ds-field-label">
                                         <span>{t('settingsPage.generation.delay', '요청 사이 기본 대기')}</span>
-                                        <span className="font-mono text-xs text-muted-foreground">{generationDelay} ms</span>
+                                        <span className="tabular-nums text-xs text-muted-foreground">{generationDelay} ms</span>
                                     </div>
                                     <Slider
                                         value={[generationDelay]}
@@ -625,7 +625,7 @@ export default function Settings() {
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-2">
-                                            <span className="font-mono text-xs text-muted-foreground">
+                                            <span className="tabular-nums text-xs text-muted-foreground">
                                                 {Math.round(activeBrightness)}%
                                             </span>
                                             <Button
@@ -655,7 +655,7 @@ export default function Settings() {
                                 <div className="nb-ds-field">
                                     <div className="nb-ds-field-label">
                                         <span>{t('settingsPage.appearance.promptFontSize', '프롬프트 글자 크기')}</span>
-                                        <span className="font-mono text-xs text-muted-foreground">{promptFontSize} px</span>
+                                        <span className="tabular-nums text-xs text-muted-foreground">{promptFontSize} px</span>
                                     </div>
                                     <Slider
                                         value={[promptFontSize]}

@@ -193,7 +193,7 @@ export function ImageInfoDialog({
                             {metaPairs.map(pair => (
                                 <div key={pair.k} className="contents">
                                     <dt className="font-medium text-muted-foreground">{pair.k}</dt>
-                                    <dd className="break-all font-mono text-foreground">{pair.v}</dd>
+                                    <dd className="break-all tabular-nums text-foreground">{pair.v}</dd>
                                 </div>
                             ))}
                         </dl>

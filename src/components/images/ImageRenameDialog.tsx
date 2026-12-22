@@ -155,7 +155,7 @@ export function ImageRenameDialog({
                                     className="nb-field-input flex-1"
                                 />
                                 {singleExt && (
-                                    <span className="font-mono text-xs text-muted-foreground">{singleExt}</span>
+                                    <span className="tabular-nums text-xs text-muted-foreground">{singleExt}</span>
                                 )}
                             </div>
                         </label>
@@ -171,7 +171,7 @@ export function ImageRenameDialog({
                                     spellCheck={false}
                                     value={template}
                                     onChange={e => setTemplate(e.target.value)}
-                                    className="nb-field-input font-mono text-sm"
+                                    className="nb-field-input tabular-nums text-sm"
                                 />
                             </label>
                             <label className="nb-field">
@@ -182,7 +182,7 @@ export function ImageRenameDialog({
                                     max={99999}
                                     value={startNumber}
                                     onChange={e => setStartNumber(Math.max(0, Number(e.target.value) || 0))}
-                                    className="nb-field-input font-mono text-sm"
+                                    className="nb-field-input tabular-nums text-sm"
                                 />
                             </label>
                         </div>
@@ -209,7 +209,7 @@ export function ImageRenameDialog({
                 <div className="max-h-56 overflow-y-auto rounded-md border border-border bg-card divide-y divide-border">
                     {plan.rows.map(row => (
                         <div key={row.imageId} className="px-3 py-2 text-xs space-y-1">
-                            <div className="flex items-center gap-2 font-mono">
+                            <div className="flex items-center gap-2 tabular-nums">
                                 <span className="truncate text-muted-foreground">{row.oldFileName}</span>
                                 <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                                 <span className={`truncate ${row.error ? 'text-destructive font-semibold' : 'text-foreground'}`}>

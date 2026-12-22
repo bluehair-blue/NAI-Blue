@@ -44,8 +44,8 @@ import type { AssetProfile } from '@/types/asset-profile'
 
 const guideMarkup = {
     strong: <span className="font-medium text-foreground" />,
-    mono: <span className="font-mono" />,
-    path: <span className="break-all font-mono" />,
+    mono: <span className="tabular-nums" />,
+    path: <span className="break-all tabular-nums" />,
 }
 
 function Field({
@@ -98,7 +98,7 @@ function SetupStep({
     return (
         <li className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,32rem),1fr))] gap-5 border-t border-border py-6 first:border-t-0 first:pt-2 xl:gap-8">
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[2.75rem_minmax(0,1fr)] sm:gap-4">
-                <div className="flex h-11 w-11 items-center justify-center border-b border-primary/55 font-mono text-sm font-semibold text-primary" aria-hidden="true">
+                <div className="flex h-11 w-11 items-center justify-center border-b border-primary/55 tabular-nums text-sm font-semibold text-primary" aria-hidden="true">
                     {number}
                 </div>
                 <div className="min-w-0 space-y-4">
@@ -435,7 +435,7 @@ export function NativeR2SetupPanel({
             <div className="border-y border-border/70 py-4" aria-label={t('r2Setup.progress.ariaLabel', 'R2 설정 진행률')}>
                 <div className="flex items-center justify-between gap-4 text-sm font-semibold">
                     <span className="text-primary">{t('r2Setup.progress.range', '단계 {{start}}–{{end}}', { start: setupPage * 2 + 1, end: Math.min(setupPage * 2 + 2, 10) })}</span>
-                    <span className="font-mono text-muted-foreground">{setupPage + 1} / 5</span>
+                    <span className="tabular-nums text-muted-foreground">{setupPage + 1} / 5</span>
                 </div>
                 <div className="mt-3 h-px bg-border">
                     <div className="h-full bg-primary transition-[width]" style={{ width: `${((setupPage + 1) / 5) * 100}%` }} />
@@ -525,7 +525,7 @@ export function NativeR2SetupPanel({
                         </Field>
                     </div>
                     <div className="border-y border-border/55 py-2 text-xs text-muted-foreground">
-                        {t('r2Setup.steps.location.pathPreview', '저장 경로 예시')} <span className="ml-1 break-words font-mono text-foreground">{pathPreview || 'example.png'}</span>
+                        {t('r2Setup.steps.location.pathPreview', '저장 경로 예시')} <span className="ml-1 break-words tabular-nums text-foreground">{pathPreview || 'example.png'}</span>
                     </div>
                 </SetupStep>
 
@@ -691,7 +691,7 @@ export function NativeR2SetupPanel({
                             </Field>
                             <div className="min-w-0 border-y border-border/55 py-2 text-xs text-muted-foreground" data-r2-readable-text data-testid="r2-upload-target-summary">
                                 <div className="font-medium text-foreground">{t('r2Setup.steps.upload.targetFolder', '대상 폴더')}</div>
-                                <div className="mt-1 break-words font-mono">{localRoot || '-'}</div>
+                                <div className="mt-1 break-words tabular-nums">{localRoot || '-'}</div>
                                 {planSummary && <div className="mt-1">{planSummary}</div>}
                             </div>
                         </div>

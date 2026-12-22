@@ -81,7 +81,6 @@
 
 .nb-ds-menu-meta {
   flex: none;
-  font-family: var(--font-mono);
   font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: oklch(var(--muted-foreground));
@@ -174,7 +173,7 @@
   border-radius: 999px;
   background: oklch(var(--muted));
   color: oklch(var(--muted-foreground));
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-meta);
   font-weight: 650;
   flex: none;
@@ -496,7 +495,6 @@
 }
 
 .nb-ds-item-meta {
-  font-family: var(--font-mono);
   font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: oklch(var(--muted-foreground));
@@ -608,7 +606,7 @@
   border: 1px solid oklch(var(--border));
   background: oklch(var(--background));
   color: oklch(var(--foreground));
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--prompt-font-size, var(--text-body));
   line-height: 1.55;
   resize: none;
@@ -1099,7 +1097,6 @@
   }
 
   .nb-ds-mobile-tab-meta {
-    font-family: var(--font-mono);
     font-size: var(--text-meta);
     font-variant-numeric: tabular-nums;
   }

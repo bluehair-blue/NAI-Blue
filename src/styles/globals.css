@@ -1,27 +1,28 @@
 /* Tailwind v4 uses the Vite integration, while @config preserves the shared
    design tokens and animation utilities used by both desktop and Android. */
 @import "tailwindcss";
+@import "./fonts.css";
 @import "./choices.css";
 @config "../../tailwind.config.js";
 @plugin "tailwindcss-animate";
 
 /* Tailwind typography tokens feed every text utility and the inherited body copy.
-   Proportional high-legibility scale (+45% clarity lift) paired with generous control heights. */
+   Line heights are whole pixels near 1.5 because dense Hangul in Plex needs the room. */
 @theme {
   --text-xs: 1rem;
-  --text-xs--line-height: 1.45rem;
+  --text-xs--line-height: 1.5rem;
   --text-sm: 1.0625rem;
-  --text-sm--line-height: 1.55rem;
+  --text-sm--line-height: 1.625rem;
   --text-base: 1.1875rem;
-  --text-base--line-height: 1.7rem;
+  --text-base--line-height: 1.8125rem;
   --text-lg: 1.375rem;
-  --text-lg--line-height: 1.85rem;
+  --text-lg--line-height: 2rem;
   --text-xl: 1.625rem;
-  --text-xl--line-height: 2.1rem;
+  --text-xl--line-height: 2.25rem;
   --text-2xl: 1.75rem;
-  --text-2xl--line-height: 2.25rem;
+  --text-2xl--line-height: 2.5rem;
   --text-3xl: 2rem;
-  --text-3xl--line-height: 2.5rem;
+  --text-3xl--line-height: 2.75rem;
   --text-4xl: 2.375rem;
   --text-4xl--line-height: 2.875rem;
   --text-5xl: 3.25rem;
@@ -92,8 +93,14 @@
     --gap-inline: 12px;
     --gap-field: 28px;
     --gap-group: 36px;
-    --font-sans: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', D2Coding, Consolas, monospace;
+    /* Inset of a pane or card: twice a pair. */
+    --gap-panel: calc(var(--gap-pair) * 2);
+    /* Bundled faces first; the system names only supply symbols (⌘ ⌥ ↵ ⌫) and Japanese that Plex lacks. */
+    --font-supplement: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols 2', 'Noto Sans Symbols', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans CJK JP';
+    --font-sans: 'IBM Plex Sans KR', 'IBM Plex Sans', var(--font-supplement), sans-serif;
+    --font-mono: 'IBM Plex Mono', 'IBM Plex Sans KR', var(--font-supplement), monospace;
+    /* Plex Text (450): Regular smears its horizontal strokes at 100% scale, most of all on the dark surfaces. */
+    --font-weight-body: 450;
     --radius: 0.75rem;
     --radius-control: 4px;
     --radius-card: 6px;
@@ -179,6 +186,7 @@
   body {
     @apply bg-background text-foreground;
     font-size: var(--text-base);
+    font-weight: var(--font-weight-body);
     line-height: var(--text-base--line-height);
     font-feature-settings: "rlig" 1, "calt" 1;
     -webkit-font-smoothing: antialiased;
@@ -253,17 +261,17 @@
 @media (max-width: 639px) {
   :root {
     --text-xs: 0.875rem;
-    --text-xs--line-height: 1.25rem;
+    --text-xs--line-height: 1.3125rem;
     --text-sm: 1rem;
     --text-sm--line-height: 1.5rem;
     --text-base: 1.125rem;
-    --text-base--line-height: 1.625rem;
+    --text-base--line-height: 1.6875rem;
     --text-lg: 1.25rem;
-    --text-lg--line-height: 1.75rem;
+    --text-lg--line-height: 1.875rem;
     --text-xl: 1.375rem;
-    --text-xl--line-height: 1.875rem;
+    --text-xl--line-height: 2rem;
     --text-2xl: 1.625rem;
-    --text-2xl--line-height: 2.125rem;
+    --text-2xl--line-height: 2.375rem;
     --text-3xl: 2rem;
     --text-3xl--line-height: 2.5rem;
     --text-4xl: 2.375rem;

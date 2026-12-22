@@ -8,10 +8,6 @@
   <title>NAI Blue</title>
   <meta name="description" content="NovelAI 이미지 생성을 위한 강력하고 직관적인 데스크톱 애플리케이션" />
   <!-- CSP is managed by Tauri in tauri.conf.json -->
-  <!-- Pretendard Variable (Korean + Latin) -->
-  <link rel="stylesheet" as="style" crossorigin
-    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-
   <!-- Splash Screen Styles (Matte Achromatic + Pure Cobalt, zero blur/glow/gradient) -->
   <style>
     #splash-screen {
@@ -36,7 +32,7 @@
       padding: 10px;
       max-width: 720px;
       text-align: center;
-      font: 13px/1.4 monospace;
+      font: 13px/1.5 var(--font-mono, monospace);
       white-space: pre-wrap;
     }
 
@@ -80,7 +76,7 @@
 
     .splash-text {
       margin-top: 28px;
-      font-family: 'Pretendard Variable', Pretendard, 'Noto Sans KR', system-ui, sans-serif;
+      font-family: var(--font-sans, sans-serif);
       font-size: 14px;
       font-weight: 600;
       color: oklch(0.954 0.002 260);
@@ -98,7 +94,7 @@
 
     .splash-subtitle {
       margin-top: 8px;
-      font-family: 'Pretendard Variable', Pretendard, 'Noto Sans KR', system-ui, sans-serif;
+      font-family: var(--font-sans, sans-serif);
       font-size: 13px;
       color: oklch(0.760 0.004 260);
       letter-spacing: 0.04em;

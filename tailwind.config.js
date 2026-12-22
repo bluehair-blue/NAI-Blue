@@ -74,23 +74,8 @@ export default {
 				control: 'var(--radius-control)'
     		},
     		fontFamily: {
-    			sans: [
-    				'Pretendard Variable',
-    				'Pretendard',
-					'Noto Sans KR',
-					'Apple SD Gothic Neo',
-					'Malgun Gothic',
-    				'-apple-system',
-    				'BlinkMacSystemFont',
-    				'system-ui',
-    				'sans-serif'
-    			],
-    			mono: [
-    				'JetBrains Mono',
-					'D2Coding',
-					'Consolas',
-					'monospace'
-				]
+    			sans: ['var(--font-sans)'],
+    			mono: ['var(--font-mono)']
     		},
 		boxShadow: {
 			panel: 'none',

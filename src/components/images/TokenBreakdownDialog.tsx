@@ -102,12 +102,12 @@ export function TokenBreakdownDialog({
                 )}
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <div className="flex items-baseline gap-2">
-                        <strong className="font-mono text-lg text-foreground">
+                        <strong className="tabular-nums text-lg text-foreground">
                             {channel.classification === 'estimated' ? '~' : ''}
                             {channel.totalTokens.toLocaleString('ko-KR')}
                         </strong>
                         {channel.maxTokens !== null && (
-                            <span className="font-mono text-sm text-muted-foreground">
+                            <span className="tabular-nums text-sm text-muted-foreground">
                                 / {channel.maxTokens.toLocaleString('ko-KR')} 토큰 ({fillPct}%)
                             </span>
                         )}
@@ -156,10 +156,10 @@ export function TokenBreakdownDialog({
                                             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                                         )}
                                         <span className="text-sm font-medium text-foreground">{part.label}</span>
-                                        <span className="ml-auto font-mono text-xs text-foreground">
+                                        <span className="ml-auto tabular-nums text-xs text-foreground">
                                             {part.tokens >= 0 ? `${part.tokens}` : part.tokens} 토큰
                                         </span>
-                                        <span className="w-10 text-right font-mono text-xs text-muted-foreground">
+                                        <span className="w-10 text-right tabular-nums text-xs text-muted-foreground">
                                             {pct}%
                                         </span>
                                     </button>

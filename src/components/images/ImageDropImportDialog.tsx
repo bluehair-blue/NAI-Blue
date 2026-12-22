@@ -186,7 +186,7 @@ export function ImageDropImportDialog({
                                 <p className="text-muted-foreground">메타데이터를 읽고 있어요…</p>
                             ) : hasMetadata && parsedMeta ? (
                                 <>
-                                    <p className="font-mono text-muted-foreground">
+                                    <p className="tabular-nums text-muted-foreground">
                                         {[
                                             parsedMeta.model || '모델 미상',
                                             parsedMeta.width && parsedMeta.height ? `${parsedMeta.width}×${parsedMeta.height}` : null,

@@ -498,7 +498,7 @@ export function PromptSyntaxTextarea({
                                         <span className="nb-ac-remote-badge">NAI</span>
                                     )}
                                     {item.count > 0 && (
-                                        <span className="font-mono">{formatTagCount(item.count)}</span>
+                                        <span className="tabular-nums">{formatTagCount(item.count)}</span>
                                     )}
                                 </span>
                             </button>

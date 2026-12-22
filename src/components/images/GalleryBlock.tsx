@@ -1352,7 +1352,7 @@ export function GalleryBlock({
                         <OverflowItem key="count-1" keepOpen>
                             <button
                                 type="button"
-                                className="nb-act min-h-7 font-mono text-xs"
+                                className="nb-act min-h-7 tabular-nums text-xs"
                                 disabled={queuedSceneIdsInFolder.length === 0}
                                 onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, -1)}
                             >
@@ -1362,7 +1362,7 @@ export function GalleryBlock({
                         <OverflowItem key="count1" keepOpen>
                             <button
                                 type="button"
-                                className="nb-act min-h-7 font-mono text-xs"
+                                className="nb-act min-h-7 tabular-nums text-xs"
                                 disabled={queuedSceneIdsInFolder.length === 0}
                                 onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, 1)}
                             >
@@ -1372,7 +1372,7 @@ export function GalleryBlock({
                         <OverflowItem key="count5" keepOpen>
                             <button
                                 type="button"
-                                className="nb-act min-h-7 font-mono text-xs"
+                                className="nb-act min-h-7 tabular-nums text-xs"
                                 disabled={queuedSceneIdsInFolder.length === 0}
                                 onClick={() => onAdjustScenesQueueCount?.(queuedSceneIdsInFolder, 5)}
                             >
@@ -1517,12 +1517,12 @@ export function GalleryBlock({
                                         </div>
                                         <div className="min-w-0">
                                             <p className="truncate font-semibold text-foreground">{img.fileName}</p>
-                                            <p className="truncate font-mono text-xs text-muted-foreground">
+                                            <p className="truncate tabular-nums text-xs text-muted-foreground">
                                                 {img.width}×{img.height} · {formatCompactSize(img.fileSize)}
                                             </p>
                                         </div>
                                         <span className="nb-image-row-model truncate text-xs text-muted-foreground">{img.model || '-'}</span>
-                                        <span className="nb-image-row-seed truncate font-mono text-xs text-muted-foreground">
+                                        <span className="nb-image-row-seed truncate tabular-nums text-xs text-muted-foreground">
                                             {img.seed !== null ? `seed ${img.seed}` : '-'}
                                         </span>
                                         {onOpenImageContextMenu && (
@@ -1617,12 +1617,12 @@ export function GalleryBlock({
                                     <span className="truncate text-sm text-muted-foreground" title={links.full}>
                                         {links.line || '연결 없음'}
                                     </span>
-                                    <span className="truncate font-mono text-xs text-muted-foreground">
+                                    <span className="truncate tabular-nums text-xs text-muted-foreground">
                                         {scene.paramsSummary}
                                     </span>
                                     <button
                                         type="button"
-                                        className="nb-act min-h-7 justify-center px-2 font-mono text-xs"
+                                        className="nb-act min-h-7 justify-center px-2 tabular-nums text-xs"
                                         onClick={(event) => {
                                             event.stopPropagation()
                                             onOpenHistory(scene.id)

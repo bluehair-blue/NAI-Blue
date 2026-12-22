@@ -1435,7 +1435,7 @@ export function LabMainBlock({
                                     {topArtists.slice(0, 18).map(item => (
                                         <div key={item.name} className="flex items-center justify-between rounded border border-border/60 bg-background px-2.5 py-1.5">
                                             <span className="truncate text-foreground">{item.name}</span>
-                                            <span className="font-mono">{item.count}</span>
+                                            <span className="tabular-nums">{item.count}</span>
                                         </div>
                                     ))}
                                 </div>
@@ -1445,7 +1445,7 @@ export function LabMainBlock({
                             {evolutionLogs.length > 0 && (
                                 <div className="space-y-1">
                                     {evolutionLogs.slice(0, 6).map(log => (
-                                        <div key={log.id} className="font-mono">
+                                        <div key={log.id} className="tabular-nums">
                                             {log.generation + 1}세대 · 부모 {log.parentIds.length}개 → 자식 {log.childIds.length}개
                                         </div>
                                     ))}

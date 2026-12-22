@@ -51,12 +51,12 @@ function formatBytes(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
-function KvRow({ label, value, mono = false }: { label: string; value?: string | number | null; mono?: boolean }) {
+function KvRow({ label, value, numeric = false }: { label: string; value?: string | number | null; numeric?: boolean }) {
     if (value === undefined || value === null || value === '') return null
     return (
         <>
             <dt>{label}</dt>
-            <dd className={mono ? 'font-mono text-xs' : undefined}>{String(value)}</dd>
+            <dd className={numeric ? 'tabular-nums text-xs' : undefined}>{String(value)}</dd>
         </>
     )
 }
@@ -154,7 +154,7 @@ export function DataDetailBlock({
                                 <KvRow label="스케줄러" value={selectedInfo.metadata.scheduler} />
                                 <KvRow label="스텝" value={selectedInfo.metadata.steps} />
                                 <KvRow label="CFG" value={selectedInfo.metadata.cfgScale} />
-                                <KvRow label="시드" value={selectedInfo.metadata.seed} mono />
+                                <KvRow label="시드" value={selectedInfo.metadata.seed} numeric />
                                 <KvRow
                                     label="캐릭터 수"
                                     value={selectedInfo.metadata.characterPrompts.length > 0
@@ -235,7 +235,7 @@ export function DataDetailBlock({
                     </div>
                     <dl className="nb-ds-kv">
                         <KvRow label="계정 · 버킷" value={r2Configured ? `${r2Profile.r2.bucket}` : '설정 필요'} />
-                        <KvRow label="프리픽스" value={r2Profile.r2.keyPrefix || '(루트)'} mono />
+                        <KvRow label="프리픽스" value={r2Profile.r2.keyPrefix || '(루트)'} numeric />
                         <KvRow label="공개 기본 주소" value={r2Profile.r2.publicBaseUrl || '비공개'} />
                     </dl>
                     <p className="nb-ds-note">
@@ -290,7 +290,7 @@ export function DataDetailBlock({
                         <small>{agentBridgeStatus.running ? '감시 중' : '중지됨'}</small>
                     </div>
                     <dl className="nb-ds-kv">
-                        <KvRow label="상태 버전" value={agentBridgeStatus.revision} mono />
+                        <KvRow label="상태 버전" value={agentBridgeStatus.revision} numeric />
                         <KvRow
                             label="마지막 갱신"
                             value={agentBridgeStatus.lastSnapshotAt ? new Date(agentBridgeStatus.lastSnapshotAt).toLocaleString('ko-KR') : '없음'}

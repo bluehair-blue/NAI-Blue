@@ -99,12 +99,12 @@ export function AnlasConsentDialog({
                     {lines.map((line, index) => (
                         <div key={`${line.label}-${index}`} className="flex min-w-0 items-start justify-between gap-4">
                             <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-muted-foreground">{line.label}</span>
-                            <span className="shrink-0 whitespace-nowrap font-mono font-semibold text-foreground">{line.value}</span>
+                            <span className="shrink-0 whitespace-nowrap tabular-nums font-semibold text-foreground">{line.value}</span>
                         </div>
                     ))}
                     <div className="flex min-w-0 items-center justify-between gap-4 border-t border-input/50 pt-2">
                         <span className="font-semibold text-foreground">예상 Anlas 합계</span>
-                        <span className="shrink-0 whitespace-nowrap font-mono text-base font-bold text-primary">{totalAnlas} Anlas</span>
+                        <span className="shrink-0 whitespace-nowrap tabular-nums text-base font-bold text-primary">{totalAnlas} Anlas</span>
                     </div>
                 </div>
 

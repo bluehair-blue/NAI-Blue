@@ -313,7 +313,7 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
             <div className="nb-agent-section-head">
                 <h3 className="nb-agent-section-title">
                     {t('agentInbox.clients', '등록된 AI 접속')}
-                    {state.clients.length > 0 && <span className="font-mono text-xs font-medium text-muted-foreground">{state.clients.length}</span>}
+                    {state.clients.length > 0 && <span className="tabular-nums text-xs font-medium text-muted-foreground">{state.clients.length}</span>}
                 </h3>
             </div>
             {state.clients.length > 0 && <ul className="space-y-3" aria-label={t('agentInbox.clients', '등록된 AI 접속')}>
@@ -387,7 +387,7 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
             {state.recent.length > 0 && <details className="nb-ds-disclosure">
                 <summary>
                     <span>{t('agentInbox.recent', '이번 실행의 최근 요청')}</span>
-                    <span className="ml-auto mr-2 font-mono text-xs font-normal text-muted-foreground">{state.recent.length}</span>
+                    <span className="ml-auto mr-2 tabular-nums text-xs font-normal text-muted-foreground">{state.recent.length}</span>
                 </summary>
                 <div className="nb-ds-disclosure-body">
                     <ul className="space-y-2">{state.recent.map(item => {

@@ -391,7 +391,7 @@ export function ToolStageBlock({
             <figure>
                 <figcaption>
                     <b>{displayCaption}</b>
-                    <span className="font-mono text-xs">
+                    <span className="tabular-nums text-xs">
                         {figW}×{figH}
                         {useExpandPreview ? ` (원본 ${step.width}×${step.height})` : ''}
                     </span>
@@ -666,7 +666,7 @@ export function ToolStageBlock({
                                         <button
                                             type="button"
                                             tabIndex={-1}
-                                            className="nb-act min-h-7 px-2 text-xs font-mono"
+                                            className="nb-act min-h-7 px-2 text-xs tabular-nums"
                                             aria-label="붓 크기 줄이기"
                                             onClick={() => onAdjustBrush(-8)}
                                         >
@@ -675,7 +675,7 @@ export function ToolStageBlock({
                                         <button
                                             type="button"
                                             tabIndex={-1}
-                                            className="nb-act min-h-7 px-2 text-xs font-mono"
+                                            className="nb-act min-h-7 px-2 text-xs tabular-nums"
                                             aria-label="붓 크기 늘리기"
                                             onClick={() => onAdjustBrush(8)}
                                         >

@@ -761,7 +761,7 @@ export function LibraryListBlock({
                             {activeFolder === 'ALL' && (
                                 <h3 className="nb-lib-group-head">
                                     <span>{group.folder}</span>
-                                    <span className="font-mono text-xs">{group.items.length}</span>
+                                    <span className="tabular-nums text-xs">{group.items.length}</span>
                                 </h3>
                             )}
 
@@ -883,7 +883,7 @@ export function LibraryListBlock({
                                             <div className="nb-lib-card-body">
                                                 <div className="flex items-center justify-between gap-2">
                                                     <span className="nb-lib-card-name">{item.name}</span>
-                                                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                                                    <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
                                                         {item.usedCount > 0 ? `씬 ${item.usedCount}` : ''}
                                                     </span>
                                                 </div>

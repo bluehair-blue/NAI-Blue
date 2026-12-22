@@ -64,15 +64,15 @@ export function CompositionAuthorityPanel() {
 
             <dl className="grid gap-x-4 gap-y-2 rounded-control bg-muted p-3 text-xs sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
                 <dt className="font-medium">Generation path</dt>
-                <dd className="break-all font-mono">Composition → NovelAI</dd>
+                <dd className="break-all tabular-nums">Composition → NovelAI</dd>
                 <dt className="font-medium">Repository revision / hash</dt>
-                <dd className="break-all font-mono">
+                <dd className="break-all tabular-nums">
                     {display(inspection?.repositoryRevision ?? null)} / {display(inspection?.repositoryHash ?? null)}
                 </dd>
                 <dt className="font-medium">Migration status</dt>
-                <dd className="break-all font-mono">{loading ? 'Loading…' : display(inspection?.migrationStatus ?? null)}</dd>
+                <dd className="break-all tabular-nums">{loading ? 'Loading…' : display(inspection?.migrationStatus ?? null)}</dd>
                 <dt className="font-medium">Last startup conversion</dt>
-                <dd className="break-all font-mono">{display(inspection?.lastStartup?.resultStatus ?? null)}</dd>
+                <dd className="break-all tabular-nums">{display(inspection?.lastStartup?.resultStatus ?? null)}</dd>
             </dl>
 
             {inspection?.migrationIssue && (

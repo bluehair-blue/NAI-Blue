@@ -613,7 +613,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                         <span className="text-sm font-medium">
                             {t('settingsPage.backup.totalSize', '앱 데이터 합계')}
                         </span>
-                        <span className="font-mono text-sm font-semibold">{formatBytes(totalStoreBytes)}</span>
+                        <span className="tabular-nums text-sm font-semibold">{formatBytes(totalStoreBytes)}</span>
                     </div>
 
                     {storeEntries.length > 0 && (
@@ -628,7 +628,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                                     {storeEntries.map(([key, bytes]) => (
                                         <div key={key} className="contents">
                                             <dt>{labelForStoreKey(key)}</dt>
-                                            <dd className="font-mono">{formatBytes(bytes)}</dd>
+                                            <dd className="tabular-nums">{formatBytes(bytes)}</dd>
                                         </div>
                                     ))}
                                 </dl>

@@ -156,7 +156,8 @@
   border-radius: 999px;
   background: oklch(var(--scrim) / 0.78);
   color: oklch(var(--on-scrim));
-  font: 600 var(--text-meta) / 1.2 var(--font-mono);
+  font: 600 var(--text-meta) / 1.2 var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .nb-scene-stepper {
@@ -196,7 +197,8 @@
 .nb-scene-stepper > span {
   flex: 1;
   text-align: center;
-  font: 600 var(--text-meta) / 1 var(--font-mono);
+  font: 600 var(--text-meta) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---- Production Popup ([data-block="production"]) ---- */
@@ -531,7 +533,8 @@
 
 .nb-prod-sum {
   margin-left: auto;
-  font: 500 var(--text-meta) / 1 var(--font-mono);
+  font: 500 var(--text-meta) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: oklch(var(--muted-foreground));
 }
 
@@ -596,7 +599,8 @@
 
 .nb-prod-count {
   margin-left: auto;
-  font: 500 var(--text-meta) / 1 var(--font-mono);
+  font: 500 var(--text-meta) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: oklch(var(--muted-foreground));
 }
 
@@ -848,7 +852,8 @@
   border-radius: var(--radius-control);
   background: oklch(var(--canvas));
   color: oklch(var(--foreground));
-  font: 500 var(--text-label) / 1 var(--font-mono);
+  font: 500 var(--text-label) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   text-align: right;
   outline: none;
 }
@@ -1189,7 +1194,8 @@
   padding: 0 5px;
   border-radius: 999px;
   background: oklch(var(--foreground) / 0.14);
-  font: 700 var(--text-meta) / 1 var(--font-mono);
+  font: 700 var(--text-meta) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-style: normal;
 }
 
