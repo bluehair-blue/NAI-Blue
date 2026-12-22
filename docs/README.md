@@ -4,7 +4,7 @@
 
 ## 지금 상태
 
-- 사용본: 등록된 Windows 설치 `E:/AI_Project_Library/projects/nais/NAI Blue/NAI-Blue.exe` 하나만 쓴다. 1.6.1 로컬 설치본(`2026-12-21`, SHA-256 `630b5b5818cec320df15637c200743dd8de47c71047d01c0c199744db42ec890`, 소스 `a7358c7` — ISO 12646 무채색+원색 블루 팔레트, 타이포 스케일 +45%, 2D 몬드리안 복합 그리드, EditSheet 블록 정렬·프롬프트 하단 밀착, 모바일 3-B 및 390px 바 수정 포함). `scripts/inspect-agent-runtime.ps1`로 다시 확인한다.
+- 사용본: 등록된 Windows 설치 `E:/AI_Project_Library/projects/nais/NAI Blue/NAI-Blue.exe` 하나만 쓴다. 1.6.1 로컬 설치본(`2026-12-22`, SHA-256 `e3e5acb308cae194657f7162b8d9b340007c3b2c4d945e3a433e0be80d350dc3`, 소스 `fbfe24c` — 씬별 저장 폴더와 단일 이미지, 한 줄 헤더·팝오버·칩, `Alt+M` 설정 상자와 IBM Plex 글꼴 포함). `scripts/inspect-agent-runtime.ps1`로 다시 확인한다.
 - 릴리즈: 1.6.1(태그 `v1.6.1`, 커밋 `8ebaffd`)이 2026-12-08에 게시됐다(Windows·macOS 설치 파일과 Android APK). 같은 날 1.6.0(`78130ea`)도 게시됐다. 절차는 [RELEASING.md](../RELEASING.md).
 - MCP 어댑터는 이 체크아웃의 최신 커밋을 쓴다. 소스가 바뀌면 기존 MCP 연결을 다시 연결한다.
 
