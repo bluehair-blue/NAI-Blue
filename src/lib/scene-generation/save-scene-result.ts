@@ -17,6 +17,7 @@ import type { ArtifactRecord, OrganizerSourceImageFormat } from '@/domain/organi
 import type { RemoveOriginalIfUnmodifiedInput } from '@/services/organizer/artifact-repository'
 import type { PortablePathRef } from '@/domain/composition/types'
 import { bindDurableSceneOutputDirectory } from '@/lib/scene-output-portable-locator'
+import { normalizeDiskPath } from '@/domain/workbench/folder-tree'
 
 export interface SaveSceneResultScene {
     readonly id: string
@@ -178,9 +179,12 @@ async function durableSceneOutputDirectory(
         const nested = options.outputContext?.directorySegments ?? []
         const suffix = nested.length === 0 ? '' : `/${nested.join('/')}`
         // Bookmarking the chosen folder keeps one bookmark per folder and names the Scene folder to agents.
-        const splitsScene = exactDirectory !== undefined && suffix !== '' && exactDirectory.endsWith(suffix)
+        // Backslashes or a trailing slash must not hide the split, or the Scene folder becomes the bookmark root.
+        const comparable = normalizeDiskPath(exactDirectory ?? '')
+        const splitsScene = suffix !== '' && comparable.endsWith(suffix)
         const root = splitsScene
-            ? exactDirectory.slice(0, -suffix.length)
+            // "D:" alone means the current folder of that drive, so a drive root keeps its slash.
+            ? comparable.slice(0, -suffix.length).replace(/^[A-Z]:$/, '$&/')
             : exactDirectory || ctx.sceneSavePath.trim()
         if (!root) return undefined
         const bookmarkId = await bindDurableSceneOutputDirectory(root)

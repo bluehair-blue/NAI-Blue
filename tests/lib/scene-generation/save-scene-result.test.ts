@@ -270,6 +270,37 @@ describe('saveSceneResult authority ordering', () => {
         expect(presentation.commitResult).toHaveBeenCalledWith(expect.objectContaining({ artifactId: 'artifact-a' }))
     })
 
+    it.each([
+        ['E:/Out/창가', ['창가'], 'E:/Out'],
+        ['E:\\Out\\창가', ['창가'], 'E:/Out'],
+        ['E:/Out/창가/', ['창가'], 'E:/Out'],
+        ['E:\\Out\\창가\\소라\\', ['창가', '소라'], 'E:/Out'],
+        ['D:\\창가', ['창가'], 'D:/'],
+    ])('bookmarks the chosen folder, never the Scene folder, for %s', async (directory, directorySegments, chosenFolder) => {
+        let locator: { bookmarkId: string; segments: string[] } | undefined
+        await saveSceneResult(
+            { id: 'scene-a', name: '창가' },
+            { activePresetId: 'preset-a', sceneSavePath: directory },
+            'prompt', { seed: 1, imageFormat: 'png' } as never, 'AA==', 'image/png', undefined,
+            {
+                presentation: {
+                    readOutputDefaults: () => ({ useAbsoluteScenePath: true, metadataMode: 'embedded' as const, presetName: 'Preset',
+                        presetPathSegments: [], fallbackPromptParts: { base: '', additional: '', detail: '', negative: '', inpainting: '' } }),
+                    commitResult: vi.fn(), rollbackResult: vi.fn(), reportCapabilityFallback: vi.fn(), updateEncodedVibes: vi.fn(),
+                },
+                sourceJobId: 'job-split',
+                outputContext: { useAbsoluteScenePath: true, metadataMode: 'embedded', presetName: 'Preset', sceneName: '창가',
+                    directory, directorySegments, fileName: '1.png' },
+                registerArtifact: async output => {
+                    locator = output.finalImage?.portableDirectory as typeof locator
+                    return { artifactId: 'artifact-a', sourceJobId: 'job-a', sourceSceneId: 'scene-a' }
+                },
+            },
+        )
+        expect(locator?.segments).toEqual(directorySegments)
+        expect(runtimePortablePathTokenRegistry.resolve(locator!.bookmarkId)?.opaqueToken).toBe(chosenFolder)
+    })
+
     it('fails closed instead of publishing a session-only image when Artifact registration fails', async () => {
         const presentation = {
             readOutputDefaults: () => ({
