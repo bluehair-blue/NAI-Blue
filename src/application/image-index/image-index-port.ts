@@ -34,7 +34,10 @@ export interface ImageIndexPort {
     getItemRank(query: ImagePageQuery, anchorImageId: string): Promise<number | null>
     getDetail(imageId: string): Promise<ImageDetailRecord | null>
     resolveArtifactCurrentPath(artifactId: string): Promise<string | null>
-    scanFolder(folderId: string, folderPath: string): Promise<FolderScanResult>
+    /** Id of the active image saved at this path, or null when the index does not know the file. */
+    findImageIdByPath(filePath: string): Promise<string | null>
+    /** Also scans Scene folders inside it: the given ones and every child that already holds its images. */
+    scanFolder(folderId: string, folderPath: string, sceneFolderPaths?: readonly string[]): Promise<FolderScanResult>
     processPendingMetadata(folderId?: string | null, batchLimit?: number): Promise<{ processed: number; remaining: number }>
     /** Stops in-flight scan hashing and metadata reads at their next file; returns the new cancel epoch. */
     cancelBackgroundWork?(): Promise<number>

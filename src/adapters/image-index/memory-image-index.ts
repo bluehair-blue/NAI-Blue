@@ -161,6 +161,14 @@ export class MemoryImageIndexAdapter implements ImageIndexPort {
         return null
     }
 
+    async findImageIdByPath(filePath: string): Promise<string | null> {
+        const key = filePath.replace(/\\/g, '/').toLowerCase()
+        for (const row of this.rows.values()) {
+            if (row.item.state === 'active' && row.item.filePath.replace(/\\/g, '/').toLowerCase() === key) return row.item.id
+        }
+        return null
+    }
+
     async scanFolder(folderId: string): Promise<FolderScanResult> {
         let count = 0
         for (const row of this.rows.values()) {
@@ -495,9 +503,9 @@ export class MemoryImageIndexAdapter implements ImageIndexPort {
         }
         return {
             opId,
-            status: 'pending_folder_sync',
+            status: input.sceneFolder ? 'committed' : 'pending_folder_sync',
             affectedCount: affected,
-            pendingFolderSync: { opId, folders },
+            pendingFolderSync: input.sceneFolder ? null : { opId, folders },
             diagnostic: null,
         }
     }

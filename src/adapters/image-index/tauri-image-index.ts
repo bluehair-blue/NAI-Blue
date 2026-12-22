@@ -62,8 +62,20 @@ export class TauriImageIndexAdapter implements ImageIndexPort {
         return invoke<string | null>('image_index_resolve_artifact_path', { artifactId })
     }
 
-    async scanFolder(folderId: string, folderPath: string): Promise<FolderScanResult> {
-        return invoke<FolderScanResult>('image_index_scan_folder', { folderId, folderPath })
+    async findImageIdByPath(filePath: string): Promise<string | null> {
+        return invoke<string | null>('image_index_find_by_path', { filePath })
+    }
+
+    async scanFolder(
+        folderId: string,
+        folderPath: string,
+        sceneFolderPaths: readonly string[] = [],
+    ): Promise<FolderScanResult> {
+        return invoke<FolderScanResult>('image_index_scan_folder', {
+            folderId,
+            folderPath,
+            sceneFolderPaths: [...sceneFolderPaths],
+        })
     }
 
     async processPendingMetadata(

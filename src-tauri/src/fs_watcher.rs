@@ -1613,6 +1613,7 @@ mod tests {
                         folder_id: "folder-child".to_string(),
                         old_path: child.to_string_lossy().to_string(),
                     }],
+                    scene_folder: false,
                 },
             )
             .unwrap();

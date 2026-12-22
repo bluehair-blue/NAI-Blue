@@ -126,13 +126,26 @@ pub async fn image_index_resolve_artifact_path(
 }
 
 #[tauri::command]
+pub async fn image_index_find_by_path(
+    state: State<'_, ManagedImageIndex>,
+    file_path: String,
+) -> Result<Option<String>, String> {
+    let idx = Arc::clone(&state.0);
+    tokio::task::spawn_blocking(move || idx.find_active_image_id_by_path(&file_path))
+        .await
+        .map_err(|e| format!("Join error: {e}"))?
+}
+
+#[tauri::command]
 pub async fn image_index_scan_folder(
     state: State<'_, ManagedImageIndex>,
     folder_id: String,
     folder_path: String,
+    scene_folder_paths: Option<Vec<String>>,
 ) -> Result<FolderScanResult, String> {
     let idx = Arc::clone(&state.0);
-    tokio::task::spawn_blocking(move || idx.scan_folder(&folder_id, Path::new(&folder_path)))
+    let scene_dirs: Vec<PathBuf> = scene_folder_paths.unwrap_or_default().into_iter().map(PathBuf::from).collect();
+    tokio::task::spawn_blocking(move || idx.scan_folder_with_scenes(&folder_id, Path::new(&folder_path), &scene_dirs))
         .await
         .map_err(|e| format!("Join error: {e}"))?
 }
@@ -776,6 +789,7 @@ mod tests {
                     folder_id: "folder-child".to_string(),
                     old_path: child_dir.to_string_lossy().to_string(),
                 }],
+                scene_folder: false,
             },
         )
         .unwrap();
@@ -935,6 +949,7 @@ mod tests {
                 old_path: ws.to_string_lossy().to_string(),
                 new_path: ws.with_file_name("moved-root").to_string_lossy().to_string(),
                 descendants: vec![],
+                scene_folder: false,
             },
         );
         assert!(root_move.is_err());
@@ -1014,6 +1029,7 @@ mod tests {
                     folder_id: "f10".to_string(),
                     old_path: child_dir.to_string_lossy().to_string(),
                 }],
+                scene_folder: false,
             },
         )
         .unwrap();

@@ -578,6 +578,15 @@ impl ImageIndexState {
         }
     }
 
+    /// Path-only check that also works for a directory that does not exist yet.
+    pub fn is_within_authorized_roots(&self, path: &Path) -> bool {
+        let key = normalize_path_key(&strip_verbatim_path(path.to_path_buf()).to_string_lossy());
+        self.authorized_roots.lock().unwrap().iter().any(|root| {
+            let root_key = normalize_path_key(&root.to_string_lossy());
+            key == root_key || key.starts_with(&format!("{}/", root_key.trim_end_matches('/')))
+        })
+    }
+
     pub fn authorized_roots_snapshot(&self) -> Vec<PathBuf> {
         self.authorized_roots.lock().unwrap().clone()
     }
@@ -918,13 +927,114 @@ impl ImageIndexState {
         .map_err(|e| format!("Failed to query image details: {e}"))
     }
 
+    /// Id of the active row that owns a file path, used to retire an image the user chose to overwrite.
+    pub fn find_active_image_id_by_path(&self, file_path: &str) -> Result<Option<String>, String> {
+        self.conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT id FROM images WHERE path_key = ?1 AND state = 'active' LIMIT 1",
+                params![normalize_path_key(file_path)],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("Failed to look up image by path: {e}"))
+    }
+
     /// Single-folder, non-recursive disk scan.
     /// Rejects inaccessible folders without deleting existing rows, skips locked folders,
     /// soft-deletes disappeared files as `missing`, and relinks moved files by content hash.
     /// Directory listing and hashing run without the SQLite lock; it is held only for the
     /// snapshot read and the final write transaction.
     pub fn scan_folder(&self, folder_id: &str, folder_path: &Path) -> Result<FolderScanResult, String> {
-        self.scan_folder_since(folder_id, folder_path, self.bg_cancel_epoch.load(Ordering::SeqCst))
+        self.scan_folder_with_scenes(folder_id, folder_path, &[])
+    }
+
+    /// Scans a folder and the Scene folders directly inside it (ADR-023). Scene folders share the parent's
+    /// folder id; they are the ones named by the caller plus every child directory that already holds its images.
+    pub fn scan_folder_with_scenes(
+        &self,
+        folder_id: &str,
+        folder_path: &Path,
+        scene_dirs: &[PathBuf],
+    ) -> Result<FolderScanResult, String> {
+        let epoch = self.bg_cancel_epoch.load(Ordering::SeqCst);
+        let mut total = self.scan_folder_since(folder_id, folder_path, epoch, false)?;
+        if total.skipped_locked {
+            return Ok(total);
+        }
+        for dir in self.scene_directories(folder_id, folder_path, scene_dirs)? {
+            // One unreadable Scene folder must not hide the others.
+            let Ok(scene) = self.scan_folder_since(folder_id, &dir, epoch, true) else {
+                continue;
+            };
+            if scene.skipped_locked {
+                total.skipped_locked = true;
+                break;
+            }
+            total.scanned_files += scene.scanned_files;
+            total.added += scene.added;
+            total.updated += scene.updated;
+            total.relinked += scene.relinked;
+            total.marked_missing += scene.marked_missing;
+            total.pending_meta_count = scene.pending_meta_count;
+        }
+        Ok(total)
+    }
+
+    /// Directories below `folder_path` that belong to `folder_id`, excluding other registered folders.
+    fn scene_directories(
+        &self,
+        folder_id: &str,
+        folder_path: &Path,
+        requested: &[PathBuf],
+    ) -> Result<Vec<PathBuf>, String> {
+        let roots = self.authorized_roots_snapshot();
+        let clean_folder = crate::image_file_ops::assert_within_authorized_roots_allow_long(folder_path, &roots)?;
+        let prefix = format!("{}/", normalize_path_key(&clean_folder.to_string_lossy()));
+        let conn = self.conn.lock().unwrap();
+        let mut other_folders: HashSet<String> = HashSet::new();
+        let mut stmt = conn
+            .prepare("SELECT folder_path FROM folder_scan_state WHERE folder_id != ?1")
+            .map_err(|e| format!("Failed to prepare registered folder query: {e}"))?;
+        for path in stmt
+            .query_map(params![folder_id], |r| r.get::<_, String>(0))
+            .map_err(|e| format!("Failed to query registered folders: {e}"))?
+            .flatten()
+        {
+            other_folders.insert(normalize_path_key(&path));
+        }
+        let mut stmt = conn
+            .prepare("SELECT file_path FROM images WHERE folder_id = ?1 AND state = 'active'")
+            .map_err(|e| format!("Failed to prepare scene folder query: {e}"))?;
+        let known: Vec<PathBuf> = stmt
+            .query_map(params![folder_id], |r| r.get::<_, String>(0))
+            .map_err(|e| format!("Failed to query scene folders: {e}"))?
+            .flatten()
+            .filter_map(|path| Path::new(&path).parent().map(Path::to_path_buf))
+            .collect();
+
+        // A production run may split a Scene folder by character, one level deeper.
+        let split_dirs = requested.iter().filter_map(|dir| fs::read_dir(dir).ok()).flatten().flatten();
+        let split_dirs = split_dirs
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()) && !entry.file_name().to_string_lossy().starts_with("._"))
+            .map(|entry| entry.path());
+
+        let mut seen: HashSet<String> = HashSet::new();
+        Ok(requested
+            .iter()
+            .filter(|dir| dir.is_dir())
+            .cloned()
+            .chain(split_dirs)
+            .chain(known)
+            .filter(|dir| {
+                let key = normalize_path_key(&dir.to_string_lossy());
+                let belongs_elsewhere = other_folders
+                    .iter()
+                    .any(|other| other.starts_with(&prefix) && (key == *other || key.starts_with(&format!("{other}/"))));
+                key.starts_with(&prefix) && !belongs_elsewhere && seen.insert(key)
+            })
+            .collect())
     }
 
     /// `start_epoch` is the cancel epoch observed when the scan was requested.
@@ -933,6 +1043,7 @@ impl ImageIndexState {
         folder_id: &str,
         folder_path: &Path,
         start_epoch: u64,
+        scene_folder: bool,
     ) -> Result<FolderScanResult, String> {
         let roots = self.authorized_roots_snapshot();
         let clean_folder = crate::image_file_ops::assert_within_authorized_roots_allow_long(
@@ -955,15 +1066,23 @@ impl ImageIndexState {
         };
 
         // Reject symlinks/junctions and inaccessible directories cleanly without wiping index rows.
-        let dir_meta = fs::symlink_metadata(&clean_folder)
-            .map_err(|e| format!("Folder is inaccessible ({}): {e}", clean_folder.display()))?;
-        if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
-            return Err("Target path is not a regular accessible directory.".to_string());
+        // Its parent was just read, so a Scene folder that is gone was deleted and its images are missing.
+        let deleted_scene = scene_folder && !clean_folder.exists();
+        if !deleted_scene {
+            let dir_meta = fs::symlink_metadata(&clean_folder)
+                .map_err(|e| format!("Folder is inaccessible ({}): {e}", clean_folder.display()))?;
+            if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
+                return Err("Target path is not a regular accessible directory.".to_string());
+            }
         }
 
         let folder_path_key = normalize_path_key(&clean_folder.to_string_lossy());
-        let read_dir = fs::read_dir(&clean_folder)
-            .map_err(|e| format!("Failed to read directory ({}): {e}", clean_folder.display()))?;
+        let listing = if deleted_scene {
+            None
+        } else {
+            Some(fs::read_dir(&clean_folder)
+                .map_err(|e| format!("Failed to read directory ({}): {e}", clean_folder.display()))?)
+        };
 
         struct DiskEntry {
             file_name: String,
@@ -987,7 +1106,7 @@ impl ImageIndexState {
         // A listing that fails part-way must not be read as "these files were deleted".
         let mut disk_entries: HashMap<String, DiskEntry> = HashMap::new();
         let mut unreadable_keys: HashSet<String> = HashSet::new();
-        for entry_res in read_dir {
+        for entry_res in listing.into_iter().flatten() {
             let entry = entry_res.map_err(|e| {
                 format!("Directory listing was interrupted ({}): {e}", clean_folder.display())
             })?;
@@ -1332,7 +1451,7 @@ impl ImageIndexState {
             "INSERT INTO folder_scan_state (folder_id, folder_path, last_scanned_at, total_count, pending_meta_count, unseen_count)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(folder_id) DO UPDATE SET
-                folder_path = excluded.folder_path,
+                folder_path = CASE WHEN ?7 THEN folder_scan_state.folder_path ELSE excluded.folder_path END,
                 last_scanned_at = excluded.last_scanned_at,
                 total_count = excluded.total_count,
                 pending_meta_count = excluded.pending_meta_count,
@@ -1344,6 +1463,7 @@ impl ImageIndexState {
                 total_count,
                 pending_meta_count,
                 unseen_count,
+                scene_folder,
             ],
         )
         .map_err(|e| format!("Failed to update folder_scan_state: {e}"))?;
@@ -3481,7 +3601,7 @@ mod tests {
         fs::rename(dir.join("a.png"), dir.join("a-renamed.png")).unwrap();
         let stale_epoch = state.bg_cancel_epoch.load(Ordering::SeqCst);
         state.cancel_background_work();
-        let cancelled = state.scan_folder_since("folder-ext", &dir, stale_epoch).unwrap();
+        let cancelled = state.scan_folder_since("folder-ext", &dir, stale_epoch, false).unwrap();
         assert_eq!((cancelled.added, cancelled.relinked, cancelled.marked_missing), (0, 0, 1));
         assert_eq!(state.query_page(&folder_query("folder-ext")).unwrap().total_count, 0);
 
@@ -3807,6 +3927,82 @@ mod tests {
     }
 
     #[test]
+    fn scene_folders_are_scanned_with_their_parent_and_relocated_without_touching_it() {
+        let ws = temp_workspace("scene-folders");
+        let parent = ws.join("out");
+        let scene_a = parent.join("창가 오후");
+        let scene_b = parent.join("옥상 바람");
+        let registered = parent.join("다른 등록 폴더");
+        for dir in [&scene_a, &scene_b, &registered] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let a1 = scene_a.join("1.png");
+        let a2 = scene_a.join("2.png");
+        let b1 = scene_b.join("1.png");
+        let other = registered.join("1.png");
+        for path in [&a1, &a2, &b1, &other] {
+            write_png(path);
+        }
+        let split = scene_a.join("소라");
+        fs::create_dir_all(scene_a.join("._nai-blue-private")).unwrap();
+        fs::create_dir_all(&split).unwrap();
+        write_png(&split.join("1.png"));
+        write_png(&scene_a.join("._nai-blue-private").join("1.png"));
+        let state = ImageIndexState::open(
+            ws.join("index/image-index.sqlite3"),
+            ws.join("cache/thumbs"),
+            vec![ws.clone()],
+            false,
+        )
+        .unwrap();
+        state.scan_folder("folder-other", &registered).unwrap();
+
+        // The caller names scene_a; scene_b is known because a generated image is already indexed there.
+        let mut generated = migrated_record("img:b1", &b1, None);
+        generated.folder_id = "folder-out".to_string();
+        generated.scene_ids = vec!["scene-b".to_string()];
+        state.upsert_records(&[generated]).unwrap();
+        let first = state
+            .scan_folder_with_scenes("folder-out", &parent, &[scene_a.clone(), registered.clone(), parent.join("없는 씬")])
+            .unwrap();
+        assert_eq!(first.scanned_files, 4, "registered folders and kept originals stay out");
+        assert_eq!(state.find_active_image_id_by_path(&b1.to_string_lossy()).unwrap().as_deref(), Some("img:b1"));
+        assert!(!parent.join("없는 씬").exists(), "scanning never creates a Scene folder");
+
+        // A deleted file and a deleted Scene folder both turn their rows missing on the next parent scan.
+        fs::remove_file(&a2).unwrap();
+        fs::remove_dir_all(&scene_b).unwrap();
+        let second = state.scan_folder("folder-out", &parent).unwrap();
+        assert_eq!(second.marked_missing, 2);
+
+        let renamed = parent.join("창가 저녁");
+        let moved = crate::image_file_ops::execute_relocate_folder(
+            &state,
+            &crate::image_file_ops::RelocateFolderInput {
+                folder_id: "folder-out".to_string(),
+                old_path: scene_a.to_string_lossy().to_string(),
+                new_path: renamed.to_string_lossy().to_string(),
+                descendants: vec![],
+                scene_folder: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(moved.status, "committed");
+        assert_eq!(moved.affected_count, 2);
+        assert!(moved.pending_folder_sync.is_none());
+        assert!(renamed.join("1.png").exists() && !scene_a.exists());
+        assert!(state.find_active_image_id_by_path(&renamed.join("1.png").to_string_lossy()).unwrap().is_some());
+        // The parent is neither locked nor re-pointed at the Scene folder.
+        let third = state.scan_folder("folder-out", &parent).unwrap();
+        assert!(!third.skipped_locked);
+        assert_eq!((third.added, third.marked_missing), (0, 0));
+        let report = crate::image_file_ops::recover_incomplete_journals(&state).unwrap();
+        assert!(report.pending_folder_syncs.is_empty());
+
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
     fn ingest_generated_image_records_real_disk_mtime_preventing_scan_invalidation() {
         let ws = temp_workspace("ingest-real-mtime");
         let folder = ws.join("out");
@@ -3897,6 +4093,7 @@ mod tests {
                 old_path: dir_b.to_string_lossy().to_string(),
                 new_path: dir_c.to_string_lossy().to_string(),
                 descendants: vec![],
+                scene_folder: false,
             },
         )
         .unwrap();

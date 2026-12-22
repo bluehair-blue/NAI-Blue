@@ -544,35 +544,68 @@ fn exit_app(app: AppHandle) {
     app.exit(0);
 }
 
-/// Migrates output directories saved before persisted-scope was installed.
-/// The official plugin records both grants, so later restarts restore them.
+/// Resolves the directory to authorize without touching the disk (ADR-023). A directory that does not exist
+/// yet resolves through its nearest existing ancestor, so a junction in the path is granted by its target.
+#[cfg(not(mobile))]
+fn resolve_authorizable_directory(requested: &std::path::Path) -> Result<PathBuf, String> {
+    use std::path::Component;
+
+    // Windows folds `..` before touching the disk, so a grant could land above the folder the user picked.
+    if !requested.is_absolute()
+        || requested.parent().is_none()
+        || requested.components().any(|part| part == Component::ParentDir)
+    {
+        return Err("Only a non-root absolute output directory can be authorized.".to_string());
+    }
+    let mut existing = requested;
+    let mut missing = Vec::new();
+    while !existing.exists() {
+        let (Some(Component::Normal(name)), Some(parent)) = (existing.components().next_back(), existing.parent()) else {
+            return Err("The configured output path is not a usable directory.".to_string());
+        };
+        missing.push(name.to_os_string());
+        existing = parent;
+    }
+    let mut directory = existing
+        .canonicalize()
+        .map_err(|error| format!("Unable to resolve the output directory: {error}"))?;
+    if !directory.is_dir() {
+        return Err("The configured output path is not a usable directory.".to_string());
+    }
+    directory.extend(missing.iter().rev());
+    if directory.parent().is_none() {
+        return Err("The configured output path is not a usable directory.".to_string());
+    }
+    Ok(directory)
+}
+
+/// Grants file access to an output directory that may not exist yet; only a file write creates it.
+/// The persisted-scope plugin records both grants, so later restarts restore them.
 #[cfg(not(mobile))]
 #[tauri::command]
 fn authorize_native_directory(app: AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_fs::FsExt;
 
-    let requested = PathBuf::from(path.trim());
-    if !requested.is_absolute() || requested.parent().is_none() {
-        return Err("Only a non-root absolute output directory can be authorized.".to_string());
+    let directory = resolve_authorizable_directory(&PathBuf::from(path.trim()))?;
+    // Every Scene owns a folder, so a grant its parent already covers would only grow the persisted scope file.
+    let probe = directory.join("nai-blue-scope-probe").join("probe.png");
+    let fs_scope = app.fs_scope();
+    if !(fs_scope.is_allowed(&directory) && fs_scope.is_allowed(&probe)) {
+        fs_scope
+            .allow_directory(&directory, true)
+            .map_err(|error| format!("Unable to authorize output file access: {error}"))?;
     }
-
-    std::fs::create_dir_all(&requested)
-        .map_err(|error| format!("Unable to prepare the output directory: {error}"))?;
-    let directory = requested
-        .canonicalize()
-        .map_err(|error| format!("Unable to resolve the output directory: {error}"))?;
-    if !directory.is_dir() || directory.parent().is_none() {
-        return Err("The configured output path is not a usable directory.".to_string());
+    let asset_scope = app.asset_protocol_scope();
+    if !(asset_scope.is_allowed(&directory) && asset_scope.is_allowed(&probe)) {
+        asset_scope
+            .allow_directory(&directory, true)
+            .map_err(|error| format!("Unable to authorize output preview access: {error}"))?;
     }
-
-    app.fs_scope()
-        .allow_directory(&directory, true)
-        .map_err(|error| format!("Unable to authorize output file access: {error}"))?;
-    app.asset_protocol_scope()
-        .allow_directory(&directory, true)
-        .map_err(|error| format!("Unable to authorize output preview access: {error}"))?;
     if let Some(index) = app.try_state::<image_index_commands::ManagedImageIndex>() {
-        index.0.add_authorized_root(directory);
+        // An index root cannot be relocated, which would block renaming a Scene folder.
+        if !index.0.is_within_authorized_roots(&directory) {
+            index.0.add_authorized_root(directory);
+        }
     }
     Ok(())
 }
@@ -838,6 +871,34 @@ mod no_replace_output_tests {
     }
 }
 
+#[cfg(all(test, not(mobile)))]
+mod directory_authorization_tests {
+    use super::resolve_authorizable_directory;
+
+    #[test]
+    fn resolving_a_directory_never_creates_it() {
+        let root = std::env::temp_dir().join(format!("nai-blue-authorize-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let scene = root.join("새 폴더").join("새 씬 1");
+
+        let resolved = resolve_authorizable_directory(&scene).unwrap();
+        assert!(resolved.ends_with("새 폴더/새 씬 1"));
+        assert!(!root.join("새 폴더").exists());
+        // The grant must match the canonical path once the first image creates the folder.
+        std::fs::create_dir_all(&scene).unwrap();
+        assert_eq!(resolved, scene.canonicalize().unwrap());
+        assert_eq!(resolve_authorizable_directory(&scene).unwrap(), resolved);
+
+        let file = root.join("image.png");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(resolve_authorizable_directory(&file).is_err());
+        assert!(resolve_authorizable_directory(&file.join("inside")).is_err());
+        assert!(resolve_authorizable_directory(&root.join("missing").join("..").join("..")).is_err());
+        assert!(resolve_authorizable_directory(std::path::Path::new("relative")).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 const DIAGNOSTIC_LOG_MAX_BYTES: usize = 16 * 1024;
 
 fn contains_unredacted_diagnostic_payload(value: &serde_json::Value) -> bool {
@@ -1037,6 +1098,7 @@ pub fn run() {
             image_index_commands::image_index_get_item_rank,
             image_index_commands::image_index_get_detail,
             image_index_commands::image_index_resolve_artifact_path,
+            image_index_commands::image_index_find_by_path,
             image_index_commands::image_index_scan_folder,
             image_index_commands::image_index_process_pending_metadata,
             image_index_commands::image_index_cancel_background_work,

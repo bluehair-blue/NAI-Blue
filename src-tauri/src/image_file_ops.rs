@@ -39,6 +39,10 @@ pub struct RelocateFolderInput {
     pub old_path: String,
     pub new_path: String,
     pub descendants: Vec<DescendantFolderSpec>,
+    /// The folder is a Scene folder inside `folder_id` (ADR-023), so the registered folder keeps its own path
+    /// and no JS folder sync follows the SQLite commit.
+    #[serde(default)]
+    pub scene_folder: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -125,6 +129,8 @@ struct JournalFolderRelocation {
     dst_dir: String,
     moved_dir: bool,
     folders: Vec<FolderSyncEntry>,
+    #[serde(default)]
+    scene_folder: bool,
 }
 
 pub fn validate_single_file_name(name: &str) -> Result<(), String> {
@@ -1193,6 +1199,7 @@ pub fn execute_relocate_folder(
             dst_dir: dst_clean.clone(),
             moved_dir: false,
             folders: folders.clone(),
+            scene_folder: input.scene_folder,
         }),
         trash_dir: None,
         restore_outcomes: Vec::new(),
@@ -1245,6 +1252,16 @@ pub fn execute_relocate_folder(
         .iter()
         .map(|entry| (entry.folder_id.clone(), PathBuf::from(&entry.new_path)))
         .collect();
+    if input.scene_folder {
+        // `lock_guard` drops here: the operation is already closed as `committed`.
+        return Ok(FileOpResult {
+            op_id,
+            status: "committed".to_string(),
+            affected_count: affected,
+            pending_folder_sync: None,
+            diagnostic: None,
+        });
+    }
     watch_guard.commit_relocated_paths(&rewrites);
     // Keep folder locks held until JS completes GenerationFolderV2 CAS via `complete_folder_sync`!
     lock_guard.disarm();
@@ -1348,19 +1365,22 @@ fn commit_folder_relocation_sqlite(
             }
         }
 
-        tx.execute(
-            "UPDATE folder_scan_state SET folder_path = ?1 WHERE folder_id = ?2",
-            params![entry.new_path, entry.folder_id],
-        )
-        .map_err(|e| format!("Update folder_scan_state path failed: {e}"))?;
+        if !reloc.scene_folder {
+            tx.execute(
+                "UPDATE folder_scan_state SET folder_path = ?1 WHERE folder_id = ?2",
+                params![entry.new_path, entry.folder_id],
+            )
+            .map_err(|e| format!("Update folder_scan_state path failed: {e}"))?;
+        }
     }
 
     let payload_json = serde_json::to_string(payload).map_err(|e| e.to_string())?;
+    let next_status = if reloc.scene_folder { "committed" } else { "pending_folder_sync" };
     tx.execute(
-        "UPDATE file_op_journal SET status = 'pending_folder_sync', payload_json = ?1, updated_at = ?2 WHERE op_id = ?3",
-        params![payload_json, now, op_id],
+        "UPDATE file_op_journal SET status = ?1, payload_json = ?2, updated_at = ?3 WHERE op_id = ?4",
+        params![next_status, payload_json, now, op_id],
     )
-    .map_err(|e| format!("Transition journal to pending_folder_sync failed: {e}"))?;
+    .map_err(|e| format!("Transition journal after folder relocation failed: {e}"))?;
 
     tx.commit()
         .map_err(|e| format!("Commit folder relocation sqlite tx failed: {e}"))?;
@@ -1969,8 +1989,8 @@ pub fn recover_incomplete_journals(state: &ImageIndexState) -> Result<RecoveryRe
                 if op_kind == "folder_relocate" {
                     match commit_folder_relocation_sqlite(state, &op_id, &payload) {
                         Ok(_) => {
-                            let _ = state.folder_locks.try_lock_many(&payload.folder_ids);
-                            if let Some(reloc) = payload.folder_relocation {
+                            if let Some(reloc) = payload.folder_relocation.filter(|reloc| !reloc.scene_folder) {
+                                let _ = state.folder_locks.try_lock_many(&payload.folder_ids);
                                 report.pending_folder_syncs.push(PendingFolderSync {
                                     op_id: op_id.clone(),
                                     folders: reloc.folders,

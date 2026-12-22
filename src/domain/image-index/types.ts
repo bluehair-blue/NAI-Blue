@@ -206,6 +206,8 @@ export interface RelocateFolderInput {
     readonly oldPath: string
     readonly newPath: string
     readonly descendants: readonly DescendantFolderSpec[]
+    /** Relocates a Scene folder inside `folderId`; the registered folder keeps its own path (ADR-023). */
+    readonly sceneFolder?: boolean
 }
 
 export interface FolderSyncEntry {
