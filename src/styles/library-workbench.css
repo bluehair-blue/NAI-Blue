@@ -41,7 +41,7 @@
 
 .nb-lib-folder-count {
   margin-left: auto;
-  font: 500 var(--text-meta) / 1 var(--font-mono);
+  font: 500 var(--text-meta) / 1 var(--font-sans);
   color: oklch(var(--muted-foreground));
   font-variant-numeric: tabular-nums;
 }
@@ -483,10 +483,11 @@
 }
 
 .nb-lib-steps {
+  flex: none;
   display: flex;
   flex-wrap: nowrap;
   gap: 4px;
-  padding: 8px 12px;
+  padding: 8px 16px;
   border-bottom: 1px solid oklch(var(--border) / 0.5);
   overflow-x: auto;
   scrollbar-width: none;
@@ -499,9 +500,10 @@
 .nb-lib-step-tab {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  flex: none;
-  min-height: 30px;
+  flex: 1 0 auto;
+  min-height: 36px;
   padding: 2px 9px;
   border-radius: var(--radius-control);
   border: 0;

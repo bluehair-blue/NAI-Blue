@@ -151,7 +151,6 @@
 
 .nb-nav-tab .nb-kbd {
   padding: 2px 4px;
-  font-size: var(--text-meta);
 }
 
 .nb-nav-tab[data-current="true"] {
@@ -891,7 +890,7 @@
   max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
-  font: 500 13px / 1.15 var(--font-mono);
+  font: 500 14px / 1.15 var(--font-mono);
   color: oklch(var(--muted-foreground));
   padding: 2px 5px;
   border-radius: var(--radius-control);
@@ -916,7 +915,6 @@
 }
 
 .nb-zone-key {
-  font-size: var(--text-meta);
   cursor: pointer;
   border: 0;
 }
@@ -1381,7 +1379,6 @@
 .nb-act .nb-kbd {
   margin-left: 1px;
   padding: 1px 4px;
-  font-size: var(--text-meta);
 }
 
 .nb-primary .nb-kbd,
@@ -1430,7 +1427,7 @@
 
 .nb-field-input {
   height: var(--touch-target);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Grows with its text, then scrolls; a browser without field-sizing starts scrolling right away. */
@@ -1452,7 +1449,8 @@
   padding: 2px 8px;
   border-radius: var(--radius-control);
   background: oklch(var(--muted));
-  font: 500 var(--text-meta) / 1.4 var(--font-mono);
+  font: 500 var(--text-meta) / 1.4 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: oklch(var(--muted-foreground));
   pointer-events: none;
 }
@@ -1478,7 +1476,8 @@
   border-radius: 0;
   background: transparent;
   text-align: center;
-  font: 600 var(--text-body) / 1 var(--font-mono);
+  font: 600 var(--text-body) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   padding: 0 8px;
   color: oklch(var(--foreground));
   outline: none;
@@ -1507,7 +1506,8 @@
 }
 
 .nb-pager-at {
-  font: 500 var(--text-label) / 1 var(--font-mono);
+  font: 500 var(--text-label) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: oklch(var(--muted-foreground));
   white-space: nowrap;
 }
@@ -1549,7 +1549,8 @@
 .nb-guide li::before {
   content: counter(nb-guide-step);
   grid-row: 1 / 3;
-  font: 600 var(--text-body) / 1.5 var(--font-mono);
+  font: 600 var(--text-body) / 1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: oklch(var(--guide-mark));
 }
 

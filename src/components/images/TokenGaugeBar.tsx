@@ -32,7 +32,7 @@ export function TokenGaugeBar({
             className="nb-token-gauge"
             data-status={status}
             onClick={onOpenDetails}
-            title="클릭하거나 Alt+T를 눌러 부품별 토큰 분해를 확인하세요"
+            title="부품별 토큰 분해 보기"
         >
             <span className="nb-token-gauge-label">
                 <span>{labelText}</span>

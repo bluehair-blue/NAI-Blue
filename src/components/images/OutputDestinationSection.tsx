@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { FolderInput } from 'lucide-react'
+import { SelectField } from '@/components/workbench/SelectField'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import {
     cleanExplicitFileName,
@@ -33,7 +34,7 @@ export function OutputDestinationSection({ destination, onChange, onPickFolder }
     const named = cleanExplicitFileName(settings.fileName) !== ''
 
     return (
-        <>
+        <section className="nb-settings-card">
             <div className="nb-part-head">
                 <span>저장</span>
                 {onPickFolder && (
@@ -94,7 +95,7 @@ export function OutputDestinationSection({ destination, onChange, onPickFolder }
                             />
                         </div>
                         {naming.mode === 'sequence' && (
-                            <div className="nb-field-pair">
+                            <div className="nb-settings-grid">
                                 <label className="nb-field">
                                     <span className="nb-field-label">번호 앞에 붙일 글자</span>
                                     <input
@@ -108,23 +109,23 @@ export function OutputDestinationSection({ destination, onChange, onPickFolder }
                                         className="nb-field-input nb-output-name"
                                     />
                                 </label>
-                                <label className="nb-field">
+                                <div className="nb-field">
                                     <span className="nb-field-label">자릿수</span>
-                                    <select
-                                        value={naming.digits}
-                                        onChange={event => onChange({ naming: { ...naming, digits: Number(event.target.value) } })}
-                                        className="nb-field-input nb-output-name"
-                                    >
-                                        {Array.from({ length: MAX_SEQUENCE_DIGITS }, (_, index) => index + 1).map(digits => (
-                                            <option key={digits} value={digits}>{'1'.padStart(digits, '0')}</option>
-                                        ))}
-                                    </select>
-                                </label>
+                                    <SelectField
+                                        ariaLabel="자릿수"
+                                        value={String(naming.digits)}
+                                        onChange={digits => onChange({ naming: { ...naming, digits: Number(digits) } })}
+                                        options={Array.from({ length: MAX_SEQUENCE_DIGITS }, (_, index) => ({
+                                            value: String(index + 1),
+                                            label: '1'.padStart(index + 1, '0'),
+                                        }))}
+                                    />
+                                </div>
                             </div>
                         )}
                     </>
                 )}
             </div>
-        </>
+        </section>
     )
 }

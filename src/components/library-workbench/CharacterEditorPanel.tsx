@@ -28,6 +28,8 @@ import {
     type WorkbenchStateDocument,
 } from '@/domain/workbench/types'
 import { buildPresetLookup } from '@/application/workbench/workbench-commands'
+import type { ActionId } from '@/domain/shortcuts/types'
+import { EDITOR_STEP_ACTIONS, useActionKey } from '@/hooks/useActionKey'
 import { useSceneTokenBreakdown } from '@/hooks/useSceneTokenBreakdown'
 import type { LibraryUsedInResult } from '@/hooks/useLibraryWorkbenchRuntime'
 import { toNativeAssetUrl } from '@/platform/asset-url'
@@ -81,6 +83,8 @@ export interface CharacterEditorPanelProps {
     readonly onDelete?: (characterId: string) => void
     readonly onOpenScene: (sceneId: string) => void
 }
+
+const STEP_ACTIONS: readonly ActionId[] = EDITOR_STEP_ACTIONS
 
 const STEP_META: readonly { readonly step: CharacterEditStep; readonly label: string }[] = [
     { step: 1, label: '1 프롬프트' },
@@ -201,20 +205,17 @@ export function CharacterEditorPanel({
         }
     }, [activeStep])
 
+    const findAction = useActionKey()
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return
-        if (event.altKey && !event.ctrlKey && !event.shiftKey) {
-            const digitMatch = /^(?:Digit|Numpad)([1-5])$/.exec(event.code)
-            if (digitMatch) {
-                event.preventDefault()
-                onStepChange(Number(digitMatch[1]) as CharacterEditStep)
-                return
-            }
-            if (event.code === 'KeyT' && character) {
-                event.preventDefault()
-                setTokenDialogTab(`char:${character.id}`)
-                return
-            }
+        const action = findAction(event, [...STEP_ACTIONS, 'editor.tokenDetails'])
+        if (action === 'editor.tokenDetails') {
+            if (!character) return
+            event.preventDefault()
+            setTokenDialogTab(`char:${character.id}`)
+        } else if (action) {
+            event.preventDefault()
+            onStepChange((STEP_ACTIONS.indexOf(action) + 1) as CharacterEditStep)
         }
     }
 
@@ -264,10 +265,10 @@ export function CharacterEditorPanel({
                     >
                         <span>{meta.label}</span>
                         {meta.step === 3 && enabledRefCount > 0 && (
-                            <span className="font-mono text-xs text-primary">{enabledRefCount}</span>
+                            <span className="tabular-nums text-xs text-primary">{enabledRefCount}</span>
                         )}
                         {meta.step === 5 && usedIn.scenes.length > 0 && (
-                            <span className="font-mono text-xs text-muted-foreground">{usedIn.scenes.length}</span>
+                            <span className="tabular-nums text-xs text-muted-foreground">{usedIn.scenes.length}</span>
                         )}
                     </button>
                 ))}
@@ -383,7 +384,7 @@ export function CharacterEditorPanel({
 
                 {/* ---- STEP 3: 레퍼런스 (Precise Reference up to 10 images) ---- */}
                 {activeStep === 3 && (
-                    <section className="nb-ref-section" data-ref-section="character-precise">
+                    <section className="nb-settings-card" data-ref-section="character-precise">
                         <div className="nb-ref-head">
                             <button
                                 type="button"
@@ -518,7 +519,7 @@ export function CharacterEditorPanel({
                                                 <label className="space-y-1 text-xs">
                                                     <div className="flex justify-between text-muted-foreground">
                                                         <span>강도 (Strength)</span>
-                                                        <span className="font-mono text-foreground">{strengthVal.toFixed(2)}</span>
+                                                        <span className="tabular-nums text-foreground">{strengthVal.toFixed(2)}</span>
                                                     </div>
                                                     <input
                                                         type="range"
@@ -535,7 +536,7 @@ export function CharacterEditorPanel({
                                                     <label className="space-y-1 text-xs">
                                                         <div className="flex justify-between text-muted-foreground">
                                                             <span>충실도 (Fidelity)</span>
-                                                            <span className="font-mono text-foreground">{fidelityVal.toFixed(2)}</span>
+                                                            <span className="tabular-nums text-foreground">{fidelityVal.toFixed(2)}</span>
                                                         </div>
                                                         <input
                                                             type="range"
@@ -563,7 +564,7 @@ export function CharacterEditorPanel({
                         <div className="rounded-md border border-border/70 bg-canvas p-3 text-xs space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
                                 <span className="font-semibold text-foreground">{modelEntry.name}</span>
-                                <span className="font-mono text-muted-foreground">
+                                <span className="tabular-nums text-muted-foreground">
                                     {testCost ? `${testCost.effectiveWidth}×${testCost.effectiveHeight}` : ''}
                                 </span>
                             </div>
@@ -600,7 +601,7 @@ export function CharacterEditorPanel({
                                         <Sparkles className="h-4 w-4" aria-hidden="true" />
                                         <span>시험 생성 (1장)</span>
                                         {testCost && (
-                                            <span className="font-mono text-xs opacity-90">
+                                            <span className="tabular-nums text-xs opacity-90">
                                                 · {testCost.totalAnlas} Anlas
                                             </span>
                                         )}

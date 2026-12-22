@@ -10,6 +10,8 @@ import {
     type SceneWorkbenchRecord,
     type WorkbenchStateDocument,
 } from '@/domain/workbench/types'
+import type { ActionId } from '@/domain/shortcuts/types'
+import { EDITOR_STEP_ACTIONS, useActionKey } from '@/hooks/useActionKey'
 import { useSceneTokenBreakdown } from '@/hooks/useSceneTokenBreakdown'
 import type { LibraryUsedInResult } from '@/hooks/useLibraryWorkbenchRuntime'
 import { defaultTagAutocompleteService } from '@/services/autocomplete/tag-autocomplete-service'
@@ -34,6 +36,8 @@ export interface PresetEditorPanelProps {
     readonly onOpenScene: (sceneId: string) => void
     readonly onOpenCharacter: (characterId: string) => void
 }
+
+const STEP_ACTIONS: readonly ActionId[] = EDITOR_STEP_ACTIONS.slice(0, 3)
 
 const STEP_META: readonly { readonly step: PresetEditStep; readonly label: string }[] = [
     { step: 1, label: '1 프롬프트' },
@@ -106,20 +110,17 @@ export function PresetEditorPanel({
         }
     }, [activeStep])
 
+    const findAction = useActionKey()
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return
-        if (event.altKey && !event.ctrlKey && !event.shiftKey) {
-            const digitMatch = /^(?:Digit|Numpad)([1-3])$/.exec(event.code)
-            if (digitMatch) {
-                event.preventDefault()
-                onStepChange(Number(digitMatch[1]) as PresetEditStep)
-                return
-            }
-            if (event.code === 'KeyT' && preset) {
-                event.preventDefault()
-                setTokenDialogTab(activeStep === 2 ? 'uc' : 'prompt')
-                return
-            }
+        const action = findAction(event, [...STEP_ACTIONS, 'editor.tokenDetails'])
+        if (action === 'editor.tokenDetails') {
+            if (!preset) return
+            event.preventDefault()
+            setTokenDialogTab(activeStep === 2 ? 'uc' : 'prompt')
+        } else if (action) {
+            event.preventDefault()
+            onStepChange((STEP_ACTIONS.indexOf(action) + 1) as PresetEditStep)
         }
     }
 
@@ -148,7 +149,7 @@ export function PresetEditorPanel({
                     >
                         <span>{meta.label}</span>
                         {meta.step === 3 && totalUsed > 0 && (
-                            <span className="font-mono text-xs text-muted-foreground">{totalUsed}</span>
+                            <span className="tabular-nums text-xs text-muted-foreground">{totalUsed}</span>
                         )}
                     </button>
                 ))}

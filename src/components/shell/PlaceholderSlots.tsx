@@ -403,7 +403,7 @@ export function ImagesShellSlot() {
                     aria-label={t('workbench.blocks.editor', '편집')}
                 >
                     <p className="text-sm text-muted-foreground">
-                        {t('workbench.placeholders.editor', '5단계 씬 편집(1 프롬프트 ~ 5 생성)과 7단계 캐릭터 편집이 이 자리에 들어와요.')}
+                        {t('workbench.placeholders.editor', '5단계 씬 편집(1 프롬프트 ~ 5 출력)과 7단계 캐릭터 편집이 이 자리에 들어와요.')}
                     </p>
                 </div>
             </aside>

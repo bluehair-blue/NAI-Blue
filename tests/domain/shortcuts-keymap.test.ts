@@ -44,6 +44,30 @@ describe('domain shortcuts keymap & conflicts', () => {
         expect(conflicts.some(c => c.kind === 'action' && c.targetActionId === 'gallery.selectMode')).toBe(true)
     })
 
+    it('keeps every editor key in the table so each can be reassigned', () => {
+        expect(DEFAULT_KEYMAP['editor.enterSettings']).toBe('Alt+M')
+        expect(DEFAULT_KEYMAP['editor.toggleScope']).toBeNull()
+        expect(DEFAULT_KEYMAP['editor.toggleFlowMode']).toBe('Alt+O')
+        expect(DEFAULT_KEYMAP['editor.charPosition']).toBe('Alt+P')
+        for (const step of [1, 2, 3, 4, 5] as const) {
+            const id = `editor.step${step}` as const
+            expect(DEFAULT_KEYMAP[id]).toBe(`Alt+${step}`)
+            expect(ACTION_BY_ID[id]).toMatchObject({ customizable: true, allowInInput: true })
+        }
+        const moved = applyKeymapOverride({}, 'editor.step5', 'Alt+9')
+        expect(moved.ok).toBe(true)
+        expect(resolveKeymap(moved.overrides).bindings['editor.step5']).toBe('Alt+9')
+        // Alt+digits stay free of commands that work everywhere, so a step key never fires twice.
+        expect(findKeymapConflicts('global.help', 'Alt+1', {}).some(c => c.kind === 'reserved')).toBe(true)
+        expect(findKeymapConflicts('zone.left', 'Alt+1', {}).some(c => c.kind === 'reserved')).toBe(true)
+    })
+
+    it('leaves Alt+M with whatever a user had already put on it', () => {
+        const { bindings } = resolveKeymap({ 'editor.savePreset': 'Alt+M' })
+        expect(bindings['editor.savePreset']).toBe('Alt+M')
+        expect(bindings['editor.enterSettings']).toBeNull()
+    })
+
     it('detects conflicts between center-pager and center blocks (gallery, history, lib-list)', () => {
         const conflicts = findKeymapConflicts('pager.prev', 'PageUp', {})
         expect(conflicts.some(c => c.kind === 'action' && c.targetActionId === 'gallery.prevFolder')).toBe(true)

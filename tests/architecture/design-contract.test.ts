@@ -36,11 +36,13 @@ const REQUIRED_CSS_TOKENS = [
     '--gap-inline',
     '--gap-field',
     '--gap-group',
+    '--gap-panel',
     '--radius-control',
     '--touch-target',
     '--shadow-overlay',
     '--font-sans',
     '--font-mono',
+    '--font-weight-body',
 ]
 
 function walkSourceFiles(dir: string, exts: string[]): string[] {
@@ -105,6 +107,51 @@ describe('NAI Blue executable design & workspace contracts', () => {
             }
         }
         expect(violations).toEqual([])
+    })
+
+    it('bundles IBM Plex locally and never falls back to the old system faces', () => {
+        const sources = [
+            ...walkSourceFiles(SRC_DIR, ['.ts', '.tsx', '.css']),
+            join(ROOT, 'index.html'),
+            join(ROOT, 'tailwind.config.js'),
+        ].map(file => ({ file: relative(ROOT, file), text: readFileSync(file, 'utf8') }))
+        const outdated = /Pretendard|JetBrains Mono|D2Coding|Consolas|Malgun Gothic|cdn\.jsdelivr\.net|fonts\.googleapis/
+        expect(sources.filter(({ text }) => outdated.test(text)).map(({ file }) => file)).toEqual([])
+
+        const globals = readFileSync(join(SRC_DIR, 'styles/globals.css'), 'utf8')
+        expect(globals).toMatch(/--font-sans: 'IBM Plex Sans KR', 'IBM Plex Sans', var\(--font-supplement\)/)
+        expect(globals).toMatch(/--font-mono: 'IBM Plex Mono', 'IBM Plex Sans KR', var\(--font-supplement\)/)
+        const tailwind = readFileSync(join(ROOT, 'tailwind.config.js'), 'utf8')
+        expect(tailwind).toMatch(/sans: \['var\(--font-sans\)'\]/)
+        expect(tailwind).toMatch(/mono: \['var\(--font-mono\)'\]/)
+
+        const faces = readFileSync(join(SRC_DIR, 'styles/fonts.css'), 'utf8')
+        const files = [...faces.matchAll(/url\('([^']+)'\)/g)].map(match => match[1])
+        expect(files.length).toBeGreaterThan(0)
+        for (const file of files) expect(existsSync(join(SRC_DIR, 'styles', file)), file).toBe(true)
+    })
+
+    it('keeps mono for keys, codes and identifiers only', () => {
+        const monoSelectors = ['.nb-kbd', '.nb-keys-btn', '.nb-err-corr-value', '.nb-err-tech-kv dd', '.nb-err-tech-pre', '.nb-token-piece']
+        const monoFiles = ['AppErrorBoundary.tsx', 'AgentCommandPanel.tsx', 'DeviceConnectionPanel.tsx', 'bootstrap.ts']
+        const strayRules = walkSourceFiles(join(SRC_DIR, 'styles'), ['.css']).flatMap(file => (
+            [...stripCommentsPreservingStrings(readFileSync(file, 'utf8')).matchAll(/([^{};]+)\{([^{}]*)\}/g)]
+                .filter(([, , body]) => /font(?:-family)?:[^;]*var\(--font-mono/.test(body))
+                .map(([, selector]) => selector.trim())
+        )).filter(selector => !monoSelectors.includes(selector))
+        expect(strayRules).toEqual([])
+        const strayFiles = walkSourceFiles(SRC_DIR, ['.ts', '.tsx'])
+            .filter(file => /\bfont-mono\b/.test(readFileSync(file, 'utf8')))
+            .filter(file => !monoFiles.some(name => file.endsWith(name)))
+        expect(strayFiles.map(file => relative(ROOT, file))).toEqual([])
+    })
+
+    it('spaces the images workbench with gap tokens from 8px up', () => {
+        const css = stripCommentsPreservingStrings(readFileSync(join(SRC_DIR, 'styles/images-workbench.css'), 'utf8'))
+        const raw = [...css.matchAll(/^\s*((?:row-|column-)?gap|padding[a-z-]*|margin[a-z-]*):([^;]*);/gm)]
+            .filter(([, , value]) => [...value.matchAll(/(\d+(?:\.\d+)?)px/g)].some(([, size]) => Number(size) >= 8))
+            .map(([rule]) => rule.trim())
+        expect(raw).toEqual([])
     })
 
     // Hardened from ablation eval recurring failure modes (>= 2 replicates):

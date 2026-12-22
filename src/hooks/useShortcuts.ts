@@ -82,7 +82,8 @@ export function useShortcuts() {
     // Track focus changes so active block highlight & bottom legend stay in sync.
     useEffect(() => {
         const handleFocusIn = () => {
-            if (workbenchFocusRegistry.hasOpenOverlay()) return
+            // An open select list sits outside every block; following it would light up the home block meanwhile.
+            if (workbenchFocusRegistry.hasOpenOverlay() || hasBlockingLayer(document)) return
             workbenchFocusRegistry.syncZoneFromDocument()
         }
         document.addEventListener('focusin', handleFocusIn)

@@ -25,6 +25,8 @@ import {
 import { SwitchControl } from '@/components/workbench/SwitchControl'
 import { OverflowItem, OverflowRow } from '@/components/workbench/OverflowRow'
 import { trapTabKey } from '@/lib/workbench/focus-trap'
+import { useWorkbenchAction } from '@/components/workbench/PageFrame'
+import { useActionKey } from '@/hooks/useActionKey'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { useAnchoredCard } from '@/lib/workbench/use-anchored-card'
 import { isMobileRuntime } from '@/platform/runtime'
@@ -408,7 +410,7 @@ export function PromptFlowEditor({
     const shownRestoreOptions = restoreOptions.filter(option => (
         `${option.name} ${option.hint}`.toLowerCase().includes(presetSearch.trim().toLowerCase())
     ))
-    // A control that disappears takes focus with it; the box keeps Alt+O and the step keys working.
+    // A control that disappears takes focus with it; the box keeps the editor shortcuts working.
     const keepFocusInBox = () => requestAnimationFrame(() => {
         if (document.activeElement === document.body) boxRef.current?.focus()
     })
@@ -445,10 +447,21 @@ export function PromptFlowEditor({
         else if (kind === 'uc-preset' && ucPresetChip) setEditCard({ kind: 'uc-preset', rect })
     }
 
+    // The box answers the key itself because the same editor also sits in dialogs and in the character panel.
+    const findAction = useActionKey()
+    useWorkbenchAction({
+        actionId: 'editor.toggleFlowMode',
+        blockId: 'editor',
+        page: 'images',
+        run: () => {
+            toggleMode()
+            return true
+        },
+    })
+
     const handleBoxKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return
-        // Alt+O toggles write <-> order mode directly inside this flow box.
-        if (event.altKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyO') {
+        if (findAction(event, ['editor.toggleFlowMode'])) {
             event.preventDefault()
             event.stopPropagation()
             toggleMode()
