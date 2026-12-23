@@ -468,6 +468,7 @@ describe('MCP adapter default view for agents', () => {
         const listed = await f.client.listTools()
         expect(AGENT_MCP_INSTRUCTIONS.length + JSON.stringify(listed.tools).length).toBeLessThan(9000)
         expect(listed.tools.find(tool => tool.name === 'scene.patch_many')?.description).toContain('nai-blue://guides/v5-prompting')
+        expect(listed.tools.find(tool => tool.name === 'scene.patch_many')?.description).toContain('nai-blue://guides/v5-reference')
         await f.call('generation.run', { requestId: 'usage', input: planInput })
         await f.client.readResource({ uri: 'nai-blue://guides/recovery' })
         await f.client.readResource({ uri: 'nai-blue://guides/v5-prompting' })

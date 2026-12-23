@@ -10,15 +10,15 @@ export const AGENT_MCP_INSTRUCTIONS = `Tools work directly; no guide read is req
 export const AGENT_TOOL_DESCRIPTIONS = {
     'workspace.get_snapshot': 'Consent status, queue activity and totals. Lists only when named in include (pages: input.offset/limit).',
     'scene.resolve_many': 'Revision, size, model and artifactIds of Scenes; detail:"full" adds prompts and settings.',
-    'scene.patch_many': `Create/edit up to 100 Scenes at preset revision. New Scenes need sceneId, name; unclear Scene folder or file naming: ask the human. New preset also presetName, expectedRevision 0. presetArchived archives/restores (changes may be []). V5 guide: ${AGENT_V5_PROMPTING_GUIDE_URI}. Never generates.`,
+    'scene.patch_many': `Create/edit up to 100 Scenes at preset revision. New Scenes need sceneId, name; unclear Scene folder or file naming: ask the human. New preset also presetName, expectedRevision 0. presetArchived archives/restores (changes may be []). V5 guide: ${AGENT_V5_PROMPTING_GUIDE_URI}; preciseReferences: ${AGENT_V5_REFERENCE_GUIDE_URI}. Never generates.`,
     'generation.run': 'Plan, enqueue and wait in one call, at most 100 images. Returns complete, counts and artifacts (artifactId, sceneId, seed, fileName) and outputDirectory; an unfinished stage returns its requestId or runId. planOnly:true only previews cost and planId/planHash. If a stage is unfinished or cut off, repeat the same requestId and input; nothing is submitted twice.',
     'generation.enqueue': 'Queue an exact planId and planHash (from planOnly or production.plan_next); returns runId. Repeating the requestId only observes it; never use a new requestId to force a result.',
     'generation.get_run': 'Run progress: complete, counts, artifacts, next action. waitSeconds waits to finish. jobId with detail:"full" inspects one job.',
     'generation.cancel': 'Request run cancellation; then read the run.',
     'generation.retry_storage': 'Re-save retained output of one job without regenerating.',
     'artifact.get_images': 'Up to 4 saved images: checksum, size and a JPEG preview. maxSide (64-1536) enlarges; region {x,y,width,height} in 0-1 zooms in.',
-    'artifact.import': 'Register a .png/.webp from Pictures/NAI_Blue_Import as an artifact for imageSource. Needs editing consent.',
-    'r2.get_readiness': 'Whether R2 upload is ready; folder preferences do not prove delivery.',
+    'artifact.import': 'Register a .png/.webp from Pictures/NAI_Blue_Import as an artifact usable in Scenes.',
+    'r2.get_readiness': 'Whether R2 upload is ready.',
     'advanced.call': `Rare folder/production commands. Input shapes: ${AGENT_GUIDE_URI_PREFIX}advanced`,
 } as const
 
