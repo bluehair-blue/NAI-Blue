@@ -293,6 +293,33 @@ describe('application/workbench/workbench-commands', () => {
         expect(tree.rows.some(r => r.path === 'E:/Output')).toBe(true)
     })
 
+    it('stores a preset name exactly as typed and trims it only on request', () => {
+        const rename = (name: string, normalizeName?: boolean) => updatePresetCommand({
+            dataset: makeDataset(), presetId: 'p-1', patch: { name }, normalizeName,
+        })!.presets[0].name
+        for (const name of ['', ' ', '작화 ', '작화 조명']) expect(rename(name)).toBe(name)
+        expect(rename('  작화 조명 ', true)).toBe('작화 조명')
+        expect(rename('   ', true)).toBe('')
+    })
+
+    it('keeps the name when another field changes and syncs UC in scenes and characters together with a name', () => {
+        const dataset = makeDataset()
+        expect(updatePresetCommand({ dataset, presetId: 'p-1', patch: { prompt: 'x' } })!.presets[0].name).toBe('셀화')
+
+        const renamed = updatePresetCommand({ dataset, presetId: 'p-1', patch: { name: '' } })!
+        expect(renamed.scenes).toBe(dataset.scenes)
+        expect(renamed.characters).toBe(dataset.characters)
+
+        const cleared = updatePresetCommand({ dataset, presetId: 'p-1', patch: { name: '', uc: '' } })!
+        expect(cleared.presets[0]).toMatchObject({ name: '', uc: '' })
+        expect(cleared.scenes['s-1'].ucFlow.some(e => e.kind === 'preset')).toBe(false)
+        expect(cleared.characters[0].ucFlow.some(e => e.kind === 'preset')).toBe(false)
+
+        const restored = updatePresetCommand({ dataset: { ...dataset, ...cleared }, presetId: 'p-1', patch: { uc: '3d' } })!
+        expect(restored.scenes['s-1'].ucFlow.some(e => e.kind === 'preset')).toBe(true)
+        expect(restored.characters[0].ucFlow.some(e => e.kind === 'preset')).toBe(true)
+    })
+
     it('projects workbench scenes cleanly to SceneAuthoringRecord v1 and resyncs when MCP patches advance revision', () => {
         const dataset = makeDataset()
         const projected = projectWorkbenchToSceneAuthoring({

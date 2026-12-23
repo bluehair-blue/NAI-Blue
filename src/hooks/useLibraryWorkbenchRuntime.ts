@@ -30,6 +30,7 @@ import {
     normalizeLibraryFolderPath,
     rewriteLibraryFolderPrefix,
 } from '@/domain/workbench/folder-tree'
+import { displayItemName } from '@/domain/workbench/item-name'
 import {
     parseImportedCharactersJson,
     parseImportedPresetsJson,
@@ -52,8 +53,10 @@ import {
     DEFAULT_LIBRARY_FOLDER_NAME,
     type FlowChannel,
     type PromptPresetRecord,
+    type SceneWorkbenchRecord,
     type WorkbenchCharacterRecord,
     type WorkbenchRefImageItem,
+    type WorkbenchStateDocument,
 } from '@/domain/workbench/types'
 import {
     buildPresetLookup,
@@ -152,6 +155,44 @@ function createId(prefix: string): string {
         return `${prefix}-${globalThis.crypto.randomUUID().slice(0, 10)}`
     }
     return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+function toDataset(source: {
+    readonly state: WorkbenchStateDocument
+    readonly scenes: Readonly<Record<string, SceneWorkbenchRecord>>
+    readonly presets: readonly PromptPresetRecord[]
+    readonly characters: readonly WorkbenchCharacterRecord[]
+}): WorkbenchDataset {
+    return {
+        state: source.state,
+        scenes: source.scenes,
+        presets: source.presets,
+        characters: source.characters,
+        folders: { schemaVersion: 2, workspaceId: 'local', revision: 0, folders: [] },
+        sceneDocuments: [],
+    }
+}
+
+function readStoredCharacters(): readonly WorkbenchCharacterRecord[] {
+    return useCharacterPromptStore.getState().presets.map(characterPresetToWorkbench)
+}
+
+function storeCharacters(records: readonly WorkbenchCharacterRecord[]): void {
+    const byId = new Map(records.map(c => [c.id, c]))
+    useCharacterPromptStore.setState(prev => ({
+        presets: prev.presets.map(orig => {
+            const updated = byId.get(orig.id)
+            return updated ? workbenchToCharacterPreset(updated, orig) : orig
+        }),
+    }))
+}
+
+function reportSaveFailure(error: unknown): void {
+    toast({
+        title: '변경 사항을 저장하지 못했어요',
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+    })
 }
 
 function createInMemoryMockDiskPort(initialFolders: readonly string[], kind: LibraryItemKind): WorkbenchDiskPort {
@@ -482,14 +523,10 @@ export function useLibraryWorkbenchRuntime(
         void loadTestImagesFor(activeCharacter?.id ?? null)
     }, [kind, activeCharacter?.id, testRevision, loadTestImagesFor])
 
-    const makeDatasetSnapshot = useCallback((): WorkbenchDataset => ({
-        state,
-        scenes,
-        presets,
-        characters,
-        folders: { schemaVersion: 2, workspaceId: 'local', revision: 0, folders: [] },
-        sceneDocuments: [],
-    }), [state, scenes, presets, characters])
+    const makeDatasetSnapshot = useCallback(
+        (): WorkbenchDataset => toDataset({ state, scenes, presets, characters }),
+        [state, scenes, presets, characters],
+    )
 
     // ---- Usage lookup (`쓰는 곳` / `쓰는 씬`) ----
     const getUsedIn = useCallback((targetKind: LibraryItemKind, id: string): LibraryUsedInResult => {
@@ -823,33 +860,30 @@ export function useLibraryWorkbenchRuntime(
         presetId: string,
         patch: Partial<Pick<PromptPresetRecord, 'folder' | 'name' | 'prompt' | 'uc'>>,
     ) => {
-        const result = updatePresetCommand({
-            dataset: makeDatasetSnapshot(),
-            presetId,
-            patch,
-        })
-        if (!result) return
         if (isMock) {
-            updateMockWorkbench(prev => ({
-                ...prev,
-                presets: result.presets,
-                scenes: result.scenes,
-                characters: result.characters,
-            }))
+            updateMockWorkbench(prev => {
+                const result = updatePresetCommand({ dataset: toDataset(prev), presetId, patch })
+                return result ? { ...prev, ...result } : prev
+            })
             return
         }
-        void replaceAll({ presets: result.presets, scenes: result.scenes })
-        if (patch.uc !== undefined) {
-            const existingChars = useCharacterPromptStore.getState().presets
-            const byId = new Map(result.characters.map(c => [c.id, c]))
-            useCharacterPromptStore.setState({
-                presets: existingChars.map(orig => {
-                    const updated = byId.get(orig.id)
-                    return updated ? workbenchToCharacterPreset(updated, orig) : orig
-                }),
+        // updateAtomic changes memory before it returns, so the field being typed into never sees its old value again.
+        let syncedCharacters: readonly WorkbenchCharacterRecord[] = []
+        const saved = updateAtomic(cur => {
+            const result = updatePresetCommand({
+                dataset: toDataset({ ...cur, characters: readStoredCharacters() }),
+                presetId,
+                patch,
             })
-        }
-    }, [makeDatasetSnapshot, isMock, replaceAll])
+            if (!result) return null
+            if (patch.uc === undefined) return { presets: result.presets }
+            syncedCharacters = result.characters
+            return { presets: result.presets, scenes: result.scenes }
+        })
+        saved.then(() => {
+            if (syncedCharacters.length > 0) storeCharacters(syncedCharacters)
+        }).catch(reportSaveFailure)
+    }, [isMock, updateAtomic])
 
     const commitCharacterRecord = useCallback((updated: WorkbenchCharacterRecord) => {
         const stamped: WorkbenchCharacterRecord = {
@@ -874,17 +908,29 @@ export function useLibraryWorkbenchRuntime(
         characterId: string,
         patch: Partial<Pick<WorkbenchCharacterRecord, 'name' | 'folder' | 'cover' | 'precise' | 'preciseStrength' | 'refImages'>>,
     ) => {
-        const current = characters.find(c => c.id === characterId)
-        if (!current) return
-        const nextFolder = patch.folder !== undefined
-            ? (normalizeLibraryFolderPath(patch.folder) ?? DEFAULT_LIBRARY_FOLDER_NAME)
-            : current.folder
-        commitCharacterRecord({
+        const applyPatch = (current: WorkbenchCharacterRecord): WorkbenchCharacterRecord => ({
             ...current,
             ...patch,
-            folder: nextFolder,
+            folder: patch.folder !== undefined
+                ? (normalizeLibraryFolderPath(patch.folder) ?? DEFAULT_LIBRARY_FOLDER_NAME)
+                : current.folder,
+            updatedAt: new Date().toISOString(),
         })
-    }, [characters, commitCharacterRecord])
+        if (isMock) {
+            updateMockWorkbench(prev => ({
+                ...prev,
+                characters: prev.characters.map(c => (c.id === characterId ? applyPatch(c) : c)),
+            }))
+            return
+        }
+        useCharacterPromptStore.setState(prev => ({
+            presets: prev.presets.map(orig => (
+                orig.id === characterId
+                    ? workbenchToCharacterPreset(applyPatch(characterPresetToWorkbench(orig)), orig)
+                    : orig
+            )),
+        }))
+    }, [isMock])
 
     // ---- Character PromptFlowEditor operations (Decision 21) ----
     const buildFlowCtx = useCallback((): FlowContext => ({
@@ -940,34 +986,39 @@ export function useLibraryWorkbenchRuntime(
         oldPresetId: string,
         next: { readonly folder: string; readonly name: string; readonly prompt: string; readonly uc: string },
     ) => {
-        const createdId = createId('preset')
-        const res = forkPresetCommand({
-            dataset: makeDatasetSnapshot(),
+        const fork = (dataset: WorkbenchDataset) => forkPresetCommand({
+            dataset,
             ownerKind: 'character',
             ownerId: characterId,
             oldPresetId,
-            newPreset: { id: createdId, ...next },
+            newPreset: { id: createId('preset'), ...next },
         })
-        if (!res) return
-        if (isMock) {
-            updateMockWorkbench(prev => ({
-                ...prev,
-                presets: res.presets,
-                characters: res.characters,
-            }))
-        } else {
-            void replaceAll({ presets: res.presets })
-            const existingChars = useCharacterPromptStore.getState().presets
-            const byId = new Map(res.characters.map(c => [c.id, c]))
-            useCharacterPromptStore.setState({
-                presets: existingChars.map(orig => {
-                    const updated = byId.get(orig.id)
-                    return updated ? workbenchToCharacterPreset(updated, orig) : orig
-                }),
-            })
+        const reportForked = (name: string) => {
+            toast({ title: `'${name}' 프리셋으로 저장하고 이 캐릭터에 교체했어요` })
         }
-        toast({ title: `'${res.created.name}' 프리셋으로 저장하고 이 캐릭터에 교체했어요` })
-    }, [makeDatasetSnapshot, isMock, replaceAll])
+        if (isMock) {
+            let createdName: string | undefined
+            updateMockWorkbench(prev => {
+                const res = fork(toDataset(prev))
+                if (!res) return prev
+                createdName = res.created.name
+                return { ...prev, presets: res.presets, characters: res.characters }
+            })
+            if (createdName !== undefined) reportForked(createdName)
+            return
+        }
+        let swappedCharacters: readonly WorkbenchCharacterRecord[] = []
+        const saved = updateAtomic<string>(cur => {
+            const res = fork(toDataset({ ...cur, characters: readStoredCharacters() }))
+            if (!res) return null
+            swappedCharacters = res.characters
+            return { presets: res.presets, result: res.created.name }
+        })
+        saved.then(name => {
+            if (swappedCharacters.length > 0) storeCharacters(swappedCharacters)
+            if (name !== undefined) reportForked(name)
+        }).catch(reportSaveFailure)
+    }, [isMock, updateAtomic])
 
     const overwriteCharPreset = useCallback((
         presetId: string,
@@ -1036,7 +1087,7 @@ export function useLibraryWorkbenchRuntime(
                 .map(p => ({
                     ...p,
                     id: createId('preset'),
-                    name: `${p.name} 복사본`,
+                    name: `${displayItemName(p.name)} 복사본`,
                     createdAt: nowIso,
                     updatedAt: nowIso,
                 }))
@@ -1057,7 +1108,7 @@ export function useLibraryWorkbenchRuntime(
             .map(c => ({
                 ...c,
                 id: createId('char'),
-                name: `${c.name} 복사본`,
+                name: `${displayItemName(c.name)} 복사본`,
                 createdAt: nowIso,
                 updatedAt: nowIso,
             }))

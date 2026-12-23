@@ -5,6 +5,7 @@ import { TokenBreakdownDialog, type TokenBreakdownTab } from '@/components/image
 import { TokenGaugeBar } from '@/components/images/TokenGaugeBar'
 import { SelectField } from '@/components/workbench/SelectField'
 import { folderSelectOptions } from '@/domain/workbench/folder-tree'
+import { commitTrimmedName, displayItemName } from '@/domain/workbench/item-name'
 import { parsePromptToFlow } from '@/domain/workbench/prompt-flow'
 import {
     createDefaultWorkbenchParts,
@@ -215,10 +216,12 @@ export function PresetEditorPanel({
                                     ref={effectiveNameRef}
                                     type="text"
                                     aria-label="프리셋 이름"
+                                    spellCheck={false}
                                     value={preset.name}
                                     placeholder="프리셋 이름"
                                     className="nb-field-input"
                                     onChange={e => onPatchPreset(preset.id, { name: e.target.value })}
+                                    onBlur={() => commitTrimmedName(preset.name, name => onPatchPreset(preset.id, { name }))}
                                     onKeyDown={e => {
                                         if (e.nativeEvent.isComposing || e.keyCode === 229) return
                                         if (e.key === 'Enter') {
@@ -286,7 +289,7 @@ export function PresetEditorPanel({
                                             className="nb-lib-used-item"
                                             onClick={() => onOpenCharacter(char.id)}
                                         >
-                                            <span className="min-w-0 flex-1 truncate font-medium">{char.name}</span>
+                                            <span className="min-w-0 flex-1 truncate font-medium">{displayItemName(char.name)}</span>
                                             <span className="text-xs text-muted-foreground">캐릭터 화면에서 열기</span>
                                             <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                                         </button>

@@ -1029,11 +1029,15 @@ export function forkPresetCommand(input: {
     }
 }
 
-/** Command: updates a preset and re-syncs all scene/character `ucFlow`s when its UC changed. */
+/**
+ * Command: updates a preset and re-syncs all scene/character `ucFlow`s when its UC changed.
+ * The name is stored as typed unless `normalizeName` is set: a name being edited may be empty or end in a space.
+ */
 export function updatePresetCommand(input: {
     readonly dataset: WorkbenchDataset
     readonly presetId: string
     readonly patch: Partial<Pick<PromptPresetRecord, 'folder' | 'name' | 'prompt' | 'uc'>>
+    readonly normalizeName?: boolean
     readonly nowIso?: string
 }): {
     readonly presets: readonly PromptPresetRecord[]
@@ -1049,7 +1053,9 @@ export function updatePresetCommand(input: {
         ...(input.patch.folder !== undefined
             ? { folder: normalizeLibraryFolderPath(input.patch.folder) ?? DEFAULT_LIBRARY_FOLDER_NAME }
             : {}),
-        ...(input.patch.name !== undefined && input.patch.name.trim() ? { name: input.patch.name.trim() } : {}),
+        ...(input.patch.name !== undefined
+            ? { name: input.normalizeName ? input.patch.name.trim() : input.patch.name }
+            : {}),
         ...(input.patch.prompt !== undefined ? { prompt: input.patch.prompt } : {}),
         ...(input.patch.uc !== undefined ? { uc: input.patch.uc } : {}),
         updatedAt: nowIso,

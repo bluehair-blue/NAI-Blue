@@ -16,6 +16,7 @@ import type {
     FlowEntry,
     PromptPresetRecord,
 } from '@/domain/workbench/types'
+import { displayItemName } from '@/domain/workbench/item-name'
 import {
     getFlowSlots,
     isVisibleFlowEntry,
@@ -704,7 +705,7 @@ export function PromptFlowEditor({
                                         closePicker()
                                     }}
                                 >
-                                    <span className="font-semibold text-primary">{preset.name}</span>
+                                    <span className="font-semibold text-primary">{displayItemName(preset.name)}</span>
                                     <span className="text-muted-foreground">{preset.folder}</span>
                                 </button>
                             ))
@@ -801,9 +802,9 @@ export function PromptFlowEditor({
                                                 <FlowChip
                                                     key={`preset-${preset.id}-${idx}`}
                                                     tone="preset"
-                                                    name={preset.name}
+                                                    name={displayItemName(preset.name)}
                                                     snippet={cutText(isUc ? preset.uc : preset.prompt, 28)}
-                                                    removeLabel={`${preset.name} 연결 끊기`}
+                                                    removeLabel={`${displayItemName(preset.name)} 연결 끊기`}
                                                     onRemove={removeChip(() => onUnlinkPreset(preset.id))}
                                                     edit={{
                                                         node: 'preset',
@@ -897,8 +898,8 @@ export function PromptFlowEditor({
                                 <FlowChip
                                     key={`o-preset-${preset.id}-${idx}`}
                                     tone="preset"
-                                    name={preset.name}
-                                    removeLabel={`${preset.name} 연결 끊기`}
+                                    name={displayItemName(preset.name)}
+                                    removeLabel={`${displayItemName(preset.name)} 연결 끊기`}
                                     onRemove={removeChip(() => onDropItem(idx))}
                                     chipProps={commonDragProps}
                                 />
@@ -940,7 +941,7 @@ export function PromptFlowEditor({
                 const selectedLabel = selectedEntry.kind === 'base' || selectedEntry.kind === 'globalUc'
                     ? globalWord
                     : selectedEntry.kind === 'preset'
-                        ? (presetById.get(selectedEntry.presetId)?.name ?? '프리셋')
+                        ? displayItemName(presetById.get(selectedEntry.presetId)?.name ?? '프리셋')
                         : selectedEntry.kind === 'break'
                             ? '줄바꿈'
                             : cutText(selectedEntry.text, 20)
@@ -1114,7 +1115,7 @@ function InPlaceEditCard({
     )
     const [ucVal, setUcVal] = useState(() => preset?.uc ?? '')
     const [forkMode, setForkMode] = useState(false)
-    const [forkName, setForkName] = useState(() => preset ? `${preset.folder}/${preset.name} 사본` : '')
+    const [forkName, setForkName] = useState(() => preset ? `${preset.folder}/${displayItemName(preset.name)} 사본` : '')
 
     const cardRef = useRef<HTMLDivElement | null>(null)
     const promptRef = useRef<HTMLTextAreaElement | null>(null)
@@ -1244,7 +1245,7 @@ function InPlaceEditCard({
                 ref={cardRef}
                 role="dialog"
                 aria-modal="true"
-                aria-label={card.kind === 'preset' ? `프리셋 편집 · ${preset?.name ?? ''}` : globalWord}
+                aria-label={card.kind === 'preset' ? `프리셋 편집 · ${displayItemName(preset?.name ?? '')}` : globalWord}
                 className="nb-pe-card"
                 style={cardStyle}
                 onKeyDown={handleCardKeyDown}
@@ -1252,7 +1253,7 @@ function InPlaceEditCard({
                 <div className="nb-pe-head">
                     <b className="nb-pe-title">
                         {card.kind === 'preset'
-                            ? preset?.name
+                            ? displayItemName(preset?.name ?? '')
                             : card.kind === 'global'
                                 ? `${globalWord} 편집`
                                 : `UC 프리셋 · ${ucPresetChip?.name ?? ''}`}

@@ -32,6 +32,7 @@ import {
     type MondrianEvenCols,
     type MondrianLayout,
 } from '@/domain/workbench/mondrian-grid'
+import { displayItemName } from '@/domain/workbench/item-name'
 import { DEFAULT_LIBRARY_FOLDER_NAME } from '@/domain/workbench/types'
 import { useJustifiedContainerWidth } from '@/hooks/useJustifiedContainerWidth'
 import { isEditableTarget } from '@/lib/keyboard/shortcut-scope'
@@ -787,7 +788,7 @@ export function LibraryListBlock({
                                                 <button
                                                     type="button"
                                                     tabIndex={-1}
-                                                    aria-label={`${item.name} 선택`}
+                                                    aria-label={`${displayItemName(item.name)} 선택`}
                                                     aria-pressed={isSelected}
                                                     className="nb-lib-row-check"
                                                     data-selected={isSelected ? 'true' : undefined}
@@ -810,7 +811,7 @@ export function LibraryListBlock({
                                                     </span>
                                                 )}
                                                 <span className="nb-lib-row-name">
-                                                    <span className="truncate">{item.name}</span>
+                                                    <span className="truncate">{displayItemName(item.name)}</span>
                                                 </span>
                                                 <span className="nb-lib-row-summary" title={item.summary}>
                                                     {item.summary || '(비어 있음)'}
@@ -852,7 +853,7 @@ export function LibraryListBlock({
                                                 {item.cover ? (
                                                     <img
                                                         src={item.cover}
-                                                        alt={item.name}
+                                                        alt={displayItemName(item.name)}
                                                         loading="lazy"
                                                         onLoad={e => recordCoverAspect(item.id, e.currentTarget)}
                                                     />
@@ -864,7 +865,7 @@ export function LibraryListBlock({
                                                 <button
                                                     type="button"
                                                     tabIndex={-1}
-                                                    aria-label={`${item.name} 선택`}
+                                                    aria-label={`${displayItemName(item.name)} 선택`}
                                                     aria-pressed={isSelected}
                                                     className="nb-lib-card-check"
                                                     onClick={e => {
@@ -882,7 +883,7 @@ export function LibraryListBlock({
                                             </div>
                                             <div className="nb-lib-card-body">
                                                 <div className="flex items-center justify-between gap-2">
-                                                    <span className="nb-lib-card-name">{item.name}</span>
+                                                    <span className="nb-lib-card-name">{displayItemName(item.name)}</span>
                                                     <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
                                                         {item.usedCount > 0 ? `씬 ${item.usedCount}` : ''}
                                                     </span>

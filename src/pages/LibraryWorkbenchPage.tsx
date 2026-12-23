@@ -26,6 +26,7 @@ import {
     type PresetEditStep,
 } from '@/components/library-workbench/PresetEditorPanel'
 import { mobileBackStack } from '@/domain/mobile/back-stack'
+import { displayItemName } from '@/domain/workbench/item-name'
 import type { LibraryItemKind } from '@/domain/workbench/library-json-codec'
 import { assembleCharacterPrompts } from '@/domain/workbench/prompt-flow'
 import { buildPresetLookup } from '@/application/workbench/workbench-commands'
@@ -403,7 +404,7 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
                 />
                 {kind === 'preset' && rt.activePreset && (
                     <div className="nb-lib-identity-anchor" data-testid="lib-identity-anchor">
-                        <b className="truncate">{rt.activePreset.name || '(이름 없음)'}</b>
+                        <b className="truncate">{displayItemName(rt.activePreset.name)}</b>
                         <span className="truncate">
                             {rt.activePreset.folder} · 쓰는 곳 {activePresetUsedIn.scenes.length + activePresetUsedIn.characters.length}
                         </span>
@@ -411,7 +412,7 @@ export function LibraryWorkbenchPage({ kind }: { readonly kind: LibraryItemKind 
                 )}
                 {kind === 'character' && rt.activeCharacter && (
                     <div className="nb-lib-identity-anchor" data-testid="lib-identity-anchor">
-                        <b className="truncate">{rt.activeCharacter.name || '(이름 없음)'}</b>
+                        <b className="truncate">{displayItemName(rt.activeCharacter.name)}</b>
                         <span className="truncate">
                             {rt.activeCharacter.folder} · 씬 {activeCharUsedIn.scenes.length}
                             {rt.activeCharacter.precise && rt.activeCharacter.refImages.filter(r => r.enabled !== false).length > 0

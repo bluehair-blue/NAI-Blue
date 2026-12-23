@@ -19,6 +19,7 @@ import {
 } from '@/domain/generation/precise-reference'
 import type { ImageIndexItem } from '@/domain/image-index/types'
 import { folderSelectOptions } from '@/domain/workbench/folder-tree'
+import { commitTrimmedName } from '@/domain/workbench/item-name'
 import { assembleCharacterPrompts } from '@/domain/workbench/prompt-flow'
 import {
     createDefaultWorkbenchParts,
@@ -291,10 +292,12 @@ export function CharacterEditorPanel({
                                     ref={effectiveNameRef}
                                     type="text"
                                     aria-label="캐릭터 이름"
+                                    spellCheck={false}
                                     value={character.name}
                                     placeholder="캐릭터 이름"
                                     className="nb-field-input"
                                     onChange={e => onPatchCharacter(character.id, { name: e.target.value })}
+                                    onBlur={() => commitTrimmedName(character.name, name => onPatchCharacter(character.id, { name }))}
                                     onKeyDown={e => {
                                         if (e.nativeEvent.isComposing || e.keyCode === 229) return
                                         if (e.key === 'Enter') {
