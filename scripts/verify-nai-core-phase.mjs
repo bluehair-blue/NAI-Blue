@@ -111,7 +111,9 @@ function runPayloadFixtureChecks() {
     '@/domain/generation/nai-preset-text': domainPresetTextModule,
   })
   const textAssemblyModule = loadTsCommonJs('src/services/nai/text-assembly.ts')
+  const promptNormalizerModule = loadTsCommonJs('src/domain/composition/prompt-normalizer.ts')
   const presetsModule = loadTsCommonJs('src/services/nai/presets.ts', {
+    '@/domain/composition/prompt-normalizer': promptNormalizerModule,
     '@/lib/nai-preset-text': presetTextModule,
     '@/services/nai/text-assembly': textAssemblyModule,
   })
