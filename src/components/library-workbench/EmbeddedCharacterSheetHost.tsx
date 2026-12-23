@@ -79,7 +79,7 @@ export function EmbeddedCharacterSheetHost({
     )
 
     return (
-        <div ref={hostRef} tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto nb-scroll-hint">
+        <div ref={hostRef} tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
             <CharacterEditorPanel
                 state={rt.state}
                 character={character}

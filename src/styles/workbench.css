@@ -1430,6 +1430,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The trigger centers its own label and chevron; block padding would only squeeze the taller line. */
+.nb-field-input.nb-select {
+  padding-block: 0;
+}
+
+.nb-field-input.nb-select[data-size="compact"] {
+  height: 32px;
+  padding: 0 var(--gap-pair);
+  font-size: var(--text-meta);
+  line-height: 1.35;
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .nb-field-input.nb-select[data-size="compact"] {
+    height: var(--touch-target);
+  }
+}
+
 /* Grows with its text, then scrolls; a browser without field-sizing starts scrolling right away. */
 .nb-field-textarea {
   display: block;

@@ -126,16 +126,26 @@
   color: oklch(var(--foreground));
 }
 
-.nb-lib-syntax-box {
+.nb-lib-syntax-scroll {
+  flex: 1 1 0;
+  min-height: 96px;
+  overflow-y: auto;
   border: 1px solid oklch(var(--input));
   border-radius: var(--radius-control);
   background: oklch(var(--canvas));
   padding: 8px 10px;
+  cursor: text;
 }
 
-.nb-lib-syntax-box:focus-within {
+.nb-lib-syntax-scroll:focus-within {
   outline: 2px solid oklch(var(--primary));
   outline-offset: 2px;
+}
+
+/* The box carries the only ring, as in the flow editor. */
+.nb-lib-syntax-scroll .nb-syntax-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 .nb-lib-search-wrap {
@@ -475,14 +485,20 @@
 
 /* Right Editor Panel (Preset & Character, standalone & embedded) */
 .nb-lib-editor-root {
-  container-type: inline-size;
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
-  min-height: 100%;
+  min-height: 0;
   min-width: 0;
 }
 
+.nb-lib-editor-root[data-embed="true"] {
+  height: 100%;
+}
+
+/* Containers sit on the parts, never on the panel: a container would trap the fixed prompt stage inside it. */
 .nb-lib-steps {
+  container-type: inline-size;
   flex: none;
   display: flex;
   flex-wrap: nowrap;
@@ -515,7 +531,7 @@
   cursor: pointer;
 }
 
-@container (max-width: 390px) {
+@container (max-width: 358px) {
   .nb-lib-step-tab {
     padding: 2px 7px;
     gap: 4px;
@@ -534,18 +550,235 @@
   font-weight: 650;
 }
 
+/* On the prompt steps the box takes exactly the space that is left, so this scrolls only when a very low
+   window cannot hold the smallest box. */
 .nb-lib-editor-body {
-  flex: 1 1 auto;
+  --hint-gap: var(--gap-field);
+  --hint-pad: 16px;
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   gap: var(--gap-field);
   padding: 16px;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.nb-lib-editor-body:not([data-prompt-step="true"]) {
+  container-type: inline-size;
+}
+
+.nb-lib-editor-body > * {
+  flex: none;
+}
+
+/* Both labels share one column, so the fields start on the same line. */
+.nb-lib-inline-form {
+  --lib-inline-label-w: 76px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-pair);
+}
+
+.nb-field.nb-lib-inline-field {
+  grid-template-columns: var(--lib-inline-label-w) minmax(0, 1fr);
+  align-items: center;
+  gap: 0;
+}
+
+/* ---- Prompt stage: clipped inside the panel, opened over the window while editing ---- */
+.nb-lib-editor-body > .nb-prompt-slot {
+  --prompt-box-min: 96px;
+  --prompt-bars: 94px;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: calc(var(--prompt-box-min) + var(--prompt-bars));
+}
+
+.nb-prompt-stage {
+  container-type: inline-size;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-pair);
+  min-width: 0;
+  min-height: 0;
+}
+
+.nb-prompt-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-inline);
+  min-width: 0;
+  min-height: 36px;
+}
+
+.nb-prompt-head > .nb-field-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nb-prompt-head > .nb-act {
+  flex: none;
+}
+
+/* The title gives way first, so the toggle and the menu button stay in the bar. */
+.nb-prompt-stage .nb-fp-head > .nb-overflow-row {
+  min-width: 150px;
+}
+
+@container (max-width: 420px) {
+  .nb-prompt-stage .nb-fp-head > .nb-overflow-row {
+    min-width: 80px;
+  }
+
+  .nb-fp-head .nb-prompt-toggle > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .nb-fp-head .nb-prompt-toggle {
+    position: relative;
+    width: 36px;
+    min-height: 36px;
+  }
+}
+
+/* Too narrow for even a shortened title; the step tab above names the box. */
+@container (max-width: 280px) {
+  .nb-prompt-stage .nb-fp-head-left > span:first-child {
+    display: none;
+  }
+}
+
+.nb-prompt-stage .nb-token-gauge {
+  flex: none;
+  margin-top: 0;
+}
+
+.nb-prompt-stage .nb-fp-field {
+  flex: 1 1 0;
+}
+
+.nb-prompt-stage .nb-fp-box {
+  flex: 1 1 0;
+  min-height: var(--prompt-box-min);
+  max-height: none;
+  padding: var(--gap-inline);
+}
+
+.nb-prompt-stage .nb-fp-slot-fill {
+  min-height: 0;
+}
+
+/* The picker lies over the box while the box is small, and above it once there is room. */
+.nb-prompt-stage:not([data-expanded="true"]) .nb-fp-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(var(--prompt-box-min), 1fr);
+}
+
+.nb-prompt-stage:not([data-expanded="true"]) .nb-fp-head {
+  grid-area: 1 / 1;
+}
+
+.nb-prompt-stage:not([data-expanded="true"]) .nb-fp-box {
+  grid-area: 2 / 1;
+  min-height: 0;
+}
+
+.nb-prompt-stage:not([data-expanded="true"]) .nb-fp-preset-picker {
+  grid-area: 2 / 1;
+  z-index: 3;
+  align-self: start;
+  max-height: 100%;
+  overflow-y: auto;
+  box-shadow: var(--shadow-overlay);
+}
+
+.nb-prompt-stage[data-expanded="true"] .nb-fp-preset-picker {
+  flex: none;
+}
+
+.nb-prompt-stage :is(.nb-fp-box, .nb-lib-syntax-scroll) {
+  position: relative;
+  scroll-padding-block: 32px;
+}
+
+.nb-prompt-stage:not([data-expanded="true"], [data-embedded="true"]) :is(.nb-fp-box, .nb-lib-syntax-scroll) {
+  overflow-y: hidden;
+}
+
+/* Says that text continues below. It follows the scroll position because the caret can still scroll a clipped box. */
+.nb-prompt-stage:not([data-expanded="true"], [data-embedded="true"]) :is(.nb-fp-box, .nb-lib-syntax-scroll)[data-overflow="true"]:not([data-at-end="true"])::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  bottom: calc(0px - var(--fade-shift, 0px));
+  height: 40px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, oklch(var(--canvas) / 0), oklch(var(--canvas)));
+}
+
+.nb-prompt-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: oklch(var(--scrim) / 0.56);
+}
+
+.nb-prompt-stage[data-expanded="true"] {
+  --prompt-box-min: 0px;
+  position: fixed;
+  z-index: 21;
+  top: calc(max(var(--chrome-top, var(--nav)), var(--prompt-vv-top, 0px)) + 12px);
+  right: max(20px, env(safe-area-inset-right, 0px));
+  bottom: calc(24px + var(--prompt-vv-bottom, 0px));
+  width: min(720px, max(50vw, 560px), calc(100vw - 32px));
+  padding: var(--gap-panel);
+  border-radius: var(--radius-surface);
+  background: oklch(var(--surface-edit));
+  box-shadow: var(--shadow-overlay);
+  outline: none;
+}
+
+/* A soft keyboard or a phone on its side leaves little height, so the stage covers the navigation too. */
+.nb-prompt-stage[data-expanded="true"][data-tight="true"] {
+  top: calc(var(--prompt-vv-top, 0px) + max(8px, env(safe-area-inset-top, 0px)));
+}
+
+/* The pane is a stacking context of its own; it has to rise as a whole to cover the bars beside it. */
+.nb-app .nb-pg.nb-lib-frame:not(.nb-pg-two) > .nb-pg-side:has(.nb-prompt-stage[data-expanded="true"]) {
+  z-index: 30;
+}
+
+/* The reference step in a narrow pane: the note goes under its button, and nothing pushes the pane sideways. */
+.nb-lib-editor-body :is(.nb-ref-head, .nb-ref-drop) > .nb-act {
+  max-width: 100%;
+  white-space: normal;
+}
+
+@container (max-width: 420px) {
+  .nb-lib-editor-body .nb-ref-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 .nb-lib-editor-foot {
-  position: sticky;
-  bottom: 0;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -653,6 +886,36 @@
   }
 }
 
+@media (max-width: 900px), (pointer: coarse) {
+  .nb-lib-editor-body > .nb-prompt-slot {
+    --prompt-bars: 116px;
+  }
+
+  .nb-prompt-stage :is(.nb-act, .nb-switch-opt, .nb-token-gauge, .nb-fp-chip, .nb-fp-chip-edit) {
+    min-height: var(--touch-target, 44px);
+  }
+
+  .nb-prompt-stage :is(.nb-overflow-more, .nb-prompt-toggle) {
+    min-width: var(--touch-target, 44px);
+  }
+
+  @container (max-width: 420px) {
+    .nb-prompt-stage .nb-fp-head > .nb-overflow-row {
+      min-width: 96px;
+    }
+  }
+
+  .nb-lib-editor-body .nb-ref-item-card button,
+  .nb-lib-editor-body .nb-settings-card .nb-act {
+    min-width: var(--touch-target, 44px);
+    min-height: var(--touch-target, 44px);
+  }
+
+  .nb-lib-editor-body label:has(> input[type="checkbox"]) {
+    min-height: var(--touch-target, 44px);
+  }
+}
+
 @media (pointer: coarse) {
   .nb-lib-card-check {
     top: 0;
@@ -694,8 +957,16 @@
     padding: 10px 10px calc(84px + env(safe-area-inset-bottom, 0px));
   }
 
+  /* The pane already ends above the bottom bar and the safe area. */
   .nb-lib-frame.nb-lib-mobile-edit-open > .nb-pg-side .nb-pg-side-scroll {
-    padding: 12px 12px calc(84px + env(safe-area-inset-bottom, 0px));
+    gap: var(--gap-inline);
+    padding: 12px;
+    --hint-gap: var(--gap-inline);
+    --hint-pad: 12px;
+  }
+
+  .nb-lib-identity-anchor {
+    margin-top: 0;
   }
 
   .nb-lib-folder-row {
@@ -865,8 +1136,19 @@
   }
 
   .nb-lib-editor-body {
+    --hint-gap: var(--gap-inline);
+    --hint-pad: 12px;
     padding: 12px;
-    gap: 20px;
+    gap: var(--gap-inline);
+  }
+
+  .nb-prompt-stage[data-expanded="true"] {
+    top: calc(max(var(--chrome-top, var(--nav)), var(--prompt-vv-top, 0px)) + 8px);
+    left: max(8px, env(safe-area-inset-left, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--prompt-vv-bottom, 0px));
+    width: auto;
+    padding: var(--gap-inline);
   }
 
   .nb-lib-editor-foot {

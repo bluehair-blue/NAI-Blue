@@ -20,6 +20,7 @@ import {
     type CaretTokenContext,
 } from '@/domain/autocomplete/tag-index'
 import { tokenizePromptSyntax } from '@/domain/workbench/prompt-syntax-highlight'
+import { PROMPT_SCROLLER_SELECTOR } from '@/lib/workbench/prompt-stage'
 import { isMobileRuntime } from '@/platform/runtime'
 import { isSuggestTagsDegraded, subscribeSuggestTagsStatus } from '@/services/nai/client'
 import { getCaretCoordinates } from '@/utils/caret-coords'
@@ -116,10 +117,11 @@ export function PromptSyntaxTextarea({
         const ta = innerRef.current
         if (!ta) return
         if (autoResize) {
-            const box = ta.closest<HTMLElement>('.nb-fp-box')
+            const box = ta.closest<HTMLElement>(PROMPT_SCROLLER_SELECTOR)
             const scrollTop = box?.scrollTop ?? 0
             ta.style.height = 'auto'
-            ta.style.height = `${Math.max(minHeightPx, ta.scrollHeight)}px`
+            // scrollHeight is rounded, so fractional line heights can need one more pixel.
+            ta.style.height = `${Math.max(minHeightPx, ta.scrollHeight + 1)}px`
             if (box) box.scrollTop = scrollTop
         }
         if (mirrorRef.current) {
@@ -131,6 +133,27 @@ export function PromptSyntaxTextarea({
     useLayoutEffect(() => {
         syncHeightAndScroll()
     }, [value, syncHeightAndScroll])
+
+    // A new width wraps the text differently, so the height measured before no longer holds.
+    useEffect(() => {
+        const ta = innerRef.current
+        if (!ta) return
+        let width = ta.getBoundingClientRect().width
+        let frame: number | null = null
+        const observer = new ResizeObserver(() => {
+            const next = ta.getBoundingClientRect().width
+            if (next === width) return
+            width = next
+            // Resizing the observed field right here would raise a ResizeObserver loop error.
+            if (frame !== null) cancelAnimationFrame(frame)
+            frame = requestAnimationFrame(syncHeightAndScroll)
+        })
+        observer.observe(ta)
+        return () => {
+            if (frame !== null) cancelAnimationFrame(frame)
+            observer.disconnect()
+        }
+    }, [syncHeightAndScroll])
 
     const cancelPendingRemote = useCallback(() => {
         if (remoteTimerRef.current !== null) {
@@ -220,7 +243,17 @@ export function PromptSyntaxTextarea({
                 closePopup(false)
                 return
             }
-            positionPopupAtCaret(el, el.selectionEnd ?? el.value.length)
+            const caretPos = el.selectionEnd ?? el.value.length
+            const box = el.closest<HTMLElement>(PROMPT_SCROLLER_SELECTOR)?.getBoundingClientRect()
+            if (box) {
+                const caret = getCaretCoordinates(el, caretPos)
+                const caretTop = rect.top + caret.top
+                if (caretTop + caret.height < box.top || caretTop > box.bottom) {
+                    closePopup(false)
+                    return
+                }
+            }
+            positionPopupAtCaret(el, caretPos)
         }
         const handleExternalScroll = (event: Event) => {
             const target = event.target as Node | null
@@ -234,7 +267,9 @@ export function PromptSyntaxTextarea({
             ) {
                 return
             }
-            if (isMobileRuntime) {
+            // Typing scrolls the prompt's own box, and that must not take the suggestions away.
+            const ownScroller = innerRef.current?.closest(PROMPT_SCROLLER_SELECTOR) ?? null
+            if (isMobileRuntime && (ownScroller === null || ownScroller !== target)) {
                 closePopup(false)
                 return
             }
@@ -245,12 +280,15 @@ export function PromptSyntaxTextarea({
             if (rafId !== null) cancelAnimationFrame(rafId)
             rafId = requestAnimationFrame(repositionOrDismiss)
         }
+        const observer = new ResizeObserver(handleViewportChange)
+        if (innerRef.current) observer.observe(innerRef.current)
         window.addEventListener('scroll', handleExternalScroll, true)
         window.addEventListener('resize', handleViewportChange)
         window.visualViewport?.addEventListener('resize', handleViewportChange)
         window.visualViewport?.addEventListener('scroll', handleViewportChange)
         return () => {
             if (rafId !== null) cancelAnimationFrame(rafId)
+            observer.disconnect()
             window.removeEventListener('scroll', handleExternalScroll, true)
             window.removeEventListener('resize', handleViewportChange)
             window.visualViewport?.removeEventListener('resize', handleViewportChange)

@@ -80,6 +80,8 @@ export interface PromptFlowEditorProps {
     readonly restoreOptions?: readonly FlowRestoreOption[]
     /** Optional ref callback to focus the primary writing textarea (used by Alt+N new scene). */
     readonly primaryTextareaRef?: React.MutableRefObject<HTMLTextAreaElement | null>
+    /** Rows an empty writing field reserves. */
+    readonly slotRows?: number
     /** Tracks IME composition state so parent Ctrl+Enter can flush cleanly. */
     readonly onCompositionChange?: (composing: boolean, el: HTMLTextAreaElement | null) => void
 }
@@ -99,7 +101,9 @@ function autoSizeTextarea(el: HTMLTextAreaElement): void {
     const box = el.closest<HTMLElement>('.nb-fp-box')
     const scrollTop = box?.scrollTop ?? 0
     el.style.height = 'auto'
-    el.style.height = `${Math.max(48, el.scrollHeight)}px`
+    // One spare pixel covers fractional line heights; a field that only fills its box must not outgrow it.
+    const spare = el.scrollHeight > el.clientHeight ? 1 : 0
+    el.style.height = `${Math.max(48, el.scrollHeight + spare)}px`
     if (box) box.scrollTop = scrollTop
 }
 
@@ -174,6 +178,7 @@ interface FlowSlotTextareaProps {
     readonly externalText: string
     readonly slotIndex: number
     readonly isMulti: boolean
+    readonly rows: number
     readonly placeholder: string
     readonly modelId: string
     readonly autocompletePort: TagAutocompletePort | null
@@ -188,6 +193,7 @@ function FlowSlotTextarea({
     externalText,
     slotIndex,
     isMulti,
+    rows,
     placeholder,
     modelId,
     autocompletePort,
@@ -221,7 +227,7 @@ function FlowSlotTextarea({
             data-multi={isMulti ? 'true' : undefined}
             autoResize={isMulti}
             wrapperClassName={isMulti ? undefined : 'nb-fp-slot-fill'}
-            rows={2}
+            rows={rows}
             placeholder={placeholder}
             value={draft}
             modelId={modelId}
@@ -285,6 +291,7 @@ export function PromptFlowEditor({
     onRemoveUcPreset,
     restoreOptions = [],
     primaryTextareaRef,
+    slotRows = 2,
     onCompositionChange,
 }: PromptFlowEditorProps) {
     const isUc = channel === 'uc'
@@ -369,6 +376,32 @@ export function PromptFlowEditor({
         const tas = boxRef.current.querySelectorAll<HTMLTextAreaElement>('textarea[data-flow-seg]')
         tas.forEach(autoSizeTextarea)
     }, [mode, blocks])
+
+    // The same text needs another height once the box has another width.
+    useEffect(() => {
+        const box = boxRef.current
+        if (!box) return
+        let width = box.clientWidth
+        let height = box.clientHeight
+        let frame: number | null = null
+        const observer = new ResizeObserver(() => {
+            // In a prompt stage the panel sets the height, and a field sized for a taller box would read as overflow.
+            const refit = box.clientWidth !== width
+                || (box.clientHeight !== height && box.closest('.nb-prompt-stage') !== null)
+            width = box.clientWidth
+            height = box.clientHeight
+            if (!refit) return
+            if (frame !== null) cancelAnimationFrame(frame)
+            frame = requestAnimationFrame(() => {
+                box.querySelectorAll<HTMLTextAreaElement>('textarea[data-flow-seg]').forEach(autoSizeTextarea)
+            })
+        })
+        observer.observe(box)
+        return () => {
+            if (frame !== null) cancelAnimationFrame(frame)
+            observer.disconnect()
+        }
+    }, [])
 
     const focusWriteNode = useCallback((el: HTMLElement | null, caret: 'start' | 'end' = 'start') => {
         if (!el) return
@@ -609,7 +642,7 @@ export function PromptFlowEditor({
             </div>
 
             {presetPickerOpen && canLink && (
-                <div className="rounded-md bg-card p-2.5 space-y-2 border border-input/70">
+                <div className="nb-fp-preset-picker rounded-md bg-card p-2.5 space-y-2 border border-input/70">
                     <div className="flex items-center gap-2">
                         <input
                             type="text"
@@ -725,6 +758,7 @@ export function PromptFlowEditor({
                                         textareaRef={isFirstSlot ? primaryTextareaRef : undefined}
                                         slotIndex={row.slotIndex}
                                         isMulti={slotCount > 1}
+                                        rows={slotRows}
                                         placeholder={placeholder}
                                         externalText={row.text}
                                         modelId={modelId}

@@ -25,6 +25,8 @@ export interface SelectFieldProps<T extends string> {
     readonly onChange: (value: T) => void
     readonly options?: readonly SelectFieldOption<T>[]
     readonly groups?: readonly SelectFieldGroup<T>[]
+    /** `compact` sits beside checkboxes and small buttons inside a card. */
+    readonly size?: 'default' | 'compact'
     readonly className?: string
     readonly testId?: string
 }
@@ -36,6 +38,7 @@ export function SelectField<T extends string>({
     onChange,
     options = [],
     groups = [],
+    size = 'default',
     className,
     testId,
 }: SelectFieldProps<T>) {
@@ -44,7 +47,12 @@ export function SelectField<T extends string>({
     )
     return (
         <Select value={value} onValueChange={next => onChange(next as T)}>
-            <SelectTrigger aria-label={ariaLabel} data-testid={testId} className={cn('nb-field-input nb-select', className)}>
+            <SelectTrigger
+                aria-label={ariaLabel}
+                data-testid={testId}
+                data-size={size === 'compact' ? 'compact' : undefined}
+                className={cn('nb-field-input nb-select', className)}
+            >
                 <SelectValue />
             </SelectTrigger>
             <SelectContent>

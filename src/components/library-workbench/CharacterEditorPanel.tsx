@@ -10,6 +10,7 @@ import {
 import { PromptFlowEditor } from '@/components/images/PromptFlowEditor'
 import { TokenBreakdownDialog, type TokenBreakdownTab } from '@/components/images/TokenBreakdownDialog'
 import { TokenGaugeBar } from '@/components/images/TokenGaugeBar'
+import { SelectField } from '@/components/workbench/SelectField'
 import { getNaiModelCapabilityEntry } from '@/domain/generation/model-capability-table'
 import {
     PRECISE_REFERENCE_TYPES,
@@ -17,6 +18,7 @@ import {
     type PreciseReferenceType,
 } from '@/domain/generation/precise-reference'
 import type { ImageIndexItem } from '@/domain/image-index/types'
+import { folderSelectOptions } from '@/domain/workbench/folder-tree'
 import { assembleCharacterPrompts } from '@/domain/workbench/prompt-flow'
 import {
     createDefaultWorkbenchParts,
@@ -38,6 +40,7 @@ import type {
     CharacterTestCostBreakdown,
     CharacterTestLiveState,
 } from '@/services/workbench/character-test-generation'
+import { PromptStage } from './PromptStage'
 
 export type CharacterEditStep = 1 | 2 | 3 | 4 | 5
 
@@ -274,114 +277,128 @@ export function CharacterEditorPanel({
                 ))}
             </div>
 
-            <div className="nb-lib-editor-body">
+            <div
+                className={activeStep <= 2 ? 'nb-lib-editor-body' : 'nb-lib-editor-body nb-scroll-hint'}
+                data-prompt-step={activeStep <= 2 ? 'true' : undefined}
+            >
                 {/* ---- STEP 1: 프롬프트 (unified PromptFlowEditor, Decision 21) ---- */}
                 {activeStep === 1 && (
                     <>
-                        <label className="nb-field">
-                            <span className="nb-field-label">캐릭터 이름</span>
-                            <input
-                                ref={effectiveNameRef}
-                                type="text"
-                                value={character.name}
-                                placeholder="캐릭터 이름"
-                                className="nb-field-input"
-                                onChange={e => onPatchCharacter(character.id, { name: e.target.value })}
-                                onKeyDown={e => {
-                                    if (e.key === 'Enter') {
-                                        e.preventDefault()
-                                        effectivePromptRef.current?.focus()
-                                    }
-                                }}
-                            />
-                        </label>
-
-                        {!embedded && (
-                            <label className="nb-field">
-                                <span className="nb-field-label">폴더</span>
-                                <select
-                                    aria-label="캐릭터 폴더"
-                                    value={character.folder}
+                        <div className="nb-lib-inline-form">
+                            <label className="nb-field nb-lib-inline-field">
+                                <span className="nb-field-label">이름</span>
+                                <input
+                                    ref={effectiveNameRef}
+                                    type="text"
+                                    aria-label="캐릭터 이름"
+                                    value={character.name}
+                                    placeholder="캐릭터 이름"
                                     className="nb-field-input"
-                                    onChange={e => onPatchCharacter(character.id, { folder: e.target.value })}
-                                >
-                                    {folderNames.map(folder => (
-                                        <option key={folder} value={folder}>{folder}</option>
-                                    ))}
-                                </select>
-                            </label>
-                        )}
-
-                        <PromptFlowEditor
-                            id={`char-prompt-flow-${character.id}`}
-                            title="캐릭터 프롬프트"
-                            channel="prompt"
-                            ownerWord="이 캐릭터"
-                            globalText=""
-                            entries={character.flow}
-                            presets={presets}
-                            usedInPreset={usedInPreset}
-                            modelId={modelId}
-                            autocompletePort={defaultTagAutocompleteService}
-                            placeholder="캐릭터 외형·의상·표정 태그를 적거나 프리셋을 연결하세요…"
-                            primaryTextareaRef={effectivePromptRef}
-                            footerContent={
-                                <TokenGaugeBar
-                                    breakdown={charTokenBreakdown?.prompt ?? null}
-                                    loading={tokenLoading}
-                                    onOpenDetails={() => setTokenDialogTab(`char:${character.id}`)}
+                                    onChange={e => onPatchCharacter(character.id, { name: e.target.value })}
+                                    onKeyDown={e => {
+                                        if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault()
+                                            effectivePromptRef.current?.focus()
+                                        }
+                                    }}
                                 />
-                            }
-                            onSetSlot={(slot, text) => onSetFlowSlot(character.id, 'prompt', slot, text)}
-                            onMoveItem={(from, to) => onMoveFlowItem(character.id, 'prompt', from, to)}
-                            onDropItem={index => onDropFlowItem(character.id, 'prompt', index)}
-                            onToggleBreak={atIndex => onToggleFlowBreak(character.id, 'prompt', atIndex)}
-                            onLinkPreset={(presetId, afterIndex) => onLinkPreset(character.id, presetId, afterIndex)}
-                            onUnlinkPreset={presetId => onUnlinkPreset(character.id, presetId)}
-                            onForkPreset={(oldPresetId, next) => onForkPreset(character.id, oldPresetId, next)}
-                            onOverwritePreset={(presetId, next) => onOverwritePreset(presetId, next)}
-                            onUnpackPreset={(presetId, text) => onUnpackPreset(character.id, 'prompt', presetId, text)}
-                            onSaveGlobal={() => undefined}
-                            onUnpackGlobal={() => undefined}
-                        />
+                            </label>
+
+                            {!embedded && (
+                                <div className="nb-field nb-lib-inline-field">
+                                    <span className="nb-field-label">폴더</span>
+                                    <SelectField
+                                        ariaLabel="캐릭터 폴더"
+                                        value={character.folder}
+                                        onChange={folder => onPatchCharacter(character.id, { folder })}
+                                        options={folderSelectOptions(folderNames, character.folder)}
+                                    />
+                                </div>
+                            )}
+                        </div>
+
+                        <PromptStage label="캐릭터 프롬프트" resetKey={character.id} embedded={embedded}>
+                            {toggle => (
+                                <PromptFlowEditor
+                                    id={`char-prompt-flow-${character.id}`}
+                                    title="캐릭터 프롬프트"
+                                    channel="prompt"
+                                    ownerWord="이 캐릭터"
+                                    globalText=""
+                                    entries={character.flow}
+                                    presets={presets}
+                                    usedInPreset={usedInPreset}
+                                    modelId={modelId}
+                                    autocompletePort={defaultTagAutocompleteService}
+                                    headActions={toggle}
+                                    slotRows={1}
+                                    placeholder="캐릭터 외형·의상·표정 태그를 적거나 프리셋을 연결하세요…"
+                                    primaryTextareaRef={effectivePromptRef}
+                                    footerContent={
+                                        <TokenGaugeBar
+                                            breakdown={charTokenBreakdown?.prompt ?? null}
+                                            loading={tokenLoading}
+                                            onOpenDetails={() => setTokenDialogTab(`char:${character.id}`)}
+                                        />
+                                    }
+                                    onSetSlot={(slot, text) => onSetFlowSlot(character.id, 'prompt', slot, text)}
+                                    onMoveItem={(from, to) => onMoveFlowItem(character.id, 'prompt', from, to)}
+                                    onDropItem={index => onDropFlowItem(character.id, 'prompt', index)}
+                                    onToggleBreak={atIndex => onToggleFlowBreak(character.id, 'prompt', atIndex)}
+                                    onLinkPreset={(presetId, afterIndex) => onLinkPreset(character.id, presetId, afterIndex)}
+                                    onUnlinkPreset={presetId => onUnlinkPreset(character.id, presetId)}
+                                    onForkPreset={(oldPresetId, next) => onForkPreset(character.id, oldPresetId, next)}
+                                    onOverwritePreset={(presetId, next) => onOverwritePreset(presetId, next)}
+                                    onUnpackPreset={(presetId, text) => onUnpackPreset(character.id, 'prompt', presetId, text)}
+                                    onSaveGlobal={() => undefined}
+                                    onUnpackGlobal={() => undefined}
+                                />
+                            )}
+                        </PromptStage>
                     </>
                 )}
 
                 {/* ---- STEP 2: UC (unified PromptFlowEditor) ---- */}
                 {activeStep === 2 && (
-                    <PromptFlowEditor
-                        id={`char-uc-flow-${character.id}`}
-                        title="캐릭터 제외 프롬프트 (UC)"
-                        channel="uc"
-                        ownerWord="이 캐릭터"
-                        globalText=""
-                        entries={character.ucFlow}
-                        presets={presets}
-                        usedInPreset={usedInPreset}
-                        modelId={modelId}
-                        autocompletePort={defaultTagAutocompleteService}
-                        placeholder="이 캐릭터에서 제외할 태그…"
-                        footerContent={
-                            <TokenGaugeBar
-                                breakdown={charTokenBreakdown?.uc ?? null}
-                                loading={tokenLoading}
-                                onOpenDetails={() => setTokenDialogTab(`char:${character.id}`)}
+                    <PromptStage label="캐릭터 제외 프롬프트 (UC)" resetKey={character.id} embedded={embedded}>
+                        {toggle => (
+                            <PromptFlowEditor
+                                id={`char-uc-flow-${character.id}`}
+                                title="캐릭터 제외 프롬프트 (UC)"
+                                channel="uc"
+                                ownerWord="이 캐릭터"
+                                globalText=""
+                                entries={character.ucFlow}
+                                presets={presets}
+                                usedInPreset={usedInPreset}
+                                modelId={modelId}
+                                autocompletePort={defaultTagAutocompleteService}
+                                headActions={toggle}
+                                slotRows={1}
+                                placeholder="이 캐릭터에서 제외할 태그…"
+                                footerContent={
+                                    <TokenGaugeBar
+                                        breakdown={charTokenBreakdown?.uc ?? null}
+                                        loading={tokenLoading}
+                                        onOpenDetails={() => setTokenDialogTab(`char:${character.id}`)}
+                                    />
+                                }
+                                onSetSlot={(slot, text) => onSetFlowSlot(character.id, 'uc', slot, text)}
+                                onMoveItem={(from, to) => onMoveFlowItem(character.id, 'uc', from, to)}
+                                onDropItem={index => onDropFlowItem(character.id, 'uc', index)}
+                                onToggleBreak={atIndex => onToggleFlowBreak(character.id, 'uc', atIndex)}
+                                onLinkPreset={(presetId, afterIndex) => onLinkPreset(character.id, presetId, afterIndex)}
+                                onUnlinkPreset={presetId => onUnlinkPreset(character.id, presetId)}
+                                onForkPreset={(oldPresetId, next) => onForkPreset(character.id, oldPresetId, next)}
+                                onOverwritePreset={(presetId, next) => onOverwritePreset(presetId, next)}
+                                onUnpackPreset={(presetId, text) => onUnpackPreset(character.id, 'uc', presetId, text)}
+                                onSaveGlobal={() => undefined}
+                                onUnpackGlobal={() => undefined}
                             />
-                        }
-                        onSetSlot={(slot, text) => onSetFlowSlot(character.id, 'uc', slot, text)}
-                        onMoveItem={(from, to) => onMoveFlowItem(character.id, 'uc', from, to)}
-                        onDropItem={index => onDropFlowItem(character.id, 'uc', index)}
-                        onToggleBreak={atIndex => onToggleFlowBreak(character.id, 'uc', atIndex)}
-                        onLinkPreset={(presetId, afterIndex) => onLinkPreset(character.id, presetId, afterIndex)}
-                        onUnlinkPreset={presetId => onUnlinkPreset(character.id, presetId)}
-                        onForkPreset={(oldPresetId, next) => onForkPreset(character.id, oldPresetId, next)}
-                        onOverwritePreset={(presetId, next) => onOverwritePreset(presetId, next)}
-                        onUnpackPreset={(presetId, text) => onUnpackPreset(character.id, 'uc', presetId, text)}
-                        onSaveGlobal={() => undefined}
-                        onUnpackGlobal={() => undefined}
-                    />
+                        )}
+                    </PromptStage>
                 )}
-
                 {/* ---- STEP 3: 레퍼런스 (Precise Reference up to 10 images) ---- */}
                 {activeStep === 3 && (
                     <section className="nb-settings-card" data-ref-section="character-precise">
@@ -471,13 +488,13 @@ export function CharacterEditorPanel({
                                         </div>
                                         <div className="min-w-0 space-y-2.5">
                                             <div className="flex items-center gap-2">
-                                                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
+                                                <label className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
                                                     <input
                                                         type="checkbox"
                                                         checked={item.enabled !== false}
                                                         onChange={e => onUpdateRefItem(character.id, item.id, { enabled: e.target.checked })}
                                                     />
-                                                    <span className="max-w-[160px] truncate">{item.name}</span>
+                                                    <span className="min-w-0 max-w-[160px] truncate">{item.name}</span>
                                                 </label>
                                                 <button
                                                     type="button"
@@ -490,18 +507,14 @@ export function CharacterEditorPanel({
                                             </div>
 
                                             <div className="flex flex-wrap items-center gap-2">
-                                                <select
-                                                    aria-label="참조 타입"
-                                                    className="nb-field-input h-8 text-xs"
+                                                <SelectField
+                                                    ariaLabel="참조 타입"
+                                                    size="compact"
+                                                    className="min-w-0 flex-[1_1_160px]"
                                                     value={effectiveType}
-                                                    onChange={e => onUpdateRefItem(character.id, item.id, { referenceType: e.target.value })}
-                                                >
-                                                    {allowedTypes.map(typeOpt => (
-                                                        <option key={typeOpt} value={typeOpt}>
-                                                            {PRECISE_TYPE_LABELS[typeOpt]}
-                                                        </option>
-                                                    ))}
-                                                </select>
+                                                    onChange={referenceType => onUpdateRefItem(character.id, item.id, { referenceType })}
+                                                    options={allowedTypes.map(type => ({ value: type, label: PRECISE_TYPE_LABELS[type] }))}
+                                                />
 
                                                 {allowOutfit && supportsPreferSameOutfit(effectiveType) && (
                                                     <label className="inline-flex items-center gap-1.5 text-xs text-foreground">
@@ -515,7 +528,7 @@ export function CharacterEditorPanel({
                                                 )}
                                             </div>
 
-                                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-2">
                                                 <label className="space-y-1 text-xs">
                                                     <div className="flex justify-between text-muted-foreground">
                                                         <span>강도 (Strength)</span>

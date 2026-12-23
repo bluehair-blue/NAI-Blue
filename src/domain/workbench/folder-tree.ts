@@ -485,3 +485,12 @@ export function resolvePortableFolderRef(
         remapped: true,
     }
 }
+
+/** Choices for a folder drop-down. The item's own folder is always listed, even when only its letter case differs. */
+export function folderSelectOptions(
+    folderNames: readonly string[],
+    current: string,
+): readonly { readonly value: string; readonly label: string }[] {
+    const names = folderNames.includes(current) ? folderNames : [current, ...folderNames]
+    return names.filter(Boolean).map(name => ({ value: name, label: name }))
+}

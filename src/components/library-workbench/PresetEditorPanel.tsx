@@ -3,6 +3,8 @@ import { ArrowUpRight, Copy, Trash2 } from 'lucide-react'
 import { PromptSyntaxTextarea } from '@/components/images/PromptSyntaxTextarea'
 import { TokenBreakdownDialog, type TokenBreakdownTab } from '@/components/images/TokenBreakdownDialog'
 import { TokenGaugeBar } from '@/components/images/TokenGaugeBar'
+import { SelectField } from '@/components/workbench/SelectField'
+import { folderSelectOptions } from '@/domain/workbench/folder-tree'
 import { parsePromptToFlow } from '@/domain/workbench/prompt-flow'
 import {
     createDefaultWorkbenchParts,
@@ -15,6 +17,7 @@ import { EDITOR_STEP_ACTIONS, useActionKey } from '@/hooks/useActionKey'
 import { useSceneTokenBreakdown } from '@/hooks/useSceneTokenBreakdown'
 import type { LibraryUsedInResult } from '@/hooks/useLibraryWorkbenchRuntime'
 import { defaultTagAutocompleteService } from '@/services/autocomplete/tag-autocomplete-service'
+import { PromptStage } from './PromptStage'
 
 export type PresetEditStep = 1 | 2 | 3
 
@@ -134,6 +137,50 @@ export function PresetEditorPanel({
 
     const totalUsed = usedIn.scenes.length + usedIn.characters.length
 
+    const renderPromptStage = (channel: 'prompt' | 'uc') => {
+        const isUc = channel === 'uc'
+        const title = isUc ? '제외 프롬프트 (UC)' : '프롬프트'
+        const fieldRef = isUc ? ucRef : effectivePromptRef
+        return (
+            <PromptStage label={title} resetKey={preset.id}>
+                {toggle => (
+                    <>
+                        <div className="nb-prompt-head">
+                            <span className="nb-field-label">{title}</span>
+                            {toggle}
+                        </div>
+                        <div
+                            className="nb-lib-syntax-scroll"
+                            onClick={(event) => {
+                                const field = fieldRef.current
+                                if (event.target !== event.currentTarget || !field) return
+                                field.focus({ preventScroll: true })
+                                field.setSelectionRange(field.value.length, field.value.length)
+                            }}
+                        >
+                            <PromptSyntaxTextarea
+                                textareaRef={fieldRef}
+                                aria-label={title}
+                                value={preset[channel]}
+                                placeholder={isUc ? '이 프리셋을 연결할 때 함께 제외할 태그…' : '태그와 가중치를 적어 주세요…'}
+                                modelId={state.shared.settings.model}
+                                autocompletePort={defaultTagAutocompleteService}
+                                rows={1}
+                                minHeightPx={32}
+                                onValueChange={val => onPatchPreset(preset.id, { [channel]: val })}
+                            />
+                        </div>
+                        <TokenGaugeBar
+                            breakdown={breakdown?.[channel] ?? null}
+                            loading={tokenLoading}
+                            onOpenDetails={() => setTokenDialogTab(channel)}
+                        />
+                    </>
+                )}
+            </PromptStage>
+        )
+    }
+
     return (
         <div className="nb-lib-editor-root" onKeyDown={handleKeyDown}>
             <div className="nb-lib-steps" role="tablist" aria-label="프리셋 편집 단계">
@@ -155,83 +202,49 @@ export function PresetEditorPanel({
                 ))}
             </div>
 
-            <div className="nb-lib-editor-body">
+            <div
+                className={activeStep === 3 ? 'nb-lib-editor-body nb-scroll-hint' : 'nb-lib-editor-body'}
+                data-prompt-step={activeStep === 3 ? undefined : 'true'}
+            >
                 {activeStep === 1 && (
                     <>
-                        <label className="nb-field">
-                            <span className="nb-field-label">프리셋 이름</span>
-                            <input
-                                ref={effectiveNameRef}
-                                type="text"
-                                value={preset.name}
-                                placeholder="프리셋 이름"
-                                className="nb-field-input"
-                                onChange={e => onPatchPreset(preset.id, { name: e.target.value })}
-                                onKeyDown={e => {
-                                    if (e.key === 'Enter') {
-                                        e.preventDefault()
-                                        effectivePromptRef.current?.focus()
-                                    }
-                                }}
-                            />
-                        </label>
+                        <div className="nb-lib-inline-form">
+                            <label className="nb-field nb-lib-inline-field">
+                                <span className="nb-field-label">이름</span>
+                                <input
+                                    ref={effectiveNameRef}
+                                    type="text"
+                                    aria-label="프리셋 이름"
+                                    value={preset.name}
+                                    placeholder="프리셋 이름"
+                                    className="nb-field-input"
+                                    onChange={e => onPatchPreset(preset.id, { name: e.target.value })}
+                                    onKeyDown={e => {
+                                        if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault()
+                                            effectivePromptRef.current?.focus()
+                                        }
+                                    }}
+                                />
+                            </label>
 
-                        <label className="nb-field">
-                            <span className="nb-field-label">폴더</span>
-                            <select
-                                aria-label="프리셋 폴더"
-                                value={preset.folder}
-                                className="nb-field-input"
-                                onChange={e => onPatchPreset(preset.id, { folder: e.target.value })}
-                            >
-                                {folderNames.map(folder => (
-                                    <option key={folder} value={folder}>{folder}</option>
-                                ))}
-                            </select>
-                        </label>
-
-                        <div className="nb-field">
-                            <span className="nb-field-label">프롬프트</span>
-                            <PromptSyntaxTextarea
-                                textareaRef={effectivePromptRef}
-                                value={preset.prompt}
-                                placeholder="태그와 가중치를 적어 주세요…"
-                                modelId={state.shared.settings.model}
-                                autocompletePort={defaultTagAutocompleteService}
-                                wrapperClassName="nb-lib-syntax-box"
-                                rows={5}
-                                onValueChange={val => onPatchPreset(preset.id, { prompt: val })}
-                            />
-                            <TokenGaugeBar
-                                breakdown={breakdown?.prompt ?? null}
-                                loading={tokenLoading}
-                                onOpenDetails={() => setTokenDialogTab('prompt')}
-                            />
+                            <div className="nb-field nb-lib-inline-field">
+                                <span className="nb-field-label">폴더</span>
+                                <SelectField
+                                    ariaLabel="프리셋 폴더"
+                                    value={preset.folder}
+                                    onChange={folder => onPatchPreset(preset.id, { folder })}
+                                    options={folderSelectOptions(folderNames, preset.folder)}
+                                />
+                            </div>
                         </div>
+
+                        {renderPromptStage('prompt')}
                     </>
                 )}
 
-                {activeStep === 2 && (
-                    <div className="nb-field">
-                        <span className="nb-field-label">제외 프롬프트 (UC)</span>
-                        <PromptSyntaxTextarea
-                            textareaRef={ucRef}
-                            value={preset.uc}
-                            placeholder="이 프리셋을 연결할 때 함께 제외할 태그…"
-                            modelId={state.shared.settings.model}
-                            autocompletePort={defaultTagAutocompleteService}
-                            wrapperClassName="nb-lib-syntax-box"
-                            rows={5}
-                            onValueChange={val => onPatchPreset(preset.id, { uc: val })}
-                        />
-                        <TokenGaugeBar
-                            breakdown={breakdown?.uc ?? null}
-                            loading={tokenLoading}
-                            onOpenDetails={() => setTokenDialogTab('uc')}
-                        />
-                    </div>
-                )}
-
+                {activeStep === 2 && renderPromptStage('uc')}
                 {activeStep === 3 && (
                     <div className="space-y-5">
                         <section className="space-y-2">

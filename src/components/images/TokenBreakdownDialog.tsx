@@ -2,6 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import type { ChannelTokenBreakdown, SceneTokenBreakdown } from '@/domain/tokenizer/types'
+import { mobileBackStack } from '@/domain/mobile/back-stack'
+import { trapTabKey } from '@/lib/workbench/focus-trap'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 
 export type TokenBreakdownTab = 'prompt' | 'uc' | `char:${string}`
@@ -26,6 +28,7 @@ export function TokenBreakdownDialog({
     onClose,
 }: TokenBreakdownDialogProps) {
     const overlayId = useId()
+    const cardRef = useRef<HTMLDivElement | null>(null)
     const closeBtnRef = useRef<HTMLButtonElement | null>(null)
     const onCloseRef = useRef(onClose)
     onCloseRef.current = onClose
@@ -42,13 +45,34 @@ export function TokenBreakdownDialog({
 
     useEffect(() => {
         if (!open) return
+        const opener = document.activeElement
         const release = workbenchFocusRegistry.pushOverlay({
             id: overlayId,
             openerActionId: 'editor.tokenDetails',
             close: () => onCloseRef.current(),
         })
-        requestAnimationFrame(() => closeBtnRef.current?.focus())
-        return release
+        const releaseBack = mobileBackStack.push({
+            id: `token-breakdown-${overlayId}`,
+            kind: 'modal',
+            onClose: () => onCloseRef.current(),
+        })
+        // Caught before anything below sees it, wherever focus is, so one Escape closes one layer.
+        const handleEscape = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
+            if (workbenchFocusRegistry.getTopOverlay()?.id !== overlayId) return
+            event.preventDefault()
+            event.stopPropagation()
+            onCloseRef.current()
+        }
+        window.addEventListener('keydown', handleEscape, true)
+        const frame = requestAnimationFrame(() => closeBtnRef.current?.focus())
+        return () => {
+            cancelAnimationFrame(frame)
+            window.removeEventListener('keydown', handleEscape, true)
+            releaseBack()
+            release()
+            if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+        }
     }, [open, overlayId])
 
     const tabs = useMemo(() => {
@@ -195,10 +219,13 @@ export function TokenBreakdownDialog({
             }}
         >
             <div
+                ref={cardRef}
                 role="dialog"
                 aria-modal="true"
                 aria-label="토큰 분해 보기"
+                tabIndex={-1}
                 className="nb-modal-card max-w-2xl"
+                onKeyDown={event => trapTabKey(cardRef.current, event)}
             >
                 <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
                     <div>
