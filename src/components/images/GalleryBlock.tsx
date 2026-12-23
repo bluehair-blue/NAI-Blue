@@ -23,6 +23,8 @@ import {
     X,
 } from 'lucide-react'
 import type { FolderWatchStatus, ImageSortKey } from '@/domain/image-index/types'
+import { formatKeyChordDisplay } from '@/domain/shortcuts/normalize'
+import type { ActionId } from '@/domain/shortcuts/types'
 import {
     computeMondrianLayout,
     findNextMondrianIndex,
@@ -35,12 +37,13 @@ import type {
     GalleryGridCols,
     GalleryViewMode,
 } from '@/domain/workbench/types'
-import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
+import { useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { Pager, paginateList } from '@/components/workbench/Pager'
 import { SafeThumbImage } from '@/components/workbench/SafeThumbImage'
 import { OverflowItem, OverflowRow, type OverflowRowHandle } from '@/components/workbench/OverflowRow'
-import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
+import { ShortcutBadge, ZoneKeyBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
+import { useShortcutStore } from '@/stores/shortcut-store'
 import {
     getKeyboardMenuAnchor,
     type ImageContextMenuTarget,
@@ -329,6 +332,8 @@ export function GalleryBlock({
             : false
     ))
     const mobileCols = controlledMobileCols ?? 2
+    const bindings = useShortcutStore(state => state.bindings)
+    const shortcutsEnabled = useShortcutStore(state => state.enabled)
 
     const sceneSelectMode = controlledSceneSelectMode ?? internalSceneSelectMode
     const setSceneSelectMode = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
@@ -1049,6 +1054,16 @@ export function GalleryBlock({
         )
     }
 
+    const keyHint = (actionId: ActionId) => (shortcutsEnabled ? formatKeyChordDisplay(bindings[actionId]) : '')
+    const foldersKey = keyHint('zone.left')
+    const foldersToggleHint = `${foldersCollapsed ? '폴더 패널 펼치기' : '폴더 패널 접기'}${foldersKey ? ` (${foldersKey})` : ''}`
+    const prevFolderKey = keyHint('gallery.prevFolder')
+    const nextFolderKey = keyHint('gallery.nextFolder')
+    const folderHint = [
+        folderBreadcrumb ? `${folderBreadcrumb} › ${folderName}` : folderName,
+        [prevFolderKey && `이전 폴더 ${prevFolderKey}`, nextFolderKey && `다음 폴더 ${nextFolderKey}`].filter(Boolean).join(' · '),
+    ].filter(Boolean).join('\n')
+
     return (
         <main
             ref={blockRef}
@@ -1068,20 +1083,18 @@ export function GalleryBlock({
                         <button
                             type="button"
                             className="nb-act nb-desktop-folder-toggle"
+                            data-icon-only="true"
                             aria-expanded={!foldersCollapsed}
                             aria-label={foldersCollapsed ? '폴더 패널 펼치기' : '폴더 패널 접기'}
-                            title={foldersCollapsed ? '폴더 패널 펼치기 (Alt+A)' : '폴더 패널 접기 (Alt+A)'}
-                            data-current={foldersCollapsed ? undefined : 'true'}
+                            title={foldersToggleHint}
                             data-testid="folders-rail-toggle"
                             onClick={onToggleFoldersCollapsed}
                         >
                             {foldersCollapsed
-                                ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-                                : <PanelLeftClose className="h-4 w-4" aria-hidden="true" />}
-                            <span>폴더</span>
+                                ? <PanelLeftOpen className="h-5 w-5" aria-hidden="true" />
+                                : <PanelLeftClose className="h-5 w-5" aria-hidden="true" />}
                         </button>
                     )}
-                    <ZoneHead title="이미지" zoneId="gallery" slot="main" className="nb-gallery-desktop-only" />
                     {onOpenFoldersOverlay && (
                         <button
                             type="button"
@@ -1096,16 +1109,15 @@ export function GalleryBlock({
                             <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
                         </button>
                     )}
-                    {folderBreadcrumb && (
-                        <span className="nb-gallery-breadcrumb truncate text-xs text-muted-foreground" title={folderBreadcrumb}>
-                            {folderBreadcrumb} ›
-                        </span>
-                    )}
-                    <b className="nb-gallery-folder" title={folderName}>{folderName}</b>
-                    <span className="nb-gallery-desktop-only nb-gallery-folder-keys inline-flex items-center gap-1">
-                        <ShortcutBadge actionId="gallery.prevFolder" zoneOnly="gallery" />
-                        <ShortcutBadge actionId="gallery.nextFolder" zoneOnly="gallery" />
-                    </span>
+                    <div className="nb-zone-head nb-gallery-title nb-gallery-desktop-only">
+                        {folderBreadcrumb && (
+                            <span className="nb-gallery-breadcrumb truncate text-xs text-muted-foreground" title={folderBreadcrumb}>
+                                {folderBreadcrumb} ›
+                            </span>
+                        )}
+                        <b title={folderHint}>{folderName}</b>
+                        <ZoneKeyBadge zoneId="gallery" slot="main" />
+                    </div>
                     <span className="nb-gallery-meta nb-gallery-desktop-only">
                         {galleryMode === 'images'
                             ? `${imagesTotalCount.toLocaleString('ko-KR')}장`

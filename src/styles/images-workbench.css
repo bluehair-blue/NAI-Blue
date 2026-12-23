@@ -176,7 +176,7 @@
   flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--gap-pair) var(--gap-inline);
+  gap: var(--gap-field);
   padding: var(--gap-inline) var(--gap-field) var(--gap-pair);
   background: oklch(var(--surface));
   min-width: 0;
@@ -185,25 +185,27 @@
 .nb-gallery-identity {
   display: flex;
   align-items: center;
-  gap: var(--gap-pair);
+  gap: var(--gap-field);
   min-width: 0;
+  max-width: 50%;
   flex: 0 1 auto;
 }
 
 /* The title side gives way step by step; the actions fold into their menu on their own. */
 @container gallery-block (max-width: 1240px) {
-  .nb-gallery-identity .nb-kbd,
-  .nb-gallery-folder-keys {
+  .nb-gallery-identity .nb-kbd {
     display: none;
   }
 }
 
 @container gallery-block (max-width: 980px) {
   .nb-gallery-head {
+    gap: var(--gap-panel);
     padding: var(--gap-inline) var(--gap-panel) var(--gap-pair);
   }
 
   .nb-gallery-identity {
+    gap: var(--gap-panel);
     max-width: 48%;
   }
 
@@ -217,9 +219,7 @@
     max-width: 38%;
   }
 
-  .nb-gallery-meta,
-  .nb-gallery-identity .nb-zone-head,
-  .nb-desktop-folder-toggle > span {
+  .nb-gallery-meta {
     display: none;
   }
 }
@@ -232,15 +232,33 @@
   display: none;
 }
 
-.nb-gallery-folder {
+.nb-gallery-title {
   flex: 0 1 auto;
+}
+
+.nb-gallery-title > b {
   min-width: 0;
-  font-size: var(--text-label);
-  font-weight: 600;
-  color: oklch(var(--foreground));
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The parent folder gives way before the title does. */
+.nb-gallery-breadcrumb {
+  flex: 0 8 auto;
+  min-width: 0;
+}
+
+/* The negative margin lines up the glyph, not its hit box, with the bar's inset. */
+.nb-act.nb-desktop-folder-toggle {
+  flex: none;
+  min-width: 32px;
+  margin-inline: -6px;
+  border-color: transparent;
+  color: oklch(var(--muted-foreground));
+}
+
+.nb-act.nb-desktop-folder-toggle:hover {
+  color: oklch(var(--foreground));
 }
 
 .nb-gallery-meta {
@@ -2674,6 +2692,11 @@
     min-height: var(--touch-target, 44px);
   }
 
+  .nb-act.nb-desktop-folder-toggle {
+    min-width: var(--touch-target, 44px);
+    margin-inline: calc(var(--gap-inline) * -1);
+  }
+
   .nb-image-select-dot {
     min-width: var(--touch-target, 44px);
     min-height: var(--touch-target, 44px);
@@ -2751,9 +2774,7 @@
   }
 
   .nb-desktop-folder-toggle,
-  .nb-gallery-desktop-only,
-  .nb-gallery-folder,
-  .nb-gallery-breadcrumb {
+  .nb-gallery-desktop-only {
     display: none !important;
   }
 
