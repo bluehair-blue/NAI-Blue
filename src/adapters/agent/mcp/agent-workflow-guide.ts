@@ -93,7 +93,7 @@ For work above 100 images, through advanced.call. Input shapes: ${AGENT_GUIDE_UR
 const IMAGE_SOURCE = `# Image2Image, Precise Reference, local images, previews, verbatim prompts, workflow drafts, R2
 
 - artifactId comes from generation.run, generation.get_run or scene.resolve_many once storage succeeded. artifact.get_images returns contentChecksum, the checksum of the original, and sourceWidth/sourceHeight.
-- Previews are JPEG, 480 px on the long side by default. maxSide (64-1536) enlarges one; region {x, y, width, height} (0-1 fractions of the original) zooms into eyes, hands or small props. Previews are never upscaled.
+- Previews are JPEG, 480 px on the long side by default. maxSide (64-1536) enlarges one; region {x, y, width, height} (0-1 fractions of the original) zooms into eyes, hands or small props. Previews are never upscaled. Transparency is flattened onto white, so check alpha in the saved original. Metadata-stripping save modes fill it with opaque black; transparent output needs the default embedded mode.
 - A local image (for example one the human edited outside NAI Blue): you or the human put the .png or .webp in Pictures/NAI_Blue_Import. Call artifact.import {fileName} with the bare file name, then use the returned artifactId and contentChecksum in imageSource or preciseReferences. Keep the file there while Scenes use it. It needs active editing consent; importing the same bytes again returns the same artifact.
 - scene.patch_many imageSource: {mode:"img2img", artifactId, contentChecksum, strength, noise}, with strength and noise in [0,1]. null clears it. It binds the original bytes, not the preview. This is Image2Image.
 - scene.patch_many preciseReferences (Precise Reference; V5 Full, V5 Curated, V4.5 and V4, not V5 Full Medium): 1-10 distinct {artifactId, contentChecksum, referenceType "character"|"style"|"character&style"|"outfit", strength, fidelity?, preferSameOutfit?}. Any generated artifact or one registered with artifact.import works.
@@ -134,10 +134,8 @@ const RUNTIME = `# Runtime
 
 const V5_PROMPTING = `# NovelAI Diffusion V5 prompting guide (NAI Blue MCP)
 
-## 1. Use & principles
-- When: editing V5 Scenes (scene.patch_many) or debugging via artifact.get_images. Skip V4.5 verbatim/reads.
-- Flow: §2 slots + §3 layers -> §4-§5 rules -> artifact.get_images (maxSide <=1536, region), 1 var/step (§6).
-- Core: genre/subject agnostic; keep user tags/weights/styles verbatim (suggest edits with reasons); no invented styles/filler; outputs beat assumptions.
+## 1. Principles
+- Keep user tags/weights/styles verbatim (suggest edits with reasons); no invented styles/filler; outputs beat assumptions.
 
 ## 2. MCP slots & V5 models
 - scene.patch_many (promptTextMode:"standard"; "verbatim"=V4.5):
@@ -148,29 +146,33 @@ const V5_PROMPTING = `# NovelAI Diffusion V5 prompting guide (NAI Blue MCP)
 - Models:
   - nai-diffusion-5-full (1471 tok) / nai-diffusion-5-curated (703 tok): sampler:"k_euler", steps:24-28, cfgScale:5.5-7.2, cfgRescale:0, scheduler:"karras" (5.5-6.0 neutral; 28/6.5-7.2 crisper lines/folds; omitted defaults: k_euler_ancestral, 28, cfg 5, ucPreset 0, qualityToggle true). No variety/vibeTransfer. Refs: ${AGENT_V5_REFERENCE_GUIDE_URI}, ${AGENT_GUIDE_URI_PREFIX}image-source.
   - nai-diffusion-5-full-medium (1471 tok): steps:14 (28 fails), k_euler_ancestral, cfgRescale:0, ucPreset:0, empty negatives, preciseReferences:null.
+- Transparent BG (generation.transparentBackground; V5 only, off if omitted):
+  - true: user asks, cutout/sprite/asset subject, or by default when no background prompt is needed. false: scenic or opaque-color bg; set it explicitly, patches keep the old value.
+  - Auto-appends "transparent background" to the end of base+additional: never hand-write it; drop scenery/weather, # background and simple/white background tags from every slot (style block too). It joins the last line, so end base with a global line ("- meta:"), not "- surface:".
+  - Previews show alpha as white; not a failure.
 
 ## 3. 16-layer checklist (internal; never print)
 1) Frame 2) Medium 3) Viewpoint 4) Space 5) Layout 6) Lineart 7) Subjects (humans/clothes/props equal) 8) Pose/state 9) Light/weather 10) Color 11) Surface 12) Atmosphere 13) Focus 14) Motion 15) Density 16) Overlays/text.
-- Parts: Human (identity, face, hair [back/front/sidelocks], body/skin, outfit+support, accessories, footwear); Object (size, silhouette+joints, material/color, state). Map unrenderables to cues.
+- Split into parts: human (face, hair, body/skin, outfit, accessories, footwear); object (size, silhouette+joints, material, state). Map unrenderables to cues.
 
 ## 4. Prompt engineering
-- V5 behavior: single-pass diffusion conditioning (32ch VAE, Qwen3.5 tokenizer; not a Thinking LLM). Logic rules ("not A, only B", "scope: face only") fail; front-to-back order bias + global attention -> isolate entities via Character Prompts/Positioning.
+- V5 behavior: single-pass diffusion conditioning (not a Thinking LLM). Logic rules ("not A, only B", "scope: face only") fail; front-to-back order bias + global attention -> isolate entities via Character Prompts/Positioning.
 - Hierarchy: token strength > order >= weight > labels.
-- Anti-overfit: don't stack overlapping high-freq tags (jitome+half-closed eyes) or extreme tags (skinny). Pair 1 anchor + everyday words (no literary words).
+- Anti-overfit: don't stack overlapping high-freq tags (jitome+half-closed eyes) or extreme tags (skinny). Pair 1 anchor + everyday words.
 - Strip physically contradicted/invisible tags: closed eyes -> drop iris/pupil/eye-shape; from behind -> drop eyes/face/bangs/chest/front ornaments; omit occluded/cropped parts.
 - Hygiene & V5 natural language:
   - Avoid fluff: minimalist, subtle, sleek, refined, modern, stylish, sophisticated, clean, intricate, crisp, gentle/ly, slightly, softly, faintly, barely, gaze (muted works; avoid warm/cold if lighting precision matters).
   - List glue: drop wearing/featuring/showing/having/decorated with & filler and/a/the in item lists ("black coat, black boots"); allowed inside natural-language phrases/sentences where grammar needs them.
   - Hyphens: chin-length->short hair, bob cut; waist-length->very long hair; form-fitting->tight; matte-black->matte black; drop tailored/sculpted/flowing/cascading.
   - Abstract nouns: build, aesthetic, vibe, design, style, look, appearance, elements, features, details, finish, palette, aura, silhouette -> concrete visual tags.
-  - Natural language (design/nuance/action): phrases & short sentences allowed—phrases in "- key:" bullets with tags; dedicate a whole "## ..." subsection to short sentences. Strong on aura/silhouette/drape/mood/action, weak on fine details (bags, clasps, neckline, asymmetric sleeves) -> anchor inner/coverage + lock details via character sheet & cropped ref. Keep base style, skin/eye HEX & UC tag-based.
+  - Natural language (design/nuance/action): phrases & short sentences allowed—phrases in "- key:" bullets with tags; dedicate a whole "## ..." subsection to short sentences. Strong on aura/silhouette/drape/mood/action, weak on fine details -> anchor inner/coverage + lock details via character sheet & cropped ref. Keep base style, skin/eye HEX & UC tag-based.
   - Optional: age/build/vibe (tall, petite, stern, cool); wear/placement (wrapped/tied/hanging/draped/tucked/unbuttoned/rolled up; with/on/at/over/under/above/around/from/into).
 - Size: small | medium | large | huge | gigantic (not tiny/miniature/massive/enormous/colossal/oversized/giant; baggy for loose fit).
 - Anchors & V5 limits:
   - Skin (mandatory): pale/fair/tan/dark skin drift as states. Use "{color name} (#HEX) skin" (e.g. light ivory (#RRGGBB) skin). Keep pale skin for real states.
   - Age: 30s-40s women -> "mature female" + empty UC; on bishoujo drift add UC "youthful, teenager, baby face, girlish" (no "girl"). "older woman" = 60s-70s.
   - Asymmetry: anchor part+asymmetry (single, asymmetrical, at temple). Pairs ("asymmetrical, single thin, single thick") render asymmetry, BUT text cannot fix left/right ("left side"/"right side" ~6:4) or size/thickness ratio -> flip/img2img/ref.
-  - Wear & support: state attachment+support ("full leather bib apron, shoulder straps, tied at waist" vs "waist apron"; "wrapped around waist, tied at hip", "tucked into skirt, top button undone").
+  - Wear & support: state attachment+support ("full leather bib apron, shoulder straps, tied at waist"; "wrapped around waist, tied at hip", "tucked into skirt, top button undone").
   - Hair & form: no vague tags ("messy short", bare "parted/swept bangs" = 50:50 forehead drift). Split "## hair style" into "- back hair:" (cut+volume+color), "- front hair:" (part+bangs+forehead), "- sidelocks:" (length/shape/asymmetry). Same for outfits/objects unless ref-covered.
   - Pose & rare items: split-arm poses fail -> single anchor (img2img/ref for contact). Drop technical modifiers ("anatomical heart-shaped" -> ovals); use high-freq silhouette ("heart-shaped brass case") or ref.
 
@@ -178,15 +180,15 @@ const V5_PROMPTING = `# NovelAI Diffusion V5 prompting guide (NAI Blue MCP)
 - Style & UC: prefix artists with artist: (global; keys aid structure, not masking). Order: first->face/overall, middle->outfit/props/lineart, last->bg/finish. Top/middle: "render face/coloring by artist:<name>" ("by">"like"). lineart:/shading:/surface:/color:/meta: = global style only. UC strongly shifts V5 style—keep minimal.
 - Eyes: top of eyes:/face: (unweighted; 1.05-1.2:: if drifting). Verified: "droopy narrow half-closed eyes" works; "droopy jitome"/"jitome, droopy eyes"/"droopy narrowed eyes" fail. Add "{color} (#HEX) eyes", pupils, lashes, marks. Steer emotion via eyebrows+mouth+looking direction, not angry/happy/sad.
 - V5 Markdown (V5 ONLY — RECOMMENDED):
-  - "# section" -> "## subsection" -> "- key: value," (# composition, # background, # character appearance -> ## hair style [- back hair:, - front hair:, - sidelocks:], ## tops [- outer wear:, - inner wear:], ## bottoms, ## footwear, ## action, # props). Keeps #/bullets/single breaks on V5 standard; NEVER use # on V4/V4.5.
+  - "# section" -> "## subsection" -> "- key: value," (# composition, # background, # character appearance -> ## hair style, ## tops [- outer wear:, - inner wear:], ## bottoms, ## footwear, ## action, # props). Keeps #/bullets/single breaks on V5 standard; NEVER use # on V4/V4.5.
   - Compact alt: flat 1-word keys. Ban JSON ({}/[] weights + "..." text), XML (<...> fragments), dot keys (top.shirt:), YAML indent, prose labels.
   - 1 line/object: [color (+ #HEX)+material/surface+size+noun+wear/state+anchor]. Put object surfaces on object lines, not surface:. HEX required on skin, no dupes.
   - Weights in values only ("- eyes: 1.15::...::,"), no 1.0::, minimal (1.05-1.2:: or 0.7-0.9::; ~0.5-0.65:: artists; <=3); space before :: after digits ("2::year 2026 ::").
 - V5 text/bubbles: omit keys ending in "text:" (any case) & "..." on non-text cuts. Text cuts: carrier+quotes ('1.1::white speech bubble:"<text>"::'); auto-appends ", teXt: ..." (no manual Text:). Omit "no text" (qualityToggle:false); inspect Korean/long text via artifact.get_images.
 - Hard ban (-weight): if UC fails; unlabeled at bottom ("-0.5::hollow ring halo::"); no key; test 1 path. No target/parent nouns.
 
-## 6. Visual debugging (2+ seeds, 1 var/step)
-1) 1 structure/part; no synonym stacks. 2) Strip contradicted/invisible tags. 3) Anchor asymmetry/part (flip/ref for left/right or ratio). 4) Observed drift only: UC -> hard ban. 5) Bleed firewall: opaque/matte/plain neighbors, distinct monochrome materials, sparse glowing. 6) No cannibalizing nouns. 7) Bound exposure ("narrow bare midriff above belt"). 8) High-freq silhouette+parts (or ref). 9) Wear+support.
+## 6. Visual debugging (2+ seeds, 1 var/step; artifact.get_images maxSide <=1536, region)
+1) Recheck §4. 2) Observed drift only: UC -> hard ban. 3) Bleed firewall: opaque/matte/plain neighbors, distinct monochrome materials, sparse glowing. 4) No cannibalizing nouns. 5) Bound exposure ("narrow bare midriff above belt").
 `
 
 const V5_REFERENCE = `# NovelAI Diffusion V5 Precise Reference guide (NAI Blue MCP)
@@ -200,7 +202,7 @@ const V5_REFERENCE = `# NovelAI Diffusion V5 Precise Reference guide (NAI Blue M
 - Bridge prompt: name visible garment/accessory categories & placement (pose, expression, eye shape, build, e.g. "unbuttoned white shirt, black pants, white wired earphone in ear, single wristwatch on one wrist"); omit ornate adjectives, fine shapes, HEX, ref textures. Missing categories/placement mutate or clone props; duplicated specs cause hypertrophy/stiffness.
 - Style anchors:
   - Set generation.qualityToggle:false (mandatory; Scene defaults true; adds noise at style>=2).
-  - Strip base style tags (no artist:, quality, lineart/shading/medium, style-steering light). Keep scene-only (framing, bg, pose, scene lighting—daytime anchors adapt to night/neon).
+  - Strip base style tags (no artist:, quality, lineart/shading/medium, style-steering light). Keep scene-only (framing, bg, pose, scene lighting; daytime anchors adapt). No bg: transparentBackground:true (v5-prompting §2).
   - Never reuse target's SAME image as style/character&style (even 1.0 overfits thick ink/gloss/texture) or stack style+face+outfit from one image.
   - Multi-style blend (preferred): combine 2-3 OTHER chars of the same style & gender/shading grammar (e.g. 1.0+1.0 or 1.0+1.0+0.75) to cancel quirks and extract pure style without single-anchor >=3.0 overfit.
   - Cross-gender/shading mismatch (e.g. muscular sharp male vs soft female cast): female anchors alone soften anatomy & flatten shading even with UC. Use target's DIFFERENT pose/image as primary style (1.0) + optional light shared-cast anchors (0.5 each).

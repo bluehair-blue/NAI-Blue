@@ -217,6 +217,8 @@ describe('Phase 10 official SDK server with simulated inbox', () => {
         expect(AGENT_V5_PROMPTING_GUIDE).toContain('promptTextMode:"standard"')
         expect(AGENT_V5_PROMPTING_GUIDE).toContain('nai-diffusion-5-full-medium')
         expect(AGENT_V5_PROMPTING_GUIDE).toContain('steps:14')
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain('generation.transparentBackground')
+        expect(AGENT_V5_PROMPTING_GUIDE).toContain('never hand-write it')
         expect(AGENT_V5_PROMPTING_GUIDE).toContain('preciseReferences:null')
         expect(AGENT_V5_PROMPTING_GUIDE).toContain('{color name} (#HEX) skin')
         expect(AGENT_V5_PROMPTING_GUIDE).toContain('droopy narrow half-closed eyes')

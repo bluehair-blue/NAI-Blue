@@ -54,6 +54,26 @@
 - V5 공통 미지원: `variety`, `vibeTransfer`.
 - V5 Full / Curated의 Precise Reference(`strength` 0~5, `fidelity` 없음, `outfit`·`preferSameOutfit`, 장당 5 Anlas 추가) 사용 시에는 [v5-reference.md](./v5-reference.md)(`nai-blue://guides/v5-reference`, 프롬프트 감산 모드 우선)와 `nai-blue://guides/image-source`를 함께 참고한다.
 
+### C. 투명 배경 (`generation.transparentBackground`)
+
+**켜고 끄는 기준**
+- **켠다(`true`)**: 사용자가 투명 배경을 요청했거나, 캐릭터·사물만 따로 쓸 그림(누끼, 합성 소재, 스탠딩, 아이콘·소품 에셋 등)일 때. **배경 관련 프롬프트가 필요 없는 컷은 기본으로 켠다.**
+- **끈다(`false`)**: 장소·풍경·날씨가 그림의 일부이거나, 사용자가 흰색·단색 등 불투명한 배경을 원할 때.
+- 앱 기본값은 꺼짐이므로 켤 때 반드시 명시한다. `scene.patch_many`는 적지 않은 설정을 이전 값으로 유지하므로, 투명 배경 Scene을 배경 있는 컷으로 바꿀 때도 `false`를 명시한다.
+- V5 세 모델에서만 쓴다. V4.5 이하에서 켜면 요청이 거절된다.
+
+**베이스 프롬프트에 태그로 붙는다**
+- 켜면 NAI Blue가 조립을 마친 베이스 프롬프트(공통 프롬프트와 `prompts.base`·`prompts.additional`을 합친 것)의 **맨 끝**, 품질 태그와 직접 쓴 `Text:` 앞에 `transparent background`를 자동으로 붙이고 알파 채널 요청 값을 함께 보낸다.
+- **태그를 직접 쓰지 않는다.** 옵션과 함께 쓰면 태그가 중복되고, 태그만 쓰면 알파 채널 요청 값이 빠진다.
+- **상충하는 배경 태그를 모두 뺀다.** `prompts.base`, `prompts.additional`, `prompts.character`와 폴더 공통 프롬프트에서 장소·풍경·날씨, `# background` 섹션, `simple background`·`white background` 같은 배경색 태그를 지운다. 고정 화풍 블록에 섞여 있는 배경 태그도 확인한다. 피사체의 명암을 정하는 조명은 남겨도 된다.
+- **베이스의 마지막 줄을 확인한다.** 태그는 마지막 줄 뒤에 이어 붙는다. 마지막 줄이 `- surface: matte,`이면 `- surface: matte, transparent background`가 되어 그 Key의 값처럼 읽힐 수 있으므로, `- meta:`처럼 전역 성격의 줄을 마지막에 둔다. 마지막 줄이 `#` 제목이면 다음 줄에 따로 붙는다.
+- 베이스는 모든 캐릭터에 영향을 주므로 캐릭터별로 켜고 끌 수 없다.
+
+**결과 확인**
+- `artifact.get_images`의 미리보기는 JPEG라서 투명한 부분이 **흰색으로 보인다.** 흰 배경으로 보여도 실패로 단정하지 말고, 투명 여부는 저장된 원본 파일로 확인한다.
+- 앱의 메타데이터 저장 방식이 제거 모드이면 저장할 때 투명한 부분이 **불투명한 검은색으로 채워진다**(코드로 확인). 투명 배경을 쓸 때는 기본값인 내장(`embedded`) 방식으로 둔다.
+- 아직 실측하지 않은 것: 머리카락 등 가장자리 품질, 화풍에 주는 영향, Precise Reference와 함께 쓸 때의 결과.
+
 ---
 
 ## 3. 요청 분해 참고표 (대분류 16층 · 대상 소분류)
@@ -150,7 +170,7 @@
     - sidelocks: short cropped, asymmetrical, single thin, single thick,
     ```
   - **의상·사물 적용 및 희소 복합 사물·형상 수식어 원칙**: 의상은 칼라·소매·밑단·단추 구조를 명시한다. `mechanical heart`처럼 학습량이 낮은 복합/창작 사물은 이름만 적으면 고빈도 인접 개념(상자·오르골, 위로 열리는 뚜껑 등)으로 끌려간다. 이때 **`anatomical heart-shaped`처럼 희소한 전문 수식어를 형상어 앞에 붙이면 오히려 타원·알 모양으로 뭉개지므로(4/4 실측), 가장 고빈도인 단순 기하 형상어(`heart-shaped brass case`)를 우선** 사용한다. 텍스트만으로 특이 개폐 방향·복잡한 소품 형태가 안 잡히면 별도 생성·편집 후 **Precise Reference**로 고정한다.
-- **포즈 단순화 및 불필요 배경·포즈 생략**: 컷 의도상 필요하지 않으면 `pose:`·`background:`는 생략한다. 포즈가 필요할 때도 한 줄에 양팔의 서로 다른 동작과 사물 접촉(`left elbow on X, right hand beside Y`)을 복합 지시하면 팔 할당이 무너진다(턱 괴기, 한 손 쏠림 등). 포즈는 고빈도 단일 동작 앵커로 단순화하고, 정밀한 양팔 배치·상호작용이 필요하면 **Image2Image 또는 레퍼런스**를 사용한다.
+- **포즈 단순화 및 불필요 배경·포즈 생략**: 컷 의도상 필요하지 않으면 `pose:`·`background:`는 생략한다. 배경을 생략한 컷은 투명 배경을 기본으로 켠다(2절 C). 포즈가 필요할 때도 한 줄에 양팔의 서로 다른 동작과 사물 접촉(`left elbow on X, right hand beside Y`)을 복합 지시하면 팔 할당이 무너진다(턱 괴기, 한 손 쏠림 등). 포즈는 고빈도 단일 동작 앵커로 단순화하고, 정밀한 양팔 배치·상호작용이 필요하면 **Image2Image 또는 레퍼런스**를 사용한다.
 
 ---
 
@@ -211,7 +231,7 @@
      - **JSON 금지**: `{}`(강화 가중치), `[]`(약화 가중치), `"..."`(V5 텍스트 렌더링 `teXt:` 트리거) 3중 문법 충돌로 즉시 파손된다.
      - **XML (`<tag>...</tag>`) 금지**: NAI Blue `standard` 모드의 프래그먼트·와일드카드 구문(`<...>`)과 정면 충돌(`E_FRAGMENT_MISSING` 차단/경고)하고 닫는 태그가 토큰을 낭비한다.
      - **점 결합 계층 Key 금지 (`top.shirt:`, `face.eyes:` 등 — 화풍 튐 부작용 실측 확인)**, `Note - ...` 같은 서술형 라벨 금지, YAML식 들여쓰기 중첩 의존 금지.
-   - *V5 Character 마크다운 표준 골격*: `# composition` → `# background` → `# character appearance` (`- subject:`, `- eyes:`, `- expression:`, `## hair style` [`- back hair:`, `- front hair:`, `- sidelocks:`], `## headwears` / `## accessories`, `## tops` [`- outer wear:`, `- inner wear:`], `## bottoms`, `## footwear`, `## action`) → `# props`
+   - *V5 Character 마크다운 표준 골격*: `# composition` → `# background`(투명 배경이면 생략) → `# character appearance` (`- subject:`, `- eyes:`, `- expression:`, `## hair style` [`- back hair:`, `- front hair:`, `- sidelocks:`], `## headwears` / `## accessories`, `## tops` [`- outer wear:`, `- inner wear:`], `## bottoms`, `## footwear`, `## action`) → `# props`
 4. **가중치 규격**:
    - Value 내부에만 적용 (`[O] - eyes: 1.15::...::,` / `[X] 1.15::- eyes: ...::,`).
    - **`1.0::` 금지.** 기본 무가중치가 원칙이며, 발현 보강(`1.05~1.2::`)이나 일반 모듈 점유 조절(`0.7~0.9::`, 다수 작가 배합 시에는 `0.5~0.65::`처럼 더 낮은 상대 가중치 가능)에만 최소 사용한다(강한 실험도 가중치 값 `3` 이하).
@@ -265,6 +285,7 @@
 - [ ] 눈매에 유사 고빈도 태그를 중복 나열하지 않았고, `gaze`·`warm`·`cold`·약한 부사를 배제했는가?
 - [ ] 사물·부위 크기가 **`small | medium | large | huge | gigantic`** 5단계로 통일되었는가?
 - [ ] `prompts.base`에 늘 고정되는 전역 화풍만 두고, 컷마다 바뀌는 프레이밍·배경·조명·인물·소품·포즈는 `prompts.character`에 배치했는가? (다인물 공유 배경만 `prompts.additional` 분리)
+- [ ] 배경이 필요 없는 컷이면 `transparentBackground: true`를, 배경이 있는 컷이면 `false`를 명시했는가? 켰다면 `transparent background`를 직접 쓰지 않았고, 상충하는 배경 태그를 뺐으며, 베이스 마지막 줄에 태그가 붙어도 괜찮은가? (2절 C)
 - [ ] 헤어스타일(`## hair style` 3줄 분리: `- back hair:` / `- front hair:` / `- sidelocks:`, 볼륨·이마 덮음/노출 여부)과 핵심 의상(어깨끈·가슴받이·허리끈 등 지지 구조 포함)·사물의 고빈도 단순 실루엣(`heart-shaped` 등, 희소 전문 수식어 배제)이 구체화되었는가?
 - [ ] 30~40대 성숙한 여성 목표 시 `older woman`(노년층용)을 넣지 않고 `mature female` + 빈 UC로 출발했으며, 미소녀 이탈 관측 시 `youthful, teenager, baby face, girlish`를 적용했는가?
 - [ ] V5에서는 마크다운 계층(`#`, `##`, `- key:`) 또는 구체 대상 1단어 Key에 상태·표면을 귀속시켰는가? (`surface:`에 사물별 표면을 흩어놓지 않았고, V4.5에는 `#` 제목을 쓰지 않았는가?)
