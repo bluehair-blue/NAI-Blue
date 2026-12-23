@@ -49,7 +49,7 @@
 | :--- | :--- | :--- | :--- |
 | `nai-diffusion-5-full` | 1,471 | 권장: `sampler: "k_euler"`, `steps: 24~28`, `cfgScale: 5.5~7.2`, `cfgRescale: 0`, `scheduler: "karras"` *(중립·부드러운 묘사는 `5.5~6.0`, 선명한 선화·주름·고밀도 대비는 `steps: 28, cfgScale: 6.5~7.2`)*<br>*(MCP Scene 생략 시 기본값: `k_euler_ancestral`, `steps: 28`, `cfgScale: 5`, `cfgRescale: 0`, `ucPreset: 0`, `qualityToggle: true`)* | 프로젝트 내 모델·샘플러 기준선을 하나로 고정해 비교 |
 | `nai-diffusion-5-curated` | 703 | 위와 동일 (`karras` 고정) | 엄선 범위, 토큰 한도가 Full의 절반 이하 |
-| `nai-diffusion-5-full-medium` | 1,471 | **필수 명시 제약** *(Scene 경로는 자동 보정되지 않으며 plan 단계에서 거절)*: `steps: 14` 명시 필수(기본 28이라 미지정 시 거절), `sampler: "k_euler_ancestral"`, `cfgRescale: 0`, `ucPreset: 0`(Heavy) | **커스텀 네거티브(`negative`, `characterNegative`) 금지**, Precise Reference 미지원(전역 레퍼런스 상속을 막으려면 `preciseReferences: null` 명시) |
+| `nai-diffusion-5-full-medium` | 1,471 | **필수 명시 제약** *(Scene 경로는 자동 보정되지 않으며 plan 단계에서 거절)*: `steps: 14` 명시 필수(기본 28이라 미지정 시 거절), `sampler: "k_euler_ancestral"`, `cfgRescale: 0`, `ucPreset: 0`(Heavy) | **커스텀 네거티브(`negative`, `characterNegative`) 금지**, Precise Reference 미지원(전역 레퍼런스 상속을 막으려면 `preciseReferences: null` 명시), `ucPreset: 0` 고정으로 투명 배경과 충돌 추정(2절 C, 미실측) |
 
 - V5 공통 미지원: `variety`, `vibeTransfer`.
 - V5 Full / Curated의 Precise Reference(`strength` 0~5, `fidelity` 없음, `outfit`·`preferSameOutfit`, 장당 5 Anlas 추가) 사용 시에는 [v5-reference.md](./v5-reference.md)(`nai-blue://guides/v5-reference`, 프롬프트 감산 모드 우선)와 `nai-blue://guides/image-source`를 함께 참고한다.
@@ -60,19 +60,29 @@
 - **켠다(`true`)**: 사용자가 투명 배경을 요청했거나, 캐릭터·사물만 따로 쓸 그림(누끼, 합성 소재, 스탠딩, 아이콘·소품 에셋 등)일 때. **배경 관련 프롬프트가 필요 없는 컷은 기본으로 켠다.**
 - **끈다(`false`)**: 장소·풍경·날씨가 그림의 일부이거나, 사용자가 흰색·단색 등 불투명한 배경을 원할 때.
 - 앱 기본값은 꺼짐이므로 켤 때 반드시 명시한다. `scene.patch_many`는 적지 않은 설정을 이전 값으로 유지하므로, 투명 배경 Scene을 배경 있는 컷으로 바꿀 때도 `false`를 명시한다.
-- V5 세 모델에서만 쓴다. V4.5 이하에서 켜면 요청이 거절된다.
+- V5 모델에서만 쓴다(V4.5 이하에서 켜면 거절). 다만 `nai-diffusion-5-full-medium`은 `ucPreset: 0`(Heavy)이 필수라 아래 UC 제약(`blank page` 포함) 때문에 투명 배경과 맞지 않을 가능성이 높다(**코드 기준 추정, 미실측**). 투명 배경은 `V5 Full` / `V5 Curated`를 사용한다.
 
-**베이스 프롬프트에 태그로 붙는다**
-- 켜면 NAI Blue가 조립을 마친 베이스 프롬프트(공통 프롬프트와 `prompts.base`·`prompts.additional`을 합친 것)의 **맨 끝**, 품질 태그와 직접 쓴 `Text:` 앞에 `transparent background`를 자동으로 붙이고 알파 채널 요청 값을 함께 보낸다.
-- **태그를 직접 쓰지 않는다.** 옵션과 함께 쓰면 태그가 중복되고, 태그만 쓰면 알파 채널 요청 값이 빠진다.
-- **상충하는 배경 태그를 모두 뺀다.** `prompts.base`, `prompts.additional`, `prompts.character`와 폴더 공통 프롬프트에서 장소·풍경·날씨, `# background` 섹션, `simple background`·`white background` 같은 배경색 태그를 지운다. 고정 화풍 블록에 섞여 있는 배경 태그도 확인한다. 피사체의 명암을 정하는 조명은 남겨도 된다.
-- **베이스의 마지막 줄을 확인한다.** 태그는 마지막 줄 뒤에 이어 붙는다. 마지막 줄이 `- surface: matte,`이면 `- surface: matte, transparent background`가 되어 그 Key의 값처럼 읽힐 수 있으므로, `- meta:`처럼 전역 성격의 줄을 마지막에 둔다. 마지막 줄이 `#` 제목이면 다음 줄에 따로 붙는다.
-- 베이스는 모든 캐릭터에 영향을 주므로 캐릭터별로 켜고 끌 수 없다.
+**필수 설정과 프롬프트·UC 제약 (프롬프트 조건으로 동작)**
+투명 배경은 알파 채널 플래그(`straight_alpha`, `tag_hint_transparent_background`)가 켜져 있어도 **UC나 프롬프트에 충돌 태그가 남아 있으면 무력화**된다.
+- **`ucPreset: 4` 명시 및 UC에서 빈 배경 배제 태그 제거**: MCP Scene의 생략 시 기본값은 `ucPreset: 0`(Heavy)이며, V5 UC 프리셋 `0`(Heavy)과 `3`(Human Focus)에는 `negative space, blank page`가 들어 있다(`src/domain/generation/nai-preset-text.ts`). UC에 `blank page`처럼 빈 배경을 배제하는 태그가 있으면 완전 불투명으로 출력되므로(실측 확인), 투명 배경을 켤 때는 반드시 **`generation.ucPreset: 4`(None)**를 명시하고 `prompts.negative`·`prompts.characterNegative`에서도 빈 배경 배제 태그를 모두 뺀다.
+- **`qualityToggle: false` 명시 및 퀄리티 태그 제거**: MCP Scene 기본값은 `qualityToggle: true`이므로 **`generation.qualityToggle: false`**를 명시하고, 베이스·캐릭터 프롬프트에서도 퀄리티 태그(`very aesthetic`, `masterpiece`, `best quality` 등)를 뺀다. *(작가 태그와 메타 태그는 예외다.)*
+- **배경에 영향을 주는 태그 전부 제거**: `prompts.base`, `prompts.additional`, `prompts.character`와 폴더 공통 프롬프트에서 배경에 조금이라도 영향을 주는 태그를 모두 지운다. 장소·풍경·날씨, `# background` 섹션, `simple background`·`white background` 같은 배경색 태그뿐 아니라 `blurry background`(완전 불투명 실패 실측), `landscape`(풍경이 남고 양옆만 투명해지는 부분 실패 실측), 실내·공간·스튜디오 배경 태그까지 배제한다. 고정 화풍 블록에 섞인 배경 태그도 확인한다.
+  - **예외**: 작가 태그(`artist:`)와 메타 태그(`meta:`)는 유지할 수 있고, 배경을 끌어들이지 않으면서 피사체 명암만 정하는 조명은 남겨도 된다.
+- **자동 태그 주입과 마지막 줄 규칙**: 켜면 NAI Blue가 조립을 마친 베이스 프롬프트(공통 + `prompts.base` + `prompts.additional`)의 **맨 끝**(품질 태그와 직접 쓴 `Text:` 앞)에 `transparent background`를 자동으로 붙이고 알파 채널 요청 값을 함께 보낸다.
+  - **태그를 직접 쓰지 않는다.** 옵션과 함께 쓰면 태그가 중복되고, 태그만 쓰면 알파 채널 요청 값이 빠진다.
+  - 태그는 마지막 줄 뒤에 이어 붙는다. 마지막 줄이 `- surface: matte,`이면 `- surface: matte, transparent background`가 되어 그 Key의 값처럼 읽힐 수 있으므로 `- meta:`처럼 전역 성격의 줄을 마지막에 둔다(`#` 제목으로 끝나면 다음 줄에 따로 붙는다).
+  - 베이스는 모든 캐릭터에 영향을 주므로 캐릭터별로 켜고 끌 수 없다.
 
-**결과 확인**
-- `artifact.get_images`의 미리보기는 JPEG라서 투명한 부분이 **흰색으로 보인다.** 흰 배경으로 보여도 실패로 단정하지 말고, 투명 여부는 저장된 원본 파일로 확인한다.
-- 앱의 메타데이터 저장 방식이 제거 모드이면 저장할 때 투명한 부분이 **불투명한 검은색으로 채워진다**(코드로 확인). 투명 배경을 쓸 때는 기본값인 내장(`embedded`) 방식으로 둔다.
-- 아직 실측하지 않은 것: 머리카락 등 가장자리 품질, 화풍에 주는 영향, Precise Reference와 함께 쓸 때의 결과.
+**실측 품질 · 화풍 영향 · Precise Reference 병용**
+- **가장자리와 알파 품질 (실측 확인)**: Premultiplied가 아닌 실제 **Straight Alpha**로 출력된다. 흰 셔츠·흰 이어폰 같은 밝은 피사체도 어두운 배경이나 마젠타에 합성했을 때 흰 테두리(white halo) 없이 분리되며, 잔머리·손가락·이어폰 선 사이도 깔끔하다. 드물게 캐릭터 내부(앞머리 끝, 턱·머리카락 틈새, 쇄골 음영 등)에 수 px~백여 px 규모의 미세 알파 핀홀·반투명 틈새가 생길 수 있으나, 외부 배경과 닿지 않은 내부 홀만 채우는 경량 후처리(flood-fill)로 간단히 복구된다.
+- **화풍 영향 (실측 확인)**:
+  - 회화·수채·스케치 질감이 강한 작가 태그 조합에서는 캐릭터 내부(앞머리·의상 등)까지 반투명 구멍이 넓게 생길 수 있다(실측에서 반투명 픽셀 약 28% 사례 관측). 질감이 강한 화풍은 저장된 원본의 알파 분포와 내부 구멍을 반드시 검수한다.
+  - 순수 텍스트 생성에서는 불투명 컷 대비 셀채색처럼 다소 플랫해지는 경향이 관측되었으나, Precise Reference를 함께 쓰면 사실상 해소된다.
+- **Precise Reference 병용 및 비용 (실측 확인)**: V5 Full에서 6장 레퍼런스(Style 3 + Face 1 + Outfit 2, `ucPreset: 4`, `qualityToggle: false`, `# background` 제거)와 함께 정상 동작함을 실측 확인했다. 선화·주름 명암·하이라이트·홍조·질감이 불투명 기준본과 동급으로 유지된다(바깥쪽 흩날리는 머리카락 끝이 미세하게 밝은 쿨그레이 불투명 림톤을 띨 수 있는 정도). `planOnly` 기준 추가 비용은 **+0 Anlas**다(실제 서버 잔액 차감분은 MCP 영수증에 노출되지 않아 미확인).
+
+**결과 확인과 저장 주의**
+- `artifact.get_images`의 미리보기는 JPEG라서 투명한 부분이 **흰색으로 보인다.** 흰 배경으로 보여도 실패로 단정하지 말고, 투명 여부와 내부 구멍은 저장된 원본 파일의 알파 채널로 확인한다.
+- 앱의 메타데이터 저장 방식이 제거 모드이면 저장할 때 투명한 부분이 **불투명한 검은색으로 채워진다**(코드 확인). 투명 배경을 쓸 때는 기본값인 내장(`embedded`) 방식으로 둔다.
 
 ---
 
@@ -285,7 +295,7 @@
 - [ ] 눈매에 유사 고빈도 태그를 중복 나열하지 않았고, `gaze`·`warm`·`cold`·약한 부사를 배제했는가?
 - [ ] 사물·부위 크기가 **`small | medium | large | huge | gigantic`** 5단계로 통일되었는가?
 - [ ] `prompts.base`에 늘 고정되는 전역 화풍만 두고, 컷마다 바뀌는 프레이밍·배경·조명·인물·소품·포즈는 `prompts.character`에 배치했는가? (다인물 공유 배경만 `prompts.additional` 분리)
-- [ ] 배경이 필요 없는 컷이면 `transparentBackground: true`를, 배경이 있는 컷이면 `false`를 명시했는가? 켰다면 `transparent background`를 직접 쓰지 않았고, 상충하는 배경 태그를 뺐으며, 베이스 마지막 줄에 태그가 붙어도 괜찮은가? (2절 C)
+- [ ] 배경이 필요 없는 컷이면 `transparentBackground: true`를, 배경이 있는 컷이면 `false`를 명시했는가? 켰다면 `ucPreset: 4`와 `qualityToggle: false`를 명시하고, UC의 빈 배경 배제 태그(`blank page` 등)·퀄리티 태그·배경에 영향을 주는 태그를 모두 뺐으며(작가·메타 예외), `transparent background`를 직접 쓰지 않았고 베이스 마지막 줄이 안전한가? (2절 C)
 - [ ] 헤어스타일(`## hair style` 3줄 분리: `- back hair:` / `- front hair:` / `- sidelocks:`, 볼륨·이마 덮음/노출 여부)과 핵심 의상(어깨끈·가슴받이·허리끈 등 지지 구조 포함)·사물의 고빈도 단순 실루엣(`heart-shaped` 등, 희소 전문 수식어 배제)이 구체화되었는가?
 - [ ] 30~40대 성숙한 여성 목표 시 `older woman`(노년층용)을 넣지 않고 `mature female` + 빈 UC로 출발했으며, 미소녀 이탈 관측 시 `youthful, teenager, baby face, girlish`를 적용했는가?
 - [ ] V5에서는 마크다운 계층(`#`, `##`, `- key:`) 또는 구체 대상 1단어 Key에 상태·표면을 귀속시켰는가? (`surface:`에 사물별 표면을 흩어놓지 않았고, V4.5에는 `#` 제목을 쓰지 않았는가?)
