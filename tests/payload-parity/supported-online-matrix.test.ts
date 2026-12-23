@@ -83,24 +83,39 @@ async function fixtures(): Promise<{
 
 function expectedForCase(
     base: NaiImagePayload,
+    baseRequest: GenerationRequest,
     matrixCase: MatrixCase,
     contract: ModelPayloadContract,
 ): NaiImagePayload {
     const expected = structuredClone(base)
-    const positive = `${contract.promptBase}, ${contract.qualitySuffix}`
-    const negative = `${contract.ucPreset0Prefix}, ${contract.negativeBase}`
+    // Commit a4f6be3 preserves `#` Markdown heading lines on V5 models while V4/V4.5 still strip them.
+    const isV5 = matrixCase.model.startsWith('nai-diffusion-5-')
+    const positive = `${isV5 ? baseRequest.prompt : contract.promptBase}, ${contract.qualitySuffix}`
+    const negative = `${contract.ucPreset0Prefix}, ${isV5 ? baseRequest.negativePrompt : contract.negativeBase}`
     expected.model = matrixCase.model
     expected.input = positive
     expected.parameters.image_format = matrixCase.format
     expected.parameters.negative_prompt = negative
     if (contract.skipCfgAboveSigma === undefined) delete expected.parameters.skip_cfg_above_sigma
     else expected.parameters.skip_cfg_above_sigma = contract.skipCfgAboveSigma
+    const v4Prompt = expected.parameters.v4_prompt as {
+        caption: { base_caption: string; char_captions: Array<{ char_caption: string }> }
+    }
     expected.parameters.v4_prompt = {
-        ...expected.parameters.v4_prompt as Record<string, unknown>,
+        ...v4Prompt,
         caption: {
-            ...((expected.parameters.v4_prompt as { caption: Record<string, unknown> }).caption),
+            ...v4Prompt.caption,
             base_caption: positive,
+            char_captions: isV5
+                ? v4Prompt.caption.char_captions.map((item, idx) => (
+                    idx === 0 ? { ...item, char_caption: baseRequest.characterPrompts[0].prompt } : item
+                ))
+                : v4Prompt.caption.char_captions,
         },
+    }
+    if (isV5 && Array.isArray(expected.parameters.characterPrompts)) {
+        expected.parameters.characterPrompts = (expected.parameters.characterPrompts as Array<{ prompt: string }>)
+            .map((item, idx) => (idx === 0 ? { ...item, prompt: baseRequest.characterPrompts[0].prompt } : item))
     }
     expected.parameters.v4_negative_prompt = {
         ...expected.parameters.v4_negative_prompt as Record<string, unknown>,
@@ -187,7 +202,7 @@ describe('supported online model/format covering matrix', () => {
                 imageFormat: matrixCase.format,
                 ...(matrixCase.transport === 'stream' ? { stream: 'msgpack' as const } : { stream: undefined }),
             }
-            const caseExpected = expectedForCase(expected, matrixCase, contract)
+            const caseExpected = expectedForCase(expected, base.request, matrixCase, contract)
             caseExpected.parameters.seed = matrixCase.seed
 
             assertDeepEqual(
