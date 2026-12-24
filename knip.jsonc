@@ -1,5 +1,11 @@
 {
     "$schema": "./node_modules/knip/schema-jsonc.json",
+    // Scripts dynamically load the MCP stdio adapter via Vite ssrLoadModule
+    // (scripts/run-agent-mcp-stdio.mjs), so declare those production entry points explicitly.
+    "entry": [
+        "src/adapters/agent/mcp/mcp-stdio-server.ts!",
+        "src/adapters/agent/mcp/inbox-result-projection.ts!"
+    ],
     // Cloudflare Workers exposes this runtime protocol without an installable package.
     "ignoreDependencies": [
         "cloudflare"
