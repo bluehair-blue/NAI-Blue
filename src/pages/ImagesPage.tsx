@@ -959,7 +959,10 @@ export function ImagesPage() {
                     presets={rt.presets}
                     scenes={rt.boardScenes}
                     characters={rt.characters}
-                    onOpenChange={rt.setBoardOpen}
+                    onOpenChange={open => {
+                        if (open && compact) rt.setMobileDockOpen(true)
+                        rt.setBoardOpen(open)
+                    }}
                     onSelectScene={sceneId => rt.selectScene(sceneId, false)}
                     onTogglePresetLink={rt.togglePresetLink}
                     onToggleCharacterLink={rt.toggleSceneCharacter}

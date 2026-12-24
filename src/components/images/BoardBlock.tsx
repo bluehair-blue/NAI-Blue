@@ -200,9 +200,9 @@ export function BoardBlock({
             }
         }
 
-        if (event.key === 'Tab') {
+        if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
             event.preventDefault()
-            const nextCol = ((column + (event.shiftKey ? 2 : 1)) % 3) as 0 | 1 | 2
+            const nextCol = ((column + (event.key === 'ArrowLeft' ? 2 : 1)) % 3) as 0 | 1 | 2
             setColumn(nextCol)
             setCursorIdx(prev => Math.min(prev, Math.max(0, colLengths[nextCol] - 1)))
         } else if (event.key === 'ArrowDown') {

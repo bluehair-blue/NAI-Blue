@@ -905,6 +905,12 @@ export function useWorkbenchImagesRuntime() {
     const drilldownSceneId = dockDrilldown?.kind === 'scene' && sceneMetaById.has(dockDrilldown.sceneId)
         ? dockDrilldown.sceneId
         : null
+    useEffect(() => {
+        if (!(isMock || realHydrated)) return
+        if (dockDrilldown?.kind === 'scene' && !sceneMetaById.has(dockDrilldown.sceneId)) {
+            exitDockDrilldown()
+        }
+    }, [isMock, realHydrated, dockDrilldown, sceneMetaById, exitDockDrilldown])
     const activeSceneId = singleMode ? SINGLE_IMAGE_SCENE_ID : drilldownSceneId ?? workSceneId
 
     // Until the user picks a folder, single images follow the folder open in the gallery.

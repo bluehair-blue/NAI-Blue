@@ -47,19 +47,15 @@ function writeDockMode(mode: GenerationDockMode): void {
     }
 }
 
-interface SavedSplits {
-    treeWidth: number | null
+export interface SavedSplits {
     sideWidth: number | null
-    boardHeight: number | null
     dockWidth: number | null
     foldersRailWidth: number | null
 }
 
-function readSavedSplits(): SavedSplits {
+export function readSavedSplits(): SavedSplits {
     const empty: SavedSplits = {
-        treeWidth: null,
         sideWidth: null,
-        boardHeight: null,
         dockWidth: null,
         foldersRailWidth: null,
     }
@@ -67,14 +63,14 @@ function readSavedSplits(): SavedSplits {
     try {
         const raw = window.localStorage.getItem(SPLIT_STORAGE_KEY)
         if (!raw) return empty
-        const parsed = JSON.parse(raw) as Partial<SavedSplits>
+        const parsed = JSON.parse(raw) as Partial<SavedSplits> & { treeWidth?: unknown }
         const valid = (v: unknown): number | null => (typeof v === 'number' && v > 0 ? v : null)
+        // One-time read migration: old treeWidth belonged to the Images folder rail, not other tabs' PageLeft.
+        const foldersRailWidth = valid(parsed.foldersRailWidth) ?? valid(parsed.treeWidth)
         return {
-            treeWidth: valid(parsed.treeWidth),
             sideWidth: valid(parsed.sideWidth),
-            boardHeight: valid(parsed.boardHeight),
             dockWidth: valid(parsed.dockWidth),
-            foldersRailWidth: valid(parsed.foldersRailWidth),
+            foldersRailWidth,
         }
     } catch {
         return empty
@@ -90,16 +86,16 @@ function writeSavedSplits(splits: SavedSplits): void {
     }
 }
 
-function applySplitsToRoot(splits: SavedSplits): void {
+export function applySplitsToRoot(splits: SavedSplits): void {
     if (typeof document === 'undefined') return
     const style = document.documentElement.style
     const apply = (cssVar: string, val: number | null) => {
         if (val) style.setProperty(cssVar, `${val}px`)
         else style.removeProperty(cssVar)
     }
-    apply('--tree-set', splits.treeWidth)
+    style.removeProperty('--tree-set')
+    style.removeProperty('--board-set')
     apply('--side-set', splits.sideWidth)
-    apply('--board-set', splits.boardHeight)
     apply('--dock-set', splits.dockWidth)
     apply('--folders-rail-set', splits.foldersRailWidth)
 }
@@ -164,7 +160,7 @@ export interface WorkbenchShellState extends SavedSplits {
     mountSidePane: () => () => void
     mountLeftPane: () => () => void
     setSplitSize: (
-        name: 'treeWidth' | 'sideWidth' | 'boardHeight' | 'dockWidth' | 'foldersRailWidth',
+        name: 'sideWidth' | 'dockWidth' | 'foldersRailWidth',
         value: number | null,
     ) => void
 }
@@ -265,9 +261,7 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
 
     setSplitSize: (name, value) => {
         const next: SavedSplits = {
-            treeWidth: name === 'treeWidth' ? value : get().treeWidth,
             sideWidth: name === 'sideWidth' ? value : get().sideWidth,
-            boardHeight: name === 'boardHeight' ? value : get().boardHeight,
             dockWidth: name === 'dockWidth' ? value : get().dockWidth,
             foldersRailWidth: name === 'foldersRailWidth' ? value : get().foldersRailWidth,
         }

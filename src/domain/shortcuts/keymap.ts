@@ -19,6 +19,7 @@ import type {
 export const CENTER_PAGER_BLOCKS: ReadonlySet<string> = new Set([
     'gallery',
     'history',
+    'production',
     'lib-list',
     'lab-main',
     'data-main',

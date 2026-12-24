@@ -765,7 +765,7 @@ function ChipTouchSheet({ name, cover, description, isSame, linked, onOverride, 
 
 function RunBoard({ scenes, characters, onOpenRules, onEditScene, onOpenShot }: ProductionMatrixStageProps) {
     const { scheduler, snapshot } = useProductionRuntime()
-    const { plan, stats, jobsByPairKey } = snapshot
+    const { plan, stats, jobsByPairKey, running } = snapshot
     const diagnosticEvents = useDiagnosticsStore(state => state.events)
     const heatRef = useRef<HTMLDivElement | null>(null)
     const [cursorCell, setCursorCell] = useState('')
@@ -793,10 +793,10 @@ function RunBoard({ scenes, characters, onOpenRules, onEditScene, onOpenShot }: 
     const failedJobs = plan.jobs.filter(job => job.state === 'error')
     const recentShots = plan.recentShots.slice(0, RECENT_SHOTS_LIMIT)
     const retry = (jobId: string) => {
-        if (scheduler.retryJob(jobId)) void scheduler.start()
+        if (scheduler.retryJob(jobId)) void scheduler.start({ requireExplicitConfirmIfPaid: !running })
     }
     const retryAll = () => {
-        if (scheduler.retryAllErrors() > 0) void scheduler.start()
+        if (scheduler.retryAllErrors() > 0) void scheduler.start({ requireExplicitConfirmIfPaid: !running })
     }
 
     useWorkbenchAction({
