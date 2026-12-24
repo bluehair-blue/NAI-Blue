@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
+    ArrowLeft,
     CheckSquare,
     Folder,
     History,
     Image as ImageIcon,
     ImageDown,
-    Layers,
+    Images,
     LayoutGrid,
     List,
     SlidersHorizontal,
@@ -16,7 +17,7 @@ import '@/styles/images-workbench.css'
 import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 import { SplitHandle } from '@/components/workbench/SplitHandle'
 import { EditModal } from '@/components/workbench/WorkbenchModals'
-import { useWorkbenchAction } from '@/components/workbench/PageFrame'
+import { useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { mobileBackStack } from '@/domain/mobile/back-stack'
 import {
     inferGalleryMimeType,
@@ -29,17 +30,18 @@ import { isMobileRuntime } from '@/platform/runtime'
 import { getMediaStorageRoot } from '@/platform/storage'
 import { defaultTagAutocompleteService } from '@/services/autocomplete/tag-autocomplete-service'
 import { getRuntimeImageIndex } from '@/services/image-index/runtime'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useWorkbenchImagesRuntime } from '@/hooks/useWorkbenchImagesRuntime'
 import { GalleryExportDialog } from '@/components/mobile/GalleryExportDialog'
 import { MobileFloatingRemote, type MobileRemoteAction } from '@/components/mobile/MobileFloatingRemote'
 import { AnlasConsentDialog } from '@/components/images/AnlasConsentDialog'
 import { BoardBlock } from '@/components/images/BoardBlock'
 import { EditorBlock } from '@/components/images/EditorBlock'
-import { EditSheet } from '@/components/images/EditSheet'
 import { EmbeddedCharacterSheetHost } from '@/components/library-workbench/EmbeddedCharacterSheetHost'
 import { FoldersBlock } from '@/components/images/FoldersBlock'
 import { GalleryBlock } from '@/components/images/GalleryBlock'
 import { HistoryBlock } from '@/components/images/HistoryBlock'
+import { LeftGenerationDock } from '@/components/images/LeftGenerationDock'
 import {
     ImageContextMenu,
     type ImageContextActionId,
@@ -49,7 +51,7 @@ import { ImageDropImportDialog } from '@/components/images/ImageDropImportDialog
 import { ImageInfoDialog } from '@/components/images/ImageInfoDialog'
 import { ImageMoveDialog } from '@/components/images/ImageMoveDialog'
 import { ImageRenameDialog } from '@/components/images/ImageRenameDialog'
-import { ProductionPopup } from '@/components/production/ProductionPopup'
+import { focusMatrixStage, ProductionMatrixStage } from '@/components/production/ProductionMatrixStage'
 
 function isImageFile(file: File): boolean {
     if (file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/jpeg') return true
@@ -109,6 +111,36 @@ function formatDefaultAlbumSubdir(folderName: string | null | undefined): string
     return sanitizeAlbumSubdir(trimmed) ?? ''
 }
 
+/** Focuses the Scene the list cursor is on; false while the list is not on screen. */
+function focusSceneList(root: ParentNode | null): boolean {
+    const target = root?.querySelector<HTMLElement>('.nb-dock-scene-groups [role="checkbox"][tabindex="0"]')
+        ?? root?.querySelector<HTMLElement>('.nb-dock-multi-body input')
+    if (!target || target.getClientRects().length === 0) return false
+    target.focus()
+    return true
+}
+
+/** The Scene list in the dock and the matrix in the center answer to the same shortcuts, so they form one zone. */
+function ProductionFocusZone({ gridRef, home, canEscape, onEscape }: {
+    readonly gridRef: RefObject<HTMLDivElement | null>
+    readonly home: boolean
+    readonly canEscape: () => boolean
+    readonly onEscape: () => boolean
+}) {
+    useFocusZone({
+        id: 'production',
+        title: '다수 생성',
+        slot: 'bottom',
+        page: 'images',
+        ref: gridRef,
+        home,
+        onFocus: () => { if (!focusSceneList(gridRef.current)) focusMatrixStage(gridRef.current) },
+        canLeave: canEscape,
+        onLeave: onEscape,
+    })
+    return null
+}
+
 export function ImagesPage() {
     const navigate = useNavigate()
     const location = useLocation()
@@ -126,14 +158,13 @@ export function ImagesPage() {
     const [dropImportFiles, setDropImportFiles] = useState<readonly File[] | null>(null)
     const [globalDragOver, setGlobalDragOver] = useState(false)
     // Phase 13 mobile overlays & gallery export states
-    const [mobileFoldersOpen, setMobileFoldersOpen] = useState(false)
+    const [foldersOverlayOpen, setFoldersOverlayOpen] = useState(false)
     const [mobileRemoteOpen, setMobileRemoteOpen] = useState(false)
     const [mobileCols, setMobileCols] = useState<1 | 2 | 4>(2)
     const mobileMoreTriggerRef = useRef<HTMLButtonElement | null>(null)
     const [sceneSelectMode, setSceneSelectMode] = useState(false)
     const foldersCollapsed = useWorkbenchShellStore(state => state.foldersCollapsed)
     const setFoldersCollapsed = useWorkbenchShellStore(state => state.setFoldersCollapsed)
-    const toggleFoldersCollapsed = useWorkbenchShellStore(state => state.toggleFoldersCollapsed)
     const [galleryExportState, setGalleryExportState] = useState<{
         readonly items: readonly GalleryExportItemSpec[]
         readonly defaultAlbumSubdir: string
@@ -150,8 +181,16 @@ export function ImagesPage() {
         return () => { active = false }
     }, [])
 
-    const isCharacterSheet = rt.sheetOpen && rt.sheetKind === 'character' && Boolean(rt.activeCharacterId)
-    const isSingleSheet = rt.sheetOpen && rt.sheetKind === 'single'
+    const gridRef = useRef<HTMLDivElement | null>(null)
+    // Same widths as the grid in workbench.css: folders float below 1280px, the dock covers the page up to 900px.
+    const compact = useMediaQuery('(max-width: 900px)')
+    const narrow = useMediaQuery('(max-width: 1279px)')
+    const multi = rt.dockMode === 'multi'
+    const matrixShown = multi && rt.centerStageTab === 'matrix'
+    const drilldown = rt.dockDrilldown
+    const editsSingle = !multi && rt.sheetKind === 'single'
+    const dockShown = !compact || rt.mobileDockOpen
+    const foldersOpen = narrow ? foldersOverlayOpen : !foldersCollapsed
     const [pickingSingleFolder, setPickingSingleFolder] = useState(false)
     const openSceneById = rt.openSceneById
 
@@ -168,10 +207,96 @@ export function ImagesPage() {
         }
     }, [location.pathname, location.search, navigate, openSceneById])
 
-    // Keep shortcut legend synchronized with open sheets/overlays.
+    const focusCenterStage = useCallback(() => {
+        if (!workbenchFocusRegistry.goToZone('gallery', false)) {
+            focusMatrixStage(gridRef.current?.querySelector('.nb-matrix-stage') ?? null)
+        }
+    }, [])
+    const focusZoneSoon = (zoneId: string) => requestAnimationFrame(() => workbenchFocusRegistry.goToZone(zoneId, false))
+
+    // Where focus was before a drilldown or the history covered it. A control that is gone hands over to `fallback`.
+    const drilldownOpenerRef = useRef<Element | null>(null)
+    const historyOpenerRef = useRef<Element | null>(null)
+    const returnFocus = useCallback((opener: RefObject<Element | null>, fallback: () => void) => {
+        const element = opener.current
+        opener.current = null
+        requestAnimationFrame(() => {
+            if (element instanceof HTMLElement && element !== document.body && element.getClientRects().length > 0) element.focus()
+            else fallback()
+        })
+    }, [])
+
+    // Keep shortcut legend synchronized with the dock and its layers.
     useEffect(() => {
         workbenchFocusRegistry.notify()
-    }, [rt.sheetOpen, rt.historyOpen, rt.boardOpen, rt.productionOpen])
+    }, [
+        rt.dockMode, drilldown, rt.centerStageTab, rt.mobileDockOpen, rt.historyOpen, rt.boardOpen,
+        rt.productionUi.rulesOpen, rt.selectedImageIds.size, sceneSelectMode,
+    ])
+
+    // ---- Folder rail: a column on wide screens, a drawer below 1280px ----
+
+    const setFoldersOpen = useCallback((open: boolean) => {
+        if (narrow) setFoldersOverlayOpen(open)
+        else setFoldersCollapsed(!open)
+        if (!open) requestAnimationFrame(focusCenterStage)
+    }, [narrow, setFoldersCollapsed, focusCenterStage])
+
+    useEffect(() => {
+        setFoldersOverlayOpen(false)
+        if (!compact) setMobileRemoteOpen(false)
+    }, [compact, narrow])
+
+    useWorkbenchAction({
+        actionId: 'zone.left',
+        blockId: '*',
+        page: 'images',
+        when: () => !workbenchFocusRegistry.hasOpenOverlay(),
+        run: () => {
+            if (foldersOpen && workbenchFocusRegistry.getActiveZone()?.id === 'folders') {
+                setFoldersOpen(false)
+                return true
+            }
+            if (!foldersOpen) setFoldersOpen(true)
+            focusZoneSoon('folders')
+            return true
+        },
+    })
+
+    // ---- History covers the center only; on narrow screens the dock steps aside for it ----
+
+    const dockBeforeHistoryRef = useRef(false)
+    const handleOpenHistory = useCallback(() => {
+        historyOpenerRef.current = document.activeElement
+        dockBeforeHistoryRef.current = compact && rt.mobileDockOpen
+        rt.setMobileDockOpen(false)
+        rt.openHistory()
+        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
+    }, [rt, compact])
+
+    const handleCloseHistory = useCallback(() => {
+        rt.closeHistory()
+        if (dockBeforeHistoryRef.current) rt.setMobileDockOpen(true)
+        dockBeforeHistoryRef.current = false
+        returnFocus(historyOpenerRef, focusCenterStage)
+    }, [rt, returnFocus, focusCenterStage])
+
+    const handleToggleHistory = useCallback(() => {
+        if (rt.historyOpen) handleCloseHistory()
+        else handleOpenHistory()
+    }, [rt.historyOpen, handleCloseHistory, handleOpenHistory])
+
+    const handleOpenHistoryForScene = useCallback((sceneId: string) => {
+        rt.selectScene(sceneId, false)
+        rt.setHistoryScope('scene')
+        handleOpenHistory()
+    }, [rt, handleOpenHistory])
+
+    const handleOpenShotInQueueHistory = useCallback((imageId: string) => {
+        rt.setHistoryScope('queue')
+        if (imageId) rt.setActiveHistoryShotId(imageId)
+        handleOpenHistory()
+    }, [rt, handleOpenHistory])
 
     // Consume cross-page History open requests from BottomQueueBar (e.g. recent shot click or '새 결과 보기').
     useEffect(() => {
@@ -180,64 +305,132 @@ export function ImagesPage() {
         if (!req) return
         rt.setHistoryScope(req.scope)
         if (req.shotId) rt.setActiveHistoryShotId(req.shotId)
-        rt.closeProduction()
-        rt.openHistory()
-        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
-    }, [rt])
+        handleOpenHistory()
+    }, [rt, handleOpenHistory])
 
-    // Alt+A on Images Screen: expand + focus folders when collapsed, focus folders when open, or collapse when already in folders.
+    // Alt+S: open the history, focus it when it is open elsewhere, close it from inside.
     useWorkbenchAction({
-        actionId: 'zone.left',
+        actionId: 'zone.side',
         blockId: '*',
         page: 'images',
         when: () => !workbenchFocusRegistry.hasOpenOverlay(),
         run: () => {
-            if (typeof window !== 'undefined' && window.innerWidth <= 900) {
-                setMobileFoldersOpen(prev => {
-                    const next = !prev
-                    if (!next) workbenchFocusRegistry.goToZone('gallery', false)
-                    return next
-                })
-                return true
+            if (rt.historyOpen && workbenchFocusRegistry.getActiveZone()?.id !== 'history') {
+                return workbenchFocusRegistry.goToZone('history', false)
             }
-            if (foldersCollapsed) {
-                setFoldersCollapsed(false)
-                requestAnimationFrame(() => workbenchFocusRegistry.goToZone('folders', false))
-                return true
-            }
-            if (workbenchFocusRegistry.getActiveZone()?.id === 'folders') {
-                setFoldersCollapsed(true)
-                workbenchFocusRegistry.goToZone('gallery', false)
-                return true
-            }
-            workbenchFocusRegistry.goToZone('folders', false)
+            handleToggleHistory()
             return true
         },
     })
 
-    // Alt+V toggles Production Popup cleanly on Images Screen.
+    // ---- Generation dock ----
+
+    const handleModeChange = useCallback((mode: 'single' | 'multi') => {
+        rt.setBoardOpen(false)
+        rt.setDockMode(mode)
+    }, [rt])
+
+    const handleEditSingle = useCallback(() => {
+        rt.setBoardOpen(false)
+        rt.openSheet('single')
+        focusZoneSoon('editor')
+    }, [rt])
+
+    const handleEditWorkScene = useCallback(() => {
+        rt.openSheet('scene')
+        focusZoneSoon('editor')
+    }, [rt])
+
+    const handleCloseMobileDock = useCallback(() => {
+        rt.setBoardOpen(false)
+        rt.setMobileDockOpen(false)
+        requestAnimationFrame(focusCenterStage)
+    }, [rt, focusCenterStage])
+
+    const handleOpenSceneList = useCallback(() => {
+        rt.openDock('multi')
+        focusZoneSoon('production')
+    }, [rt])
+
+    const handleReturnToMatrix = () => {
+        rt.setCenterStageTab('matrix')
+        requestAnimationFrame(focusCenterStage)
+    }
+
+    const handleOpenRules = useCallback(() => {
+        rt.exitDockDrilldown()
+        rt.patchProductionUi({ rulesOpen: true })
+        rt.setMobileDockOpen(true)
+        requestAnimationFrame(() => {
+            const toggle = gridRef.current?.querySelector<HTMLElement>('.nb-dock-rules-toggle')
+            toggle?.focus()
+            toggle?.closest('section')?.scrollIntoView({ block: 'start' })
+        })
+    }, [rt])
+
+    const handleEditProductionScene = useCallback((sceneId: string) => {
+        if (!drilldown) drilldownOpenerRef.current = document.activeElement
+        rt.selectScene(sceneId, false)
+        rt.openDockDrilldown({ kind: 'scene', sceneId })
+        focusZoneSoon('editor')
+    }, [rt, drilldown])
+
+    const handleEditProductionCharacter = useCallback((characterId: string) => {
+        if (!drilldown) drilldownOpenerRef.current = document.activeElement
+        rt.setBoardOpen(false)
+        rt.openDockDrilldown({ kind: 'character', characterId })
+        focusZoneSoon('editor')
+    }, [rt, drilldown])
+
+    const handleExitDrilldown = useCallback(() => {
+        rt.setBoardOpen(false)
+        rt.exitDockDrilldown()
+        returnFocus(drilldownOpenerRef, () => workbenchFocusRegistry.goToZone('production', false))
+    }, [rt, returnFocus])
+
+    useWorkbenchAction({
+        actionId: 'images.single',
+        blockId: '*',
+        page: 'images',
+        when: () => !workbenchFocusRegistry.hasOpenOverlay(),
+        run: () => {
+            rt.setActiveStep(1)
+            handleEditSingle()
+            return true
+        },
+    })
+
+    // Alt+V: the Scene list; pressed again inside the list it moves on to the matrix.
     useWorkbenchAction({
         actionId: 'zone.bottom',
         blockId: '*',
         page: 'images',
         when: () => !workbenchFocusRegistry.hasOpenOverlay(),
         run: () => {
-            if (rt.productionOpen) {
-                rt.closeProduction()
-                workbenchFocusRegistry.goToZone('gallery', false)
-            } else {
-                rt.openProduction()
-                requestAnimationFrame(() => workbenchFocusRegistry.goToZone('production', false))
+            const inList = matrixShown && !drilldown && document.activeElement?.closest('[data-block="dock"]')
+            if (inList && !compact) {
+                focusCenterStage()
+                return true
             }
+            rt.setBoardOpen(false)
+            handleOpenSceneList()
             return true
         },
     })
 
-    // Global Ctrl+Enter on Images Screen:
-    // - Production Popup open/focused (outside EditSheet) -> start/resume production queue.
-    // - EditSheet (editor/board) focused -> single-scene generation.
-    // - Gallery focused with queued production jobs -> start/resume production queue.
-    // - Otherwise with active scene -> single-scene generation.
+    // Alt+C: whatever the dock is editing; the dock itself never closes.
+    useWorkbenchAction({
+        actionId: 'zone.edit',
+        blockId: '*',
+        page: 'images',
+        when: () => !workbenchFocusRegistry.hasOpenOverlay(),
+        run: () => {
+            rt.setMobileDockOpen(true)
+            focusZoneSoon(multi && !drilldown ? 'production' : 'editor')
+            return true
+        },
+    })
+
     useWorkbenchAction({
         actionId: 'global.generate',
         blockId: '*',
@@ -246,127 +439,54 @@ export function ImagesPage() {
             && !rt.pendingConsent
             && !rt.productionSnap.pendingConsent,
         run: () => {
-            const zoneId = workbenchFocusRegistry.getActiveZone()?.id ?? 'gallery'
-            const inEditor = zoneId === 'editor' || zoneId === 'board'
-            if (rt.productionOpen && !inEditor && !isCharacterSheet) {
-                void rt.productionScheduler.start()
+            if (multi && !drilldown) {
+                void rt.productionScheduler.start({ requireExplicitConfirmIfPaid: !rt.productionSnap.running })
                 return true
             }
-            if (inEditor) {
-                if (isCharacterSheet || !rt.activeSceneRecord) return false
-                void rt.requestGenerate()
-                return true
-            }
-            const hasProductionWork = rt.productionSnap.stats.runnableLeft > 0
-                || (rt.productionSnap.running && rt.productionSnap.stopping)
-            if (zoneId === 'gallery' && hasProductionWork) {
-                void rt.productionScheduler.start()
-                return true
-            }
-            if (rt.activeSceneRecord && !isCharacterSheet) {
-                void rt.requestGenerate()
-                return true
-            }
-            return false
+            if (drilldown?.kind === 'character' || !rt.activeSceneRecord) return false
+            void rt.requestGenerate()
+            return true
         },
     })
 
-    const handleCloseSheet = useCallback(() => {
-        const returnToProduction = rt.sheetFromProduction && rt.productionOpen
-        rt.setBoardOpen(false)
-        rt.closeSheet()
-        workbenchFocusRegistry.goToZone(returnToProduction ? 'production' : 'gallery', false)
-    }, [rt])
+    // ---- Escape: one layer at a time, from the innermost; the dock stays on wide screens ----
 
-    const toggleSingleSheet = useCallback(() => {
-        if (isSingleSheet) {
-            handleCloseSheet()
-            return
+    const rulesOpen = dockShown && multi && !drilldown && rt.productionUi.rulesOpen
+    const canEscapeLayer = () => foldersOverlayOpen || rulesOpen || (dockShown && Boolean(drilldown)) || rt.historyOpen
+    const escapeLayer = (): boolean => {
+        if (foldersOverlayOpen) {
+            setFoldersOpen(false)
+            return true
         }
-        rt.setBoardOpen(false)
-        rt.setActiveStep(1)
-        rt.openSheet('single')
-        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
-    }, [rt, isSingleSheet, handleCloseSheet])
-
-    // Alt+I: one image without a Scene. Plain I only switches the gallery list, Alt+V runs many Scenes.
-    useWorkbenchAction({
-        actionId: 'images.single',
-        blockId: '*',
-        page: 'images',
-        when: () => !workbenchFocusRegistry.hasOpenOverlay(),
-        run: () => {
-            toggleSingleSheet()
+        if (rulesOpen) {
+            const inside = document.activeElement?.closest('.nb-dock-rules-section')
+            rt.patchProductionUi({ rulesOpen: false })
+            if (inside) gridRef.current?.querySelector<HTMLElement>('.nb-dock-rules-toggle')?.focus()
             return true
-        },
-    })
-
-    // Alt+C: open the active Scene's sheet, focus it when it is open elsewhere, close it from inside.
-    useWorkbenchAction({
-        actionId: 'zone.edit',
-        blockId: '*',
-        page: 'images',
-        when: () => !workbenchFocusRegistry.hasOpenOverlay(),
-        run: () => {
-            if (rt.sheetOpen) {
-                if (workbenchFocusRegistry.getActiveZone()?.slot === 'edit') handleCloseSheet()
-                else workbenchFocusRegistry.goToSlot('edit', false)
-                return true
-            }
-            if (!rt.activeSceneId) {
-                toast({ title: '편집할 씬이 없어요', description: '새 씬은 Alt+N, 씬 없이 한 장만 만들려면 Alt+I를 눌러 주세요.' })
-                return true
-            }
-            rt.openSheet('scene')
-            requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
+        }
+        if (dockShown && drilldown) {
+            handleExitDrilldown()
             return true
-        },
-    })
-
-    const handleCloseProduction = useCallback(() => {
-        rt.closeProduction()
-        workbenchFocusRegistry.goToZone('gallery', false)
-    }, [rt])
-
-    const handleEditSceneFromProduction = useCallback((sceneId: string) => {
-        rt.selectScene(sceneId, false)
-        rt.openSheet('scene', true)
-        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
-    }, [rt])
-
-    const handleEditCharacterFromProduction = useCallback((characterId: string) => {
-        rt.openCharacterSheet(characterId, true)
-        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
-    }, [rt])
-
-    const handleOpenShotInQueueHistory = useCallback((imageId: string) => {
-        rt.closeProduction()
-        rt.setHistoryScope('queue')
-        if (imageId) rt.setActiveHistoryShotId(imageId)
-        rt.openHistory()
-        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
-    }, [rt])
-
-    const handleCloseHistory = useCallback(() => {
-        rt.closeHistory()
-        workbenchFocusRegistry.goToZone(rt.sheetOpen ? 'editor' : 'gallery', false)
-    }, [rt])
-
-    const handleToggleHistory = useCallback(() => {
+        }
         if (rt.historyOpen) {
             handleCloseHistory()
-        } else {
-            rt.openHistory()
-            requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
+            return true
         }
-    }, [rt, handleCloseHistory])
-
-    const handleOpenHistoryForScene = useCallback((sceneId: string) => {
-        rt.selectScene(sceneId, false)
-        rt.setHistoryScope('scene')
-        rt.openHistory()
-        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
-    }, [rt])
+        return false
+    }
+    const gallerySelection = !matrixShown && (sceneSelectMode || rt.selectedImageIds.size > 0)
+    const canEscapeDock = () => canEscapeLayer() || gallerySelection || (compact && rt.mobileDockOpen)
+    const escapeDock = (): boolean => {
+        if (escapeLayer()) return true
+        if (gallerySelection) {
+            setSceneSelectMode(false)
+            rt.setSelectedImageIds(new Set())
+        } else if (compact && rt.mobileDockOpen) {
+            handleCloseMobileDock()
+        }
+        // Handled either way: with nothing left to close, Escape must not move focus out of the dock.
+        return true
+    }
 
     const folderNameById = useMemo(() => {
         const map = new Map<string, string>()
@@ -375,27 +495,6 @@ export function ImagesPage() {
         }
         return map
     }, [rt.moveFolderOptions])
-
-    const mobileFoldersOpenRef = useRef(mobileFoldersOpen)
-    mobileFoldersOpenRef.current = mobileFoldersOpen
-
-    const closeMobileFolders = useCallback(() => {
-        setMobileFoldersOpen(false)
-        workbenchFocusRegistry.goToZone('gallery', false)
-    }, [])
-
-    useEffect(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-        const mql = window.matchMedia('(max-width: 900px)')
-        const onChange = (event: MediaQueryListEvent) => {
-            if (!event.matches) {
-                if (mobileFoldersOpenRef.current) closeMobileFolders()
-                setMobileRemoteOpen(false)
-            }
-        }
-        mql.addEventListener('change', onChange)
-        return () => mql.removeEventListener('change', onChange)
-    }, [closeMobileFolders])
 
     const ensureAppDataRoot = useCallback(async (): Promise<string | null> => {
         if (appDataRootRef.current) return appDataRootRef.current
@@ -494,30 +593,59 @@ export function ImagesPage() {
     }, [rt.activeFolderId, rt.galleryImages, buildGalleryExportItem, ensureAppDataRoot])
 
     // ---- Android LIFO back stack registrations (boolean open flags preserve true opening order) ----
-    const handleCloseSheetRef = useRef(handleCloseSheet)
-    handleCloseSheetRef.current = handleCloseSheet
+    const closeFoldersRef = useRef(setFoldersOpen)
+    closeFoldersRef.current = setFoldersOpen
+    const closeMobileDockRef = useRef(handleCloseMobileDock)
+    closeMobileDockRef.current = handleCloseMobileDock
+    const exitDrilldownRef = useRef(handleExitDrilldown)
+    exitDrilldownRef.current = handleExitDrilldown
+    const closeRulesRef = useRef(rt.patchProductionUi)
+    closeRulesRef.current = rt.patchProductionUi
     const handleCloseHistoryRef = useRef(handleCloseHistory)
     handleCloseHistoryRef.current = handleCloseHistory
     const setBoardOpenRef = useRef(rt.setBoardOpen)
     setBoardOpenRef.current = rt.setBoardOpen
 
+    const foldersOnBackStack = foldersOverlayOpen && (compact || isMobileRuntime)
     useEffect(() => {
-        if (!mobileFoldersOpen) return
+        if (!foldersOnBackStack) return
         return mobileBackStack.push({
             id: 'images-folders-overlay',
             kind: 'overlay',
-            onClose: () => closeMobileFolders(),
+            onClose: () => closeFoldersRef.current(false),
         })
-    }, [mobileFoldersOpen, closeMobileFolders])
+    }, [foldersOnBackStack])
 
+    // The dock is a layer to go back from only where it covers the page.
+    const dockCovers = compact && rt.mobileDockOpen
     useEffect(() => {
-        if (!rt.sheetOpen) return
+        if (!dockCovers) return
         return mobileBackStack.push({
-            id: 'images-edit-sheet',
+            id: 'images-dock',
             kind: 'sheet',
-            onClose: () => handleCloseSheetRef.current(),
+            onClose: () => closeMobileDockRef.current(),
         })
-    }, [rt.sheetOpen])
+    }, [dockCovers])
+
+    const drilldownCovers = dockCovers && drilldown !== null
+    useEffect(() => {
+        if (!drilldownCovers) return
+        return mobileBackStack.push({
+            id: 'images-dock-drilldown',
+            kind: 'sheet',
+            onClose: () => exitDrilldownRef.current(),
+        })
+    }, [drilldownCovers])
+
+    const rulesCover = dockCovers && rulesOpen
+    useEffect(() => {
+        if (!rulesCover) return
+        return mobileBackStack.push({
+            id: 'production-rules-overlay',
+            kind: 'overlay',
+            onClose: () => closeRulesRef.current({ rulesOpen: false }),
+        })
+    }, [rulesCover])
 
     useEffect(() => {
         if (!rt.boardOpen) return
@@ -709,59 +837,47 @@ export function ImagesPage() {
         [rt.galleryImages],
     )
 
-    const mobileRemoteBlocks = useMemo<readonly MobileRemoteAction[]>(() => [
+    const mobileRemoteBlocks: readonly MobileRemoteAction[] = [
         {
             id: 'folders',
             label: '폴더',
             icon: <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />,
-            active: mobileFoldersOpen,
-            onTrigger: () => {
-                if (mobileFoldersOpen) closeMobileFolders()
-                else setMobileFoldersOpen(true)
-            },
+            active: foldersOverlayOpen,
+            onTrigger: () => setFoldersOpen(!foldersOverlayOpen),
         },
         {
             id: 'gallery',
             label: '갤러리',
             icon: <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />,
-            active: !mobileFoldersOpen && !rt.sheetOpen && !rt.historyOpen && !rt.productionOpen,
+            active: !foldersOverlayOpen && !rt.mobileDockOpen && !rt.historyOpen && !matrixShown,
             onTrigger: () => {
-                setMobileFoldersOpen(false)
-                if (rt.productionOpen) rt.closeProduction()
+                setFoldersOverlayOpen(false)
                 if (rt.historyOpen) rt.closeHistory()
-                if (rt.sheetOpen) {
-                    rt.setBoardOpen(false)
-                    rt.closeSheet()
-                }
-                requestAnimationFrame(() => workbenchFocusRegistry.goToZone('gallery', false))
+                rt.setCenterStageTab('gallery')
+                handleCloseMobileDock()
             },
         },
         {
             id: 'editor',
-            label: '편집',
+            label: '씬 편집',
             icon: <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />,
-            active: rt.sheetOpen && !isSingleSheet,
-            disabled: !rt.activeSceneRecord && !isCharacterSheet,
+            active: rt.mobileDockOpen && !multi && !editsSingle,
+            disabled: !rt.workScene,
             onTrigger: () => {
-                setMobileFoldersOpen(false)
+                setFoldersOverlayOpen(false)
                 if (rt.historyOpen) rt.closeHistory()
-                if (rt.sheetOpen) {
-                    handleCloseSheet()
-                } else {
-                    rt.openSheet('scene', false)
-                    requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
-                }
+                handleEditWorkScene()
             },
         },
         {
             id: 'single',
             label: '단일 이미지',
             icon: <ImageIcon className="h-4 w-4 shrink-0" aria-hidden="true" />,
-            active: isSingleSheet,
+            active: rt.mobileDockOpen && editsSingle,
             onTrigger: () => {
-                setMobileFoldersOpen(false)
+                setFoldersOverlayOpen(false)
                 if (rt.historyOpen) rt.closeHistory()
-                toggleSingleSheet()
+                handleEditSingle()
             },
         },
         {
@@ -770,26 +886,22 @@ export function ImagesPage() {
             icon: <History className="h-4 w-4 shrink-0" aria-hidden="true" />,
             active: rt.historyOpen,
             onTrigger: () => {
-                setMobileFoldersOpen(false)
+                setFoldersOverlayOpen(false)
                 handleToggleHistory()
             },
         },
-    ], [mobileFoldersOpen, rt, isCharacterSheet, isSingleSheet, handleCloseSheet, handleToggleHistory, toggleSingleSheet])
+    ]
 
-    const mobileRemoteActions = useMemo<readonly MobileRemoteAction[]>(() => [
+    const mobileRemoteActions: readonly MobileRemoteAction[] = [
         {
             id: 'production',
-            label: '생산',
-            icon: <Layers className="h-4 w-4 shrink-0" aria-hidden="true" />,
-            active: rt.productionOpen,
+            label: '다수 생성',
+            icon: <Images className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: multi,
             onTrigger: () => {
-                setMobileFoldersOpen(false)
-                if (rt.productionOpen) {
-                    handleCloseProduction()
-                } else {
-                    rt.openProduction()
-                    requestAnimationFrame(() => workbenchFocusRegistry.goToZone('production', false))
-                }
+                setFoldersOverlayOpen(false)
+                if (rt.historyOpen) rt.closeHistory()
+                handleOpenSceneList()
             },
         },
         {
@@ -798,10 +910,10 @@ export function ImagesPage() {
             icon: <CheckSquare className="h-4 w-4 shrink-0" aria-hidden="true" />,
             active: rt.state.galleryMode === 'scenes' && sceneSelectMode,
             onTrigger: () => {
-                setMobileFoldersOpen(false)
-                if (rt.sheetOpen) handleCloseSheet()
-                if (rt.historyOpen) handleCloseHistory()
-                if (rt.productionOpen) handleCloseProduction()
+                setFoldersOverlayOpen(false)
+                if (rt.historyOpen) rt.closeHistory()
+                rt.setCenterStageTab('gallery')
+                rt.setMobileDockOpen(false)
                 if (rt.state.galleryMode !== 'scenes') {
                     rt.setGalleryMode('scenes')
                     setSceneSelectMode(true)
@@ -815,7 +927,7 @@ export function ImagesPage() {
             label: '보관함 내보내기',
             icon: <ImageDown className="h-4 w-4 shrink-0" aria-hidden="true" />,
             onTrigger: () => {
-                closeMobileFolders()
+                setFoldersOverlayOpen(false)
                 if (rt.state.galleryMode === 'images' && rt.selectedImageIds.size > 0) {
                     void openGalleryExportForImageIds([...rt.selectedImageIds])
                 } else {
@@ -823,18 +935,100 @@ export function ImagesPage() {
                 }
             },
         },
-    ], [
-        rt,
-        sceneSelectMode,
-        handleCloseProduction,
-        handleCloseSheet,
-        handleCloseHistory,
-        openGalleryExportForImageIds,
-        openGalleryExportForFolder,
-    ])
+    ]
+
+    const editedCharacterId = drilldown?.kind === 'character' ? drilldown.characterId : null
+    let dockEditor = null
+    if (editedCharacterId) {
+        dockEditor = (
+            <EmbeddedCharacterSheetHost
+                characterId={editedCharacterId}
+                renameSignal={embeddedRenameSignal}
+                onOpenScene={handleEditProductionScene}
+                canEscape={canEscapeDock}
+                onEscape={escapeDock}
+            />
+        )
+    } else if (rt.activeSceneRecord) {
+        dockEditor = (
+            <>
+                <BoardBlock
+                    open={rt.boardOpen}
+                    activeSceneId={rt.activeSceneId}
+                    activeSceneRecord={rt.activeSceneRecord}
+                    presets={rt.presets}
+                    scenes={rt.boardScenes}
+                    characters={rt.characters}
+                    onOpenChange={rt.setBoardOpen}
+                    onSelectScene={sceneId => rt.selectScene(sceneId, false)}
+                    onTogglePresetLink={rt.togglePresetLink}
+                    onToggleCharacterLink={rt.toggleSceneCharacter}
+                    onJumpToEditor={() => workbenchFocusRegistry.goToZone('editor', false)}
+                    canEscape={canEscapeDock}
+                    onEscape={escapeDock}
+                />
+                <EditorBlock
+                    state={rt.state}
+                    scene={rt.activeSceneRecord}
+                    presets={rt.presets}
+                    characters={rt.characters}
+                    recentHistoryThumbs={rt.recentSheetThumbs}
+                    cost={rt.activeCost}
+                    opusUsagePercent={rt.opusUsagePercent}
+                    livePreview={rt.activeLivePreview}
+                    isGenerating={rt.isActiveSceneGenerating}
+                    activeStep={rt.activeStep}
+                    onStepChange={rt.setActiveStep}
+                    usedInPreset={rt.usedInPreset}
+                    primaryPromptRef={rt.primaryPromptRef}
+                    onCompositionChange={rt.onCompositionChange}
+                    canEscape={canEscapeDock}
+                    onEscape={escapeDock}
+                    onTogglePinPart={rt.togglePinPart}
+                    onPatchSettings={rt.patchSettings}
+                    onPatchSize={rt.patchSize}
+                    onPatchRefs={rt.patchRefs}
+                    onSetCount={rt.setCount}
+                    onSetSeed={rt.setSeed}
+                    onSetFlowSlot={rt.setFlowSlot}
+                    onMoveFlowItem={rt.moveFlowItem}
+                    onDropFlowItem={rt.dropFlowItem}
+                    onRestoreGlobal={rt.restoreGlobal}
+                    onRestorePresetUc={rt.restorePresetUc}
+                    onSetUcPreset={rt.setUcPreset}
+                    onToggleFlowBreak={rt.toggleFlowBreak}
+                    onLinkPreset={rt.linkPreset}
+                    onUnlinkPreset={rt.unlinkPreset}
+                    onForkPreset={rt.forkPreset}
+                    onOverwritePreset={rt.overwritePreset}
+                    onUnpackPreset={rt.unpackPreset}
+                    onSaveGlobal={rt.saveGlobal}
+                    onUnpackGlobal={rt.unpackGlobal}
+                    onUnpackUcPreset={rt.unpackUcPreset}
+                    onOpenSavePresetModal={() => setSavePresetOpen(true)}
+                    onUpdateCharacterPromptUc={rt.updateCharacterPromptUc}
+                    onCreateInlineCharacter={rt.createInlineCharacter}
+                    onRemoveSceneCharacter={rt.toggleSceneCharacter}
+                    onSetCharacterPosition={rt.setCharacterPosition}
+                    encodingRefIds={rt.encodingRefIds}
+                    onAttachRefFiles={(kind, files) => void rt.attachRefFiles(kind, files)}
+                    onAttachRefFromHistory={(kind, imageId) => void rt.attachRefFromHistory(kind, imageId)}
+                    onUpdateRefItem={rt.updateRefItem}
+                    onRemoveRefItem={rt.removeRefItem}
+                    onEncodeVibeRef={itemId => void rt.encodeVibeRef(itemId)}
+                    autocompletePort={defaultTagAutocompleteService}
+                    destination={rt.activeDestination}
+                    onChangeDestination={rt.patchActiveOutput}
+                    onPickDestinationFolder={editsSingle ? () => setPickingSingleFolder(true) : undefined}
+                    onGenerate={() => void rt.requestGenerate()}
+                />
+            </>
+        )
+    }
 
     return (
         <div
+            ref={gridRef}
             className="nb-images-grid relative"
             onDragOver={handleRootDragOver}
             onDragLeave={handleRootDragLeave}
@@ -851,6 +1045,212 @@ export function ImagesPage() {
                 </div>
             )}
 
+            <LeftGenerationDock
+                dockMode={rt.dockMode}
+                drilldown={drilldown}
+                sheetKind={rt.sheetKind}
+                desktop={!compact}
+                mobileOpen={rt.mobileDockOpen}
+                mobileCloseLabel={matrixShown ? '매트릭스로' : '갤러리로'}
+                title={
+                    editedCharacterId
+                        ? (rt.characters.find(c => c.id === editedCharacterId)?.name ?? '캐릭터 편집')
+                        : (rt.activeSceneMeta?.name ?? '씬 편집')
+                }
+                destinationFolder={{
+                    name: rt.activeDestination.folderLabel,
+                    path: rt.activeDestination.directory,
+                    onPick: () => setPickingSingleFolder(true),
+                }}
+                workSceneName={rt.workScene?.name ?? null}
+                boardOpen={rt.boardOpen}
+                historyOpen={rt.historyOpen}
+                recentThumbs={rt.recentSheetThumbs}
+                activeHistoryImageId={rt.activeHistoryShotId}
+                totalShotCount={rt.activeSceneShotTotal}
+                editor={dockEditor}
+                scenes={rt.productionScenes}
+                activeSceneId={rt.activeSceneId}
+                onModeChange={handleModeChange}
+                onEditSingle={handleEditSingle}
+                onEditWorkScene={handleEditWorkScene}
+                onNewScene={rt.createNewScene}
+                onExitDrilldown={handleExitDrilldown}
+                onEditProductionScene={handleEditProductionScene}
+                onOpenProductionResults={handleOpenShotInQueueHistory}
+                onRename={() => {
+                    if (editedCharacterId) setEmbeddedRenameSignal(v => v + 1)
+                    else if (rt.activeSceneId) setRenameSceneId(rt.activeSceneId)
+                }}
+                onSelectThumb={(imageId) => {
+                    rt.setHistoryScope('scene')
+                    rt.setActiveHistoryShotId(imageId)
+                    handleOpenHistory()
+                }}
+                onDoubleClickThumb={imageId => void rt.loadHistorySettingsToEditor(imageId)}
+                onToggleHistory={handleToggleHistory}
+                onCloseMobile={handleCloseMobileDock}
+            />
+
+            {multi && (
+                <ProductionFocusZone
+                    gridRef={gridRef}
+                    home={matrixShown}
+                    canEscape={canEscapeDock}
+                    onEscape={escapeDock}
+                />
+            )}
+
+            <SplitHandle
+                axis="vertical"
+                edge="left"
+                targetSelector='[data-block="dock"]'
+                cssVar="--dock-set"
+                onCommit={size => rt.setSplitSize('dockWidth', size)}
+                ariaLabel="생성 도크 너비 조절"
+                className="nb-dock-split"
+            />
+
+            <div className="nb-center-stage">
+                {matrixShown ? (
+                    <ProductionMatrixStage
+                        scenes={rt.productionScenes}
+                        characters={rt.characters}
+                        presets={rt.presets}
+                        foldersOpen={foldersOpen}
+                        onViewChange={(view) => {
+                            if (view === 'matrix') return
+                            rt.setGalleryMode(view)
+                            rt.setCenterStageTab('gallery')
+                            requestAnimationFrame(focusCenterStage)
+                        }}
+                        onToggleFolders={() => setFoldersOpen(!foldersOpen)}
+                        onOpenSceneList={handleOpenSceneList}
+                        onOpenRules={handleOpenRules}
+                        onEditScene={handleEditProductionScene}
+                        onEditCharacter={handleEditProductionCharacter}
+                        onOpenShot={handleOpenShotInQueueHistory}
+                    />
+                ) : (
+                    <GalleryBlock
+                        folderName={rt.activeFolderName}
+                        folderBreadcrumb={rt.activeFolderBreadcrumb}
+                        scenes={rt.galleryScenes}
+                        activeSceneId={rt.activeSceneId}
+                        viewMode={rt.state.view}
+                        galleryMode={rt.state.galleryMode}
+                        galleryCols={rt.state.galleryCols}
+                        activeFolderWatchStatus={rt.activeFolderWatchStatus}
+                        onRescanFolder={rt.rescanActiveFolder}
+                        onViewModeChange={rt.setGalleryView}
+                        onGalleryModeChange={rt.setGalleryMode}
+                        onGalleryColsChange={rt.setGalleryCols}
+                        onSelectScene={(sceneId, shouldOpen) => {
+                            rt.selectScene(sceneId, shouldOpen)
+                            if (shouldOpen) {
+                                requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
+                            }
+                        }}
+                        onOpenHistory={handleOpenHistoryForScene}
+                        onNewScene={rt.createNewScene}
+                        onRenameScene={sceneId => setRenameSceneId(sceneId)}
+                        onStepFolder={rt.stepFolder}
+                        canEscapeLayer={canEscapeLayer}
+                        onEscapeLayer={escapeLayer}
+                        images={rt.galleryImages}
+                        imagesTotalCount={rt.imagesTotalCount}
+                        imagesPage={rt.imagesPage}
+                        imagesTotalPages={rt.imagesTotalPages}
+                        imagesLoading={rt.imagesLoading}
+                        imageSort={rt.imageSort}
+                        imageSearch={rt.imageSearch}
+                        selectedImageIds={rt.selectedImageIds}
+                        focusedImageId={rt.focusedImageId}
+                        canOpenFolder={rt.canOpenFolder}
+                        onImagesPageChange={rt.setImagesPageNum}
+                        onImageSortChange={rt.setImageSort}
+                        onImageSearchChange={rt.setImageSearch}
+                        onSelectedImageIdsChange={rt.setSelectedImageIds}
+                        onFocusedImageIdChange={rt.setFocusedImageId}
+                        onOpenImageContextMenu={setContextMenuTarget}
+                        onOpenImageInHistory={rt.openImageInHistoryFromGallery}
+                        onOpenImageInfo={(id) => {
+                            rt.ensureImageDetailLoaded(id)
+                            setInfoImageId(id)
+                        }}
+                        onImportFilesPicked={files => setDropImportFiles(files)}
+                        onBatchRenameImages={ids => setRenameImageIds(ids)}
+                        onBatchMoveImages={ids => setMoveImageIds(ids)}
+                        onBatchTrashImages={ids => void rt.trashImages(ids)}
+                        onBatchExportImages={isMobileRuntime ? (ids => void openGalleryExportForImageIds(ids)) : undefined}
+                        onExportFolderImages={isMobileRuntime ? (() => void openGalleryExportForFolder(rt.activeFolderId, rt.activeFolderName)) : undefined}
+                        sceneSelectMode={sceneSelectMode}
+                        onSceneSelectModeChange={setSceneSelectMode}
+                        onToggleSceneQueued={sceneId => rt.productionScheduler.togglePairs([sceneId], null)}
+                        onToggleScenesQueued={sceneIds => rt.productionScheduler.togglePairs(sceneIds, null)}
+                        onSetSceneQueueCount={(sceneId, count) => rt.productionScheduler.setSceneSameCount(sceneId, count)}
+                        onAdjustScenesQueueCount={(sceneIds, delta) => rt.productionScheduler.adjustScenesSameCount(sceneIds, delta)}
+                        onOpenFreshHistory={(sceneId) => {
+                            void rt.markSceneFreshSeen(sceneId)
+                            handleOpenHistoryForScene(sceneId)
+                        }}
+                        foldersOverlayOpen={foldersOverlayOpen}
+                        onOpenFoldersOverlay={() => setFoldersOpen(!foldersOverlayOpen)}
+                        foldersCollapsed={!foldersOpen}
+                        onToggleFoldersCollapsed={() => setFoldersOpen(!foldersOpen)}
+                        centerStageLeading={multi ? (
+                            <button type="button" className="nb-act nb-matrix-return" aria-label="캐릭터 매트릭스로 돌아가기" title="캐릭터 매트릭스로 돌아가기" onClick={handleReturnToMatrix}>
+                                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                                <span>캐릭터 매트릭스</span>
+                            </button>
+                        ) : undefined}
+                        mobileCols={mobileCols}
+                        mobileRemoteOpen={mobileRemoteOpen}
+                        onToggleMobileRemote={() => setMobileRemoteOpen(prev => !prev)}
+                        mobileMoreTriggerRef={mobileMoreTriggerRef}
+                    />
+                )}
+
+                <HistoryBlock
+                    open={rt.historyOpen}
+                    sceneName={
+                        rt.historyScope === 'queue'
+                            ? (rt.queueHistoryIsProductionRun ? '이번 생산 · 대기열 결과' : '폴더 최근 이미지')
+                            : (rt.activeSceneMeta?.name ?? '씬')
+                    }
+                    historyScope={rt.historyScope}
+                    onHistoryScopeChange={rt.setHistoryScope}
+                    shots={rt.historyShotViews}
+                    activeShotId={rt.activeHistoryShotId}
+                    canOpenFolder={rt.canOpenFolder}
+                    onSelectShot={rt.setActiveHistoryShotId}
+                    onLoadSettings={shotId => void rt.loadHistorySettingsToEditor(shotId)}
+                    onApplySeed={rt.applyHistorySeed}
+                    onSendToReference={(shotId, kind) => void rt.attachRefFromHistory(kind, shotId)}
+                    supportsPreciseRef={rt.activeModelCaps.preciseReference}
+                    supportsVibeRef={rt.activeModelCaps.vibeTransfer}
+                    activeModelName={rt.activeModelName}
+                    onToggleExcludeShot={
+                        rt.historyScope === 'queue' && rt.queueHistoryIsProductionRun
+                            ? (shotId => void rt.toggleHistoryShotExcluded(shotId))
+                            : undefined
+                    }
+                    onOpenImageContextMenu={setContextMenuTarget}
+                    onStepScene={rt.stepHistoryScene}
+                    onClose={handleCloseHistory}
+                />
+            </div>
+
+            <SplitHandle
+                axis="vertical"
+                edge="right"
+                targetSelector='[data-block="folders"]'
+                cssVar="--folders-rail-set"
+                onCommit={size => rt.setSplitSize('foldersRailWidth', size)}
+                ariaLabel="폴더 패널 너비 조절"
+                className="nb-folders-split"
+            />
+
             <FoldersBlock
                 rows={rt.folderRows}
                 activeFolderPath={rt.activeFolderPath}
@@ -861,269 +1261,20 @@ export function ImagesPage() {
                 onRootModeChange={rt.setRootMode}
                 onSelectFolder={(row, moveFocus) => {
                     rt.selectFolder(row)
-                    if (moveFocus || mobileFoldersOpen) {
-                        setMobileFoldersOpen(false)
-                        workbenchFocusRegistry.goToZone('gallery', false)
-                    }
+                    // The matrix does not depend on the folder, so picking one brings the gallery forward.
+                    if (matrixShown) rt.setCenterStageTab('gallery')
+                    if (foldersOverlayOpen) setFoldersOpen(false)
+                    else if (moveFocus) focusCenterStage()
                 }}
                 onToggleCollapsed={rt.toggleFolderCollapsed}
                 onAddFolder={() => void rt.addFolderViaPicker()}
                 onRenameFolder={fid => setRenameFolderId(fid)}
                 onMoveFolder={fid => setMoveFolderId(fid)}
                 onExportFolderToGallery={isMobileRuntime ? ((fid, name) => void openGalleryExportForFolder(fid, name)) : undefined}
-                mobileOpen={mobileFoldersOpen}
-                onCloseMobile={closeMobileFolders}
+                overlayOpen={foldersOverlayOpen}
+                onClose={() => setFoldersOpen(false)}
+                onLeave={() => { if (foldersOverlayOpen) setFoldersOpen(false); else focusCenterStage() }}
             />
-
-            <SplitHandle
-                axis="vertical"
-                edge="left"
-                targetSelector='[data-block="folders"]'
-                cssVar="--tree-set"
-                onCommit={size => rt.setSplitSize('treeWidth', size)}
-                ariaLabel="폴더 패널 너비 조절"
-            />
-
-            <GalleryBlock
-                folderName={rt.activeFolderName}
-                folderBreadcrumb={rt.activeFolderBreadcrumb}
-                scenes={rt.galleryScenes}
-                activeSceneId={rt.activeSceneId}
-                viewMode={rt.state.view}
-                galleryMode={rt.state.galleryMode}
-                galleryCols={rt.state.galleryCols}
-                activeFolderWatchStatus={rt.activeFolderWatchStatus}
-                onRescanFolder={rt.rescanActiveFolder}
-                sheetOpen={rt.sheetOpen}
-                onViewModeChange={rt.setGalleryView}
-                onGalleryModeChange={rt.setGalleryMode}
-                onGalleryColsChange={rt.setGalleryCols}
-                onSelectScene={(sceneId, shouldOpen) => {
-                    rt.selectScene(sceneId, shouldOpen)
-                    if (shouldOpen) {
-                        requestAnimationFrame(() => workbenchFocusRegistry.goToZone('editor', false))
-                    }
-                }}
-                onOpenHistory={handleOpenHistoryForScene}
-                onNewScene={rt.createNewScene}
-                singleSheetOpen={isSingleSheet}
-                onToggleSingleImage={toggleSingleSheet}
-                onRenameScene={sceneId => setRenameSceneId(sceneId)}
-                onStepFolder={rt.stepFolder}
-                onCloseSheet={handleCloseSheet}
-                images={rt.galleryImages}
-                imagesTotalCount={rt.imagesTotalCount}
-                imagesPage={rt.imagesPage}
-                imagesTotalPages={rt.imagesTotalPages}
-                imagesLoading={rt.imagesLoading}
-                imageSort={rt.imageSort}
-                imageSearch={rt.imageSearch}
-                selectedImageIds={rt.selectedImageIds}
-                focusedImageId={rt.focusedImageId}
-                canOpenFolder={rt.canOpenFolder}
-                onImagesPageChange={rt.setImagesPageNum}
-                onImageSortChange={rt.setImageSort}
-                onImageSearchChange={rt.setImageSearch}
-                onSelectedImageIdsChange={rt.setSelectedImageIds}
-                onFocusedImageIdChange={rt.setFocusedImageId}
-                onOpenImageContextMenu={setContextMenuTarget}
-                onOpenImageInHistory={rt.openImageInHistoryFromGallery}
-                onOpenImageInfo={(id) => {
-                    rt.ensureImageDetailLoaded(id)
-                    setInfoImageId(id)
-                }}
-                onImportFilesPicked={files => setDropImportFiles(files)}
-                onBatchRenameImages={ids => setRenameImageIds(ids)}
-                onBatchMoveImages={ids => setMoveImageIds(ids)}
-                onBatchTrashImages={ids => void rt.trashImages(ids)}
-                onBatchExportImages={isMobileRuntime ? (ids => void openGalleryExportForImageIds(ids)) : undefined}
-                onExportFolderImages={isMobileRuntime ? (() => void openGalleryExportForFolder(rt.activeFolderId, rt.activeFolderName)) : undefined}
-                sceneSelectMode={sceneSelectMode}
-                onSceneSelectModeChange={setSceneSelectMode}
-                onToggleSceneQueued={sceneId => rt.productionScheduler.togglePairs([sceneId], null)}
-                onToggleScenesQueued={sceneIds => rt.productionScheduler.togglePairs(sceneIds, null)}
-                onSetSceneQueueCount={(sceneId, count) => rt.productionScheduler.setSceneSameCount(sceneId, count)}
-                onAdjustScenesQueueCount={(sceneIds, delta) => rt.productionScheduler.adjustScenesSameCount(sceneIds, delta)}
-                onOpenFreshHistory={(sceneId) => {
-                    void rt.markSceneFreshSeen(sceneId)
-                    handleOpenHistoryForScene(sceneId)
-                }}
-                foldersOverlayOpen={mobileFoldersOpen}
-                onOpenFoldersOverlay={() => {
-                    if (mobileFoldersOpen) closeMobileFolders()
-                    else setMobileFoldersOpen(true)
-                }}
-                foldersCollapsed={foldersCollapsed}
-                onToggleFoldersCollapsed={toggleFoldersCollapsed}
-                mobileCols={mobileCols}
-                mobileRemoteOpen={mobileRemoteOpen}
-                onToggleMobileRemote={() => setMobileRemoteOpen(prev => !prev)}
-                mobileMoreTriggerRef={mobileMoreTriggerRef}
-            />
-
-            <HistoryBlock
-                open={rt.historyOpen}
-                sceneName={
-                    rt.historyScope === 'queue'
-                        ? (rt.queueHistoryIsProductionRun ? '이번 생산 · 대기열 결과' : '폴더 최근 이미지')
-                        : (rt.activeSceneMeta?.name ?? '씬')
-                }
-                historyScope={rt.historyScope}
-                onHistoryScopeChange={rt.setHistoryScope}
-                shots={rt.historyShotViews}
-                activeShotId={rt.activeHistoryShotId}
-                canOpenFolder={rt.canOpenFolder}
-                onSelectShot={rt.setActiveHistoryShotId}
-                onLoadSettings={shotId => void rt.loadHistorySettingsToEditor(shotId)}
-                onApplySeed={rt.applyHistorySeed}
-                onSendToReference={(shotId, kind) => void rt.attachRefFromHistory(kind, shotId)}
-                supportsPreciseRef={rt.activeModelCaps.preciseReference}
-                supportsVibeRef={rt.activeModelCaps.vibeTransfer}
-                activeModelName={rt.activeModelName}
-                onToggleExcludeShot={
-                    rt.historyScope === 'queue' && rt.queueHistoryIsProductionRun
-                        ? (shotId => void rt.toggleHistoryShotExcluded(shotId))
-                        : undefined
-                }
-                onOpenImageContextMenu={setContextMenuTarget}
-                onStepScene={rt.stepHistoryScene}
-                onClose={handleCloseHistory}
-            />
-
-            <ProductionPopup
-                open={rt.productionOpen}
-                scenes={rt.productionScenes}
-                sceneRecords={rt.scenes}
-                activeSceneId={rt.activeSceneId}
-                characters={rt.characters}
-                presets={rt.presets}
-                onEditSceneFromProduction={handleEditSceneFromProduction}
-                onEditCharacterFromProduction={handleEditCharacterFromProduction}
-                onOpenShotInQueueHistory={handleOpenShotInQueueHistory}
-                onClose={handleCloseProduction}
-            />
-
-            <EditSheet
-                open={rt.sheetOpen}
-                kind={isCharacterSheet ? 'character' : isSingleSheet ? 'single' : 'scene'}
-                destinationFolder={isSingleSheet
-                    ? {
-                        name: rt.activeDestination.folderLabel,
-                        path: rt.activeDestination.directory,
-                        onPick: () => setPickingSingleFolder(true),
-                    }
-                    : undefined}
-                boardOpen={!isCharacterSheet && rt.boardOpen}
-                historyOpen={rt.historyOpen}
-                title={
-                    isCharacterSheet
-                        ? (rt.characters.find(c => c.id === rt.activeCharacterId)?.name ?? '캐릭터 편집')
-                        : (rt.activeSceneMeta?.name ?? '씬 편집')
-                }
-                fromProduction={rt.sheetFromProduction}
-                recentThumbs={rt.recentSheetThumbs}
-                activeHistoryImageId={rt.activeHistoryShotId}
-                totalShotCount={rt.activeSceneShotTotal}
-                onWidthCommit={size => rt.setSplitSize('sheetWidth', size)}
-                onRename={() => {
-                    if (isCharacterSheet) {
-                        setEmbeddedRenameSignal(v => v + 1)
-                    } else if (rt.activeSceneId) {
-                        setRenameSceneId(rt.activeSceneId)
-                    }
-                }}
-                onSelectThumb={(imageId) => {
-                    rt.setHistoryScope('scene')
-                    rt.setActiveHistoryShotId(imageId)
-                    rt.openHistory()
-                    requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
-                }}
-                onDoubleClickThumb={imageId => void rt.loadHistorySettingsToEditor(imageId)}
-                onToggleHistory={handleToggleHistory}
-                onClose={handleCloseSheet}
-            >
-                {isCharacterSheet && rt.activeCharacterId ? (
-                    <EmbeddedCharacterSheetHost
-                        characterId={rt.activeCharacterId}
-                        renameSignal={embeddedRenameSignal}
-                        onOpenScene={sceneId => {
-                            rt.openSceneById(sceneId)
-                        }}
-                        onCloseSheet={handleCloseSheet}
-                    />
-                ) : rt.activeSceneRecord && (
-                    <>
-                        <BoardBlock
-                            open={rt.boardOpen}
-                            activeSceneId={rt.activeSceneId}
-                            activeSceneRecord={rt.activeSceneRecord}
-                            presets={rt.presets}
-                            scenes={rt.boardScenes}
-                            characters={rt.characters}
-                            onOpenChange={rt.setBoardOpen}
-                            onSelectScene={sceneId => rt.selectScene(sceneId, false)}
-                            onTogglePresetLink={rt.togglePresetLink}
-                            onToggleCharacterLink={rt.toggleSceneCharacter}
-                            onJumpToEditor={() => workbenchFocusRegistry.goToZone('editor', false)}
-                        />
-
-                        <EditorBlock
-                            state={rt.state}
-                            scene={rt.activeSceneRecord}
-                            presets={rt.presets}
-                            characters={rt.characters}
-                            recentHistoryThumbs={rt.recentSheetThumbs}
-                            cost={rt.activeCost}
-                            opusUsagePercent={rt.opusUsagePercent}
-                            livePreview={rt.activeLivePreview}
-                            isGenerating={rt.isActiveSceneGenerating}
-                            activeStep={rt.activeStep}
-                            onStepChange={rt.setActiveStep}
-                            usedInPreset={rt.usedInPreset}
-                            primaryPromptRef={rt.primaryPromptRef}
-                            onCompositionChange={rt.onCompositionChange}
-                            onCloseSheet={handleCloseSheet}
-                            onTogglePinPart={rt.togglePinPart}
-                            onPatchSettings={rt.patchSettings}
-                            onPatchSize={rt.patchSize}
-                            onPatchRefs={rt.patchRefs}
-                            onSetCount={rt.setCount}
-                            onSetSeed={rt.setSeed}
-                            onSetFlowSlot={rt.setFlowSlot}
-                            onMoveFlowItem={rt.moveFlowItem}
-                            onDropFlowItem={rt.dropFlowItem}
-                            onRestoreGlobal={rt.restoreGlobal}
-                            onRestorePresetUc={rt.restorePresetUc}
-                            onSetUcPreset={rt.setUcPreset}
-                            onToggleFlowBreak={rt.toggleFlowBreak}
-                            onLinkPreset={rt.linkPreset}
-                            onUnlinkPreset={rt.unlinkPreset}
-                            onForkPreset={rt.forkPreset}
-                            onOverwritePreset={rt.overwritePreset}
-                            onUnpackPreset={rt.unpackPreset}
-                            onSaveGlobal={rt.saveGlobal}
-                            onUnpackGlobal={rt.unpackGlobal}
-                            onUnpackUcPreset={rt.unpackUcPreset}
-                            onOpenSavePresetModal={() => setSavePresetOpen(true)}
-                            onUpdateCharacterPromptUc={rt.updateCharacterPromptUc}
-                            onCreateInlineCharacter={rt.createInlineCharacter}
-                            onRemoveSceneCharacter={rt.toggleSceneCharacter}
-                            onSetCharacterPosition={rt.setCharacterPosition}
-                            encodingRefIds={rt.encodingRefIds}
-                            onAttachRefFiles={(kind, files) => void rt.attachRefFiles(kind, files)}
-                            onAttachRefFromHistory={(kind, imageId) => void rt.attachRefFromHistory(kind, imageId)}
-                            onUpdateRefItem={rt.updateRefItem}
-                            onRemoveRefItem={rt.removeRefItem}
-                            onEncodeVibeRef={itemId => void rt.encodeVibeRef(itemId)}
-                            autocompletePort={defaultTagAutocompleteService}
-                            destination={rt.activeDestination}
-                            onChangeDestination={rt.patchActiveOutput}
-                            onPickDestinationFolder={isSingleSheet ? () => setPickingSingleFolder(true) : undefined}
-                            onGenerate={() => void rt.requestGenerate()}
-                        />
-                    </>
-                )}
-            </EditSheet>
 
             {/* Unified 11-item image context menu (shared by Gallery Images & History) */}
             <ImageContextMenu

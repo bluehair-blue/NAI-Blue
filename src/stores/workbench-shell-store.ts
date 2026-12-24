@@ -49,7 +49,6 @@ function writeDockMode(mode: GenerationDockMode): void {
 
 interface SavedSplits {
     treeWidth: number | null
-    sheetWidth: number | null
     sideWidth: number | null
     boardHeight: number | null
     dockWidth: number | null
@@ -59,7 +58,6 @@ interface SavedSplits {
 function readSavedSplits(): SavedSplits {
     const empty: SavedSplits = {
         treeWidth: null,
-        sheetWidth: null,
         sideWidth: null,
         boardHeight: null,
         dockWidth: null,
@@ -73,7 +71,6 @@ function readSavedSplits(): SavedSplits {
         const valid = (v: unknown): number | null => (typeof v === 'number' && v > 0 ? v : null)
         return {
             treeWidth: valid(parsed.treeWidth),
-            sheetWidth: valid(parsed.sheetWidth),
             sideWidth: valid(parsed.sideWidth),
             boardHeight: valid(parsed.boardHeight),
             dockWidth: valid(parsed.dockWidth),
@@ -101,7 +98,6 @@ function applySplitsToRoot(splits: SavedSplits): void {
         else style.removeProperty(cssVar)
     }
     apply('--tree-set', splits.treeWidth)
-    apply('--sheet-set', splits.sheetWidth)
     apply('--side-set', splits.sideWidth)
     apply('--board-set', splits.boardHeight)
     apply('--dock-set', splits.dockWidth)
@@ -119,9 +115,9 @@ export interface ProductionUiDraftState {
 }
 
 export interface WorkbenchShellState extends SavedSplits {
-    /** Phase 2 Persistent Left Dock primary mode ('single' | 'multi'). */
+    /** What the left generation dock makes: one image or Scene at a time, or many Scenes at once. */
     dockMode: GenerationDockMode
-    /** Inline drilldown target inside the left dock while in 'multi' mode (replaces old .nb-sheet-from overlay). */
+    /** Scene or character being edited inside the dock while in 'multi' mode; null shows the Scene list. */
     dockDrilldown: DockDrilldownTarget | null
     /** Active center stage view on `/` ('gallery' | 'matrix' | 'wiki'). */
     centerStageTab: ImagesCenterStageTab
@@ -130,12 +126,8 @@ export interface WorkbenchShellState extends SavedSplits {
     /** Hoisted multi-generation selection & filter state so switching single <-> multi never loses progress. */
     productionUi: ProductionUiDraftState
 
-    /** Legacy-compatible flags kept in sync with dockMode/dockDrilldown for existing hooks and callers. */
-    sheetOpen: boolean
-    sheetKind: 'scene' | 'character' | 'single'
-    activeCharacterId: string | null
-    sheetFromProduction: boolean
-    productionOpen: boolean
+    /** What 'single' mode edits: the active Scene, or one image without a Scene. */
+    sheetKind: 'scene' | 'single'
     historyOpen: boolean
     /** Pending cross-page request to open History in a specific scope/shot (consumed by ImagesPage). */
     pendingHistoryRequest: { readonly scope: 'scene' | 'queue'; readonly shotId: string | null } | null
@@ -145,7 +137,6 @@ export interface WorkbenchShellState extends SavedSplits {
     /** User-toggled collapse state of the desktop right folder rail on `/`. */
     foldersCollapsed: boolean
     setFoldersCollapsed: (collapsed: boolean) => void
-    toggleFoldersCollapsed: () => void
     /** Last visited sections on Settings & Data tabs when navigated without explicit `?section=`. */
     lastSettingsSection: SettingsSectionId
     lastDataSection: DataSectionId
@@ -162,22 +153,18 @@ export interface WorkbenchShellState extends SavedSplits {
         patch: Partial<ProductionUiDraftState> | ((prev: ProductionUiDraftState) => Partial<ProductionUiDraftState>),
     ) => void
 
-    openSheet: (kind?: 'scene' | 'character' | 'single', fromProduction?: boolean) => void
-    openCharacterSheet: (characterId: string, fromProduction?: boolean) => void
-    closeSheet: () => void
-    toggleSheet: () => void
-    openProduction: () => void
-    closeProduction: () => void
-    toggleProduction: () => void
+    /** Switches the dock to 'single' mode editing `kind`; on narrow screens the dock comes to the front. */
+    openSheet: (kind: 'scene' | 'single') => void
+    /** Keeps the dock on the Scene picked in the gallery without bringing the dock forward. */
+    followScene: (sceneId: string) => void
     openHistory: () => void
     closeHistory: () => void
-    toggleHistory: () => void
     requestOpenHistory: (scope: 'scene' | 'queue', shotId?: string | null) => void
     consumePendingHistoryRequest: () => { readonly scope: 'scene' | 'queue'; readonly shotId: string | null } | null
     mountSidePane: () => () => void
     mountLeftPane: () => () => void
     setSplitSize: (
-        name: 'treeWidth' | 'sheetWidth' | 'sideWidth' | 'boardHeight' | 'dockWidth' | 'foldersRailWidth',
+        name: 'treeWidth' | 'sideWidth' | 'boardHeight' | 'dockWidth' | 'foldersRailWidth',
         value: number | null,
     ) => void
 }
@@ -204,11 +191,7 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
     mobileDockOpen: false,
     productionUi: INITIAL_PRODUCTION_UI,
 
-    sheetOpen: true,
     sheetKind: 'single',
-    activeCharacterId: null,
-    sheetFromProduction: false,
-    productionOpen: initialDockMode === 'multi',
     historyOpen: false,
     pendingHistoryRequest: null,
     sidePaneCount: 0,
@@ -221,106 +204,45 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
         set({ foldersCollapsed: collapsed })
         writeFoldersCollapsed(collapsed)
     },
-    toggleFoldersCollapsed: () => {
-        const next = !get().foldersCollapsed
-        set({ foldersCollapsed: next })
-        writeFoldersCollapsed(next)
-    },
     setLastSettingsSection: (section) => set({ lastSettingsSection: section }),
     setLastDataSection: (section) => set({ lastDataSection: section }),
 
     setDockMode: (mode, options) => {
         writeDockMode(mode)
-        set(state => ({
+        set({
             dockMode: mode,
             dockDrilldown: null,
-            productionOpen: mode === 'multi',
             centerStageTab: mode === 'multi' ? 'matrix' : 'gallery',
-            sheetOpen: true,
-            sheetFromProduction: false,
-            ...(mode === 'single' && state.sheetKind === 'character' ? { sheetKind: 'single' as const } : {}),
             ...(options?.openMobile !== undefined ? { mobileDockOpen: options.openMobile } : {}),
-        }))
+        })
     },
     openDock: (mode, options) => {
         get().setDockMode(mode, { openMobile: options?.openMobile ?? true })
     },
     setCenterStageTab: (tab) => set({ centerStageTab: tab }),
     setMobileDockOpen: (open) => set({ mobileDockOpen: open }),
-    openDockDrilldown: (target) => set({
-        dockMode: 'multi',
-        productionOpen: true,
-        dockDrilldown: target,
-        sheetOpen: true,
-        sheetKind: target.kind,
-        activeCharacterId: target.kind === 'character' ? target.characterId : get().activeCharacterId,
-        sheetFromProduction: true,
-        mobileDockOpen: true,
-    }),
-    exitDockDrilldown: () => set({
-        dockDrilldown: null,
-        sheetFromProduction: false,
-        sheetKind: 'scene',
-    }),
+    openDockDrilldown: (target) => {
+        writeDockMode('multi')
+        set({ dockMode: 'multi', dockDrilldown: target, mobileDockOpen: true })
+    },
+    exitDockDrilldown: () => set({ dockDrilldown: null }),
     patchProductionUi: (patch) => set(state => {
         const resolved = typeof patch === 'function' ? patch(state.productionUi) : patch
         return { productionUi: { ...state.productionUi, ...resolved } }
     }),
 
-    openSheet: (kind = 'scene', fromProduction = false) => {
-        if (fromProduction && kind === 'scene') {
-            set({
-                dockMode: 'multi',
-                productionOpen: true,
-                sheetOpen: true,
-                sheetKind: 'scene',
-                sheetFromProduction: true,
-                mobileDockOpen: true,
-            })
-            return
-        }
-        writeDockMode('single')
-        set({
-            dockMode: 'single',
-            dockDrilldown: null,
-            productionOpen: false,
-            centerStageTab: 'gallery',
-            sheetOpen: true,
-            sheetKind: kind,
-            sheetFromProduction: false,
-            mobileDockOpen: true,
-        })
+    openSheet: (kind) => {
+        get().setDockMode('single', { openMobile: true })
+        set({ sheetKind: kind })
     },
-    openCharacterSheet: (characterId, fromProduction = false) => set(state => ({
-        dockMode: fromProduction ? 'multi' : state.dockMode,
-        productionOpen: fromProduction ? true : state.productionOpen,
-        dockDrilldown: fromProduction ? { kind: 'character', characterId } : state.dockDrilldown,
-        sheetOpen: true,
-        sheetKind: 'character',
-        activeCharacterId: characterId,
-        sheetFromProduction: fromProduction,
-        mobileDockOpen: true,
-    })),
-    closeSheet: () => set(state => (
-        state.dockDrilldown
-            ? { dockDrilldown: null, sheetFromProduction: false, sheetKind: 'scene' }
-            : { mobileDockOpen: false, sheetFromProduction: false }
-    )),
-    toggleSheet: () => set(state => ({
-        mobileDockOpen: !state.mobileDockOpen,
-        sheetOpen: true,
-    })),
-
-    openProduction: () => get().openDock('multi'),
-    closeProduction: () => get().setDockMode('single', { openMobile: false }),
-    toggleProduction: () => {
-        const next: GenerationDockMode = get().dockMode === 'multi' ? 'single' : 'multi'
-        get().openDock(next)
+    followScene: (sceneId) => {
+        const { dockMode, dockDrilldown } = get()
+        if (dockDrilldown?.kind === 'scene') set({ dockDrilldown: { kind: 'scene', sceneId } })
+        else if (dockMode === 'single') set({ sheetKind: 'scene' })
     },
 
     openHistory: () => set({ historyOpen: true }),
     closeHistory: () => set({ historyOpen: false }),
-    toggleHistory: () => set(state => ({ historyOpen: !state.historyOpen })),
     requestOpenHistory: (scope, shotId = null) => set({
         pendingHistoryRequest: { scope, shotId },
         historyOpen: true,
@@ -344,7 +266,6 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
     setSplitSize: (name, value) => {
         const next: SavedSplits = {
             treeWidth: name === 'treeWidth' ? value : get().treeWidth,
-            sheetWidth: name === 'sheetWidth' ? value : get().sheetWidth,
             sideWidth: name === 'sideWidth' ? value : get().sideWidth,
             boardHeight: name === 'boardHeight' ? value : get().boardHeight,
             dockWidth: name === 'dockWidth' ? value : get().dockWidth,

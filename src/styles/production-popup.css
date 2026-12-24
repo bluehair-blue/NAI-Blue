@@ -1,4 +1,4 @@
-/* Phase 8 styles: Queue Tray Bar extensions, Gallery Scene Selection Mode, and Production Popup.
+/* Phase 8 styles: Queue Tray Bar extensions, Gallery Scene Selection Mode, and multi generation (dock + matrix).
    Uses 100% OKLCH design tokens from globals.css / workbench.css (zero hardcoded hex/rgb). */
 
 /* ---- Bottom Queue Bar extensions (extending workbench.css [data-block="tray"]) ---- */
@@ -201,61 +201,390 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- Production Popup ([data-block="production"]) ---- */
-.nb-production-popup {
-  container-type: inline-size;
+/* ---- Multi generation: Scene list in the dock ---- */
+.nb-dock-multi-body {
+  /* Height of the floating run button with its shadow; the list ends above it. */
+  --dock-run-clearance: 92px;
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-inline);
+  min-height: 0;
+  padding-top: var(--gap-inline);
+}
+
+/* Phones stop generating in the background; desktops do not need the warning. */
+.nb-prod-fg-slot {
+  display: none;
+  flex: none;
+  padding: 0 var(--dock-inset);
+}
+
+.nb-prod-fg-slot[data-mobile-runtime="true"] {
+  display: block;
+}
+
+.nb-dock-multi-scroll {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-field);
+  min-height: 0;
+  padding: 0 var(--dock-inset) calc(var(--dock-run-clearance) + var(--gap-field));
+  overflow-y: auto;
+  scroll-padding-bottom: calc(var(--dock-run-clearance) + var(--gap-field));
+}
+
+.nb-dock-multi-scroll > * {
+  flex: none;
+}
+
+.nb-dock-pick-status {
+  margin-bottom: calc(var(--gap-pair) * -1);
+  font-size: var(--text-meta);
+  color: oklch(var(--muted-foreground));
+}
+
+.nb-dock-pick-status b {
+  font-weight: 650;
+  color: oklch(var(--foreground));
+}
+
+.nb-dock-scene-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-field);
+  min-width: 0;
+}
+
+.nb-dock-scene-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-pair);
+  min-width: 0;
+}
+
+.nb-dock-rules-section {
+  min-width: 0;
+  scroll-margin-top: var(--gap-pair);
+}
+
+.nb-dock-rules-section > .nb-stratum-head {
+  align-items: center;
+}
+
+.nb-dock-formula {
+  margin-top: var(--gap-inline);
+}
+
+.nb-dock-formula .nb-prod-meta {
+  display: block;
+  margin: 0;
+}
+
+.nb-dock-floating-run {
+  position: absolute;
+  right: var(--gap-panel);
+  bottom: var(--gap-panel);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-inline);
+  max-width: calc(100% - var(--gap-panel) * 2);
+  height: auto;
+  min-height: 52px;
+  padding: 0 var(--gap-panel);
+  overflow: hidden;
+  border-radius: var(--radius-surface);
+  background: oklch(var(--primary));
+  box-shadow: var(--shadow-overlay);
+  color: oklch(var(--primary-foreground));
+  text-align: left;
+  cursor: pointer;
+}
+
+.nb-dock-floating-run:hover {
+  background: color-mix(in oklch, oklch(var(--primary)) 88%, oklch(var(--foreground)));
+}
+
+.nb-dock-run-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  padding: 6px 0;
+}
+
+.nb-dock-run-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nb-dock-run-text > b {
+  font-size: var(--text-control);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.nb-dock-run-text > small {
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.nb-dock-run-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: oklch(var(--primary-foreground));
+  transition: width 240ms ease;
+}
+
+/* ---- Multi generation: character matrix and run board in the center stage ---- */
+.nb-matrix-stage {
+  container: matrix-stage / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  --surface: var(--surface-view);
+  background: oklch(var(--surface));
   outline: none;
 }
 
-.nb-production-popup:focus-visible {
-  outline: none;
+.nb-matrix-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-panel);
+  min-width: 0;
+  padding: var(--gap-inline) var(--gap-field) var(--gap-pair);
 }
 
+.nb-matrix-head > .nb-prod-formula {
+  flex: 0 1 auto;
+  white-space: nowrap;
+}
+
+.nb-matrix-mobile-only,
 .nb-prod-formula-line {
   display: none;
 }
 
-/* No room for the plan and its cost beside the title: they move to a line of their own under the header. */
-@container (max-width: 960px) {
-  .nb-prod-head > .nb-prod-formula {
-    display: none;
+/* No room for the plan and its cost beside the switches: they take a line of their own under the bar. */
+@container matrix-stage (max-width: 1080px) {
+  .nb-matrix-head {
+    padding-inline: var(--gap-panel);
   }
 
-  /* A key of what the marks mean, not a bar of controls: it may use a second line instead of being cut. */
-  .nb-prod-foot {
-    flex-wrap: wrap;
-    row-gap: 4px;
-    padding-block: var(--gap-pair);
+  .nb-matrix-head > .nb-prod-formula {
+    display: none;
   }
 
   .nb-prod-formula-line {
     display: block;
     flex: none;
-    padding: var(--gap-pair) var(--gap-panel) 0;
-    background: oklch(var(--surface-edit));
+    padding: 0 var(--gap-panel) var(--gap-pair);
   }
 }
 
-.nb-prod-head-acts {
-  gap: var(--gap-inline);
+.nb-matrix-body {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-group);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--gap-pair) var(--gap-field) var(--gap-group);
+  overflow-y: auto;
+  outline: none;
 }
 
-.nb-prod-head,
-.nb-prod-rule,
-.nb-prod-foot {
+.nb-matrix-body > * {
   flex: none;
+}
+
+.nb-matrix-target {
+  font-size: var(--text-label);
+  color: oklch(var(--muted-foreground));
+}
+
+.nb-matrix-target b {
+  font-weight: 650;
+  color: oklch(var(--foreground));
+}
+
+.nb-matrix-body > .nb-matrix-target:first-child {
+  margin-bottom: calc(var(--gap-field) * -1);
+}
+
+.nb-matrix-same {
+  max-width: 460px;
+}
+
+.nb-matrix-same > .nb-matrix-chip {
+  min-height: 64px;
+}
+
+.nb-matrix-folder {
+  align-items: center;
+}
+
+.nb-matrix-folder > .nb-stratum-meta {
+  margin-left: auto;
+}
+
+.nb-matrix-twist {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-control);
+  color: oklch(var(--muted-foreground));
+  cursor: pointer;
+}
+
+.nb-matrix-folder-main {
   display: flex;
   align-items: center;
-  gap: var(--gap-inline);
+  gap: var(--gap-pair);
   min-width: 0;
-  padding-inline: var(--gap-panel);
-  background: oklch(var(--surface-edit));
+  min-height: 32px;
+  padding: 0 var(--gap-pair);
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
+  font-weight: 650;
+  color: oklch(var(--foreground));
+  cursor: pointer;
+}
+
+.nb-matrix-twist:hover,
+.nb-matrix-folder-main:hover {
+  background: oklch(var(--foreground) / 0.06);
+}
+
+.nb-matrix-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--gap-inline) var(--gap-panel);
+}
+
+.nb-matrix-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-pair);
+  min-width: 0;
+  min-height: 52px;
+  padding: var(--gap-pair) var(--gap-inline);
+  border-radius: var(--radius-surface);
+  background: oklch(var(--background));
+  color: oklch(var(--muted-foreground));
+}
+
+.nb-matrix-chip:hover {
+  background: oklch(var(--card));
+  color: oklch(var(--foreground));
+}
+
+.nb-matrix-chip[data-state] {
+  color: oklch(var(--foreground));
+}
+
+.nb-matrix-chip[data-state="all"] {
+  background: oklch(var(--accent));
+  box-shadow: inset 0 0 0 1px oklch(var(--primary));
+}
+
+.nb-matrix-chip[data-state="some"]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px dashed oklch(var(--primary));
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.nb-matrix-chip-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-pair);
+  min-width: 0;
+  font-size: var(--text-label);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+/* The whole chip toggles; the tools beside the name stay above this surface. */
+.nb-matrix-chip-main::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-surface);
+}
+
+.nb-matrix-chip-main:focus-visible::after {
+  box-shadow: inset 0 0 0 2px oklch(var(--primary));
+}
+
+.nb-matrix-chip-main > b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.nb-prod-head {
-  min-height: 56px;
-  border-bottom: 1px solid oklch(var(--border) / 0.6);
+.nb-matrix-chip-tools {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  gap: 2px;
+  opacity: 0.55;
+}
+
+.nb-matrix-chip:is(:hover, :focus-within) > .nb-matrix-chip-tools {
+  opacity: 1;
+}
+
+.nb-matrix-chip-tools > button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.nb-matrix-chip-tools > button:hover {
+  background: oklch(var(--foreground) / 0.1);
+}
+
+/* A key of what the marks mean, not a bar of controls: it may use a second line instead of being cut. */
+.nb-prod-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--gap-panel);
+  padding: var(--gap-pair) var(--gap-field);
+  border-top: 1px solid oklch(var(--border) / 0.45);
+  font-size: var(--text-meta);
+  color: oklch(var(--muted-foreground));
+}
+
+@container matrix-stage (max-width: 1080px) {
+  .nb-matrix-body,
+  .nb-prod-foot {
+    padding-inline: var(--gap-panel);
+  }
 }
 
 .nb-prod-formula {
@@ -288,15 +617,9 @@
   font-size: var(--text-label);
 }
 
-.nb-prod-grow {
-  flex: 1;
-}
-
 .nb-prod-bar {
-  flex: 0 1 140px;
-  min-width: 48px;
-  height: 6px;
-  border-radius: 3px;
+  flex: none;
+  height: 4px;
   background: oklch(var(--muted));
   overflow: hidden;
 }
@@ -308,57 +631,12 @@
   transition: width 240ms ease;
 }
 
-.nb-prod-go-btn {
-  min-width: 152px;
-  justify-content: center;
-  background: oklch(var(--primary));
-  border-color: oklch(var(--primary));
-  color: oklch(var(--primary-foreground));
-  font-weight: 600;
-}
-
-.nb-prod-go-btn:hover {
-  background: oklch(var(--primary) / 0.9);
-}
-
-.nb-prod-go-btn .nb-kbd {
-  background: oklch(var(--primary-foreground) / 0.16);
-  color: oklch(var(--primary-foreground));
-  border-color: transparent;
-}
-
-.nb-prod-rule {
-  min-height: 44px;
-  border-bottom: 1px solid oklch(var(--border) / 0.6);
-  font-size: var(--text-label);
-  color: oklch(var(--muted-foreground));
-}
-
-.nb-prod-rule-label {
-  flex: none;
-  font-weight: 700;
-  color: oklch(var(--foreground));
-}
-
 .nb-prod-rule-sum {
-  flex: 1;
-  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.nb-prod-rule-sum b {
-  font-weight: 600;
-  color: oklch(var(--foreground));
-}
-
-.nb-prod-foot {
-  gap: var(--gap-panel);
-  min-height: 40px;
-  border-top: 1px solid oklch(var(--border) / 0.6);
-  font-size: var(--text-label);
+  font-size: var(--text-meta);
   color: oklch(var(--muted-foreground));
-  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nb-prod-key {
@@ -367,173 +645,79 @@
   gap: 6px;
 }
 
-/* Body */
-.nb-prod-body {
-  position: relative;
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-}
-
-.nb-prod-cols {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: clamp(220px, 26%, 320px) minmax(0, 1fr);
-  gap: 0 clamp(calc(var(--gap-field) + var(--gap-inline)), 5%, calc(var(--gap-field) + var(--gap-group)));
-  padding: var(--gap-inline) var(--gap-panel) var(--gap-pair) var(--gap-panel);
-}
-
-.nb-prod-col {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.nb-prod-col-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--gap-pair);
-  margin: 0 0 var(--gap-pair);
-  font-size: var(--text-label);
-  font-weight: 700;
-  line-height: 1.35;
-  color: oklch(var(--foreground));
-  white-space: nowrap;
-}
-
-.nb-prod-col-head em {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-style: normal;
-  font-weight: 500;
-  font-size: var(--text-meta);
-  color: oklch(var(--primary));
-}
-
-.nb-prod-list {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  margin: -4px -4px 0;
-  padding: 4px 4px var(--gap-inline);
-  overflow-y: auto;
-}
-
-.nb-prod-lines {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.nb-prod-lines path {
-  fill: none;
-  stroke: oklch(var(--primary) / 0.72);
-  stroke-width: 1.5;
-}
-
-.nb-prod-lines .nb-prod-spine {
-  stroke-width: 3;
-}
-
-.nb-prod-lines .nb-prod-some {
-  stroke: oklch(var(--primary) / 0.5);
-  stroke-dasharray: 4 4;
-}
-
 /* Scene list rows */
 .nb-prod-group {
-  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: var(--gap-pair) 0 3px;
-  padding: 2px var(--gap-pair);
+  min-width: 0;
+  min-height: 28px;
   border-radius: var(--radius-control);
-  font-size: var(--text-meta);
-  font-weight: 600;
-  line-height: 1.35;
-  color: oklch(var(--muted-foreground));
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.nb-prod-group:first-child {
-  margin-top: 0;
-}
-
-.nb-prod-group:hover {
-  background: oklch(var(--foreground) / 0.05);
+  font-size: var(--text-label);
+  font-weight: 650;
   color: oklch(var(--foreground));
+  cursor: pointer;
 }
 
 .nb-prod-row {
   position: relative;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--gap-pair);
-  height: 30px;
-  padding: 0 4px 0 var(--gap-pair);
-  border-radius: var(--radius-control);
   font-size: var(--text-label);
-  color: oklch(var(--muted-foreground));
+  color: oklch(var(--foreground));
   white-space: nowrap;
   cursor: pointer;
 }
 
-.nb-prod-row + .nb-prod-row {
-  margin-top: 2px;
+/* Characters go to this Scene while nothing is picked. */
+.nb-prod-row[data-cursor="true"] {
+  box-shadow: inset 0 0 0 1px oklch(var(--muted-foreground) / 0.6);
 }
 
-.nb-prod-row:hover {
-  background: oklch(var(--foreground) / 0.06);
-  color: oklch(var(--foreground));
+.nb-prod-row:has(> .nb-prod-check:focus-visible) {
+  box-shadow: inset 0 0 0 2px oklch(var(--primary));
 }
 
 .nb-prod-row > b {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
+  font-weight: 550;
   text-overflow: ellipsis;
-  font-weight: 500;
-}
-
-.nb-prod-row[data-picked="true"] {
-  background: oklch(var(--accent));
-  color: oklch(var(--foreground));
 }
 
 .nb-prod-check {
   flex: none;
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 32px;
+  height: 32px;
+  margin-inline: -6px;
+  cursor: pointer;
+}
+
+/* The ring goes around the whole row or chip instead. */
+:is(.nb-prod-check, .nb-matrix-chip-main, .nb-prod-err):focus-visible {
+  outline: none;
+}
+
+.nb-prod-check > i {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
   border: 1.5px solid oklch(var(--input));
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   color: transparent;
 }
 
-.nb-prod-row[data-picked="true"] > .nb-prod-check {
+.nb-prod-check[aria-checked="true"] > i {
   border-color: oklch(var(--primary));
   background: oklch(var(--primary));
   color: oklch(var(--primary-foreground));
 }
 
 .nb-prod-sum {
-  margin-left: auto;
-  font: 500 var(--text-meta) / 1 var(--font-sans);
+  flex: none;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: oklch(var(--muted-foreground));
 }
@@ -545,63 +729,20 @@
 }
 
 .nb-prod-tool {
+  flex: none;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
+  margin-right: -6px;
   border-radius: var(--radius-control);
   color: oklch(var(--muted-foreground));
-  visibility: hidden;
+  cursor: pointer;
 }
 
 .nb-prod-tool:hover {
   background: oklch(var(--foreground) / 0.08);
   color: oklch(var(--foreground));
-}
-
-.nb-prod-row:hover > .nb-prod-tool,
-.nb-prod-row[data-cursor="true"] > .nb-prod-tool {
-  visibility: visible;
-}
-
-/* Character folders & chips */
-.nb-prod-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 6px 0 0 var(--gap-panel);
-}
-
-.nb-prod-same-row {
-  margin: 0 0 4px;
-}
-
-.nb-prod-folder {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--gap-pair);
-  height: 32px;
-  margin-top: var(--gap-inline);
-  padding: 0 var(--gap-pair);
-  border-radius: var(--radius-control);
-  background: oklch(var(--card) / 0.58);
-  font-size: var(--text-label);
-  font-weight: 700;
-  color: oklch(var(--foreground));
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.nb-prod-folder:hover {
-  background: oklch(var(--card) / 0.85);
-}
-
-.nb-prod-count {
-  margin-left: auto;
-  font: 500 var(--text-meta) / 1 var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  color: oklch(var(--muted-foreground));
 }
 
 .nb-prod-dot {
@@ -612,65 +753,20 @@
   border-radius: 50%;
 }
 
-.nb-prod-folder[data-state="all"] .nb-prod-dot {
+.nb-matrix-folder[data-state="all"] .nb-prod-dot {
   border-color: oklch(var(--primary));
   background: oklch(var(--primary));
 }
 
-.nb-prod-folder[data-state="some"] .nb-prod-dot {
+.nb-matrix-folder[data-state="some"] .nb-prod-dot {
   border-color: oklch(var(--primary));
   background: linear-gradient(90deg, oklch(var(--primary)) 50%, transparent 50%);
 }
 
-.nb-prod-chip {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--gap-pair);
-  min-width: 0;
-  max-width: 260px;
-  height: 34px;
-  padding: 0 calc(var(--gap-field) * 2) 0 4px;
-  border: 1.5px solid oklch(var(--input));
-  border-radius: 17px;
-  font-size: var(--text-label);
-  color: oklch(var(--muted-foreground));
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.nb-prod-chip:hover {
-  border-color: oklch(var(--primary) / 0.7);
-  color: oklch(var(--foreground));
-}
-
-.nb-prod-chip > b {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 500;
-}
-
-.nb-prod-chip.nb-prod-same {
-  padding-left: var(--gap-inline);
-}
-
-.nb-prod-chip[data-state="all"] {
-  border-color: transparent;
-  background: oklch(var(--primary) / 0.26);
-  color: oklch(var(--foreground));
-}
-
-.nb-prod-chip[data-state="some"] {
-  border-style: dashed;
-  border-color: oklch(var(--primary));
-  color: oklch(var(--foreground));
-}
-
 .nb-prod-face {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   object-fit: cover;
   background: oklch(var(--muted));
@@ -684,75 +780,33 @@
 }
 
 .nb-prod-own {
-  position: absolute;
-  top: -3px;
-  right: 8px;
-  display: none;
+  flex: none;
   width: 9px;
   height: 9px;
-  border: 2px solid oklch(var(--surface-view));
   border-radius: 50%;
   background: oklch(var(--primary));
 }
 
-.nb-prod-chip[data-own="true"] > .nb-prod-own {
-  display: block;
-}
-
-.nb-prod-key > .nb-prod-own {
-  position: static;
-  display: inline-block;
-  border-color: oklch(var(--surface-edit));
-}
-
-.nb-prod-tools {
-  position: absolute;
-  top: 50%;
-  right: 4px;
-  display: flex;
-  gap: 2px;
-  padding: 0 2px;
-  border-radius: 12px;
-  background: transparent;
-  transform: translateY(-50%);
-  opacity: 0.4;
-  transition: opacity 120ms ease;
-}
-
-.nb-prod-tools > button {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  color: oklch(var(--muted-foreground));
-}
-
-.nb-prod-tools > button:hover {
-  background: oklch(var(--foreground) / 0.08);
-  color: oklch(var(--foreground));
-}
-
-.nb-prod-chip:hover > .nb-prod-tools,
-.nb-prod-chip[data-cursor="true"] > .nb-prod-tools {
-  opacity: 1;
-}
-
 .nb-prod-scene-filter {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: var(--gap-pair);
+  gap: var(--gap-pair);
   min-width: 0;
+  padding: 0 var(--dock-inset);
+}
+
+.nb-prod-scene-filter > .nb-act {
+  flex: none;
 }
 
 .nb-prod-scene-search {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
+  gap: var(--gap-pair);
+  min-width: 0;
+  height: 36px;
   padding: 0 var(--gap-pair);
   border: 1px solid oklch(var(--input));
   border-radius: var(--radius-control);
@@ -764,11 +818,11 @@
 }
 
 .nb-prod-scene-search input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   border: 0;
   background: transparent;
-  font-size: var(--text-meta);
+  font-size: var(--text-label);
   color: oklch(var(--foreground));
   outline: none;
 }
@@ -791,39 +845,11 @@
   border-color: oklch(var(--primary));
 }
 
-/* Focus cursor indicators */
-.nb-production-popup [data-cursor="true"] {
-  outline: 1px solid oklch(var(--muted-foreground) / 0.6);
-  outline-offset: 1px;
-}
-
-.nb-production-popup[data-side="scene"] .nb-prod-row[data-cursor="true"],
-.nb-production-popup[data-side="char"] :is(.nb-prod-chip, .nb-prod-folder)[data-cursor="true"],
-.nb-production-popup[data-side="errors"] .nb-prod-err[data-cursor="true"],
-.nb-production-popup[data-side="shots"] .nb-prod-shots > button[data-cursor="true"] {
-  outline: 2px solid oklch(var(--primary));
-  outline-offset: -2px;
-}
-
-.nb-production-popup[data-side="cells"] .nb-prod-cell[data-cursor="true"] {
-  outline: 2px solid oklch(var(--foreground));
-  outline-offset: 1px;
-}
-
-/* Execution rules overlay (F4) */
+/* Run rules under the Scene list (F4) */
 .nb-prod-rules {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 4;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--gap-pair);
-  padding: var(--gap-inline) var(--gap-panel) var(--gap-panel);
-  background: oklch(var(--surface-edit));
-  border-bottom: 1px solid oklch(var(--border));
-  box-shadow: 0 14px 24px oklch(var(--scrim) / 0.42);
+  gap: var(--gap-panel);
 }
 
 .nb-prod-rule-row {
@@ -831,16 +857,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--gap-pair);
-  min-height: 34px;
   font-size: var(--text-label);
   color: oklch(var(--muted-foreground));
-  white-space: nowrap;
 }
 
-.nb-prod-rule-row > .nb-prod-rule-key {
-  flex: none;
-  width: 136px;
-  font-weight: 700;
+.nb-prod-rule-key {
+  flex: 0 0 100%;
+  font-weight: 650;
   color: oklch(var(--foreground));
 }
 
@@ -896,42 +919,51 @@
   white-space: nowrap;
 }
 
-/* Run View: heatmap matrix + errors */
+/* Run board: heatmap of every pair + errors */
 .nb-prod-run {
   display: grid;
-  grid-template-columns: minmax(0, 1.85fr) minmax(260px, 1fr);
-  gap: 0 var(--gap-field);
-  padding: var(--gap-inline) var(--gap-panel) var(--gap-pair) var(--gap-panel);
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
+  grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr);
+  align-content: start;
+  gap: var(--gap-group) var(--gap-field);
 }
 
-.nb-prod-progress {
-  overflow-y: auto;
-  padding-right: 4px;
+@container matrix-stage (max-width: 860px) {
+  .nb-prod-run {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.nb-prod-progress,
+.nb-prod-errors {
+  min-width: 0;
 }
 
 .nb-prod-heat {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   align-items: center;
+  padding: 4px 0;
+  overflow-x: auto;
 }
 
+/* Scene names stay in view while the characters scroll sideways. */
 .nb-prod-heat-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
   min-width: 0;
-  padding-right: var(--gap-pair);
+  padding: 4px var(--gap-pair) 4px 0;
   overflow: hidden;
-  font-size: var(--text-meta);
-  line-height: 1.35;
-  color: oklch(var(--muted-foreground));
-  white-space: nowrap;
+  background: oklch(var(--surface));
+  font-size: var(--text-label);
+  color: oklch(var(--foreground));
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nb-prod-cell {
   display: block;
-  height: 18px;
+  height: 26px;
   border: 1px solid oklch(var(--input));
   border-radius: 3px;
   background: linear-gradient(to top, oklch(var(--primary) / 0.55) calc(var(--p, 0) * 100%), transparent 0);
@@ -954,6 +986,20 @@
     oklch(var(--destructive)) 0 3px,
     oklch(var(--destructive) / 0.3) 3px 6px
   );
+}
+
+.nb-prod-cell[data-cursor="true"] {
+  box-shadow: inset 0 0 0 2px oklch(var(--foreground));
+}
+
+/* The cell under the cursor carries the ring; one around the grid would be cut by the sticky names. */
+.nb-prod-heat:focus-visible {
+  outline: none;
+}
+
+.nb-prod-heat:focus-visible .nb-prod-cell[data-cursor="true"] {
+  outline: 2px solid oklch(var(--primary));
+  outline-offset: 1px;
 }
 
 .nb-prod-cell[data-st="none"] {
@@ -995,10 +1041,6 @@
   cursor: default;
 }
 
-.nb-prod-shots-head {
-  margin-top: var(--gap-field);
-}
-
 .nb-prod-shots {
   display: flex;
   flex-wrap: wrap;
@@ -1006,8 +1048,8 @@
 }
 
 .nb-prod-shots > button {
-  width: 64px;
-  height: 64px;
+  width: 88px;
+  height: 88px;
   padding: 0;
   overflow: hidden;
   border: 1px solid oklch(var(--input));
@@ -1027,9 +1069,14 @@
   object-fit: cover;
 }
 
-.nb-prod-errors {
-  padding-left: var(--gap-panel);
-  border-left: 1px solid oklch(var(--border) / 0.6);
+.nb-prod-errors-head {
+  align-items: center;
+}
+
+.nb-prod-err-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-inline);
 }
 
 .nb-prod-err {
@@ -1039,15 +1086,15 @@
   align-items: stretch;
   gap: var(--gap-pair);
   min-width: 0;
-  padding: var(--gap-pair);
-  border-radius: var(--radius-control);
-  background: oklch(var(--card) / 0.58);
+  padding: var(--gap-inline);
+  border-radius: var(--radius-surface);
+  background: oklch(var(--background));
   font-size: var(--text-label);
-  white-space: normal;
+  outline: none;
 }
 
-.nb-prod-err + .nb-prod-err {
-  margin-top: 4px;
+.nb-prod-err:focus-visible {
+  box-shadow: inset 0 0 0 2px oklch(var(--primary));
 }
 
 .nb-prod-err-text {
@@ -1134,86 +1181,12 @@
   border-color: oklch(var(--primary));
 }
 
-/* Responsive: under 1200px, edit sheet overlays production popup */
-/* ==========================================================================
-   Phase 13B: Mobile Production Popup (3-tab split, foreground notice,
-   chip long-press/auxiliary touch sheet, 44px coarse-pointer targets)
-   100% OKLCH tokens only; desktop >= 901px layout preserved.
-   ========================================================================== */
-
-.nb-prod-fg-slot {
-  display: none;
-  flex: none;
-  padding: var(--gap-pair) var(--gap-inline) 0;
-  background: oklch(var(--surface-edit));
-}
-
-.nb-prod-fg-slot[data-mobile-runtime="true"] {
-  display: block;
-}
-
-.nb-prod-mobile-tabs {
-  display: none;
-  flex: none;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding: var(--gap-pair) var(--gap-inline);
-  background: oklch(var(--surface-edit));
-  border-bottom: 1px solid oklch(var(--border) / 0.6);
-}
-
-.nb-prod-mobile-tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: var(--touch-target, 44px);
-  padding: 0 var(--gap-pair);
-  border: 1px solid oklch(var(--input));
-  border-radius: var(--radius-control);
-  background: oklch(var(--card));
-  color: oklch(var(--muted-foreground));
-  font: 600 var(--text-label) / 1.2 var(--font-sans);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.nb-prod-mobile-tab[data-active="true"] {
-  border-color: oklch(var(--primary));
-  background: oklch(var(--primary));
-  color: oklch(var(--primary-foreground));
-}
-
-.nb-prod-mobile-tab-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: oklch(var(--foreground) / 0.14);
-  font: 700 var(--text-meta) / 1 var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-style: normal;
-}
-
-.nb-prod-mobile-tab[data-active="true"] .nb-prod-mobile-tab-badge {
-  background: oklch(var(--primary-foreground) / 0.22);
-  color: oklch(var(--primary-foreground));
-}
-
-.nb-prod-mobile-tab-badge[data-tone="error"] {
-  background: oklch(var(--destructive));
-  color: oklch(var(--destructive-foreground));
-}
-
-/* Auxiliary touch button on character chips (desktop hides it in favor of hover tools) */
+/* Stands in for the chip tools where there is no hover. */
 .nb-prod-touch-more {
+  position: relative;
+  z-index: 1;
   display: none;
   flex: none;
-  margin-left: auto;
   place-items: center;
   min-width: 36px;
   min-height: 36px;
@@ -1319,175 +1292,71 @@
   }
 
   .nb-prod-row,
-  .nb-prod-chip,
-  .nb-prod-folder {
+  .nb-matrix-chip {
     -webkit-touch-callout: none;
     user-select: none;
-    min-height: var(--touch-target, 44px);
-    height: auto;
   }
 
-  .nb-prod-tool {
-    visibility: visible;
-    min-width: var(--touch-target, 44px);
+  .nb-prod-check,
+  .nb-prod-tool,
+  .nb-matrix-twist,
+  .nb-prod-touch-more {
+    width: var(--touch-target, 44px);
+    height: var(--touch-target, 44px);
+  }
+
+  .nb-prod-check {
+    margin-inline: calc(var(--gap-inline) * -1);
+  }
+
+  .nb-prod-group,
+  .nb-matrix-folder-main,
+  .nb-prod-scene-search,
+  .nb-prod-num,
+  .nb-prod-rules .nb-switch-opt,
+  .nb-matrix-head .nb-switch-opt,
+  :is(.nb-matrix-stage, .nb-dock-multi-body, .nb-dock-top) .nb-act {
     min-height: var(--touch-target, 44px);
   }
 
-  .nb-prod-tools {
+  .nb-matrix-chip-tools {
     display: none;
   }
 
   .nb-prod-touch-more {
-    display: inline-grid;
-    min-width: var(--touch-target, 44px);
-    min-height: var(--touch-target, 44px);
-  }
-
-  .nb-prod-head .nb-act,
-  .nb-prod-rule .nb-act,
-  .nb-prod-err .nb-act {
-    min-height: var(--touch-target, 44px);
+    display: grid;
   }
 }
 
-/* Narrow / Mobile Viewport (<= 900px) */
 @media (max-width: 900px) {
-  .nb-production-popup,
-  .nb-app[data-sheet-open="true"] .nb-production-popup {
-    inset: var(--chrome-top, var(--nav)) 0 calc(var(--bar, 52px) + env(safe-area-inset-bottom, 0px)) 0;
-  }
-
   .nb-prod-fg-slot {
     display: block;
   }
 
-  .nb-prod-desktop-view-switch {
-    display: none;
-  }
-
-  .nb-prod-mobile-tabs {
-    display: grid;
-  }
-
-  .nb-prod-head {
-    padding: var(--gap-pair) var(--gap-inline);
+  .nb-matrix-head {
     gap: var(--gap-pair);
-    min-height: auto;
+    padding: var(--gap-pair) var(--gap-inline);
+  }
+
+  .nb-matrix-mobile-only {
+    display: flex;
   }
 
   .nb-prod-formula-line {
-    padding: var(--gap-pair) var(--gap-inline) 0;
-    white-space: normal;
-    font-size: var(--text-label);
+    padding: 0 var(--gap-inline) var(--gap-pair);
   }
 
-  .nb-prod-head .nb-act {
-    min-height: var(--touch-target, 44px);
+  .nb-matrix-body {
+    gap: var(--gap-field);
+    padding: var(--gap-pair) var(--gap-inline) var(--gap-field);
   }
 
-  .nb-prod-rule {
-    padding: var(--gap-pair) var(--gap-inline);
-    gap: var(--gap-pair);
-  }
-
-  .nb-prod-rule-sum {
-    font-size: var(--text-meta);
-  }
-
-  .nb-prod-rules {
-    max-height: 70dvh;
-    overflow-y: auto;
-    padding: var(--gap-inline);
-  }
-
-  .nb-prod-rule-row {
-    white-space: normal;
-  }
-
-  .nb-prod-rule-row > .nb-prod-rule-key {
-    width: auto;
-    min-width: 96px;
-  }
-
-  .nb-prod-cols {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    padding: var(--gap-pair) var(--gap-inline);
-  }
-
-  .nb-prod-cols[data-mobile-pane="scenes"] > .nb-prod-col-chars {
-    display: none;
-  }
-
-  .nb-prod-cols[data-mobile-pane="chars"] > .nb-prod-col-scenes {
-    display: none;
-  }
-
-  .nb-prod-lines {
-    display: none;
-  }
-
-  .nb-prod-row {
-    min-height: var(--touch-target, 44px);
-    height: auto;
-    padding: 4px 6px 4px var(--gap-pair);
-  }
-
-  .nb-prod-tool {
-    visibility: visible;
-    min-width: var(--touch-target, 44px);
-    min-height: var(--touch-target, 44px);
-  }
-
-  .nb-prod-chips {
-    display: grid;
-    margin-left: 0;
+  .nb-matrix-chips {
     grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
     gap: var(--gap-pair);
   }
 
-  .nb-prod-chip {
-    min-height: var(--touch-target, 44px);
-    height: auto;
-    padding: 4px 4px 4px 6px;
-  }
-
-  .nb-prod-tools {
-    display: none;
-  }
-
-  .nb-prod-touch-more {
-    display: inline-grid;
-  }
-
-  .nb-prod-run {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--gap-panel);
-    padding: var(--gap-pair) var(--gap-inline);
-    overflow-y: auto;
-  }
-
-  .nb-prod-progress {
-    overflow-y: visible;
-    padding-right: 0;
-  }
-
-  .nb-prod-heat {
-    overflow-x: auto;
-    padding-bottom: 4px;
-  }
-
-  .nb-prod-errors {
-    padding-left: 0;
-    padding-top: var(--gap-inline);
-    border-left: 0;
-    border-top: 1px solid oklch(var(--border) / 0.6);
-  }
-
   .nb-prod-foot {
-    flex-wrap: wrap;
-    white-space: normal;
-    padding: var(--gap-pair) var(--gap-inline);
-    gap: 6px var(--gap-inline);
+    padding-inline: var(--gap-inline);
   }
 }

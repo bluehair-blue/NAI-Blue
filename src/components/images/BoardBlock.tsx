@@ -28,6 +28,8 @@ export interface BoardBlockProps {
     readonly onTogglePresetLink: (presetId: string) => void
     readonly onToggleCharacterLink: (characterId: string) => void
     readonly onJumpToEditor: () => void
+    readonly canEscape: () => boolean
+    readonly onEscape: () => boolean
 }
 
 interface ConnectionCurve {
@@ -51,6 +53,8 @@ export function BoardBlock({
     onTogglePresetLink,
     onToggleCharacterLink,
     onJumpToEditor,
+    canEscape,
+    onEscape,
 }: BoardBlockProps) {
     const blockRef = useRef<HTMLDivElement | null>(null)
     const colsRef = useRef<HTMLDivElement | null>(null)
@@ -84,9 +88,9 @@ export function BoardBlock({
         page: 'images',
         ref: blockRef,
         onFocus: focusBoard,
-        canLeave: () => open,
+        canLeave: () => open || canEscape(),
         onLeave: () => {
-            if (!open) return false
+            if (!open) return onEscape()
             onOpenChange(false)
             onJumpToEditor()
             return true

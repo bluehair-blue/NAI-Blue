@@ -84,7 +84,7 @@ import { PromptFlowEditor, type FlowRestoreOption } from './PromptFlowEditor'
 import { PromptSyntaxTextarea } from './PromptSyntaxTextarea'
 import { TokenBreakdownDialog, type TokenBreakdownTab } from './TokenBreakdownDialog'
 import { TokenGaugeBar } from './TokenGaugeBar'
-import type { SheetHistoryThumb } from './EditSheet'
+import type { SheetHistoryThumb } from './LeftGenerationDock'
 
 const GRID_COLS = ['A', 'B', 'C', 'D', 'E'] as const
 const GRID_ROWS = [1, 2, 3, 4, 5] as const
@@ -142,7 +142,9 @@ export interface EditorBlockProps {
     readonly usedInPreset: (presetId: string) => { readonly sceneCount: number; readonly charCount: number }
     readonly primaryPromptRef: React.MutableRefObject<HTMLTextAreaElement | null>
     readonly onCompositionChange: (composing: boolean, el: HTMLTextAreaElement | null) => void
-    readonly onCloseSheet: () => void
+    /** Escape once no field or settings box holds it. The dock stays; only layers around the editor close. */
+    readonly canEscape: () => boolean
+    readonly onEscape: () => boolean
     readonly onTogglePinPart: (part: WorkbenchPartKey) => void
     readonly onPatchSettings: (patch: Partial<WorkbenchSettingsPart>) => void
     readonly onPatchSize: (size: WorkbenchSizePart) => void
@@ -209,7 +211,8 @@ export function EditorBlock({
     usedInPreset,
     primaryPromptRef,
     onCompositionChange,
-    onCloseSheet,
+    canEscape,
+    onEscape,
     onTogglePinPart,
     onPatchSettings,
     onPatchSize,
@@ -372,11 +375,8 @@ export function EditorBlock({
         page: 'images',
         ref: blockRef,
         onFocus: focusEditor,
-        canLeave: () => true,
-        onLeave: () => {
-            onCloseSheet()
-            return true
-        },
+        canLeave: canEscape,
+        onLeave: onEscape,
     })
 
     useWorkbenchAction({

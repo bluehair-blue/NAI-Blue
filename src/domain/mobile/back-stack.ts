@@ -2,7 +2,7 @@
  * Pure LIFO Android hardware/gesture Back stack controller (Phase 13, Decision 31).
  *
  * Layers close in the exact reverse order they were opened (LIFO) instead of a fixed
- * type hierarchy, so nested flows like ProductionPopup -> EditSheet -> PromptEditCard
+ * type hierarchy, so nested flows like generation dock -> drilldown -> PromptEditCard
  * unwind predictably without accidentally closing the underlying popup first.
  */
 

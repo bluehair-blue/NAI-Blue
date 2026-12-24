@@ -4,7 +4,7 @@
  * Pure domain module (zero React/Zustand/Tauri imports): maps every DiagnosticEvent
  * and every ProductionErrorKind to plain Korean 1-line summary, 1-line cause,
  * numbered recovery steps, and a primary jump action so every UI surface
- * (toast, queue bar, production popup, smart tools, rescue screen, Data > Logs)
+ * (toast, queue bar, multi generation, smart tools, rescue screen, Data > Logs)
  * speaks with one consistent voice.
  */
 
@@ -120,15 +120,15 @@ export const ERROR_GUIDANCE_CATALOG: Readonly<Record<ErrorGuidanceKey, ErrorGuid
         causeKey: 'errorGuidance.consentMismatch.cause',
         cause: '처음 동의한 예상 비용보다 현재 요청의 계산 비용이 높아져 자동으로 멈췄어요.',
         steps: [
-            { key: 'errorGuidance.consentMismatch.step1', text: '생산 팝업에서 바뀐 예상 Anlas를 확인하고 다시 동의해 주세요.' },
+            { key: 'errorGuidance.consentMismatch.step1', text: '다수 생성에서 바뀐 예상 Anlas를 확인하고 다시 동의해 주세요.' },
             { key: 'errorGuidance.consentMismatch.step2', text: '비용을 줄이려면 해상도·스텝·레퍼런스 설정을 조정한 뒤 다시 시작해 주세요.' },
         ],
         action: {
             labelKey: 'errorGuidance.actions.openProduction',
-            label: '생산 팝업에서 다시 확인',
+            label: '다수 생성에서 다시 확인',
             target: 'production-popup',
         },
-        queueBarSummary: '예상 Anlas 기준이 바뀌어 멈춤 · 생산 팝업에서 다시 확인해 주세요',
+        queueBarSummary: '예상 Anlas 기준이 바뀌어 멈춤 · 다수 생성에서 다시 확인해 주세요',
     },
     concurrent_generation: {
         key: 'concurrent_generation',
@@ -155,11 +155,11 @@ export const ERROR_GUIDANCE_CATALOG: Readonly<Record<ErrorGuidanceKey, ErrorGuid
         cause: 'NovelAI 서버가 짧은 시간의 연속 요청을 일시적으로 막았어요(429).',
         steps: [
             { key: 'errorGuidance.rateLimit.step1', text: '안내된 대기 시간 동안 기다렸다가 다시 시도해 주세요.' },
-            { key: 'errorGuidance.rateLimit.step2', text: '대량 생산 중이라면 생산 팝업 실행 규칙에서 이미지 간 대기 간격을 2~8초로 늘려 주세요.' },
+            { key: 'errorGuidance.rateLimit.step2', text: '대량 생산 중이라면 다수 생성 실행 규칙에서 이미지 간 대기 간격을 2~8초로 늘려 주세요.' },
         ],
         action: {
             labelKey: 'errorGuidance.actions.openProduction',
-            label: '생산 팝업 실행 규칙 열기',
+            label: '다수 생성 실행 규칙 열기',
             target: 'production-popup',
         },
         queueBarSummary: '요청이 몰려 잠시 멈춤 · 잠시 기다린 뒤 대기 간격을 늘려 다시 시도해요',
@@ -327,11 +327,11 @@ export const ERROR_GUIDANCE_CATALOG: Readonly<Record<ErrorGuidanceKey, ErrorGuid
         cause: '씬이나 캐릭터에 연결된 Vibe 또는 레퍼런스 원본 이미지가 삭제되었거나 이동됐어요.',
         steps: [
             { key: 'errorGuidance.missingReference.step1', text: '해당 씬 또는 캐릭터 편집 화면에서 레퍼런스 이미지를 다시 등록해 주세요.' },
-            { key: 'errorGuidance.missingReference.step2', text: '레퍼런스 없이 생성하려면 생산 팝업 실행 규칙에서 캐릭터 레퍼런스를 끄고 다시 시도할 수 있어요.' },
+            { key: 'errorGuidance.missingReference.step2', text: '레퍼런스 없이 생성하려면 다수 생성 실행 규칙에서 캐릭터 레퍼런스를 끄고 다시 시도할 수 있어요.' },
         ],
         action: {
             labelKey: 'errorGuidance.actions.openProduction',
-            label: '생산 팝업 열기',
+            label: '다수 생성 열기',
             target: 'production-popup',
         },
         queueBarSummary: '레퍼런스 이미지를 찾을 수 없어 멈춤 · 레퍼런스를 다시 연결해 주세요',

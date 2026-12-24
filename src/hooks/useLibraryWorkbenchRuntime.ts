@@ -1,6 +1,6 @@
 /**
  * Unified runtime hook for Presets (`/presets`), Characters (`/characters`),
- * and embedded Character editing inside `ImagesPage` `EditSheet` (Phase 7).
+ * and embedded Character editing inside the `ImagesPage` generation dock (Phase 7).
  *
  * Dependencies: domain/workbench/*, application/workbench/*, services/{workbench,trash,image-index}/*, stores/*.
  * Why: keeps real-mode (Zustand + real disk folders + transactional trash) and mock-mode

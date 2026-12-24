@@ -131,10 +131,10 @@ export const DEFAULT_ACTIONS: readonly ActionDefinition[] = Object.freeze([
         ['history.excludeResult', 'X', '대기열 결과 제외 토글'],
         ['history.contextMenu', 'M', '이미지 메뉴 열기'],
     ]),
-    ...actionGroup('block', 'images', 'production', 'production', '생산 팝업', [
+    ...actionGroup('block', 'images', 'production', 'production', '다수 생성', [
         ['production.toggleRules', 'F4', '실행 규칙 펼치기 · 접기'],
         ['production.editPair', 'F2', '조합 전용 값 편집'],
-        ['production.toggleView', 'V', '세팅 · 진행 전환'],
+        ['production.toggleView', 'V', '캐릭터 연결 · 진행 상황 전환'],
         ['production.retryAllErrors', 'Shift+R', '오류 전체 재시도'],
     ]),
     ...actionGroup('block', 'presets', 'lib-folders', 'libFolders', '자료 폴더', [

@@ -91,18 +91,17 @@ export interface GalleryBlockProps {
     readonly viewMode: GalleryViewMode
     readonly galleryMode: GalleryContentMode
     readonly galleryCols: GalleryGridCols
-    readonly sheetOpen?: boolean
     readonly onViewModeChange: (next: GalleryViewMode) => void
     readonly onGalleryModeChange: (next: GalleryContentMode) => void
     readonly onGalleryColsChange: (next: GalleryGridCols) => void
     readonly onSelectScene: (sceneId: string, openSheet?: boolean) => void
     readonly onOpenHistory: (sceneId: string) => void
     readonly onNewScene: () => void
-    readonly singleSheetOpen?: boolean
-    readonly onToggleSingleImage?: () => void
     readonly onRenameScene: (sceneId: string) => void
     readonly onStepFolder: (delta: -1 | 1) => void
-    readonly onCloseSheet?: () => void
+    /** Layers outside the gallery that Escape closes before the gallery's own selection. */
+    readonly canEscapeLayer?: () => boolean
+    readonly onEscapeLayer?: () => boolean
     /** Rendered before the folder identity, for switching what the center stage shows. */
     readonly centerStageLeading?: ReactNode
     // Phase 6: Images mode props
@@ -267,6 +266,8 @@ export function GalleryBlock({
     onNewScene,
     onRenameScene,
     onStepFolder,
+    canEscapeLayer,
+    onEscapeLayer,
     centerStageLeading,
     images = [],
     imagesTotalCount = 0,
@@ -535,8 +536,9 @@ export function GalleryBlock({
         home: true,
         ref: blockRef,
         onFocus: focusGallery,
-        canLeave: () => sceneSelectMode || (galleryMode === 'images' && selectedImageIds.size > 0),
+        canLeave: () => canEscapeLayer?.() || sceneSelectMode || (galleryMode === 'images' && selectedImageIds.size > 0),
         onLeave: () => {
+            if (onEscapeLayer?.()) return true
             if (sceneSelectMode) {
                 setSceneSelectMode(false)
                 return true

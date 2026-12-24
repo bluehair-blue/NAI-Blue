@@ -216,7 +216,8 @@ function AgentTelemetryStrip({ shortcutsEnabled, defaultOpen = false }: { readon
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { pathname, search } = useLocation()
-    const closeSheet = useWorkbenchShellStore(state => state.closeSheet)
+    const setMobileDockOpen = useWorkbenchShellStore(state => state.setMobileDockOpen)
+    const setCenterStageTab = useWorkbenchShellStore(state => state.setCenterStageTab)
     const pendingCount = useAgentTelemetryStore(state => state.pendingApprovals.length)
     const activeRunMap = useAgentTelemetryStore(state => state.activeRuns)
     const recentRuns = useAgentTelemetryStore(state => state.recentRuns)
@@ -289,7 +290,8 @@ function AgentTelemetryStrip({ shortcutsEnabled, defaultOpen = false }: { readon
         // Re-selecting the same batch must still notify the Images page, so clear first.
         useQueueStore.getState().setSelectedBatchId(null)
         useQueueStore.getState().setSelectedBatchId(batchId)
-        closeSheet()
+        setCenterStageTab('gallery')
+        setMobileDockOpen(false)
         navigate(imagesUrl)
     }
 
@@ -405,7 +407,6 @@ export function BottomQueueBar() {
     const backend = useWorkbenchBackend()
     const { scheduler, snapshot: prod } = useProductionRuntime()
     const openDock = useWorkbenchShellStore(state => state.openDock)
-    const closeSheet = useWorkbenchShellStore(state => state.closeSheet)
     const requestOpenHistory = useWorkbenchShellStore(state => state.requestOpenHistory)
     const shortcutsEnabled = useShortcutStore(state => state.enabled)
     const agentPendingCount = useAgentTelemetryStore(state => state.pendingApprovals.length)
@@ -486,12 +487,7 @@ export function BottomQueueBar() {
     const handleOpenRecentShot = (imageId?: string) => {
         const targetId = imageId ?? prod.plan.recentShots[0]?.imageId ?? null
         requestOpenHistory('queue', targetId)
-        if (!onImages) {
-            closeSheet()
-            navigate(imagesUrl)
-        } else {
-            requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
-        }
+        if (!onImages) navigate(imagesUrl)
     }
 
     const handleClearDone = () => {
@@ -842,9 +838,9 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
     const hintMode = useShortcutStore(state => state.hintMode)
     const bindings = useShortcutStore(state => state.bindings)
     const cycleHintMode = useShortcutStore(state => state.cycleHintMode)
-    const sheetOpen = useWorkbenchShellStore(state => state.sheetOpen)
+    const dockMode = useWorkbenchShellStore(state => state.dockMode)
+    const dockDrilldown = useWorkbenchShellStore(state => state.dockDrilldown)
     const historyOpen = useWorkbenchShellStore(state => state.historyOpen)
-    const productionOpen = useWorkbenchShellStore(state => state.productionOpen)
     const registryVersion = useSyncExternalStore(subscribeRegistry, getRegistryVersion, () => 0)
     const [visibleUiActionIds, setVisibleUiActionIds] = useState<ReadonlySet<string>>(() => new Set())
 
@@ -876,7 +872,7 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
             if (frame) window.cancelAnimationFrame(frame)
             window.removeEventListener('resize', scheduleScan)
         }
-    }, [activeZone, bindings, registryVersion, sheetOpen, historyOpen, productionOpen])
+    }, [activeZone, bindings, registryVersion, dockMode, dockDrilldown, historyOpen])
 
     const visibleItems = useMemo(() => {
         void registryVersion
@@ -929,7 +925,7 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
         }
 
         return items
-    }, [activeZone, bindings, historyOpen, navigate, pathname, productionOpen, registryVersion, sheetOpen, visibleUiActionIds, t])
+    }, [activeZone, bindings, navigate, pathname, registryVersion, visibleUiActionIds, t])
 
     // Priority+ 1-row lock: keep right-pinned hint mode visible and hide trailing overflow items cleanly.
     useLayoutEffect(() => {
@@ -990,7 +986,7 @@ function BottomShortcutLegend({ pageId }: { readonly pageId: string }) {
             if (rafId !== null) window.cancelAnimationFrame(rafId)
             observer.disconnect()
         }
-    }, [pageId, visibleItems, hintMode, sheetOpen])
+    }, [pageId, visibleItems, hintMode])
 
     if (!supportsKeyboardShortcuts) return null
 

@@ -12,11 +12,12 @@ export interface EmbeddedCharacterSheetHostProps {
     readonly characterId: string
     readonly renameSignal?: number
     readonly onOpenScene: (sceneId: string) => void
-    readonly onCloseSheet: () => void
+    readonly canEscape: () => boolean
+    readonly onEscape: () => boolean
 }
 
 /**
- * Host wrapper mounted inside `ImagesPage`'s `EditSheet` when `sheetKind === 'character'`.
+ * Host wrapper mounted inside `ImagesPage`'s generation dock while a character drilldown is open.
  * Owns the `editor` focus zone (while `BoardBlock` & `EditorBlock` are unmounted) so
  * `CharacterEditorPanel` stays reusable across `/characters` and `/` without duplicate zones
  * or shortcut collisions (Decision 18).
@@ -25,7 +26,8 @@ export function EmbeddedCharacterSheetHost({
     characterId,
     renameSignal = 0,
     onOpenScene,
-    onCloseSheet,
+    canEscape,
+    onEscape,
 }: EmbeddedCharacterSheetHostProps) {
     const rt = useLibraryWorkbenchRuntime('character', characterId)
     const hostRef = useRef<HTMLDivElement | null>(null)
@@ -37,7 +39,7 @@ export function EmbeddedCharacterSheetHost({
         setStep(1)
     }, [characterId])
 
-    // When EditSheet header pencil icon is clicked, switch to Step 1 and focus/select name input.
+    // When the dock header pencil icon is clicked, switch to Step 1 and focus/select name input.
     useEffect(() => {
         if (renameSignal <= 0) return
         setStep(1)
@@ -57,11 +59,8 @@ export function EmbeddedCharacterSheetHost({
             if (primaryPromptRef.current) primaryPromptRef.current.focus()
             else hostRef.current?.focus()
         },
-        onLeave: () => {
-            onCloseSheet()
-            return true
-        },
-        canLeave: () => true,
+        onLeave: onEscape,
+        canLeave: canEscape,
     })
 
     const { getUsedIn, estimateTestCostFor } = rt
@@ -79,7 +78,7 @@ export function EmbeddedCharacterSheetHost({
     )
 
     return (
-        <div ref={hostRef} tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
+        <div ref={hostRef} tabIndex={-1} className="nb-dock-character flex min-h-0 flex-1 flex-col">
             <CharacterEditorPanel
                 state={rt.state}
                 character={character}

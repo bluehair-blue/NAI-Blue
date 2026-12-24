@@ -6,7 +6,7 @@
  * - Owns in-flight test generation OUTSIDE React component lifecycles so closing the sheet,
  *   pressing Esc, or navigating away NEVER drops a paid in-flight request (Decision 10).
  * - Routes directly through `NaiRequestGate` (`generateImageStream`/`generateImage`) so the
- *   bottom Queue Bar shows active in-flight status WITHOUT entering Production Popup / batch totals.
+ *   bottom Queue Bar shows active in-flight status WITHOUT entering multi generation / batch totals.
  * - Pre-creates & authorizes the folder-independent `<charactersRoot>/_tests/<safeCharId>` path
  *   via `WorkbenchDiskPort` (QA-confined) BEFORE spending Anlas, re-validates actual params cost,
  *   saves output to disk (with asset-store fallback if disk write fails), and ingests into Phase 4 imageIndex.

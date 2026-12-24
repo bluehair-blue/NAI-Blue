@@ -20,7 +20,6 @@ import type { WorkbenchFolderTreeRow } from '@/domain/workbench/folder-tree'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { SwitchControl } from '@/components/workbench/SwitchControl'
-import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { isMobileRuntime } from '@/platform/runtime'
 
 export interface FolderRowView extends WorkbenchFolderTreeRow {
@@ -43,9 +42,11 @@ export interface FoldersBlockProps {
     readonly onRenameFolder?: (folderId: string) => void
     readonly onMoveFolder?: (folderId: string) => void
     readonly onExportFolderToGallery?: (folderId: string, folderName: string) => void
-    readonly mobileOpen?: boolean
-    readonly onCloseMobile?: () => void
-    readonly onCollapseDesktop?: () => void
+    /** The rail floats over the page instead of taking a column (below 1280px). */
+    readonly overlayOpen?: boolean
+    readonly onClose: () => void
+    /** Escape with nothing left to clear. */
+    readonly onLeave: () => void
 }
 
 const FOLDER_LONG_PRESS_MS = 500
@@ -65,9 +66,9 @@ export function FoldersBlock({
     onRenameFolder,
     onMoveFolder,
     onExportFolderToGallery,
-    mobileOpen = false,
-    onCloseMobile,
-    onCollapseDesktop,
+    overlayOpen = false,
+    onClose,
+    onLeave,
 }: FoldersBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const treeRef = useRef<HTMLDivElement | null>(null)
@@ -140,7 +141,7 @@ export function FoldersBlock({
                 treeRef.current?.focus()
                 return true
             }
-            workbenchFocusRegistry.goToZone('gallery', false)
+            onLeave()
             return true
         },
     })
@@ -167,7 +168,8 @@ export function FoldersBlock({
     })
 
     const handleTreeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-        if (rows.length === 0) return
+        // Alt+V and the like belong to the workspace, not to the V key of this tree.
+        if (rows.length === 0 || event.altKey || event.ctrlKey || event.metaKey) return
         if (event.key === 'ArrowDown') {
             event.preventDefault()
             setCursorIndex(prev => Math.min(rows.length - 1, prev + 1))
@@ -206,7 +208,8 @@ export function FoldersBlock({
         <aside
             ref={blockRef}
             data-block="folders"
-            data-mobile-open={mobileOpen ? 'true' : undefined}
+            data-overlay-open={overlayOpen ? 'true' : undefined}
+            data-mobile-open={overlayOpen ? 'true' : undefined}
             className="nb-folders"
             aria-label="폴더"
             tabIndex={-1}
@@ -223,29 +226,25 @@ export function FoldersBlock({
                     <span>추가</span>
                     <ShortcutBadge actionId="folders.add" zoneOnly="folders" />
                 </button>
-                {onCloseMobile && (
-                    <button
-                        type="button"
-                        className="nb-act nb-folders-mobile-close text-xs"
-                        aria-label="폴더 패널 닫기"
-                        onClick={onCloseMobile}
-                    >
-                        <X className="h-4 w-4" aria-hidden="true" />
-                        <span>닫기</span>
-                    </button>
-                )}
-                {onCollapseDesktop && (
-                    <button
-                        type="button"
-                        className="nb-act nb-desktop-folder-toggle"
-                        data-icon-only="true"
-                        aria-label="폴더 패널 접기"
-                        title="폴더 패널 접기"
-                        onClick={onCollapseDesktop}
-                    >
-                        <PanelRightClose className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                )}
+                <button
+                    type="button"
+                    className="nb-act nb-folders-mobile-close text-xs"
+                    aria-label="폴더 패널 닫기"
+                    onClick={onClose}
+                >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                    <span>닫기</span>
+                </button>
+                <button
+                    type="button"
+                    className="nb-act nb-desktop-folder-toggle"
+                    data-icon-only="true"
+                    aria-label="폴더 패널 접기"
+                    title="폴더 패널 접기"
+                    onClick={onClose}
+                >
+                    <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+                </button>
             </div>
 
             <div className="nb-tree-search">
@@ -315,11 +314,9 @@ export function FoldersBlock({
                                     if (Date.now() < suppressClickUntilRef.current) return
                                     setCursorIndex(index)
                                     onSelectFolder(row, false)
-                                    if (mobileOpen) onCloseMobile?.()
                                 }}
                                 onDoubleClick={() => {
                                     onSelectFolder(row, true)
-                                    if (mobileOpen) onCloseMobile?.()
                                 }}
                                 onTouchStart={(event) => {
                                     if (!row.folderId || !hasFolderMenuActions || event.touches.length !== 1) return

@@ -202,7 +202,7 @@ import {
 import type { FolderRowView } from '@/components/images/FoldersBlock'
 import type { GalleryImageCardItem, GallerySceneCardItem } from '@/components/images/GalleryBlock'
 import type { BoardSceneEntry } from '@/components/images/BoardBlock'
-import type { SheetHistoryThumb } from '@/components/images/EditSheet'
+import type { SheetHistoryThumb } from '@/components/images/LeftGenerationDock'
 import type { HistoryScopeMode, HistoryShotViewItem } from '@/components/images/HistoryBlock'
 import type { MoveFolderOption } from '@/components/images/ImageMoveDialog'
 
@@ -556,16 +556,21 @@ export function useWorkbenchImagesRuntime() {
     const refreshAllAnlas = useAuthStore(s => s.refreshAllAnlas)
 
     // Shell state
-    const sheetOpen = useWorkbenchShellStore(s => s.sheetOpen)
+    const dockMode = useWorkbenchShellStore(s => s.dockMode)
+    const dockDrilldown = useWorkbenchShellStore(s => s.dockDrilldown)
+    const centerStageTab = useWorkbenchShellStore(s => s.centerStageTab)
+    const mobileDockOpen = useWorkbenchShellStore(s => s.mobileDockOpen)
+    const productionUi = useWorkbenchShellStore(s => s.productionUi)
     const sheetKind = useWorkbenchShellStore(s => s.sheetKind)
-    const activeCharacterId = useWorkbenchShellStore(s => s.activeCharacterId)
-    const sheetFromProduction = useWorkbenchShellStore(s => s.sheetFromProduction)
+    const setDockMode = useWorkbenchShellStore(s => s.setDockMode)
+    const openDock = useWorkbenchShellStore(s => s.openDock)
+    const setCenterStageTab = useWorkbenchShellStore(s => s.setCenterStageTab)
+    const setMobileDockOpen = useWorkbenchShellStore(s => s.setMobileDockOpen)
+    const openDockDrilldown = useWorkbenchShellStore(s => s.openDockDrilldown)
+    const exitDockDrilldown = useWorkbenchShellStore(s => s.exitDockDrilldown)
+    const patchProductionUi = useWorkbenchShellStore(s => s.patchProductionUi)
     const openSheet = useWorkbenchShellStore(s => s.openSheet)
-    const openCharacterSheet = useWorkbenchShellStore(s => s.openCharacterSheet)
-    const closeSheet = useWorkbenchShellStore(s => s.closeSheet)
-    const productionOpen = useWorkbenchShellStore(s => s.productionOpen)
-    const openProduction = useWorkbenchShellStore(s => s.openProduction)
-    const closeProduction = useWorkbenchShellStore(s => s.closeProduction)
+    const followScene = useWorkbenchShellStore(s => s.followScene)
     const historyOpen = useWorkbenchShellStore(s => s.historyOpen)
     const openHistory = useWorkbenchShellStore(s => s.openHistory)
     const closeHistory = useWorkbenchShellStore(s => s.closeHistory)
@@ -892,12 +897,15 @@ export function useWorkbenchImagesRuntime() {
         })
     }, [sceneMetaList, activeFolderPath, folderPathById, defaultOutputRoot])
 
-    const singleMode = sheetOpen && sheetKind === 'single'
-    const activeSceneId = singleMode
-        ? SINGLE_IMAGE_SCENE_ID
-        : state.activeSceneId && visibleSceneMetas.some(m => m.id === state.activeSceneId)
-            ? state.activeSceneId
-            : (visibleSceneMetas[0]?.id ?? null)
+    const singleMode = dockMode === 'single' && sheetKind === 'single'
+    const workSceneId = state.activeSceneId && visibleSceneMetas.some(m => m.id === state.activeSceneId)
+        ? state.activeSceneId
+        : (visibleSceneMetas[0]?.id ?? null)
+    // The multi list covers every folder, so a Scene opened from it may lie outside the folder shown in the gallery.
+    const drilldownSceneId = dockDrilldown?.kind === 'scene' && sceneMetaById.has(dockDrilldown.sceneId)
+        ? dockDrilldown.sceneId
+        : null
+    const activeSceneId = singleMode ? SINGLE_IMAGE_SCENE_ID : drilldownSceneId ?? workSceneId
 
     // Until the user picks a folder, single images follow the folder open in the gallery.
     const singleImageFolderId = state.singleImageFolderId && folderPathById.has(state.singleImageFolderId)
@@ -1865,8 +1873,9 @@ export function useWorkbenchImagesRuntime() {
         void mutateWorkbench(cur => ({
             state: { ...cur.state, activeSceneId: sceneId, updatedAt: new Date().toISOString() },
         }))
-        if (shouldOpenSheet || singleMode) openSheet('scene')
-    }, [mutateWorkbench, openSheet, singleMode])
+        if (shouldOpenSheet) openSheet('scene')
+        else followScene(sceneId)
+    }, [mutateWorkbench, openSheet, followScene])
 
     const openSceneById = useCallback((sceneId: string): boolean => {
         const meta = sceneMetaList.find(s => s.id === sceneId)
@@ -3391,7 +3400,7 @@ export function useWorkbenchImagesRuntime() {
         }))
     ), [folderList, folderPathById, defaultOutputRoot, folderImageCounts])
 
-    // ---- View projections for Gallery / Board / EditSheet ----
+    // ---- View projections for Gallery / Board / generation dock ----
     const presetById = useMemo(() => buildPresetLookup(presets), [presets])
     const charById = useMemo(() => new Map(characters.map(c => [c.id, c])), [characters])
     const folderNameById = useMemo(() => new Map(folderList.map(f => [f.id, f.displayName])), [folderList])
@@ -3555,10 +3564,22 @@ export function useWorkbenchImagesRuntime() {
         historyShotViews,
         activeHistoryShotId,
         setActiveHistoryShotId,
-        sheetOpen,
+        dockMode,
+        dockDrilldown,
+        centerStageTab,
+        mobileDockOpen,
+        productionUi,
+        setDockMode,
+        openDock,
+        setCenterStageTab,
+        setMobileDockOpen,
+        openDockDrilldown,
+        exitDockDrilldown,
+        patchProductionUi,
         sheetKind,
         openSheet,
-        closeSheet,
+        /** The Scene to go back to while one image without a Scene is being edited. */
+        workScene: workSceneId ? (sceneMetaById.get(workSceneId) ?? null) : null,
         historyOpen,
         openHistory,
         closeHistory,
@@ -3595,9 +3616,6 @@ export function useWorkbenchImagesRuntime() {
         stepFolder,
         selectScene,
         openSceneById,
-        activeCharacterId,
-        sheetFromProduction,
-        openCharacterSheet,
         createNewScene,
         renameScene,
         activeDestination,
@@ -3688,9 +3706,6 @@ export function useWorkbenchImagesRuntime() {
         ensureImageDetailLoaded,
         // Phase 8 exports
         scenes,
-        productionOpen,
-        openProduction,
-        closeProduction,
         productionScenes,
         productionScheduler,
         productionSnap,

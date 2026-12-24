@@ -627,7 +627,7 @@ export function CharacterEditorPanel({
                         </div>
 
                         <p className="text-xs text-muted-foreground">
-                            생산 팝업과 대기열 합계에는 들어가지 않고, 하단 대기열 바에 요청 상태로만 보여요. 결과를 누르면 카드 대표 이미지로 지정돼요.
+                            다수 생성과 대기열 합계에는 들어가지 않고, 하단 대기열 바에 요청 상태로만 보여요. 결과를 누르면 카드 대표 이미지로 지정돼요.
                         </p>
 
                         {isThisCharTesting && testLive.previewDataUrl && (

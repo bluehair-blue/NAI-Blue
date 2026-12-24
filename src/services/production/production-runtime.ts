@@ -758,7 +758,7 @@ function wireRealStoreInvalidation(scheduler: ProductionScheduler): void {
     const bump = () => {
         const shell = useWorkbenchShellStore.getState()
         const snap = scheduler.getSnapshot()
-        if (snap.plan.jobs.length === 0 && shell.dockMode !== 'multi' && !shell.productionOpen) return
+        if (snap.plan.jobs.length === 0 && shell.dockMode !== 'multi') return
         if (timer !== null) return
         timer = setTimeout(() => {
             timer = null
@@ -778,7 +778,7 @@ function wireMockStoreInvalidation(scheduler: ProductionScheduler): void {
     subscribeMockWorkbench(() => {
         const shell = useWorkbenchShellStore.getState()
         const snap = scheduler.getSnapshot()
-        if (snap.plan.jobs.length === 0 && shell.dockMode !== 'multi' && !shell.productionOpen) return
+        if (snap.plan.jobs.length === 0 && shell.dockMode !== 'multi') return
         if (timer !== null) return
         timer = setTimeout(() => {
             timer = null

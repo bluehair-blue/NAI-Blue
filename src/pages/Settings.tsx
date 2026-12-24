@@ -487,7 +487,7 @@ export default function Settings() {
                                     <p className="nb-ds-note">
                                         {t(
                                             'settingsPage.generation.delayPriorityNote',
-                                            '연속 요청 대기열의 기본 간격이에요. 대량 생산의 이미지 간 대기는 생산 팝업 실행 규칙이, 그림체 연구소는 연구소 견본 대기가 각각 우선 적용돼요.',
+                                            '연속 요청 대기열의 기본 간격이에요. 대량 생산의 이미지 간 대기는 다수 생성 실행 규칙이, 그림체 연구소는 연구소 견본 대기가 각각 우선 적용돼요.',
                                         )}
                                     </p>
                                 </div>
