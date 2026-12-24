@@ -130,7 +130,7 @@
   align-items: center;
   gap: 4px;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--gap-pair);
   border-radius: 999px;
   background: oklch(var(--primary));
   color: oklch(var(--primary-foreground));
@@ -225,13 +225,13 @@
   .nb-prod-foot {
     flex-wrap: wrap;
     row-gap: 4px;
-    padding-block: 8px;
+    padding-block: var(--gap-pair);
   }
 
   .nb-prod-formula-line {
     display: block;
     flex: none;
-    padding: 10px 20px 0;
+    padding: var(--gap-pair) var(--gap-panel) 0;
     background: oklch(var(--surface-edit));
   }
 }
@@ -248,7 +248,7 @@
   align-items: center;
   gap: var(--gap-inline);
   min-width: 0;
-  padding-inline: 20px 16px;
+  padding-inline: var(--gap-panel);
   background: oklch(var(--surface-edit));
   white-space: nowrap;
 }
@@ -353,7 +353,7 @@
 }
 
 .nb-prod-foot {
-  gap: 18px;
+  gap: var(--gap-panel);
   min-height: 40px;
   border-top: 1px solid oklch(var(--border) / 0.6);
   font-size: var(--text-label);
@@ -382,8 +382,8 @@
   min-height: 0;
   display: grid;
   grid-template-columns: clamp(220px, 26%, 320px) minmax(0, 1fr);
-  gap: 0 clamp(40px, 5%, 64px);
-  padding: 14px 16px 10px 20px;
+  gap: 0 clamp(calc(var(--gap-field) + var(--gap-inline)), 5%, calc(var(--gap-field) + var(--gap-group)));
+  padding: var(--gap-inline) var(--gap-panel) var(--gap-pair) var(--gap-panel);
 }
 
 .nb-prod-col {
@@ -400,7 +400,7 @@
   display: flex;
   align-items: center;
   gap: var(--gap-pair);
-  margin: 0 0 8px;
+  margin: 0 0 var(--gap-pair);
   font-size: var(--text-label);
   font-weight: 700;
   line-height: 1.35;
@@ -424,7 +424,7 @@
   display: flex;
   flex-direction: column;
   margin: -4px -4px 0;
-  padding: 4px 4px 12px;
+  padding: 4px 4px var(--gap-inline);
   overflow-y: auto;
 }
 
@@ -458,8 +458,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 10px 0 3px;
-  padding: 2px 8px;
+  margin: var(--gap-pair) 0 3px;
+  padding: 2px var(--gap-pair);
   border-radius: var(--radius-control);
   font-size: var(--text-meta);
   font-weight: 600;
@@ -483,9 +483,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap-pair);
   height: 30px;
-  padding: 0 4px 0 8px;
+  padding: 0 4px 0 var(--gap-pair);
   border-radius: var(--radius-control);
   font-size: var(--text-label);
   color: oklch(var(--muted-foreground));
@@ -569,7 +569,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 6px 0 0 18px;
+  margin: 6px 0 0 var(--gap-panel);
 }
 
 .nb-prod-same-row {
@@ -580,10 +580,10 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap-pair);
   height: 32px;
-  margin-top: 12px;
-  padding: 0 10px;
+  margin-top: var(--gap-inline);
+  padding: 0 var(--gap-pair);
   border-radius: var(--radius-control);
   background: oklch(var(--card) / 0.58);
   font-size: var(--text-label);
@@ -626,11 +626,11 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap-pair);
   min-width: 0;
   max-width: 260px;
   height: 34px;
-  padding: 0 58px 0 4px;
+  padding: 0 calc(var(--gap-field) * 2) 0 4px;
   border: 1.5px solid oklch(var(--input));
   border-radius: 17px;
   font-size: var(--text-label);
@@ -652,7 +652,7 @@
 }
 
 .nb-prod-chip.nb-prod-same {
-  padding-left: 14px;
+  padding-left: var(--gap-inline);
 }
 
 .nb-prod-chip[data-state="all"] {
@@ -742,7 +742,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 8px;
+  margin-bottom: var(--gap-pair);
   min-width: 0;
 }
 
@@ -753,7 +753,7 @@
   align-items: center;
   gap: 6px;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 var(--gap-pair);
   border: 1px solid oklch(var(--input));
   border-radius: var(--radius-control);
   background: oklch(var(--canvas));
@@ -820,7 +820,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap-pair);
-  padding: 14px 20px 18px;
+  padding: var(--gap-inline) var(--gap-panel) var(--gap-panel);
   background: oklch(var(--surface-edit));
   border-bottom: 1px solid oklch(var(--border));
   box-shadow: 0 14px 24px oklch(var(--scrim) / 0.42);
@@ -830,7 +830,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px var(--gap-pair);
+  gap: var(--gap-pair);
   min-height: 34px;
   font-size: var(--text-label);
   color: oklch(var(--muted-foreground));
@@ -847,7 +847,7 @@
 .nb-prod-num {
   width: 72px;
   height: 32px;
-  padding: 4px 8px;
+  padding: 4px var(--gap-pair);
   border: 1px solid oklch(var(--input));
   border-radius: var(--radius-control);
   background: oklch(var(--canvas));
@@ -870,7 +870,7 @@
   flex-direction: column;
   gap: 4px;
   width: 176px;
-  padding: 8px;
+  padding: var(--gap-pair);
   border: 1px solid oklch(var(--input));
   border-radius: 8px;
   background: oklch(var(--card));
@@ -900,8 +900,8 @@
 .nb-prod-run {
   display: grid;
   grid-template-columns: minmax(0, 1.85fr) minmax(260px, 1fr);
-  gap: 0 24px;
-  padding: 14px 16px 10px 20px;
+  gap: 0 var(--gap-field);
+  padding: var(--gap-inline) var(--gap-panel) var(--gap-pair) var(--gap-panel);
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -920,7 +920,7 @@
 
 .nb-prod-heat-name {
   min-width: 0;
-  padding-right: 8px;
+  padding-right: var(--gap-pair);
   overflow: hidden;
   font-size: var(--text-meta);
   line-height: 1.35;
@@ -983,7 +983,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 16px;
+  gap: 6px var(--gap-panel);
   margin-top: 6px;
   font-size: var(--text-label);
   color: oklch(var(--muted-foreground));
@@ -1002,7 +1002,7 @@
 .nb-prod-shots {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--gap-pair);
 }
 
 .nb-prod-shots > button {
@@ -1028,7 +1028,7 @@
 }
 
 .nb-prod-errors {
-  padding-left: 20px;
+  padding-left: var(--gap-panel);
   border-left: 1px solid oklch(var(--border) / 0.6);
 }
 
@@ -1037,9 +1037,9 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: var(--gap-pair);
   min-width: 0;
-  padding: 8px 10px;
+  padding: var(--gap-pair);
   border-radius: var(--radius-control);
   background: oklch(var(--card) / 0.58);
   font-size: var(--text-label);
@@ -1084,10 +1084,10 @@
   display: grid;
   place-items: center;
   padding:
-    calc(12px + env(safe-area-inset-top, 0px))
-    calc(12px + env(safe-area-inset-right, 0px))
-    calc(12px + env(safe-area-inset-bottom, 0px))
-    calc(12px + env(safe-area-inset-left, 0px));
+    calc(var(--gap-inline) + env(safe-area-inset-top, 0px))
+    calc(var(--gap-inline) + env(safe-area-inset-right, 0px))
+    calc(var(--gap-inline) + env(safe-area-inset-bottom, 0px))
+    calc(var(--gap-inline) + env(safe-area-inset-left, 0px));
   background: oklch(var(--scrim) / 0.52);
 }
 
@@ -1099,7 +1099,7 @@
   max-height: 100%;
   overflow-y: auto;
   min-width: 0;
-  padding: 18px 20px;
+  padding: var(--gap-panel);
   border: 1px solid oklch(var(--primary));
   border-radius: 10px;
   background: oklch(var(--card));
@@ -1121,7 +1121,7 @@
   width: 100%;
   min-width: 0;
   height: 36px;
-  padding: 4px 10px;
+  padding: 4px var(--gap-pair);
   border: 1px solid oklch(var(--input));
   border-radius: var(--radius-control);
   background: oklch(var(--canvas));
@@ -1144,7 +1144,7 @@
 .nb-prod-fg-slot {
   display: none;
   flex: none;
-  padding: 8px 12px 0;
+  padding: var(--gap-pair) var(--gap-inline) 0;
   background: oklch(var(--surface-edit));
 }
 
@@ -1157,7 +1157,7 @@
   flex: none;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-  padding: 8px 12px;
+  padding: var(--gap-pair) var(--gap-inline);
   background: oklch(var(--surface-edit));
   border-bottom: 1px solid oklch(var(--border) / 0.6);
 }
@@ -1169,7 +1169,7 @@
   gap: 6px;
   min-width: 0;
   min-height: var(--touch-target, 44px);
-  padding: 0 8px;
+  padding: 0 var(--gap-pair);
   border: 1px solid oklch(var(--input));
   border-radius: var(--radius-control);
   background: oklch(var(--card));
@@ -1241,11 +1241,11 @@
 .nb-prod-chip-sheet {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--gap-inline);
   width: 100%;
   max-height: min(76dvh, 520px);
   overflow-y: auto;
-  padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: var(--gap-inline) var(--gap-panel) calc(var(--gap-panel) + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid oklch(var(--border));
   border-radius: 16px 16px 0 0;
   background: oklch(var(--popover));
@@ -1256,7 +1256,7 @@
 .nb-prod-chip-sheet-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--gap-inline);
   min-width: 0;
 }
 
@@ -1291,15 +1291,15 @@
 .nb-prod-chip-sheet-actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--gap-pair);
 }
 
 .nb-prod-chip-sheet-btn {
   width: 100%;
   justify-content: flex-start;
   min-height: var(--touch-target, 44px);
-  padding: 0 14px;
-  gap: 10px;
+  padding: 0 var(--gap-inline);
+  gap: var(--gap-pair);
   font-size: var(--text-label);
 }
 
@@ -1370,13 +1370,13 @@
   }
 
   .nb-prod-head {
-    padding: 8px 12px;
-    gap: 8px;
+    padding: var(--gap-pair) var(--gap-inline);
+    gap: var(--gap-pair);
     min-height: auto;
   }
 
   .nb-prod-formula-line {
-    padding: 8px 12px 0;
+    padding: var(--gap-pair) var(--gap-inline) 0;
     white-space: normal;
     font-size: var(--text-label);
   }
@@ -1386,8 +1386,8 @@
   }
 
   .nb-prod-rule {
-    padding: 8px 12px;
-    gap: 8px;
+    padding: var(--gap-pair) var(--gap-inline);
+    gap: var(--gap-pair);
   }
 
   .nb-prod-rule-sum {
@@ -1397,7 +1397,7 @@
   .nb-prod-rules {
     max-height: 70dvh;
     overflow-y: auto;
-    padding: 12px;
+    padding: var(--gap-inline);
   }
 
   .nb-prod-rule-row {
@@ -1412,7 +1412,7 @@
   .nb-prod-cols {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
-    padding: 10px 12px;
+    padding: var(--gap-pair) var(--gap-inline);
   }
 
   .nb-prod-cols[data-mobile-pane="scenes"] > .nb-prod-col-chars {
@@ -1430,7 +1430,7 @@
   .nb-prod-row {
     min-height: var(--touch-target, 44px);
     height: auto;
-    padding: 4px 6px 4px 10px;
+    padding: 4px 6px 4px var(--gap-pair);
   }
 
   .nb-prod-tool {
@@ -1440,9 +1440,10 @@
   }
 
   .nb-prod-chips {
+    display: grid;
     margin-left: 0;
     grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
-    gap: 8px;
+    gap: var(--gap-pair);
   }
 
   .nb-prod-chip {
@@ -1461,8 +1462,8 @@
 
   .nb-prod-run {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    padding: 10px 12px;
+    gap: var(--gap-panel);
+    padding: var(--gap-pair) var(--gap-inline);
     overflow-y: auto;
   }
 
@@ -1478,7 +1479,7 @@
 
   .nb-prod-errors {
     padding-left: 0;
-    padding-top: 12px;
+    padding-top: var(--gap-inline);
     border-left: 0;
     border-top: 1px solid oklch(var(--border) / 0.6);
   }
@@ -1486,7 +1487,7 @@
   .nb-prod-foot {
     flex-wrap: wrap;
     white-space: normal;
-    padding: 8px 12px;
-    gap: 6px 12px;
+    padding: var(--gap-pair) var(--gap-inline);
+    gap: 6px var(--gap-inline);
   }
 }

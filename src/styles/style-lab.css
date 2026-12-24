@@ -661,7 +661,7 @@
 
 .nb-lab-guide h3 {
   margin: 0 0 24px;
-  font-size: var(--text-section);
+  font-size: var(--text-title);
   font-weight: 700;
   color: oklch(var(--foreground));
 }
@@ -724,7 +724,7 @@
 }
 
 .nb-lab-detail-name b {
-  font-size: var(--text-section);
+  font-size: var(--text-title);
   font-weight: 700;
   color: oklch(var(--foreground));
 }

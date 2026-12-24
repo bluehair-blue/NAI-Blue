@@ -1984,10 +1984,10 @@
   align-items: center;
   gap: var(--gap-pair);
   width: 100%;
-  min-height: 30px;
+  min-height: 36px;
   padding: 4px var(--gap-pair);
   border-radius: var(--radius-control);
-  font-size: 13px;
+  font-size: var(--text-meta);
   color: oklch(var(--popover-foreground));
   text-align: left;
   cursor: pointer;
@@ -2150,10 +2150,10 @@
   align-items: center;
   gap: var(--gap-pair);
   width: 100%;
-  min-height: 31px;
+  min-height: 36px;
   padding: 4px var(--gap-pair);
   border-radius: var(--radius-control);
-  font-size: 13px;
+  font-size: var(--text-meta);
   color: oklch(var(--popover-foreground));
   text-align: left;
   cursor: pointer;
