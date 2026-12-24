@@ -63,6 +63,7 @@ import type { LiveQueuePreview } from '@/services/queue/queue-live-preview'
 import type { WorkbenchCostBreakdown } from '@/services/workbench/workbench-scene-generation'
 import { isVibeItemEncodedFor } from '@/services/workbench/reference-image-service'
 import { ZoneHead, useFocusZone, useWorkbenchAction } from '@/components/workbench/PageFrame'
+import { OverflowRow } from '@/components/workbench/OverflowRow'
 import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import {
     OutputDestinationSection,
@@ -562,6 +563,14 @@ export function EditorBlock({
         input.click()
     }
 
+    const [heldVibe, setHeldVibe] = useState<{ readonly id: string; readonly encoded: boolean } | null>(null)
+    const vibeStrata = [true, false].map(ready => ({
+        ready,
+        items: effective.refs.vibeImages.filter(item => (
+            (heldVibe?.id === item.id ? heldVibe.encoded : isVibeItemEncodedFor(item, normalizedSettings.model)) === ready
+        )),
+    })).filter(stratum => stratum.items.length > 0)
+
     return (
         <div
             ref={blockRef}
@@ -573,17 +582,19 @@ export function EditorBlock({
         >
             <div className="nb-editor-head">
                 <ZoneHead title="편집" zoneId="editor" slot="edit" className="nb-editor-zone-head" />
-                <button
-                    type="button"
-                    className="nb-act nb-editor-settings-jump"
-                    // Focus stays where it was, so leaving the box returns there.
-                    onMouseDown={event => event.preventDefault()}
-                    onClick={enterSettings}
-                >
-                    <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>설정</span>
-                    <ShortcutBadge actionId="editor.enterSettings" zoneOnly="editor" />
-                </button>
+                <OverflowRow label="편집">
+                    <button
+                        type="button"
+                        className="nb-act nb-editor-settings-jump"
+                        // Focus stays where it was, so leaving the box returns there.
+                        onMouseDown={event => event.preventDefault()}
+                        onClick={enterSettings}
+                    >
+                        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>설정</span>
+                        <ShortcutBadge actionId="editor.enterSettings" zoneOnly="editor" />
+                    </button>
+                </OverflowRow>
             </div>
             <div className="nb-editor-steps" role="tablist" aria-label="편집 단계" onKeyDown={handleStepBarKeyDown}>
                 {stepMeta.map(meta => {
@@ -1162,93 +1173,104 @@ export function EditorBlock({
                                     />
                                 )}
 
-                                {effective.refs.vibeImages.map(item => {
-                                    const ieVal = item.informationExtracted ?? 0.7
-                                    const strVal = item.strength ?? effective.refs.vibeStrength
-                                    const encoded = isVibeItemEncodedFor(item, normalizedSettings.model)
-                                    const isEncoding = Boolean(encodingRefIds?.has(item.id))
+                                {vibeStrata.length > 0 && (
+                                    <div className="nb-stack-list col-span-full">
+                                        {vibeStrata.flatMap(stratum => [
+                                            <div key={stratum.ready ? 'ready' : 'encode'} className="nb-stratum-head">
+                                                <b className="nb-stratum-title">{stratum.ready ? '현재 모델 호환' : '재인코딩 필요'}</b>
+                                                <span className="nb-stratum-meta shrink-0">
+                                                    {stratum.ready ? `인코딩됨 · 0 Anlas · ${stratum.items.length}개` : `${stratum.items.length}개`}
+                                                </span>
+                                            </div>,
+                                            ...stratum.items.map(item => {
+                                                const ieVal = item.informationExtracted ?? 0.7
+                                                const strVal = item.strength ?? effective.refs.vibeStrength
+                                                const encoded = isVibeItemEncodedFor(item, normalizedSettings.model)
+                                                const isEncoding = Boolean(encodingRefIds?.has(item.id))
 
-                                    return (
-                                        <div key={item.id} className="nb-ref-item-card">
-                                            <div className="nb-ref-thumb">
-                                                {item.thumbnail && <img src={item.thumbnail} alt={item.name} />}
-                                            </div>
-                                            <div className="min-w-0 space-y-2.5">
-                                                <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-                                                    <label className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={item.enabled !== false}
-                                                            onChange={e => onUpdateRefItem('vibe', item.id, { enabled: e.target.checked })}
-                                                        />
-                                                        <span className="truncate max-w-[140px]">{item.name}</span>
-                                                    </label>
-                                                    {encoded ? (
-                                                        <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-primary">
-                                                            인코딩됨 · 0 Anlas
-                                                        </span>
-                                                    ) : item.preEncodedOnly ? (
-                                                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                                                            사전 인코딩 없음
-                                                        </span>
-                                                    ) : !normalizedRefs.vibeBlockedByPrecise && (
-                                                        <button
-                                                            type="button"
-                                                            disabled={isEncoding}
-                                                            className="nb-act min-h-6 px-2 text-[11px] disabled:opacity-50"
-                                                            onClick={() => onEncodeVibeRef(item.id)}
-                                                        >
-                                                            <Sparkles className="h-3 w-3" aria-hidden="true" />
-                                                            <span>{isEncoding ? '인코딩 중…' : '인코딩 (2 Anlas)'}</span>
-                                                        </button>
-                                                    )}
-                                                    <button
-                                                        type="button"
-                                                        aria-label={`${item.name} 제거`}
-                                                        className="ml-auto inline-grid h-7 w-7 place-items-center rounded text-muted-foreground hover:text-destructive"
-                                                        onClick={() => onRemoveRefItem('vibe', item.id)}
-                                                    >
-                                                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                                    </button>
-                                                </div>
-
-                                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                                    <label className="space-y-1 text-xs">
-                                                        <div className="flex justify-between text-muted-foreground">
-                                                            <span>Information Extracted</span>
-                                                            <span className="tabular-nums text-foreground">{ieVal.toFixed(2)}</span>
+                                                return (
+                                                    <div key={item.id} className="nb-ref-item-card">
+                                                        <div className="nb-ref-thumb">
+                                                            {item.thumbnail && <img src={item.thumbnail} alt={item.name} />}
                                                         </div>
-                                                        <input
-                                                            type="range"
-                                                            min={0.01}
-                                                            max={1}
-                                                            step={0.01}
-                                                            value={ieVal}
-                                                            onChange={e => onUpdateRefItem('vibe', item.id, { informationExtracted: Number(e.target.value) })}
-                                                            className="w-full accent-primary"
-                                                        />
-                                                    </label>
+                                                        <div className="min-w-0 space-y-2.5">
+                                                            <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+                                                                <label className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={item.enabled !== false}
+                                                                        onChange={e => onUpdateRefItem('vibe', item.id, { enabled: e.target.checked })}
+                                                                    />
+                                                                    <span className="truncate max-w-[140px]">{item.name}</span>
+                                                                </label>
+                                                                {!encoded && item.preEncodedOnly && (
+                                                                    <span className="truncate text-xs text-muted-foreground">원본 없음 · 재인코딩 불가</span>
+                                                                )}
+                                                                {!encoded && !item.preEncodedOnly && !normalizedRefs.vibeBlockedByPrecise && (
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={isEncoding}
+                                                                        className="nb-act min-h-6 shrink-0 px-2 text-xs disabled:opacity-50"
+                                                                        onClick={() => onEncodeVibeRef(item.id)}
+                                                                    >
+                                                                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                                                                        <span>{isEncoding ? '인코딩 중…' : '인코딩 (2 Anlas)'}</span>
+                                                                    </button>
+                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    aria-label={`${item.name} 제거`}
+                                                                    className="ml-auto inline-grid h-7 w-7 place-items-center rounded text-muted-foreground hover:text-destructive"
+                                                                    onClick={() => onRemoveRefItem('vibe', item.id)}
+                                                                >
+                                                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                                                </button>
+                                                            </div>
 
-                                                    <label className="space-y-1 text-xs">
-                                                        <div className="flex justify-between text-muted-foreground">
-                                                            <span>Reference Strength</span>
-                                                            <span className="tabular-nums text-foreground">{strVal.toFixed(2)}</span>
+                                                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                                                <label className="space-y-1 text-xs">
+                                                                    <div className="flex justify-between text-muted-foreground">
+                                                                        <span>Information Extracted</span>
+                                                                        <span className="tabular-nums text-foreground">{ieVal.toFixed(2)}</span>
+                                                                    </div>
+                                                                    <input
+                                                                        type="range"
+                                                                        onFocus={() => setHeldVibe({ id: item.id, encoded })}
+                                                                        onBlur={() => setHeldVibe(null)}
+                                                                        min={0.01}
+                                                                        max={1}
+                                                                        step={0.01}
+                                                                        value={ieVal}
+                                                                        onChange={e => onUpdateRefItem('vibe', item.id, { informationExtracted: Number(e.target.value) })}
+                                                                        className="w-full accent-primary"
+                                                                    />
+                                                                </label>
+
+                                                                <label className="space-y-1 text-xs">
+                                                                    <div className="flex justify-between text-muted-foreground">
+                                                                        <span>Reference Strength</span>
+                                                                        <span className="tabular-nums text-foreground">{strVal.toFixed(2)}</span>
+                                                                    </div>
+                                                                    <input
+                                                                        type="range"
+                                                                        onFocus={() => setHeldVibe({ id: item.id, encoded })}
+                                                                        onBlur={() => setHeldVibe(null)}
+                                                                        min={0.01}
+                                                                        max={1}
+                                                                        step={0.01}
+                                                                        value={strVal}
+                                                                        onChange={e => onUpdateRefItem('vibe', item.id, { strength: Number(e.target.value) })}
+                                                                        className="w-full accent-primary"
+                                                                    />
+                                                                </label>
+                                                            </div>
                                                         </div>
-                                                        <input
-                                                            type="range"
-                                                            min={0.01}
-                                                            max={1}
-                                                            step={0.01}
-                                                            value={strVal}
-                                                            onChange={e => onUpdateRefItem('vibe', item.id, { strength: Number(e.target.value) })}
-                                                            className="w-full accent-primary"
-                                                        />
-                                                    </label>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    )
-                                })}
+                                                    </div>
+                                                )
+                                            }),
+                                        ])}
+                                    </div>
+                                )}
                             </section>
                         )}
 
@@ -1644,7 +1666,7 @@ export function EditorBlock({
             </nav>
 
             {/* Sticky Bottom Generate Bar + Live Streaming Preview (NO immediate cancel button — Decision 10) */}
-            <footer className="nb-editor-foot">
+            <footer className="nb-editor-foot-wrap">
                 {livePreview && (
                     <div className="nb-live-strip" role="status" aria-live="polite">
                         <div className="nb-live-thumb">
@@ -1673,7 +1695,7 @@ export function EditorBlock({
                     </div>
                 )}
 
-                <div className="flex min-w-0 items-center gap-3">
+                <div className="nb-editor-foot">
                     <button
                         type="button"
                         data-generate-btn="true"
@@ -1686,25 +1708,23 @@ export function EditorBlock({
                         </em>
                         <ShortcutBadge actionId="global.generate" />
                     </button>
+                    <p className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">
+                        {cost.effectiveWidth}×{cost.effectiveHeight} · {state.count}장 · {normalizedSettings.steps}스텝
+                    </p>
+                </div>
 
-                    <div className="min-w-0 flex-1 text-xs leading-snug text-muted-foreground">
-                        <p className="truncate">
-                            {cost.effectiveWidth}×{cost.effectiveHeight} · {state.count}장 · {normalizedSettings.steps}스텝
-                        </p>
-                        <button
-                            type="button"
-                            className="block max-w-full truncate text-left hover:text-foreground"
-                            title={destination.directory}
-                            onClick={() => selectStepPage(5)}
-                        >
-                            저장: {destination.folderLabel}
-                        </button>
-                        {caps.opusUsageLimitBar && opusUsagePercent !== null && (
-                            <p className="truncate tabular-nums text-[11px] text-primary">
-                                V5 Opus 무료 한도 {opusUsagePercent}% 남음
-                            </p>
-                        )}
-                    </div>
+                <div className="nb-editor-foot-meta">
+                    <button
+                        type="button"
+                        className="min-w-0 truncate text-left hover:text-foreground"
+                        title={destination.directory}
+                        onClick={() => selectStepPage(5)}
+                    >
+                        저장: {destination.folderLabel}
+                    </button>
+                    {caps.opusUsageLimitBar && opusUsagePercent !== null && (
+                        <span className="shrink-0 tabular-nums text-primary">V5 Opus 무료 한도 {opusUsagePercent}% 남음</span>
+                    )}
                 </div>
             </footer>
 

@@ -56,78 +56,8 @@
   padding: 10px 10px 12px;
 }
 
-.nb-tool-group {
-  margin-top: 14px;
-}
-
-.nb-tool-group:first-child {
-  margin-top: 0;
-}
-
-.nb-tool-group-title {
-  padding: 0 10px 6px;
-  font-size: var(--text-label);
-  font-weight: 600;
-  color: oklch(var(--muted-foreground));
-}
-
-.nb-tool-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 33px;
-  padding: 5px 10px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: oklch(var(--foreground));
-  font-size: var(--text-body);
-  font-weight: 550;
-  text-align: left;
-  cursor: pointer;
-}
-
-.nb-tool-row:hover {
-  background: oklch(var(--accent));
-}
-
-.nb-tool-row[data-current='true'] {
-  background: oklch(var(--accent));
-  color: oklch(var(--accent-foreground));
-  font-weight: 650;
-}
-
-.nb-tool-row[data-current='true'] .nb-tool-row-name {
-  color: oklch(var(--accent-foreground));
-}
-
-.nb-tool-row-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nb-tool-row-badge {
-  flex: none;
-  padding: 2px 6px;
-  border-radius: var(--radius-control);
-  font-size: var(--text-meta);
-  font-weight: 600;
-  background: oklch(var(--muted));
-  color: oklch(var(--muted-foreground));
-}
-
-.nb-tool-row-badge[data-kind='Anlas'] {
-  background: oklch(var(--primary) / 0.15);
-  color: oklch(var(--primary));
-}
-
-.nb-tool-row-badge[data-kind='외부'] {
-  background: oklch(var(--warning) / 0.18);
-  color: oklch(var(--warning-text));
+.nb-tool-group + .nb-tool-group {
+  margin-top: var(--gap-panel);
 }
 
 /* ---- Center: Tool Stage (Alt+G, --surface-view or --surface-edit when guide open) ---- */
@@ -156,27 +86,31 @@
   flex: none;
 }
 
-.nb-tool-stage-head > .nb-zone-head,
-.nb-tool-stage-size {
+.nb-tool-stage-head > .nb-zone-head {
   flex: none;
 }
 
-.nb-tool-stage-name {
-  flex: 0 1 auto;
+.nb-tool-stage-meta {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: var(--gap-inline);
   min-width: 0;
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-label);
-  font-weight: 550;
-  color: oklch(var(--foreground));
-}
-
-.nb-tool-stage-size {
+  padding: var(--gap-pair) 18px;
+  border-top: 1px solid oklch(var(--border) / 0.45);
   font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: oklch(var(--muted-foreground));
+}
+
+.nb-tool-stage-meta b {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 550;
+  color: oklch(var(--foreground));
 }
 
 .nb-tool-stage-body {
@@ -884,28 +818,22 @@
     padding: 10px 10px 88px;
   }
 
-  .nb-tool-row {
-    min-height: var(--touch-target, 44px);
-    padding: 8px 12px;
-  }
-
   .nb-tool-stage-head {
     padding: 8px 12px;
     gap: 8px;
   }
 
-  .nb-tool-stage-size {
-    display: none;
-  }
-
-  .nb-tool-stage-head .nb-act,
-  .nb-tool-stage-bar .nb-act {
-    min-height: var(--touch-target, 44px);
-    padding: 0 10px;
-  }
-
   .nb-tool-stage-body {
     padding: 12px 12px 88px;
+  }
+
+  /* The strip takes over the clearance for the floating mobile remote. */
+  .nb-tool-stage-body:has(+ .nb-tool-stage-meta) {
+    padding-bottom: 12px;
+  }
+
+  .nb-tool-stage-meta {
+    padding: var(--gap-pair) 12px 76px;
   }
 
   .nb-tool-stage-view {
@@ -926,21 +854,6 @@
 
   .nb-tool-options-foot {
     padding: 12px 12px 76px;
-  }
-
-  .nb-tool-stepper button,
-  .nb-tool-stepper input {
-    min-height: var(--touch-target, 44px);
-    min-width: var(--touch-target, 44px);
-  }
-
-  .nb-tool-emotion-chip {
-    min-height: var(--touch-target, 44px);
-    padding: 0 12px;
-  }
-
-  .nb-tool-run-btn {
-    min-height: var(--touch-target, 44px);
   }
 
   .nb-tool-trail {
@@ -968,5 +881,28 @@
     padding: 8px 12px;
     border-color: oklch(var(--border) / 0.65);
     background: oklch(var(--card) / 0.6);
+  }
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .nb-tool-stage-head .nb-act,
+  .nb-tool-stage-bar .nb-act,
+  .nb-tool-options .nb-act,
+  .nb-tool-options .nb-switch-opt,
+  .nb-tool-select,
+  .nb-tool-input,
+  .nb-tool-run-btn {
+    min-height: var(--touch-target, 44px);
+  }
+
+  .nb-tool-stepper button,
+  .nb-tool-stepper input {
+    min-height: var(--touch-target, 44px);
+    min-width: var(--touch-target, 44px);
+  }
+
+  .nb-tool-emotion-chip {
+    min-height: var(--touch-target, 44px);
+    padding: 0 12px;
   }
 }

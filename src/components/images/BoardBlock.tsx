@@ -165,6 +165,12 @@ export function BoardBlock({
 
     const colLengths = [presets.length, Math.min(9, scenes.length), characters.length] as const
 
+    // In a narrow dock the three columns stack and scroll together, so the cursor has to be brought into view.
+    useEffect(() => {
+        if (!open) return
+        colsRef.current?.querySelector('[data-cursor="true"]')?.scrollIntoView({ block: 'nearest' })
+    }, [open, column, cursorIdx])
+
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
         if (!open) return
         if (event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -256,8 +262,8 @@ export function BoardBlock({
             {open && (
                 <div className="nb-board-full" role="region" aria-label="조합 보드">
                     <div className="flex items-center gap-3">
-                        <ZoneHead title="조합" zoneId="board" slot="board" />
-                        <span className="truncate text-xs text-muted-foreground">
+                        <ZoneHead title="조합" zoneId="board" slot="board" className="shrink-0" />
+                        <span className="min-w-0 truncate text-xs text-muted-foreground">
                             a–z 프리셋 연결 · 1–9 씬 전환 · Shift+A–Z 캐릭터 연결 · Esc 닫기
                         </span>
                         <button

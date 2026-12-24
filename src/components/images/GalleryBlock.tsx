@@ -169,6 +169,18 @@ const IMAGE_SORT_OPTIONS: readonly { readonly key: ImageSortKey; readonly label:
     { key: 'model_asc', label: '모델순' },
 ]
 
+/** Splits a list into runs of neighbours that share a label, keeping the list's own order and indexes. */
+function contiguousRuns<T>(items: readonly T[], labelOf: (item: T) => string) {
+    const runs: { label: string; start: number; items: T[] }[] = []
+    items.forEach((item, index) => {
+        const last = runs[runs.length - 1]
+        const label = labelOf(item)
+        if (last?.label === label) last.items.push(item)
+        else runs.push({ label, start: index, items: [item] })
+    })
+    return runs
+}
+
 function formatLinkSummary(labels: readonly string[]): { readonly line: string; readonly full: string } {
     if (labels.length === 0) return { line: '', full: '' }
     const full = labels.join(' · ')
@@ -1493,68 +1505,76 @@ export function GalleryBlock({
                                 )}
                             </div>
                         ) : viewMode === 'list' ? (
-                            images.map((img, idx) => {
-                                const selected = selectedImageIds.has(img.id)
-                                const focused = img.id === focusedImageId
-                                const displayImg = img.thumbUrl ?? img.fullUrl
-                                return (
-                                    <div
-                                        key={img.id}
-                                        role="button"
-                                        tabIndex={-1}
-                                        data-image-id={img.id}
-                                        data-current={focused ? 'true' : undefined}
-                                        data-selected={selected ? 'true' : undefined}
-                                        className="nb-image-row"
-                                        onClick={e => handleImageClick(img, idx, e)}
-                                        onDoubleClick={() => onOpenImageInfo?.(img.id)}
-                                        onTouchStart={e => startImageLongPress(img, e)}
-                                        onTouchMove={moveImageLongPress}
-                                        onTouchEnd={cancelLongPress}
-                                        onTouchCancel={cancelLongPress}
-                                        onContextMenu={(e) => {
-                                            e.preventDefault()
-                                            if (Date.now() < swallowContextMenuUntilRef.current) return
-                                            openContextMenuForImage(img, { x: e.clientX, y: e.clientY })
-                                        }}
-                                    >
-                                        <div className="nb-scene-shot w-10">
-                                            <SafeThumbImage
-                                                src={displayImg}
-                                                alt={img.fileName}
-                                                fallbackSize="compact"
-                                                loading="lazy"
-                                            />
-                                        </div>
-                                        <div className="min-w-0">
-                                            <p className="truncate font-semibold text-foreground">{img.fileName}</p>
-                                            <p className="truncate tabular-nums text-xs text-muted-foreground">
-                                                {img.width}×{img.height} · {formatCompactSize(img.fileSize)}
-                                            </p>
-                                        </div>
-                                        <span className="nb-image-row-model truncate text-xs text-muted-foreground">{img.model || '-'}</span>
-                                        <span className="nb-image-row-seed truncate tabular-nums text-xs text-muted-foreground">
-                                            {img.seed !== null ? `seed ${img.seed}` : '-'}
-                                        </span>
-                                        {onOpenImageContextMenu && (
-                                            <button
-                                                type="button"
+                            <div className="nb-stack-list">
+                                {contiguousRuns(images, img => img.model || '모델 정보 없음').flatMap(run => [
+                                    <div key={`run:${run.items[0].id}`} className="nb-stratum-head">
+                                        <b className="nb-stratum-title truncate" title={run.label}>{run.label}</b>
+                                        <span className="nb-stratum-meta shrink-0">{run.items.length}장</span>
+                                    </div>,
+                                    ...run.items.map((img, offset) => {
+                                        const idx = run.start + offset
+                                        const selected = selectedImageIds.has(img.id)
+                                        const focused = img.id === focusedImageId
+                                        const displayImg = img.thumbUrl ?? img.fullUrl
+                                        return (
+                                            <div
+                                                key={img.id}
+                                                role="button"
                                                 tabIndex={-1}
-                                                className="nb-image-more-btn nb-image-more-row"
-                                                aria-label={`${img.fileName} 메뉴 열기`}
-                                                onTouchStart={e => e.stopPropagation()}
-                                                onClick={(e) => {
-                                                    e.stopPropagation()
-                                                    const rect = e.currentTarget.getBoundingClientRect()
-                                                    openContextMenuForImage(img, { x: rect.left, y: rect.bottom + 4 })
+                                                data-image-id={img.id}
+                                                data-current={focused ? 'true' : undefined}
+                                                data-selected={selected ? 'true' : undefined}
+                                                className="nb-stack-row nb-image-row"
+                                                onClick={e => handleImageClick(img, idx, e)}
+                                                onDoubleClick={() => onOpenImageInfo?.(img.id)}
+                                                onTouchStart={e => startImageLongPress(img, e)}
+                                                onTouchMove={moveImageLongPress}
+                                                onTouchEnd={cancelLongPress}
+                                                onTouchCancel={cancelLongPress}
+                                                onContextMenu={(e) => {
+                                                    e.preventDefault()
+                                                    if (Date.now() < swallowContextMenuUntilRef.current) return
+                                                    openContextMenuForImage(img, { x: e.clientX, y: e.clientY })
                                                 }}
                                             >
-                                                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                                            </button>
-                                        )}
-                                    </div>
-                                )
-                            })
+                                                <div className="nb-scene-shot w-10">
+                                                    <SafeThumbImage
+                                                        src={displayImg}
+                                                        alt={img.fileName}
+                                                        fallbackSize="compact"
+                                                        loading="lazy"
+                                                    />
+                                                </div>
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="truncate font-semibold text-foreground">{img.fileName}</p>
+                                                    <p className="truncate tabular-nums text-xs text-muted-foreground">
+                                                        {img.width}×{img.height} · {formatCompactSize(img.fileSize)}
+                                                    </p>
+                                                </div>
+                                                <span className="nb-image-row-seed shrink-0 tabular-nums text-xs text-muted-foreground">
+                                                    {img.seed !== null ? `seed ${img.seed}` : '-'}
+                                                </span>
+                                                {onOpenImageContextMenu && (
+                                                    <button
+                                                        type="button"
+                                                        tabIndex={-1}
+                                                        className="nb-image-more-btn nb-image-more-row"
+                                                        aria-label={`${img.fileName} 메뉴 열기`}
+                                                        onTouchStart={e => e.stopPropagation()}
+                                                        onClick={(e) => {
+                                                            e.stopPropagation()
+                                                            const rect = e.currentTarget.getBoundingClientRect()
+                                                            openContextMenuForImage(img, { x: rect.left, y: rect.bottom + 4 })
+                                                        }}
+                                                    >
+                                                        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )
+                                    }),
+                                ])}
+                            </div>
                         ) : (
                             <div
                                 className="nb-mondrian-grid"
@@ -1601,49 +1621,59 @@ export function GalleryBlock({
                             </button>
                         </div>
                     ) : viewMode === 'list' ? (
-                        sceneSlice.items.map(scene => {
-                            const links = formatLinkSummary(scene.linkLabels)
-                            const displayImg = scene.livePreviewUrl ?? scene.coverUrl
-                            return (
-                                <div
-                                    key={scene.id}
-                                    role="button"
-                                    tabIndex={-1}
-                                    data-current={scene.id === activeSceneId ? 'true' : undefined}
-                                    className="nb-scene-row"
-                                    onClick={() => onSelectScene(scene.id, true)}
-                                >
-                                    <div className="nb-scene-shot w-10">
-                                        <SafeThumbImage
-                                            src={displayImg}
-                                            alt={scene.name}
-                                            fallbackSize="compact"
-                                            loading="lazy"
-                                        />
+                        <div className="nb-stack-list">
+                            {contiguousRuns(sceneSlice.items, scene => scene.folderName).flatMap(run => [
+                                // A list that only shows the open folder has nothing to add by naming it.
+                                sceneSlice.items.every(scene => scene.folderName === folderName) ? null : (
+                                    <div key={`run:${run.items[0].id}`} className="nb-stratum-head">
+                                        <b className="nb-stratum-title truncate" title={run.label}>{run.label}</b>
+                                        <span className="nb-stratum-meta shrink-0">{run.items.length}개</span>
                                     </div>
-                                    <div className="min-w-0">
-                                        <p className="truncate font-semibold text-foreground">{scene.name}</p>
-                                        <p className="truncate text-xs text-muted-foreground">{scene.folderName}</p>
-                                    </div>
-                                    <span className="truncate text-sm text-muted-foreground" title={links.full}>
-                                        {links.line || '연결 없음'}
-                                    </span>
-                                    <span className="truncate tabular-nums text-xs text-muted-foreground">
-                                        {scene.paramsSummary}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        className="nb-act min-h-7 justify-center px-2 tabular-nums text-xs"
-                                        onClick={(event) => {
-                                            event.stopPropagation()
-                                            onOpenHistory(scene.id)
-                                        }}
-                                    >
-                                        {scene.shotCount}장
-                                    </button>
-                                </div>
-                            )
-                        })
+                                ),
+                                ...run.items.map(scene => {
+                                    const links = formatLinkSummary(scene.linkLabels)
+                                    const displayImg = scene.livePreviewUrl ?? scene.coverUrl
+                                    return (
+                                        <div
+                                            key={scene.id}
+                                            role="button"
+                                            tabIndex={-1}
+                                            data-current={scene.id === activeSceneId ? 'true' : undefined}
+                                            className="nb-stack-row nb-scene-row"
+                                            onClick={() => onSelectScene(scene.id, true)}
+                                        >
+                                            <div className="nb-scene-shot w-10">
+                                                <SafeThumbImage
+                                                    src={displayImg}
+                                                    alt={scene.name}
+                                                    fallbackSize="compact"
+                                                    loading="lazy"
+                                                />
+                                            </div>
+                                            <div className="min-w-0 flex-[1.5]">
+                                                <p className="truncate font-semibold text-foreground">{scene.name}</p>
+                                                </div>
+                                            <span className="min-w-0 flex-[1.4] truncate text-sm text-muted-foreground" title={links.full}>
+                                                {links.line || '연결 없음'}
+                                            </span>
+                                            <span className="nb-scene-row-params min-w-0 flex-[1.2] truncate tabular-nums text-xs text-muted-foreground">
+                                                {scene.paramsSummary}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                className="nb-act min-h-7 min-w-[72px] shrink-0 justify-center px-2 tabular-nums text-xs"
+                                                onClick={(event) => {
+                                                    event.stopPropagation()
+                                                    onOpenHistory(scene.id)
+                                                }}
+                                            >
+                                                {scene.shotCount}장
+                                            </button>
+                                        </div>
+                                    )
+                                }),
+                            ])}
+                        </div>
                     ) : (
                         <div
                             className="nb-mondrian-grid"

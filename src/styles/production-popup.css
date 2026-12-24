@@ -258,13 +258,6 @@
   min-width: 0;
 }
 
-.nb-dock-scene-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-pair);
-  min-width: 0;
-}
-
 .nb-dock-rules-section {
   min-width: 0;
   scroll-margin-top: var(--gap-pair);
@@ -455,7 +448,7 @@
   min-height: 32px;
   padding: 0 var(--gap-pair);
   border-radius: var(--radius-control);
-  font-size: var(--text-body);
+  font-size: var(--text-label);
   font-weight: 650;
   color: oklch(var(--foreground));
   cursor: pointer;
@@ -941,6 +934,8 @@
 .nb-prod-heat {
   display: grid;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   padding: 4px 0;
   overflow-x: auto;

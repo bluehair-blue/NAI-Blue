@@ -76,7 +76,7 @@ export interface ToolStageBlockProps {
 
 const GUIDE_STEPS: readonly { readonly title: string; readonly desc: string }[] = [
     { title: '이미지 열기', desc: '열기(Ctrl+O)로 파일을 고르거나 작업대에 끌어다 놓아요. 위의 최근 생성 이미지는 ← →로 고르고 Enter로 열어요.' },
-    { title: '도구 고르기', desc: '왼쪽 도구(Alt+A)에서 ↑ ↓로 13개 도구 중 하나를 고르고 Enter로 옵션에 들어가요. Anlas는 비용이 드는 도구, 외부 표시는 외부 서버 전송 도구예요.' },
+    { title: '도구 고르기', desc: '왼쪽 도구(Alt+A)에서 ↑ ↓로 13개 도구 중 하나를 고르고 Enter로 옵션에 들어가요. 목록 머리글의 Anlas 과금은 비용이 드는 도구, 외부 전송은 외부 서버로 보내는 도구예요.' },
     { title: '옵션 정하고 실행', desc: '오른쪽 옵션(Alt+S)에서 값을 정하고 실행(Enter)을 눌러요. Inpainting과 모자이크는 먼저 작업대 그림에 붓으로 칠해요.' },
     { title: '전후 비교', desc: '작업대(Alt+G)에서 C로 나란히 · 결과 · 원본을 바꿔 보며 비교해요. 배경 제거는 Blend · Masked · Generated 3종을 바로 넘겨 볼 수 있어요.' },
     { title: '자동 저장과 이어 가기', desc: '결과는 도구 폴더에 메타데이터와 함께 자동 저장·색인돼요. 아래 거쳐 온 길(Alt+V)에서 앞 단계로 돌아가 다른 도구를 이어 쓸 수 있어요.' },
@@ -471,7 +471,7 @@ export function ToolStageBlock({
                 <button
                     type="button"
                     tabIndex={-1}
-                    className="nb-act min-h-7 px-2 text-xs"
+                    className="nb-act min-h-7 shrink-0 px-2 text-xs"
                     data-current={helpOpen || isEmpty ? 'true' : undefined}
                     aria-label="스마트 툴 진행 순서 안내"
                     onClick={onToggleHelp}
@@ -479,15 +479,6 @@ export function ToolStageBlock({
                     <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     <ShortcutBadge actionId="global.help" />
                 </button>
-
-                {activeStep && (
-                    <>
-                        <b className="nb-tool-stage-name" title={activeStep.name}>{activeStep.name}</b>
-                        <span className="nb-tool-stage-size">
-                            {activeStep.width}×{activeStep.height}
-                        </span>
-                    </>
-                )}
 
                 <OverflowRow label="작업대">
                     {variants.length > 1 && activeStep?.activeVariantId && (
@@ -777,6 +768,14 @@ export function ToolStageBlock({
                     </div>
                 )}
             </div>
+
+            {activeStep && (
+                <footer className="nb-tool-stage-meta">
+                    <span>{tool.name}</span>
+                    <b title={activeStep.name}>{activeStep.name}</b>
+                    <span>{activeStep.width}×{activeStep.height}</span>
+                </footer>
+            )}
         </main>
     )
 }

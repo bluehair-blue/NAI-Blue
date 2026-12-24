@@ -249,7 +249,7 @@ export function ProductionSceneList({ scenes, activeSceneId, onEditScene, onOpen
                                     </span>
                                 </div>
                                 {!closed && (
-                                    <div className="nb-dock-scene-list">
+                                    <div className="nb-stack-list">
                                         {items.map((entry) => {
                                             const jobs = unfinishedBySceneId.get(entry.id) ?? []
                                             const people = jobs.filter(job => job.characterId !== null).length

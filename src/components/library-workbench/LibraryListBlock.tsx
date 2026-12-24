@@ -93,6 +93,18 @@ const GUIDE_STEPS: Readonly<Record<LibraryItemKind, readonly { readonly title: s
     ],
 }
 
+/** Cuts a list into runs of the same badge without reordering it, so keyboard order stays the DOM order. */
+function badgeRuns(items: readonly LibraryListRowItem[]) {
+    const runs: { readonly badge: string; readonly items: LibraryListRowItem[] }[] = []
+    for (const item of items) {
+        const badge = item.badgeText ?? ''
+        const last = runs[runs.length - 1]
+        if (last && last.badge === badge) last.items.push(item)
+        else runs.push({ badge, items: [item] })
+    }
+    return runs
+}
+
 export function LibraryListBlock({
     kind,
     pageId,
@@ -766,69 +778,81 @@ export function LibraryListBlock({
                                 </h3>
                             )}
 
-                            {viewMode === 'list' ? (
-                                <div className="nb-lib-rows" role="listbox" aria-label={`${group.folder} 목록`}>
-                                    {group.items.map(item => {
-                                        const isCurrent = item.id === activeItemId
-                                        const isSelected = selectedIds.has(item.id)
-                                        return (
-                                            <div
-                                                key={item.id}
-                                                role="option"
-                                                tabIndex={isCurrent ? 0 : -1}
-                                                aria-selected={isCurrent}
-                                                data-item-id={item.id}
-                                                data-current={isCurrent ? 'true' : undefined}
+                            {viewMode === 'list' ? (() => {
+                                const hasBadge = group.items.some(item => item.badgeText)
+                                const renderRow = (item: LibraryListRowItem) => {
+                                    const isCurrent = item.id === activeItemId
+                                    const isSelected = selectedIds.has(item.id)
+                                    return (
+                                        <div
+                                            key={item.id}
+                                            role="option"
+                                            tabIndex={isCurrent ? 0 : -1}
+                                            aria-selected={isCurrent}
+                                            data-item-id={item.id}
+                                            data-current={isCurrent ? 'true' : undefined}
+                                            data-selected={isSelected ? 'true' : undefined}
+                                            data-has-thumb={!isPreset ? 'true' : undefined}
+                                            className="nb-stack-row nb-lib-row"
+                                            onClick={() => (onTapItem ? onTapItem(item.id) : onSelectItem(item.id))}
+                                            onDoubleClick={() => onOpenEditor(item.id, 'prompt')}
+                                        >
+                                            <button
+                                                type="button"
+                                                tabIndex={-1}
+                                                aria-label={`${displayItemName(item.name)} 선택`}
+                                                aria-pressed={isSelected}
+                                                className="nb-lib-row-check"
                                                 data-selected={isSelected ? 'true' : undefined}
-                                                data-has-thumb={!isPreset ? 'true' : undefined}
-                                                className="nb-lib-row"
-                                                onClick={() => (onTapItem ? onTapItem(item.id) : onSelectItem(item.id))}
-                                                onDoubleClick={() => onOpenEditor(item.id, 'prompt')}
+                                                onClick={e => {
+                                                    e.stopPropagation()
+                                                    toggleSelectId(item.id)
+                                                }}
                                             >
-                                                <button
-                                                    type="button"
-                                                    tabIndex={-1}
-                                                    aria-label={`${displayItemName(item.name)} 선택`}
-                                                    aria-pressed={isSelected}
-                                                    className="nb-lib-row-check"
-                                                    data-selected={isSelected ? 'true' : undefined}
-                                                    onClick={e => {
-                                                        e.stopPropagation()
-                                                        toggleSelectId(item.id)
-                                                    }}
-                                                >
-                                                    <span className="nb-lib-check-visual">
-                                                        {isSelected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
-                                                    </span>
-                                                </button>
-                                                {!isPreset && (
-                                                    <span className="nb-lib-row-thumb" aria-hidden="true">
-                                                        {item.cover ? (
-                                                            <img src={item.cover} alt="" loading="lazy" />
-                                                        ) : (
-                                                            <span>{item.name.trim().slice(0, 1) || '?'}</span>
-                                                        )}
-                                                    </span>
-                                                )}
-                                                <span className="nb-lib-row-name">
-                                                    <span className="truncate">{displayItemName(item.name)}</span>
+                                                <span className="nb-lib-check-visual">
+                                                    {isSelected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
                                                 </span>
-                                                <span className="nb-lib-row-summary" title={item.summary}>
-                                                    {item.summary || '(비어 있음)'}
-                                                </span>
-                                                <span className="nb-lib-row-meta">
-                                                    {item.badgeText && (
-                                                        <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-foreground">
-                                                            {item.badgeText}
-                                                        </span>
+                                            </button>
+                                            {!isPreset && (
+                                                <span className="nb-lib-row-thumb" aria-hidden="true">
+                                                    {item.cover ? (
+                                                        <img src={item.cover} alt="" loading="lazy" />
+                                                    ) : (
+                                                        <span>{item.name.trim().slice(0, 1) || '?'}</span>
                                                     )}
-                                                    <span>쓰는 곳 {item.usedCount}</span>
                                                 </span>
-                                            </div>
-                                        )
-                                    })}
-                                </div>
-                            ) : (() => {
+                                            )}
+                                            <span className="nb-lib-row-name">
+                                                <span className="truncate">{displayItemName(item.name)}</span>
+                                            </span>
+                                            <span className="nb-lib-row-summary" title={item.summary}>
+                                                {item.summary || '(비어 있음)'}
+                                            </span>
+                                            {item.usedCount > 0 && (
+                                                <span className="nb-lib-row-meta">쓰는 곳 {item.usedCount}</span>
+                                            )}
+                                        </div>
+                                    )
+                                }
+                                return (
+                                    <div className="nb-stack-list" role="listbox" aria-label={`${group.folder} 목록`}>
+                                        {hasBadge
+                                            ? badgeRuns(group.items).map(run => {
+                                                const label = run.badge || '참조 없음'
+                                                return (
+                                                    <div key={run.items[0].id} role="group" aria-label={label} className="nb-stack-list nb-lib-run">
+                                                        <div className="nb-stratum-head" aria-hidden="true">
+                                                            <span className="nb-stratum-title">{label}</span>
+                                                            <span className="nb-stratum-meta">{run.items.length}개</span>
+                                                        </div>
+                                                        {run.items.map(renderRow)}
+                                                    </div>
+                                                )
+                                            })
+                                            : group.items.map(renderRow)}
+                                    </div>
+                                )
+                            })() : (() => {
                                 const groupLayout = group.layout
                                 const renderCard = (item: LibraryListRowItem) => {
                                     const isCurrent = item.id === activeItemId
@@ -877,14 +901,14 @@ export function LibraryListBlock({
                                                         {isSelected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
                                                     </span>
                                                 </button>
-                                                {item.badgeText && (
-                                                    <span className="nb-lib-card-badge">{item.badgeText}</span>
-                                                )}
                                             </div>
                                             <div className="nb-lib-card-body">
                                                 <div className="flex items-center justify-between gap-2">
                                                     <span className="nb-lib-card-name">{displayItemName(item.name)}</span>
-                                                    <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
+                                                    <span className="flex shrink-0 items-center gap-1.5 tabular-nums text-xs text-muted-foreground">
+                                                        {item.badgeText && (
+                                                            <span className="nb-lib-card-badge">{item.badgeText}</span>
+                                                        )}
                                                         {item.usedCount > 0 ? `씬 ${item.usedCount}` : ''}
                                                     </span>
                                                 </div>

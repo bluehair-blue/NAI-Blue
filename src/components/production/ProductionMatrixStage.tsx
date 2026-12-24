@@ -453,7 +453,7 @@ function CharacterMatrix({ scenes, characters, presets, onEditScene, onEditChara
                                     <b className="truncate">{folder}</b>
                                 </button>
                                 <span className="nb-stratum-meta shrink-0">
-                                    {list.filter(character => stateOf(character.id)).length} / {list.length}명
+                                    선택 {list.filter(character => stateOf(character.id)).length} / 전체 {list.length}명
                                 </span>
                             </div>
                             {!closed && (

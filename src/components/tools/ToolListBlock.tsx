@@ -1,6 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { SMART_TOOL_GROUPS, SMART_TOOLS_CATALOG } from '@/domain/smart-tools/catalog'
-import type { SmartToolId } from '@/domain/smart-tools/types'
+import {
+    Brush,
+    Eraser,
+    Grid2x2,
+    ImagePlus,
+    Maximize2,
+    Palette,
+    PenLine,
+    Pencil,
+    ScanSearch,
+    Scissors,
+    Smile,
+    Sparkles,
+    Wand2,
+    type LucideIcon,
+} from 'lucide-react'
+import { SMART_TOOLS_CATALOG } from '@/domain/smart-tools/catalog'
+import type { SmartToolDefinition, SmartToolId } from '@/domain/smart-tools/types'
 import { ZoneHead, useFocusZone } from '@/components/workbench/PageFrame'
 import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 
@@ -20,11 +36,52 @@ const OPUS_FREE_SMART_TOOLS: ReadonlySet<SmartToolId> = new Set([
     'declutter',
 ])
 
+const TOOL_ICONS: Readonly<Record<SmartToolId, LucideIcon>> = {
+    inpaint: Brush,
+    i2i: ImagePlus,
+    mosaic: Grid2x2,
+    upscale: Maximize2,
+    enhance: Sparkles,
+    lineart: PenLine,
+    sketch: Pencil,
+    colorize: Palette,
+    emotion: Smile,
+    declutter: Eraser,
+    'pixel-snap': Wand2,
+    'bg-removal': Scissors,
+    style: ScanSearch,
+}
+
+type ToolTier = 'opus' | 'anlas' | 'local' | 'external'
+
+const TOOL_TIERS: readonly {
+    readonly id: ToolTier
+    readonly title: string
+    readonly meta: (count: number) => string
+}[] = [
+    { id: 'opus', title: 'Opus 무료', meta: count => `기본 해상도·스텝 · ${count}개` },
+    { id: 'anlas', title: 'Anlas 과금', meta: count => `${count}개` },
+    { id: 'local', title: '로컬 처리', meta: count => `무료 · ${count}개` },
+    { id: 'external', title: '외부 전송', meta: count => `외부 서버 · ${count}개` },
+]
+
+function tierOf(tool: SmartToolDefinition, isOpus: boolean): ToolTier {
+    if (tool.remoteExternal) return 'external'
+    if (!tool.usesNovelAi) return 'local'
+    return isOpus && OPUS_FREE_SMART_TOOLS.has(tool.id) ? 'opus' : 'anlas'
+}
+
 export function ToolListBlock({
     selectedToolId,
     isOpus = false,
     onSelectTool,
 }: ToolListBlockProps) {
+    const strata = TOOL_TIERS
+        .map(tier => ({ ...tier, tools: SMART_TOOLS_CATALOG.filter(tool => tierOf(tool, isOpus) === tier.id) }))
+        .filter(stratum => stratum.tools.length > 0)
+    // Arrow keys and Tab follow what is on screen, not the catalog order.
+    const orderedTools = strata.flatMap(stratum => stratum.tools)
+
     const blockRef = useRef<HTMLElement | null>(null)
     const bodyRef = useRef<HTMLDivElement | null>(null)
     const [hasMoreBelow, setHasMoreBelow] = useState(false)
@@ -69,11 +126,11 @@ export function ToolListBlock({
         if (event.nativeEvent.isComposing || event.keyCode === 229) return
         if (workbenchFocusRegistry.hasOpenOverlay()) return
 
-        const currentIdx = Math.max(0, SMART_TOOLS_CATALOG.findIndex(t => t.id === selectedToolId))
+        const currentIdx = Math.max(0, orderedTools.findIndex(t => t.id === selectedToolId))
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
-            const nextIdx = (currentIdx + (event.key === 'ArrowDown' ? 1 : -1) + SMART_TOOLS_CATALOG.length) % SMART_TOOLS_CATALOG.length
-            const nextTool = SMART_TOOLS_CATALOG[nextIdx]
+            const nextIdx = (currentIdx + (event.key === 'ArrowDown' ? 1 : -1) + orderedTools.length) % orderedTools.length
+            const nextTool = orderedTools[nextIdx]
             onSelectTool(nextTool.id)
             if (document.activeElement && document.activeElement !== bodyRef.current) {
                 bodyRef.current?.focus({ preventScroll: true })
@@ -83,14 +140,10 @@ export function ToolListBlock({
         }
         if (event.key === 'Tab') {
             event.preventDefault()
-            const currentGroup = SMART_TOOLS_CATALOG[currentIdx].group
-            const gIdx = SMART_TOOL_GROUPS.findIndex(g => g.id === currentGroup)
-            const nextGroup = SMART_TOOL_GROUPS[(gIdx + (event.shiftKey ? -1 : 1) + SMART_TOOL_GROUPS.length) % SMART_TOOL_GROUPS.length]
-            const firstInGroup = SMART_TOOLS_CATALOG.find(t => t.group === nextGroup.id)
-            if (firstInGroup) {
-                onSelectTool(firstInGroup.id)
-                bodyRef.current?.querySelector<HTMLElement>(`[data-tool-id="${firstInGroup.id}"]`)?.scrollIntoView({ block: 'nearest' })
-            }
+            const sIdx = Math.max(0, strata.findIndex(s => s.tools.some(t => t.id === selectedToolId)))
+            const firstInNext = strata[(sIdx + (event.shiftKey ? -1 : 1) + strata.length) % strata.length].tools[0]
+            onSelectTool(firstInNext.id)
+            bodyRef.current?.querySelector<HTMLElement>(`[data-tool-id="${firstInNext.id}"]`)?.scrollIntoView({ block: 'nearest' })
             return
         }
         if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -117,16 +170,16 @@ export function ToolListBlock({
                 onScroll={updateScrollCue}
                 onKeyDown={handleKeyDown}
             >
-                {SMART_TOOL_GROUPS.map(group => {
-                    const items = SMART_TOOLS_CATALOG.filter(t => t.group === group.id)
-                    return (
-                        <section key={group.id} className="nb-tool-group" aria-label={group.label}>
-                            <div className="nb-tool-group-title">{group.label}</div>
-                            {items.map(tool => {
+                {strata.map(stratum => (
+                    <section key={stratum.id} className="nb-tool-group" aria-label={stratum.title}>
+                        <div className="nb-stratum-head">
+                            <span className="nb-stratum-title">{stratum.title}</span>
+                            <span className="nb-stratum-meta">{stratum.meta(stratum.tools.length)}</span>
+                        </div>
+                        <div className="nb-stack-list">
+                            {stratum.tools.map(tool => {
                                 const current = tool.id === selectedToolId
-                                const isOpusFreeEligible = isOpus && OPUS_FREE_SMART_TOOLS.has(tool.id)
-                                const badgeLabel = isOpusFreeEligible ? 'Opus 무료' : tool.badge
-                                const badgeKind = isOpusFreeEligible ? '무료' : tool.badge
+                                const Icon = TOOL_ICONS[tool.id]
                                 return (
                                     <button
                                         key={tool.id}
@@ -134,24 +187,21 @@ export function ToolListBlock({
                                         tabIndex={-1}
                                         data-tool-id={tool.id}
                                         data-current={current ? 'true' : undefined}
+                                        data-selected={current ? 'true' : undefined}
                                         aria-current={current ? 'true' : undefined}
-                                        className="nb-tool-row"
-                                        title={isOpusFreeEligible ? 'Opus 기본 해상도·스텝 구간 무료 (초과 시 Anlas)' : undefined}
+                                        className="nb-stack-row w-full cursor-pointer text-left text-sm font-medium text-foreground"
+                                        title={stratum.id === 'opus' ? 'Opus 기본 해상도·스텝 구간 무료 (초과 시 Anlas)' : undefined}
                                         onClick={() => onSelectTool(tool.id)}
                                         onDoubleClick={() => workbenchFocusRegistry.goToZone('tool-options', false)}
                                     >
-                                        <span className="nb-tool-row-name">{tool.name}</span>
-                                        {badgeLabel && (
-                                            <span className="nb-tool-row-badge" data-kind={badgeKind}>
-                                                {badgeLabel}
-                                            </span>
-                                        )}
+                                        <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                        <span className="min-w-0 break-keep">{tool.name}</span>
                                     </button>
                                 )
                             })}
-                        </section>
-                    )
-                })}
+                        </div>
+                    </section>
+                ))}
             </div>
         </aside>
     )

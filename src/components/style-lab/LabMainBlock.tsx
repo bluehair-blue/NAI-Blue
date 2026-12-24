@@ -66,6 +66,19 @@ const GUIDE_ITEMS: readonly { readonly title: string; readonly body: string }[] 
     },
 ]
 
+type ComboStratumId = 'rated' | 'duelWait' | 'sampleWait'
+
+const COMBO_STRATA: readonly { readonly id: ComboStratumId; readonly label: string }[] = [
+    { id: 'rated', label: '평가 완료' },
+    { id: 'duelWait', label: '겨루기 대기 · 새 후보' },
+    { id: 'sampleWait', label: '견본 대기 · 새 후보' },
+]
+
+function comboStratum(combo: StyleCombination): ComboStratumId {
+    if (!isFreshCombo(combo)) return 'rated'
+    return hasComboSample(combo) ? 'duelWait' : 'sampleWait'
+}
+
 function isEditableElement(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false
     const tag = target.tagName
@@ -270,6 +283,8 @@ export function LabMainBlock({
         if (step === 'pick') return pickCombos
         if (step === 'evolve') return parentCombos
         if (step === 'sample') return combinations
+        // Ordered by stratum so headers appear once and arrow keys follow what is on screen.
+        if (step === 'combos') return COMBO_STRATA.flatMap(s => rankedCombos.filter(c => comboStratum(c) === s.id))
         return rankedCombos
     }, [step, pickCombos, parentCombos, combinations, rankedCombos])
 
@@ -671,7 +686,13 @@ export function LabMainBlock({
         const current = combo.id === selectedComboId
         const num = displayNumbers.get(combo.id) ?? rankNumber
         const fresh = isFreshCombo(combo)
-        const sampled = hasComboSample(combo)
+        const tags = formatComboShortLabel(combo.tags)
+        const meta = [
+            combo.favorite ? '★' : '',
+            combo.locked ? '잠금' : '',
+            fresh || hasComboSample(combo) ? '' : '견본 없음',
+            fresh ? '' : `${Math.round(combo.elo)} · ${combo.wins}승 ${combo.losses}패`,
+        ].filter(Boolean).join(' · ')
         return (
             <button
                 key={combo.id}
@@ -679,7 +700,8 @@ export function LabMainBlock({
                 tabIndex={-1}
                 data-combo-id={combo.id}
                 data-current={current ? 'true' : undefined}
-                className="nb-lab-row"
+                className="nb-stack-row nb-lab-row"
+                title={`조합 ${num} · ${tags}`}
                 onClick={() => (onOpenComboDetail ? onOpenComboDetail(combo.id) : onSelectCombo(combo.id))}
                 onDoubleClick={() => {
                     onSelectCombo(combo.id)
@@ -687,16 +709,8 @@ export function LabMainBlock({
                 }}
             >
                 <i className="nb-lab-rank">{rankNumber}</i>
-                <span className="nb-lab-row-title">조합 {num}</span>
-                <span className="nb-lab-row-sub" title={formatComboShortLabel(combo.tags)}>
-                    {formatComboShortLabel(combo.tags)}
-                </span>
-                <span className="nb-lab-row-meta">
-                    {combo.favorite ? '★ ' : ''}
-                    {combo.locked ? '잠금 · ' : ''}
-                    {sampled ? '' : '견본 없음 · '}
-                    {fresh ? '새 후보' : `${Math.round(combo.elo)} · ${combo.wins}승 ${combo.losses}패`}
-                </span>
+                <span className="nb-lab-row-title">{tags}</span>
+                {meta && <span className="nb-lab-row-meta">{meta}</span>}
             </button>
         )
     }
@@ -986,15 +1000,17 @@ export function LabMainBlock({
                             <kbd className="nb-kbd">Enter</kbd>
                         </button>
                     </div>
-                    <p className="nb-lab-note">
-                        PNG · WebP · JPEG 이미지를 이 영역에 끌어다 놓거나 <strong>이미지에서 뽑기</strong>를 누르면 긍정 프롬프트에서 작가 태그만 추출해요.
-                    </p>
+                    <p className="nb-stratum-note">이미지(PNG · WebP · JPEG)를 끌어다 놓으면 작가 태그만 뽑아요.</p>
                     {artists.length === 0 ? (
                         <p className="nb-lab-empty">
                             아직 작가가 없어요. 위 칸에 작가 태그를 적어 추가해요.
                         </p>
                     ) : (
-                        <div className="nb-lab-list" role="listbox" aria-label="작가 목록">
+                        <div className="nb-stack-list" role="listbox" aria-label="작가 목록">
+                            <div className="nb-stratum-head" aria-hidden="true">
+                                <span className="nb-stratum-title">작가 {artists.length}명</span>
+                                <span className="nb-stratum-meta">쓰인 조합 수</span>
+                            </div>
                             {artists.map((name, idx) => {
                                 const current = idx === artistCursor
                                 const used = artistUsageMap.get(name.toLowerCase()) ?? 0
@@ -1004,13 +1020,12 @@ export function LabMainBlock({
                                         type="button"
                                         tabIndex={-1}
                                         data-current={current ? 'true' : undefined}
-                                        className="nb-lab-row"
+                                        className="nb-stack-row nb-lab-row"
                                         onClick={() => setArtistCursor(idx)}
                                     >
                                         <i className="nb-lab-rank">{idx + 1}</i>
                                         <span className="nb-lab-row-title">{name}</span>
-                                        <span className="nb-lab-row-sub" />
-                                        <span className="nb-lab-row-meta">조합 {used}</span>
+                                        {used > 0 && <span className="nb-lab-row-meta">{used}</span>}
                                     </button>
                                 )
                             })}
@@ -1077,8 +1092,26 @@ export function LabMainBlock({
                         </p>
                     ) : (
                         <>
-                            <div className="nb-lab-list" role="listbox" aria-label="조합 목록">
-                                {paged.items.map((combo, idx) => renderComboRow(combo, paged.startIndex + idx + 1))}
+                            <div className="nb-stack-list" role="listbox" aria-label="조합 목록">
+                                {COMBO_STRATA.map(stratum => {
+                                    const rows = paged.items.flatMap((combo, idx) => (
+                                        comboStratum(combo) === stratum.id
+                                            ? [renderComboRow(combo, paged.startIndex + idx + 1)]
+                                            : []
+                                    ))
+                                    if (rows.length === 0) return null
+                                    return (
+                                        <div key={stratum.id} role="group" aria-label={stratum.label} className="nb-stack-list nb-lab-run">
+                                            <div className="nb-stratum-head" aria-hidden="true">
+                                                <span className="nb-stratum-title">{stratum.label}</span>
+                                                <span className="nb-stratum-meta">
+                                                    {combinations.filter(c => comboStratum(c) === stratum.id).length}개
+                                                </span>
+                                            </div>
+                                            {rows}
+                                        </div>
+                                    )
+                                })}
                             </div>
                             {renderPager()}
                         </>
@@ -1114,13 +1147,13 @@ export function LabMainBlock({
                             onChange={sec => onUpdateSettings({ previewDelayMs: sec * 1000 })}
                         />
                     </div>
-                    <p className="nb-lab-note">
-                        모든 조합을 같은 프롬프트와 시드 규칙으로 한 장씩 뽑아 그림체만 비교해요.{' '}
+                    <p className="nb-stratum-note">
+                        같은 프롬프트·시드로 한 장씩 ·{' '}
                         {isMockMode
-                            ? '모의 모드에서는 테스트용 견본 그림을 바로 만들어요.'
+                            ? '모의 모드 테스트 견본'
                             : perImageAnlas === 0
-                                ? '현재 설정은 Opus 무료 범위라 추가 Anlas가 들지 않아요.'
-                                : `현재 설정 기준 장당 약 ${perImageAnlas} Anlas · 남은 ${unsampledCombos.length}장 총 ${totalEstimateAnlas} Anlas예요.`}
+                                ? 'Opus 무료 범위(추가 Anlas 없음)'
+                                : `장당 약 ${perImageAnlas} Anlas · 남은 ${unsampledCombos.length}장 총 ${totalEstimateAnlas} Anlas`}
                     </p>
                     {paged.items.length === 0 ? (
                         <p className="nb-lab-empty">
@@ -1303,16 +1336,12 @@ export function LabMainBlock({
                             onChange={pct => onUpdateSettings({ mutationRate: clamp(pct / 100, 0, 1) })}
                         />
                     </div>
-                    <p className="nb-lab-note">
-                        순위가 높은 조합 {settings.evolutionParentCount}개를 부모로 삼아 둘씩 섞고, 변이율만큼 가중치를 흔들거나 작가를 바꿔 새 조합을 만들어요. 잠근 조합은 그대로 남아요.
-                    </p>
-
                     <div className="nb-lab-sect">
                         <h4 className="nb-lab-sect-title">부모가 될 조합</h4>
                         {parentCombos.length === 0 ? (
                             <p className="nb-lab-empty">겨뤄 본 조합이 아직 없어요.</p>
                         ) : (
-                            <div className="nb-lab-list">
+                            <div className="nb-stack-list">
                                 {parentCombos.map((combo, idx) => renderComboRow(combo, idx + 1))}
                             </div>
                         )}
@@ -1342,6 +1371,10 @@ export function LabMainBlock({
                             </dl>
                         )}
                     </div>
+
+                    <p className="nb-lab-foot-note">
+                        상위 {settings.evolutionParentCount}개를 둘씩 섞고 변이율만큼 가중치·작가를 바꿔요. 잠근 조합은 남아요.
+                    </p>
                 </>
             )
         }
@@ -1400,9 +1433,7 @@ export function LabMainBlock({
 
                 <div className="nb-lab-sect">
                     <h4 className="nb-lab-sect-title">자동 정리</h4>
-                    <p className="nb-lab-note">
-                        충분히 겨뤄 봤는데 순위가 낮은 조합을 지워요. 잠그거나 즐겨찾기에 담은 조합, 그리고 견본 생성 중인 조합은 남겨요.
-                    </p>
+                    <p className="nb-stratum-note">많이 겨루고도 순위가 낮은 조합을 지워요. 잠금·즐겨찾기·견본 생성 중인 조합은 남겨요.</p>
                     <div className="nb-lab-edit-strip">
                         <NumberStepper
                             label="겨룬 횟수가 이 이상"
