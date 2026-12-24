@@ -27,7 +27,7 @@ export function ApiTokenSettingsCard() {
     const activeTier = activeSlot === 2 ? tier2 : tier
 
     return (
-        <div className="space-y-5 rounded-panel bg-background p-5 sm:p-6">
+        <div className="space-y-5 rounded-panel bg-card p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1.5">
                     <h4 className="flex items-center gap-2 font-semibold">
@@ -42,7 +42,7 @@ export function ApiTokenSettingsCard() {
                 </div>
                 <Button onClick={requestTokenEntry}>{t('settingsPage.api.manage', '토큰 관리')}</Button>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-card p-3.5 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-background p-3.5 text-sm">
                 <div className="flex items-center gap-2">
                     <span className="font-medium">{t('settingsPage.api.primaryAccount', '연결된 계정')}</span>
                     <span className="text-muted-foreground">

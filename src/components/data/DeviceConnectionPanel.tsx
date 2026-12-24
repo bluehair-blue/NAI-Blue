@@ -61,7 +61,7 @@ function PairingQrCode({ value }: { value: string }) {
         <img
             src={dataUrl}
             alt="NAI Blue secure pairing QR"
-            className="aspect-square w-full max-w-[280px] rounded-panel border bg-card p-2"
+            className="aspect-square w-full max-w-[280px] rounded-panel bg-background p-2"
         />
     )
 }
@@ -152,14 +152,14 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
     const connected = snapshot.phase === 'connected' || snapshot.phase === 'syncing'
 
     return (
-        <div className="space-y-6" data-testid="device-connection-panel">
-            <p className="nb-ds-note max-w-2xl">
+        <div className="nb-ds-panel" data-testid="device-connection-panel">
+            <p className="nb-ds-note">
                 {t('dataHub.sync.description', '같은 Wi-Fi에서 프롬프트 프리셋과 생성 파라미터를 기기끼리 직접 이어 씁니다.')}
             </p>
 
-            <div className="grid items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
-                <div className="flex items-center gap-3 rounded-panel bg-background p-4">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-card"><Monitor className="h-5 w-5" /></span>
+            <div className="grid items-center gap-3 @[37.5rem]:grid-cols-[1fr_auto_1fr]">
+                <div className="flex items-center gap-3 rounded-panel bg-card p-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-background"><Monitor className="h-5 w-5" /></span>
                     <div>
                         <p className="text-sm font-semibold">{t('dataHub.sync.desktop', '데스크톱')}</p>
                         <p className="text-xs text-muted-foreground">
@@ -169,9 +169,9 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                         </p>
                     </div>
                 </div>
-                <Cable className="mx-auto h-5 w-5 rotate-90 text-muted-foreground sm:rotate-0" />
-                <div className="flex items-center gap-3 rounded-panel bg-background p-4">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-card"><Smartphone className="h-5 w-5" /></span>
+                <Cable className="mx-auto h-5 w-5 rotate-90 text-muted-foreground @[37.5rem]:rotate-0" />
+                <div className="flex items-center gap-3 rounded-panel bg-card p-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-background"><Smartphone className="h-5 w-5" /></span>
                     <div>
                         <p className="text-sm font-semibold">{t('dataHub.sync.mobile', '모바일')}</p>
                         <p className="text-xs text-muted-foreground">
@@ -186,7 +186,7 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
             </div>
 
             {capability.supported && isDesktopRuntime && snapshot.phase === 'idle' && (
-                <div className="rounded-panel bg-background p-5">
+                <div className="rounded-panel bg-card p-5">
                     <div className="flex items-start gap-3">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-primary/15 text-primary"><Wifi className="h-5 w-5" /></span>
                         <div className="min-w-0 flex-1">
@@ -195,7 +195,7 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                                 {t('dataHub.sync.openDesktopDescription', '같은 Wi-Fi의 Android 한 대만 2분 동안 페어링할 수 있습니다. 인터넷 중계 서버는 사용하지 않습니다.')}
                             </p>
                             {platform === 'windows' && (
-                                <div className="mt-3 flex items-start gap-2 rounded-control border border-warning/25 bg-warning/5 p-3 text-xs leading-5 text-muted-foreground">
+                                <div className="mt-3 flex items-start gap-2 rounded-control bg-warning/10 p-3 text-xs leading-5 text-muted-foreground">
                                     <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
                                     <div>
                                         <p className="font-semibold text-foreground">{t('dataHub.sync.windowsFirewallTitle', 'Windows 첫 연결 안내')}</p>
@@ -211,7 +211,7 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                     </div>
                     <details className="mt-4 border-t border-border/50 pt-3 text-xs text-muted-foreground">
                         <summary className="min-h-11 cursor-pointer py-2.5 font-medium text-foreground">{t('dataHub.sync.manualNetwork', '네트워크를 직접 지정해야 하나요?')}</summary>
-                        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_7rem_auto]">
+                        <div className="mt-3 grid gap-2 @[37.5rem]:grid-cols-[1fr_1fr_7rem_auto]">
                             <Input value={manualBindIp} onChange={event => setManualBindIp(event.target.value)} placeholder="192.168.0.10" aria-label="Bind IP" />
                             <Input value={manualCidr} onChange={event => setManualCidr(event.target.value)} placeholder="192.168.0.0/24" aria-label="Allowed CIDR" />
                             <Input value={manualPort} onChange={event => setManualPort(event.target.value)} inputMode="numeric" aria-label="Port" />
@@ -226,7 +226,7 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
             )}
 
             {capability.supported && isDesktopRuntime && snapshot.phase === 'awaiting-peer' && snapshot.invitation !== null && (
-                <div className="grid gap-5 rounded-panel bg-background p-4 sm:grid-cols-[minmax(0,280px)_1fr] sm:p-5">
+                <div className="grid gap-5 rounded-panel bg-card p-5 @[37.5rem]:grid-cols-[minmax(0,280px)_1fr]">
                     <PairingQrCode value={snapshot.invitation} />
                     <div className="min-w-0">
                         <Badge variant="secondary">{t('dataHub.sync.stepDesktop', 'Android에서 QR 스캔')}</Badge>
@@ -245,7 +245,7 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
             )}
 
             {capability.supported && isAndroidRuntime && snapshot.phase === 'idle' && (
-                <div className="space-y-4 rounded-panel bg-background p-5">
+                <div className="space-y-4 rounded-panel bg-card p-5">
                     <div>
                         <p className="font-semibold">{t('dataHub.sync.scanDesktop', '데스크톱의 연결 QR 스캔')}</p>
                         <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{t('dataHub.sync.scanDesktopDescription', '데스크톱 앱에서 데이터 → 기기 연결 → 연결 코드 만들기를 먼저 누르세요.')}</p>
@@ -268,10 +268,10 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
                     </Button>
                     <details>
                         <summary className="min-h-11 cursor-pointer py-2.5 text-xs font-medium text-muted-foreground">{t('dataHub.sync.pasteInvitation', '연결 정보를 직접 붙여넣기')}</summary>
-                        <Textarea className="mt-2 min-h-24 font-mono text-[11px]" value={invitation} onChange={event => setInvitation(event.target.value)} placeholder="{ … }" />
+                        <Textarea className="mt-2 min-h-24 font-mono text-xs" value={invitation} onChange={event => setInvitation(event.target.value)} placeholder="{ … }" />
                     </details>
                     {invitation && (
-                        <div className="rounded-control bg-muted/40 p-3">
+                        <div className="rounded-control bg-background p-3">
                             <label className="text-xs font-medium" htmlFor="lan-confirmation-code">{t('dataHub.sync.enterCode', '데스크톱의 6자리 확인 코드')}</label>
                             <Input
                                 id="lan-confirmation-code"
@@ -295,8 +295,8 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
             )}
 
             {capability.supported && connected && (
-                <div className="rounded-panel border border-success/30 bg-success/5 p-4 sm:p-5">
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="rounded-panel bg-card p-5">
+                    <div className="flex flex-col gap-4 @[37.5rem]:flex-row @[37.5rem]:items-center @[37.5rem]:justify-between">
                         <div className="flex min-w-0 items-start gap-3">
                             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success/15 text-success"><Check className="h-5 w-5" /></span>
                             <div className="min-w-0">
@@ -322,7 +322,7 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
             )}
 
             {capability.supported && snapshot.phase === 'error' && (
-                <div className="rounded-panel border border-destructive/30 bg-destructive/5 p-4">
+                <div className="rounded-panel bg-destructive/10 p-5">
                     <div className="flex items-start gap-3">
                         <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
                         <div className="min-w-0 flex-1">
@@ -340,14 +340,24 @@ export function DeviceConnectionPanel({ onOpenBackup }: { onOpenBackup?: () => v
             )}
 
             {capability.supported && (
-                <div className="grid gap-3 md:grid-cols-3">
-                    <div className="rounded-panel bg-background p-4"><ShieldCheck className="h-4 w-4 text-success" /><p className="mt-3 text-sm font-semibold">{t('dataHub.sync.safeData', '민감 데이터 제외')}</p><p className="mt-1.5 text-xs leading-5 text-muted-foreground">{t('dataHub.sync.safeDataDescription', '토큰·이미지·절대 경로를 전송하지 않습니다.')}</p></div>
-                    <div className="rounded-panel bg-background p-4"><KeyRound className="h-4 w-4 text-success" /><p className="mt-3 text-sm font-semibold">{t('dataHub.sync.pairing', 'TLS 1.3 기기 인증')}</p><p className="mt-1.5 text-xs leading-5 text-muted-foreground">{t('dataHub.sync.pairingDescription', '2분짜리 QR과 별도 6자리 코드로 한 대만 페어링합니다.')}</p></div>
-                    <div className="rounded-panel bg-background p-4"><RefreshCw className="h-4 w-4 text-warning" /><p className="mt-3 text-sm font-semibold">{t('dataHub.sync.sessionOnly', '실행 중인 세션에만 연결')}</p><p className="mt-1.5 text-xs leading-5 text-muted-foreground">{t('dataHub.sync.sessionOnlyDescription', '앱을 다시 열면 재페어링합니다.')}</p></div>
-                </div>
+                <ul className="grid gap-5 @[37.5rem]:grid-cols-3">
+                    {([
+                        [ShieldCheck, t('dataHub.sync.safeData', '민감 데이터 제외'), t('dataHub.sync.safeDataDescription', '토큰·이미지·절대 경로를 전송하지 않습니다.')],
+                        [KeyRound, t('dataHub.sync.pairing', 'TLS 1.3 기기 인증'), t('dataHub.sync.pairingDescription', '2분짜리 QR과 별도 6자리 코드로 한 대만 페어링합니다.')],
+                        [RefreshCw, t('dataHub.sync.sessionOnly', '실행 중인 세션에만 연결'), t('dataHub.sync.sessionOnlyDescription', '앱을 다시 열면 재페어링합니다.')],
+                    ] as const).map(([Icon, title, description]) => (
+                        <li key={title} className="flex items-start gap-2.5">
+                            <Icon className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <div>
+                                <p className="text-sm font-semibold">{title}</p>
+                                <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+                            </div>
+                        </li>
+                    ))}
+                </ul>
             )}
 
-            <div className="flex flex-col gap-3 rounded-panel bg-background p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 rounded-panel bg-card p-5 @[37.5rem]:flex-row @[37.5rem]:items-center @[37.5rem]:justify-between">
                 <div className="min-w-0">
                     <p className="text-sm font-semibold">{t('dataHub.sync.safeAlternative', '지금 데이터를 옮겨야 하나요?')}</p>
                     <p className="mt-1 text-xs leading-5 text-muted-foreground">

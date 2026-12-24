@@ -92,40 +92,31 @@ function SetupStep({
     const number = separator >= 0 ? label.slice(0, separator) : label
     const title = separator >= 0 ? label.slice(separator + 2) : label
 
-    // Each input/help column needs 32rem. Because rem follows the user's text
-    // size, auto-fit keeps the desktop split but stacks at 200% text without
-    // relying on a viewport breakpoint that cannot represent usable width.
     return (
-        <li className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,32rem),1fr))] gap-5 border-t border-border py-6 first:border-t-0 first:pt-2 xl:gap-8">
-            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[2.75rem_minmax(0,1fr)] sm:gap-4">
-                <div className="flex h-11 w-11 items-center justify-center border-b border-primary/55 tabular-nums text-sm font-semibold text-primary" aria-hidden="true">
-                    {number}
+        <li className="nb-ds-step">
+            <div className="min-w-0 space-y-4">
+                <div>
+                    <h3 className="flex min-w-0 flex-wrap items-center gap-2 text-base font-semibold">
+                        <span className="nb-ds-step-badge" data-done={ready ? 'true' : undefined} aria-hidden="true">{number}</span>
+                        {title}
+                        {ready && (
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
+                                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                                {t('r2Setup.ready', '준비됨')}
+                            </span>
+                        )}
+                    </h3>
+                    <p className="mt-1 text-sm text-muted-foreground">{description}</p>
                 </div>
-                <div className="min-w-0 space-y-4">
-                    <div>
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                            <h3 className="text-base font-semibold">{title}</h3>
-                            {ready && (
-                                <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
-                                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                                    {t('r2Setup.ready', '준비됨')}
-                                </span>
-                            )}
-                        </div>
-                        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-                    </div>
-                    {children}
-                </div>
+                {children}
             </div>
 
-            <aside className="min-w-0 border-l border-border/70 py-2 pl-4" aria-label={t('r2Setup.guideAriaLabel', '{{title}} 입력 도움말', { title })}>
-                <div className="flex items-start gap-2">
+            <aside className="min-w-0 text-muted-foreground" aria-label={t('r2Setup.guideAriaLabel', '{{title}} 입력 도움말', { title })}>
+                <h4 className="flex items-start gap-2 text-sm font-semibold text-foreground">
                     <CircleHelp className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                    <div className="min-w-0">
-                        <h4 className="text-sm font-semibold">{guideTitle}</h4>
-                        <div className="mt-2 space-y-2 text-sm leading-6 text-muted-foreground">{guide}</div>
-                    </div>
-                </div>
+                    {guideTitle}
+                </h4>
+                <div className="mt-2 space-y-2 text-xs leading-6">{guide}</div>
             </aside>
         </li>
     )
@@ -390,59 +381,60 @@ export function NativeR2SetupPanel({
         void startUpload()
     }
 
+    const schedulerNeedsAttention = scheduler.status === 'retrying' || scheduler.status === 'stopped'
+        || scheduler.blockedJobIds.length > 0 || scheduler.faultedJobIds.length > 0
+    const schedulerStatus = foreground.supported && (
+        <div className="nb-ds-foot-note" role="status" aria-label={t('r2Setup.scheduler.ariaLabel', 'R2 자동 전달 상태')}>
+            {scheduler.status === 'retrying'
+                ? t('r2Setup.scheduler.retrying', '전달 작업 목록을 읽지 못해 자동 재개를 기다리고 있습니다. 앱이 열려 있는 동안 다시 확인합니다.')
+                : scheduler.status === 'stopped'
+                    ? t('r2Setup.scheduler.stopped', '자동 전달이 중지되어 있습니다. 앱을 다시 열면 저장된 작업에서 이어집니다.')
+                    : t('r2Setup.scheduler.running', '앱이 열려 있는 동안 저장된 전달 작업을 자동으로 이어갑니다.')}
+            {scheduler.blockedJobIds.length > 0 && <p className="mt-1">{t('r2Setup.scheduler.blocked', '설정 또는 보안 키 준비를 기다리는 작업 {{jobs}}개. 기존 작업에 연결된 설정이 준비되면 자동 재개합니다.', { jobs: scheduler.blockedJobIds.length })}</p>}
+            {scheduler.faultedJobIds.length > 0 && <p className="mt-1">{t('r2Setup.scheduler.faulted', '오류로 재확인을 기다리는 작업 {{jobs}}개. 다른 준비된 작업은 계속 진행합니다.', { jobs: scheduler.faultedJobIds.length })}</p>}
+        </div>
+    )
+
     // This root depends on the global readable type scale and contains IDs, paths,
     // and product names. The inherited rule lets 200% text wrap intrinsic-width
     // tokens instead of widening mobile main; inputs keep their own internal scroll.
     return (
         <section
-            className="min-w-0 overflow-x-hidden [overflow-wrap:anywhere]"
+            className="nb-ds-panel [overflow-wrap:anywhere]"
             aria-label="Native R2 guided setup"
             data-testid="native-r2-guided-setup"
         >
-            <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 pb-5">
-                <div className="min-w-0">
-                    <h2 className="text-base font-semibold">{t('r2Setup.header.title', '순서대로 설정하고 업로드하세요')}</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">{t('r2Setup.header.description', '한 화면에는 두 단계만 보여드려요. 값을 입력하고 막히면 같은 줄의 설명을 확인하세요.')}</p>
-                </div>
-                <div className="flex min-h-11 flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                    <span className="font-medium">{t('r2Setup.header.requiredReady', '필수 준비 {{ready}}/4', { ready: requiredReadyCount })}</span>
-                    <span className="inline-flex items-center gap-1.5">
-                    {nativeEnabled ? <ShieldCheck className="h-4 w-4 text-success" /> : <PauseCircle className="h-4 w-4" />}
-                        {nativeEnabled ? t('r2Setup.header.nativeAvailable', '이 기기에서 업로드 가능') : t('r2Setup.header.nativeUnavailable', '현재 환경에서 업로드 불가')}
+            <header>
+                <h2 className="text-base font-semibold">{t('r2Setup.header.title', '순서대로 설정하고 업로드하세요')}</h2>
+                <p className="mt-1 text-xs text-muted-foreground">{t('r2Setup.header.description', '한 화면에는 두 단계만 보여드려요. 값을 입력하고 막히면 같은 줄의 설명을 확인하세요.')}</p>
+                <div className="mb-2 mt-4 flex flex-wrap items-baseline justify-between gap-x-3" aria-label={t('r2Setup.progress.ariaLabel', 'R2 설정 진행률')}>
+                    <span className="nb-stratum-title">
+                        {t('r2Setup.progress.range', '단계 {{start}}–{{end}}', { start: setupPage * 2 + 1, end: Math.min(setupPage * 2 + 2, 10) })}
+                        <span className="nb-stratum-meta ml-2 font-normal">{setupPage + 1} / 5</span>
+                    </span>
+                    <span className="nb-stratum-meta inline-flex flex-wrap items-center gap-x-3">
+                        {t('r2Setup.header.requiredReady', '필수 준비 {{ready}}/4', { ready: requiredReadyCount })}
+                        <span className="inline-flex items-center gap-1.5">
+                            {nativeEnabled ? <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" /> : <PauseCircle className="h-4 w-4" aria-hidden="true" />}
+                            {nativeEnabled ? t('r2Setup.header.nativeAvailable', '이 기기에서 업로드 가능') : t('r2Setup.header.nativeUnavailable', '현재 환경에서 업로드 불가')}
+                        </span>
                     </span>
                 </div>
-            </div>
+                <div className="h-1 rounded-full bg-muted">
+                    <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${((setupPage + 1) / 5) * 100}%` }} />
+                </div>
+            </header>
 
             {!foreground.supported && (
-                <div className="border-y border-warning/35 py-4 text-sm" role="status">
+                <div className="rounded-control bg-warning/10 p-4 text-sm" role="status">
                     <div className="font-medium">{t('r2Setup.unsupported.title', '현재 실행 환경에서는 직접 업로드할 수 없습니다.')}</div>
                     <div className="mt-1 text-muted-foreground">{t('r2Setup.unsupported.description', '설치형 NAI Blue 데스크톱 앱에서 이 화면을 다시 열어 주세요. 브라우저에서는 설정을 확인할 수 있지만 파일 업로드는 실행되지 않습니다.')}</div>
                 </div>
             )}
 
-            {foreground.supported && (
-                <div className="border-y border-border/70 py-3 text-sm text-muted-foreground" role="status" aria-label={t('r2Setup.scheduler.ariaLabel', 'R2 자동 전달 상태')}>
-                    {scheduler.status === 'retrying'
-                        ? t('r2Setup.scheduler.retrying', '전달 작업 목록을 읽지 못해 자동 재개를 기다리고 있습니다. 앱이 열려 있는 동안 다시 확인합니다.')
-                        : scheduler.status === 'stopped'
-                            ? t('r2Setup.scheduler.stopped', '자동 전달이 중지되어 있습니다. 앱을 다시 열면 저장된 작업에서 이어집니다.')
-                            : t('r2Setup.scheduler.running', '앱이 열려 있는 동안 저장된 전달 작업을 자동으로 이어갑니다.')}
-                    {scheduler.blockedJobIds.length > 0 && <p className="mt-1">{t('r2Setup.scheduler.blocked', '설정 또는 보안 키 준비를 기다리는 작업 {{jobs}}개. 기존 작업에 연결된 설정이 준비되면 자동 재개합니다.', { jobs: scheduler.blockedJobIds.length })}</p>}
-                    {scheduler.faultedJobIds.length > 0 && <p className="mt-1">{t('r2Setup.scheduler.faulted', '오류로 재확인을 기다리는 작업 {{jobs}}개. 다른 준비된 작업은 계속 진행합니다.', { jobs: scheduler.faultedJobIds.length })}</p>}
-                </div>
-            )}
+            {schedulerNeedsAttention && schedulerStatus}
 
-            <div className="border-y border-border/70 py-4" aria-label={t('r2Setup.progress.ariaLabel', 'R2 설정 진행률')}>
-                <div className="flex items-center justify-between gap-4 text-sm font-semibold">
-                    <span className="text-primary">{t('r2Setup.progress.range', '단계 {{start}}–{{end}}', { start: setupPage * 2 + 1, end: Math.min(setupPage * 2 + 2, 10) })}</span>
-                    <span className="tabular-nums text-muted-foreground">{setupPage + 1} / 5</span>
-                </div>
-                <div className="mt-3 h-px bg-border">
-                    <div className="h-full bg-primary transition-[width]" style={{ width: `${((setupPage + 1) / 5) * 100}%` }} />
-                </div>
-            </div>
-
-            <ol className="min-w-0">
+            <ol className="nb-ds-steps-list">
                 {setupPage === 0 && <>
                 <SetupStep
                     label={t('r2Setup.steps.folder.label', '1. 업로드할 폴더 선택')}
@@ -476,12 +468,14 @@ export function NativeR2SetupPanel({
                         <Input id="r2-account-id" value={profile.accountId} onChange={event => update('accountId', event.target.value)} placeholder={t('r2Setup.steps.account.placeholder', '예: 023e105f4ecef8ad9ca31a8372d0c353')} autoComplete="off" />
                     </Field>
 
-                    <details className="border-y border-border/60 py-3">
-                        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 text-sm font-medium">
-                            <Settings2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            {t('r2Setup.steps.advanced.summary', '고급 연결 설정')} <span className="text-xs font-normal text-muted-foreground">{t('r2Setup.steps.advanced.summaryNote', '(대부분 변경하지 않음)')}</span>
+                    <details className="nb-ds-disclosure">
+                        <summary>
+                            <span className="inline-flex flex-wrap items-center gap-2">
+                                <Settings2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                {t('r2Setup.steps.advanced.summary', '고급 연결 설정')} <span className="text-xs font-normal text-muted-foreground">{t('r2Setup.steps.advanced.summaryNote', '(대부분 변경하지 않음)')}</span>
+                            </span>
                         </summary>
-                        <div className="grid gap-3 pt-3 sm:grid-cols-2">
+                        <div className="nb-ds-form-grid nb-ds-disclosure-body">
                             <Field label={t('r2Setup.steps.advanced.transportLabel', '연결 방식')}>
                                 <Select value={profile.transport} onValueChange={value => update('transport', value as R2Transport)}>
                                     <SelectTrigger aria-label={t('r2Setup.steps.advanced.transportAriaLabel', 'R2 연결 방식')}><SelectValue /></SelectTrigger>
@@ -495,7 +489,7 @@ export function NativeR2SetupPanel({
                             <Field label={t('r2Setup.steps.advanced.jurisdictionLabel', '데이터 관할 지역 코드')} htmlFor="r2-jurisdiction" hint={t('r2Setup.steps.advanced.jurisdictionHint', '관할 지역을 별도로 지정한 계정만 입력합니다.')}>
                                 <Input id="r2-jurisdiction" value={profile.jurisdiction ?? ''} placeholder={t('r2Setup.steps.advanced.jurisdictionPlaceholder', '예: eu')} onChange={event => update('jurisdiction', event.target.value || null)} />
                             </Field>
-                            <div className="sm:col-span-2">
+                            <div className="col-span-full">
                                 <Field label={t('r2Setup.steps.advanced.endpointLabel', '직접 지정할 연결 주소')} htmlFor="r2-endpoint" hint={t('r2Setup.steps.advanced.endpointHint', '프록시나 별도 S3 연결 주소가 있을 때만 입력합니다.')}>
                                     <Input id="r2-endpoint" value={profile.endpoint ?? ''} placeholder={t('r2Setup.steps.advanced.endpointPlaceholder', '비워 두면 Account ID로 자동 구성')} onChange={event => update('endpoint', event.target.value || null)} />
                                 </Field>
@@ -516,7 +510,7 @@ export function NativeR2SetupPanel({
                         <p>{t('r2Setup.steps.location.guideOverride', '이미지 생성 시 선택한 폴더의 버킷·프리픽스가 있으면 이 기본값보다 우선합니다. 비워 둔 항목만 이 값을 사용합니다.')}</p>
                     </>}
                 >
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="nb-ds-form-grid">
                         <Field label={t('r2Setup.steps.location.bucketLabel', '기본 R2 버킷')} htmlFor="r2-bucket">
                             <Input id="r2-bucket" value={profile.bucket} onChange={event => update('bucket', event.target.value)} placeholder={t('r2Setup.steps.location.bucketPlaceholder', '예: nai-blue-images')} autoComplete="off" />
                         </Field>
@@ -524,7 +518,7 @@ export function NativeR2SetupPanel({
                             <Input id="r2-prefix" value={profile.prefix} onChange={event => update('prefix', event.target.value)} placeholder={t('r2Setup.steps.location.prefixPlaceholder', '예: generated/2026')} />
                         </Field>
                     </div>
-                    <div className="border-y border-border/55 py-2 text-xs text-muted-foreground">
+                    <div className="text-xs text-muted-foreground">
                         {t('r2Setup.steps.location.pathPreview', '저장 경로 예시')} <span className="ml-1 break-words tabular-nums text-foreground">{pathPreview || 'example.png'}</span>
                     </div>
                 </SetupStep>
@@ -539,7 +533,7 @@ export function NativeR2SetupPanel({
                         <p><Trans i18nKey="r2Setup.steps.credential.guideKeys" defaults="발급 직후 표시되는 <strong>Access Key ID</strong>와 <strong>Secret Access Key</strong>를 각각 복사합니다. Secret 값은 다시 표시되지 않을 수 있습니다." components={guideMarkup} /></p>
                     </>}
                 >
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="nb-ds-form-grid">
                         <Field label="Access Key ID" htmlFor="r2-access-key">
                             <Input id="r2-access-key" type="password" autoComplete="off" value={accessKeyId} onChange={event => setAccessKeyId(event.target.value)} placeholder={t('r2Setup.steps.credential.accessKeyPlaceholder', 'Access Key ID 붙여넣기')} />
                         </Field>
@@ -620,7 +614,7 @@ export function NativeR2SetupPanel({
                         <p>{t('r2Setup.steps.public.guideNote', '공개 주소를 입력해도 Cloudflare의 공개 액세스가 자동으로 켜지지는 않습니다. R2 대시보드에서 r2.dev 또는 사용자 도메인을 먼저 연결해야 합니다.')}</p>
                     </>}
                 >
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="nb-ds-form-grid">
                         <Field label={t('r2Setup.steps.public.modeLabel', '공개 방식')}>
                             <Select value={profile.publicMode} onValueChange={value => update('publicMode', value as R2PublicMode)}>
                                 <SelectTrigger aria-label={t('r2Setup.steps.public.modeAriaLabel', 'R2 공개 방식')}><SelectValue /></SelectTrigger>
@@ -674,10 +668,7 @@ export function NativeR2SetupPanel({
                     </>}
                 >
                     <div className="min-w-0 space-y-3">
-                        {/* At 200% text, rem-based breakpoints also scale. Keeping this
-                            pair stacked until lg prevents the target path from becoming
-                            a one-character-wide column beside the upload-mode selector. */}
-                        <div className="grid min-w-0 gap-3 lg:grid-cols-2 lg:items-end">
+                        <div className="nb-ds-form-grid">
                             <Field label={t('r2Setup.steps.upload.modeLabel', '업로드 범위')}>
                                 <Select value={mode} onValueChange={value => setMode(value as R2UploadMode)}>
                                     <SelectTrigger aria-label={t('r2Setup.steps.upload.modeAriaLabel', 'R2 업로드 범위')}><SelectValue /></SelectTrigger>
@@ -689,7 +680,7 @@ export function NativeR2SetupPanel({
                                     </SelectContent>
                                 </Select>
                             </Field>
-                            <div className="min-w-0 border-y border-border/55 py-2 text-xs text-muted-foreground" data-r2-readable-text data-testid="r2-upload-target-summary">
+                            <div className="min-w-0 text-xs text-muted-foreground" data-r2-readable-text data-testid="r2-upload-target-summary">
                                 <div className="font-medium text-foreground">{t('r2Setup.steps.upload.targetFolder', '대상 폴더')}</div>
                                 <div className="mt-1 break-words tabular-nums">{localRoot || '-'}</div>
                                 {planSummary && <div className="mt-1">{planSummary}</div>}
@@ -704,7 +695,7 @@ export function NativeR2SetupPanel({
                 </>}
             </ol>
 
-            <nav className="flex items-center justify-between gap-3 border-t border-border/70 py-4" aria-label={t('r2Setup.nav.ariaLabel', 'R2 설정 단계 이동')}>
+            <nav className="flex items-center justify-between gap-3" aria-label={t('r2Setup.nav.ariaLabel', 'R2 설정 단계 이동')}>
                 <Button className="h-auto min-h-11 min-w-0 flex-1 whitespace-normal px-2 py-2 text-center leading-snug" type="button" variant="ghost" onClick={() => setSetupPage(page => Math.max(0, page - 1))} disabled={setupPage === 0}>
                     <ChevronLeft className="h-4 w-4" aria-hidden="true" />{t('r2Setup.nav.previous', '이전 두 단계')}
                 </Button>
@@ -714,13 +705,15 @@ export function NativeR2SetupPanel({
             </nav>
 
             <div
-                className={`mt-2 flex min-h-11 items-start gap-2 border-y px-1 py-3 text-sm ${statusTone === 'success' ? 'border-success/35 text-foreground' : statusTone === 'error' ? 'border-destructive/40 text-foreground' : 'border-border/60 text-muted-foreground'}`}
+                className={`flex min-h-11 items-start gap-2 text-sm ${statusTone === 'neutral' ? 'text-muted-foreground' : 'text-foreground'}`}
                 role="status"
                 aria-live="polite"
             >
                 {statusTone === 'success' ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" /> : statusTone === 'error' ? <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" /> : <CircleHelp className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
                 <span className="min-w-0 break-words">{status}</span>
             </div>
+
+            {!schedulerNeedsAttention && schedulerStatus}
             <ConfirmDialog
                 open={overwriteUploadPending}
                 onOpenChange={setOverwriteUploadPending}

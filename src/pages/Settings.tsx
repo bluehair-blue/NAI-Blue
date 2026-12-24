@@ -29,6 +29,7 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/use-toast'
 import { MobileUnsupportedNotice } from '@/components/workbench/MobileUnsupportedNotice'
+import { overflowNote, OverflowRow } from '@/components/workbench/OverflowRow'
 import { PageFrame, PageMain, ZoneHead, useFocusZone } from '@/components/workbench/PageFrame'
 import { DEFAULT_THEME_BRIGHTNESS, getThemeBaseColor } from '@/domain/theme/brightness'
 import {
@@ -230,6 +231,18 @@ export default function Settings() {
         },
     })
 
+    const modifiedShortcutCount = Object.keys(shortcutOverrides).length
+    const headStatus = activeSection === 'account'
+        ? (accountConnected ? t('settingsPage.accountConnected', '연결됨') : t('settingsPage.accountMissing', '미등록'))
+        : activeSection === 'shortcuts' && modifiedShortcutCount > 0
+            ? t('settingsPage.shortcutsModified', '바꾼 키 {{count}}개', { count: modifiedShortcutCount })
+            : null
+    const footNote = activeSection === 'account'
+        ? t('settingsPage.api.backupExclusionNote', '토큰은 백업과 기기 연결에 담기지 않아요. 새 기기에서는 다시 등록해 주세요.')
+        : activeSection === 'storage'
+            ? t('settingsPage.storageSaveHint', '폴더 경로는 저장 버튼을 눌러야 적용되고, 나머지는 바꾸면 바로 저장돼요.')
+            : t('settingsPage.instantSave', '바꾸면 바로 저장돼요.')
+
     const handleLanguageChange = (code: string) => {
         void i18n.changeLanguage(code)
         try {
@@ -394,7 +407,7 @@ export default function Settings() {
             <SettingsMenuBlock
                 section={activeSection}
                 accountConnected={accountConnected}
-                modifiedShortcutCount={Object.keys(shortcutOverrides).length}
+                modifiedShortcutCount={modifiedShortcutCount}
                 onSelectSection={selectSection}
             />
 
@@ -417,11 +430,9 @@ export default function Settings() {
 
                 <header className="nb-ds-head">
                     <ZoneHead title={currentSectionMeta.label} zoneId="set-main" slot="main" />
-                    <span className="nb-ds-head-meta">
-                        {activeSection === 'storage'
-                            ? t('settingsPage.storageSaveHint', '경로 입력 후 저장 버튼으로 적용돼요')
-                            : t('settingsPage.instantSave', '바꾸면 바로 저장돼요')}
-                    </span>
+                    <OverflowRow label={currentSectionMeta.label}>
+                        {headStatus && overflowNote(headStatus)}
+                    </OverflowRow>
                 </header>
 
                 <div ref={mainBodyRef} tabIndex={-1} className="nb-ds-body">
@@ -460,7 +471,7 @@ export default function Settings() {
                                             {t('settingsPage.generation.streaming', '만드는 중인 그림 미리 보기 (Streaming)')}
                                         </div>
                                         <p className="nb-ds-note">
-                                            {t('settingsPage.generation.streamingDesc', '텍스트 생성 중 중간 과정을 실시간으로 보여줘요. 이미지 기반 생성(img2img/인페인트)에서는 자동으로 일반 생성을 써요.')}
+                                            {t('settingsPage.generation.streamingDesc', '만드는 과정을 실시간으로 보여줘요. 이미지 기반 생성에서는 쓰지 않아요.')}
                                         </p>
                                     </div>
                                     <Switch
@@ -487,7 +498,7 @@ export default function Settings() {
                                     <p className="nb-ds-note">
                                         {t(
                                             'settingsPage.generation.delayPriorityNote',
-                                            '연속 요청 대기열의 기본 간격이에요. 대량 생산의 이미지 간 대기는 다수 생성 실행 규칙이, 그림체 연구소는 연구소 견본 대기가 각각 우선 적용돼요.',
+                                            '다수 생성과 그림체 연구소에서는 그 화면에서 정한 대기를 먼저 써요.',
                                         )}
                                     </p>
                                 </div>
@@ -498,7 +509,7 @@ export default function Settings() {
                                             {t('settingsPage.generation.remoteTagAutocomplete', '원격 태그 자동 완성 (NovelAI suggest-tags)')}
                                         </div>
                                         <p className="nb-ds-note">
-                                            {t('settingsPage.generation.remoteTagAutocompleteDesc', '프롬프트를 입력할 때 NovelAI 서버에서 연관 태그를 함께 불러와요. 끄면 내장 태그 목록만 써요.')}
+                                            {t('settingsPage.generation.remoteTagAutocompleteDesc', '입력할 때 NovelAI 서버의 연관 태그도 불러와요. 끄면 내장 목록만 써요.')}
                                         </p>
                                     </div>
                                     <Switch
@@ -518,7 +529,7 @@ export default function Settings() {
                                             <p className="nb-ds-note">
                                                 {t(
                                                     'settingsPage.generation.mobileKeepScreenOnDesc',
-                                                    '모바일·Android에서 이미지를 생성하는 동안에만 화면이 저절로 꺼지지 않도록 유지해요. 완료·정지·전환 시 바로 해제돼요.',
+                                                    '이미지를 만드는 동안에만 화면이 꺼지지 않게 해요.',
                                                 )}
                                             </p>
                                         </div>
@@ -620,7 +631,7 @@ export default function Settings() {
                                                         : t('settingsPage.appearance.lightBrightness', '밝은 테마 밝기 (L)')}
                                                 </div>
                                                 <p className="nb-ds-note">
-                                                    {t('settingsPage.appearance.brightnessDesc', '화면 바탕과 패널 사이의 명암 균형을 조절해요. 어두운 테마와 밝은 테마가 각각 기억돼요.')}
+                                                    {t('settingsPage.appearance.brightnessDesc', '어두운 테마와 밝은 테마의 밝기를 따로 기억해요.')}
                                                 </p>
                                             </div>
                                         </div>
@@ -702,7 +713,7 @@ export default function Settings() {
                                 <p className="nb-ds-note">
                                     {t(
                                         'settingsPage.appearance.shortcutHintsDesc',
-                                        '평소에 키 표기를 흐리게 두면 Alt를 누르는 동안이나 키보드로 옮겨 다닐 때 또렷해져요. 화면 맨 아래 오른쪽이나 Ctrl+/로도 바꿀 수 있어요.',
+                                        '화면 맨 아래 오른쪽이나 Ctrl+/로도 바꿀 수 있어요.',
                                     )}
                                 </p>
                             </section>
@@ -713,12 +724,6 @@ export default function Settings() {
                         <div className="nb-ds-form" data-testid="settings-section-account">
                             <section className="nb-ds-sect">
                                 <ApiTokenSettingsCard />
-                                <p className="nb-ds-note">
-                                    {t(
-                                        'settingsPage.api.backupExclusionNote',
-                                        '토큰은 백업 파일이나 기기 연결 동기화에 포함되지 않아요. 기기를 옮길 때는 새 기기에서 다시 등록해 주세요.',
-                                    )}
-                                </p>
                             </section>
                         </div>
                     )}
@@ -792,7 +797,7 @@ export default function Settings() {
                                     <div>
                                         <div className="nb-ds-field-label">{t('settingsPage.save.autoSave', '자동 저장')}</div>
                                         <p className="nb-ds-note">
-                                            {t('settingsPage.save.autoSaveDesc', '이미지가 생성되면 위에서 정한 폴더에 바로 저장해요.')}
+                                            {t('settingsPage.save.autoSaveDesc', '이미지가 만들어지면 위 폴더에 바로 저장해요.')}
                                         </p>
                                     </div>
                                     <Switch
@@ -848,6 +853,8 @@ export default function Settings() {
                     )}
 
                     {!isMobileRuntime && activeSection === 'shortcuts' && <ShortcutEditorSection />}
+
+                    <p className="nb-ds-foot-note">{footNote}</p>
                 </div>
             </PageMain>
         </PageFrame>

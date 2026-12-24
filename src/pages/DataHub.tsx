@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router'
 import {
     Check,
     ChevronRight,
+    CircleAlert,
     ClipboardCopy,
     Download,
     FolderOpen,
@@ -12,6 +13,7 @@ import {
     RotateCcw,
     ScanSearch,
     Trash2,
+    TriangleAlert,
 } from 'lucide-react'
 import '@/styles/data-settings.css'
 import { getWorkflowDraftRepository } from '@/adapters/workflow/indexeddb-workflow-draft-repository'
@@ -76,6 +78,39 @@ import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 import type { AssetProfile } from '@/types/asset-profile'
 
 const PAGE_SIZE = 50
+
+/** Order of the kinds in the trash; each kind is named once in the head of its stratum. */
+const TRASH_KIND_ORDER: readonly string[] = ['이미지', '라이브러리', '씬', '작업 초안', '폴더', '프리셋', '캐릭터']
+
+const LOG_SEVERITIES = {
+    error: { label: '오류', icon: CircleAlert, tone: 'text-destructive' },
+    warning: { label: '주의', icon: TriangleAlert, tone: 'text-warning' },
+    info: { label: '안내', icon: Info, tone: 'text-info' },
+} as const
+
+const logSeverityOf = (event: { readonly severity: string }): keyof typeof LOG_SEVERITIES => (
+    event.severity === 'warning' || event.severity === 'info' ? event.severity : 'error'
+)
+
+function describeLogDay(occurredAt: string): string {
+    const date = new Date(occurredAt)
+    const daysAgo = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86_400_000)
+    if (daysAgo === 0) return '오늘'
+    if (daysAgo === 1) return '어제'
+    return date.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' })
+}
+
+/** Neighbours with the same label become one stratum; the order of the rows stays as given. */
+function toStrata<T>(rows: readonly T[], labelOf: (row: T) => string): { label: string; rows: T[] }[] {
+    const strata: { label: string; rows: T[] }[] = []
+    for (const row of rows) {
+        const label = labelOf(row)
+        const last = strata[strata.length - 1]
+        if (last?.label === label) last.rows.push(row)
+        else strata.push({ label, rows: [row] })
+    }
+    return strata
+}
 
 function isNarrowViewport(): boolean {
     if (typeof window === 'undefined') return false
@@ -403,7 +438,9 @@ export default function DataHub() {
     }, [storeTrashItems, draftTrashItems])
 
     const visibleTrashRows = useMemo(
-        () => filterTrashRows(allTrashRows, trashFilter),
+        () => filterTrashRows(allTrashRows, trashFilter).sort((a, b) => (
+            TRASH_KIND_ORDER.indexOf(a.kindLabel) - TRASH_KIND_ORDER.indexOf(b.kindLabel)
+        )),
         [allTrashRows, trashFilter],
     )
 
@@ -421,6 +458,7 @@ export default function DataHub() {
         [visibleTrashRows, safeTrashPage],
     )
 
+    const trashStrata = useMemo(() => toStrata(pagedTrashRows, row => row.kindLabel), [pagedTrashRows])
     const selectedTrashRow = useMemo(
         () => pagedTrashRows.find(row => row.id === trashCursorId) ?? pagedTrashRows[0] ?? null,
         [pagedTrashRows, trashCursorId],
@@ -443,6 +481,13 @@ export default function DataHub() {
         () => diagnosticEvents.slice(safeLogPage * PAGE_SIZE, (safeLogPage + 1) * PAGE_SIZE),
         [diagnosticEvents, safeLogPage],
     )
+    const logStrata = useMemo(() => {
+        const dayOf = (event: { readonly occurredAt: string }) => describeLogDay(event.occurredAt)
+        return toStrata(pagedLogs, dayOf).map(stratum => ({
+            ...stratum,
+            severities: diagnosticEvents.filter(event => dayOf(event) === stratum.label).map(logSeverityOf),
+        }))
+    }, [pagedLogs, diagnosticEvents])
     const selectedLogEvent = useMemo(
         () => diagnosticEvents.find(ev => ev.eventId === logCursorId) ?? diagnosticEvents[0] ?? null,
         [diagnosticEvents, logCursorId],
@@ -1081,10 +1126,10 @@ export default function DataHub() {
                         {activeSection === 'info' && infoItems.length > 0
                             && overflowNote(`${infoItems.length}장 · 메타데이터 ${infoItems.filter(item => item.status === 'found').length}장`)}
                         {activeSection === 'trash' && allTrashRows.length > 0
-                            && overflowNote(`${visibleTrashRows.length}개 · 30일 후 자동 삭제`)}
+                            && overflowNote(`${visibleTrashRows.length}개`)}
                         {activeSection === 'sync' && overflowNote(syncPhaseLabel)}
                         {activeSection === 'logs' && diagnosticEvents.length > 0
-                            && overflowNote(`최근 ${diagnosticEvents.length}건 · 민감한 정보 제외`)}
+                            && overflowNote(`최근 ${diagnosticEvents.length}건`)}
                         {activeSection === 'info' && (
                             <>
                                     <Button type="button" size="sm" variant="outline" disabled={infoLoading} onClick={() => infoFileInputRef.current?.click()}>
@@ -1216,7 +1261,7 @@ export default function DataHub() {
                     {activeSection === 'info' && (
                         infoItems.length > 0 ? (
                             <div data-testid="data-info-list">
-                                <div className="nb-ds-items">
+                                <div className="nb-stack-list">
                                     {pagedInfoItems.map(item => {
                                         const current = item.id === selectedInfoRow?.id
                                         return (
@@ -1224,8 +1269,9 @@ export default function DataHub() {
                                                 key={item.id}
                                                 role="button"
                                                 tabIndex={0}
-                                                className="nb-ds-item"
+                                                className="nb-stack-row nb-ds-item"
                                                 data-current={current ? 'true' : undefined}
+                                                data-active-ring={current ? 'true' : undefined}
                                                 onClick={() => {
                                                     setInfoCursorId(item.id)
                                                     if (isNarrowViewport()) setMobileDetailOpen(true)
@@ -1290,7 +1336,7 @@ export default function DataHub() {
                         visibleTrashRows.length > 0 ? (
                             <div data-testid="data-trash-list">
                                 {trashPickedIds.size > 0 && (
-                                    <div className="mb-3 flex items-center gap-2.5 whitespace-nowrap rounded-control border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
+                                    <div className="mb-3 flex items-center gap-2.5 whitespace-nowrap rounded-control bg-accent px-3 py-1.5 text-sm">
                                         <span className="flex-none">{trashPickedIds.size}개 선택됨</span>
                                         <OverflowRow label="고른 휴지통 항목">
                                             <Button type="button" size="sm" onClick={() => void handleRestoreTrashRows()}>
@@ -1307,60 +1353,73 @@ export default function DataHub() {
                                         </OverflowRow>
                                     </div>
                                 )}
-                                <div className="nb-ds-items">
-                                    {pagedTrashRows.map(row => {
-                                        const current = row.id === selectedTrashRow?.id
-                                        const picked = trashPickedIds.has(row.id)
-                                        return (
-                                            <div
-                                                key={row.id}
-                                                role="button"
-                                                tabIndex={0}
-                                                className="nb-ds-item"
-                                                data-current={current ? 'true' : undefined}
-                                                data-picked={picked ? 'true' : undefined}
-                                                onClick={() => {
-                                                    setTrashCursorId(row.id)
-                                                    if (isNarrowViewport()) setMobileDetailOpen(true)
-                                                }}
-                                                onKeyDown={e => {
-                                                    if (e.key === 'Enter') {
-                                                        setTrashCursorId(row.id)
-                                                        if (isNarrowViewport()) setMobileDetailOpen(true)
-                                                    }
-                                                }}
-                                            >
-                                                <button
-                                                    type="button"
-                                                    className="nb-ds-item-check"
-                                                    aria-label={`${row.title} 선택`}
-                                                    aria-pressed={picked}
-                                                    onClick={event => {
-                                                        event.stopPropagation()
-                                                        setTrashCursorId(row.id)
-                                                        setTrashPickedIds(curr => {
-                                                            const next = new Set(curr)
-                                                            if (next.has(row.id)) next.delete(row.id)
-                                                            else next.add(row.id)
-                                                            return next
-                                                        })
-                                                    }}
-                                                >
-                                                    {picked && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
-                                                </button>
-                                                <div className="nb-ds-item-main">
-                                                    <span className="nb-ds-item-title">{row.title}</span>
-                                                    <span className="nb-ds-item-sub">
-                                                        {row.kindLabel} · {row.location || '기본 위치'}
-                                                    </span>
-                                                </div>
-                                                <span className="nb-ds-item-meta">
-                                                    {daysRemainingUntilExpiry(row.expiresAt)}일 남음
+                                <div className="nb-ds-strata">{trashStrata.map(stratum => (
+                                    <section key={stratum.label}>
+                                        {/* One kind under its own filter needs no head: the filter already names it. */}
+                                        {(trashFilter === 'all' || trashStrata.length > 1) && (
+                                            <div className="nb-stratum-head">
+                                                <h3 className="nb-stratum-title">{stratum.label}</h3>
+                                                <span className="nb-stratum-meta">
+                                                    {visibleTrashRows.filter(row => row.kindLabel === stratum.label).length}개
                                                 </span>
                                             </div>
-                                        )
-                                    })}
-                                </div>
+                                        )}
+                                        <div className="nb-stack-list">
+                                            {stratum.rows.map(row => {
+                                                const current = row.id === selectedTrashRow?.id
+                                                const picked = trashPickedIds.has(row.id)
+                                                const location = row.location === row.kindLabel ? '' : row.location
+                                                return (
+                                                    <div
+                                                        key={row.id}
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        className="nb-stack-row nb-ds-item"
+                                                        data-current={current ? 'true' : undefined}
+                                                        data-active-ring={current ? 'true' : undefined}
+                                                        data-selected={picked ? 'true' : undefined}
+                                                        onClick={() => {
+                                                            setTrashCursorId(row.id)
+                                                            if (isNarrowViewport()) setMobileDetailOpen(true)
+                                                        }}
+                                                        onKeyDown={e => {
+                                                            if (e.key === 'Enter') {
+                                                                setTrashCursorId(row.id)
+                                                                if (isNarrowViewport()) setMobileDetailOpen(true)
+                                                            }
+                                                        }}
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            className="nb-ds-item-check"
+                                                            aria-label={`${row.title} 선택`}
+                                                            aria-pressed={picked}
+                                                            onClick={event => {
+                                                                event.stopPropagation()
+                                                                setTrashCursorId(row.id)
+                                                                setTrashPickedIds(curr => {
+                                                                    const next = new Set(curr)
+                                                                    if (next.has(row.id)) next.delete(row.id)
+                                                                    else next.add(row.id)
+                                                                    return next
+                                                                })
+                                                            }}
+                                                        >
+                                                            {picked && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                                                        </button>
+                                                        <div className="nb-ds-item-main">
+                                                            <span className="nb-ds-item-title">{row.title}</span>
+                                                            {location && <span className="nb-ds-item-sub">{location}</span>}
+                                                        </div>
+                                                        <span className="nb-ds-item-meta">
+                                                            {daysRemainingUntilExpiry(row.expiresAt)}일 남음
+                                                        </span>
+                                                    </div>
+                                                )
+                                            })}
+                                        </div>
+                                    </section>
+                                ))}</div>
                                 {trashPageCount > 1 && (
                                     <div className="nb-ds-pager">
                                         <span>페이지 {safeTrashPage + 1} / {trashPageCount}</span>
@@ -1370,6 +1429,7 @@ export default function DataHub() {
                                         </div>
                                     </div>
                                 )}
+                                <p className="nb-ds-foot-note">지운 지 30일이 지나면 자동으로 영구 삭제돼요.</p>
                             </div>
                         ) : (
                             <div className="nb-ds-empty" data-testid="data-trash-empty">
@@ -1429,41 +1489,63 @@ export default function DataHub() {
                     {activeSection === 'logs' && (
                         diagnosticEvents.length > 0 ? (
                             <div data-testid="data-logs-list">
-                                <div className="nb-ds-items">
-                                    {pagedLogs.map(ev => {
-                                        const current = ev.eventId === selectedLogEvent?.eventId
-                                        return (
-                                            <div
-                                                key={ev.eventId}
-                                                role="button"
-                                                tabIndex={0}
-                                                className="nb-ds-item"
-                                                data-current={current ? 'true' : undefined}
-                                                onClick={() => {
-                                                    setLogCursorId(ev.eventId)
-                                                    if (isNarrowViewport()) setMobileDetailOpen(true)
-                                                }}
-                                                onKeyDown={e => {
-                                                    if (e.key === 'Enter') {
-                                                        setLogCursorId(ev.eventId)
-                                                        if (isNarrowViewport()) setMobileDetailOpen(true)
-                                                    }
-                                                }}
-                                            >
-                                                <span className="text-xs font-semibold text-muted-foreground">
-                                                    {ev.severity === 'warning' ? '주의' : ev.severity === 'info' ? '안내' : '오류'}
-                                                </span>
-                                                <div className="nb-ds-item-main">
-                                                    <span className="nb-ds-item-title">{ev.userSummary}</span>
-                                                    <span className="nb-ds-item-sub">{ev.recommendedAction}</span>
-                                                </div>
-                                                <span className="nb-ds-item-meta">
-                                                    {new Date(ev.occurredAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
-                                                </span>
-                                            </div>
-                                        )
-                                    })}
-                                </div>
+                                <div className="nb-ds-strata">{logStrata.map(stratum => (
+                                    <section key={stratum.label}>
+                                        <div className="nb-stratum-head">
+                                            <h3 className="nb-stratum-title">{stratum.label}</h3>
+                                            {/* Names each icon once for the rows below. */}
+                                            <span className="nb-stratum-meta inline-flex shrink-0 gap-3">
+                                                {Object.entries(LOG_SEVERITIES).map(([severity, { label, icon: Icon, tone }]) => {
+                                                    const count = stratum.severities.filter(item => item === severity).length
+                                                    return count > 0 && (
+                                                        <span key={severity} className="inline-flex items-center gap-1">
+                                                            <Icon className={cn('h-4 w-4', tone)} aria-hidden="true" />
+                                                            {label} {count}
+                                                        </span>
+                                                    )
+                                                })}
+                                            </span>
+                                        </div>
+                                        <div className="nb-stack-list">
+                                            {stratum.rows.map(ev => {
+                                                const current = ev.eventId === selectedLogEvent?.eventId
+                                                const { label, icon: Icon, tone } = LOG_SEVERITIES[logSeverityOf(ev)]
+                                                return (
+                                                    <div
+                                                        key={ev.eventId}
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        className="nb-stack-row nb-ds-item"
+                                                        data-current={current ? 'true' : undefined}
+                                                        data-active-ring={current ? 'true' : undefined}
+                                                        onClick={() => {
+                                                            setLogCursorId(ev.eventId)
+                                                            if (isNarrowViewport()) setMobileDetailOpen(true)
+                                                        }}
+                                                        onKeyDown={e => {
+                                                            if (e.key === 'Enter') {
+                                                                setLogCursorId(ev.eventId)
+                                                                if (isNarrowViewport()) setMobileDetailOpen(true)
+                                                            }
+                                                        }}
+                                                    >
+                                                        <span className={cn('flex-none', tone)} title={label}>
+                                                            <Icon className="h-5 w-5" aria-hidden="true" />
+                                                            <span className="sr-only">{label}</span>
+                                                        </span>
+                                                        <div className="nb-ds-item-main">
+                                                            <span className="nb-ds-item-title">{ev.userSummary}</span>
+                                                            <span className="nb-ds-item-sub">{ev.recommendedAction}</span>
+                                                        </div>
+                                                        <time className="nb-ds-item-meta" dateTime={ev.occurredAt}>
+                                                            {new Date(ev.occurredAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
+                                                        </time>
+                                                    </div>
+                                                )
+                                            })}
+                                        </div>
+                                    </section>
+                                ))}</div>
                                 {logPageCount > 1 && (
                                     <div className="nb-ds-pager">
                                         <span>페이지 {safeLogPage + 1} / {logPageCount}</span>
@@ -1473,6 +1555,7 @@ export default function DataHub() {
                                         </div>
                                     </div>
                                 )}
+                                <p className="nb-ds-foot-note">토큰 같은 민감한 정보는 지운 뒤 기록해요.</p>
                             </div>
                         ) : (
                             <div className="nb-ds-empty" data-testid="data-logs-empty">

@@ -228,17 +228,41 @@ export function ShortcutEditorSection() {
                 matchesQuery([row.pageLabel, row.blockLabel, row.label, row.displayKey, row.chord ?? '']),
             )
 
-        const zoneJumps = filterList(DEFAULT_ACTIONS.filter(a => a.scope === 'zone-jump'))
-        const globals = filterList(DEFAULT_ACTIONS.filter(a => a.scope === 'global'))
-        const sharedPager = filterList(DEFAULT_ACTIONS.filter(a => a.blockId === 'center-pager'))
-
-        const byPage = PAGE_DISPLAY_ORDER.map(page => ({
-            page,
-            title: t(PAGE_LABELS[page].key, PAGE_LABELS[page].fallback),
-            rows: filterList(
-                DEFAULT_ACTIONS.filter(a => a.scope === 'block' && a.blockId !== 'center-pager' && a.page === page),
-            ),
-        })).filter(group => group.rows.length > 0)
+        // Every row in a stratum shares the screen and block named once in its head.
+        const strata: Array<{ key: string; group: string; title: string; note?: string; rows: ReturnType<typeof filterList> }> = [
+            {
+                key: 'zone-jump',
+                group: 'zone-jump',
+                title: t('settingsPage.shortcuts.zoneJumpTitle', '공통 · 블록 이동'),
+                note: t('settingsPage.shortcuts.zoneJumpSub', '모든 화면에서 같은 키로 움직여요.'),
+                rows: filterList(DEFAULT_ACTIONS.filter(a => a.scope === 'zone-jump')),
+            },
+            {
+                key: 'global',
+                group: 'global',
+                title: t('settingsPage.shortcuts.globalTitle', '공통 · 전역 명령'),
+                note: t('settingsPage.shortcuts.globalSub', 'Ctrl, Alt 또는 F1~F12가 들어간 키만 쓸 수 있어요.'),
+                rows: filterList(DEFAULT_ACTIONS.filter(a => a.scope === 'global' && a.page === '*')),
+            },
+            {
+                key: 'center-pager',
+                group: 'center-pager',
+                title: t('settingsPage.shortcuts.pagerTitle', '공통 · 가운데 목록 페이지 이동'),
+                rows: filterList(DEFAULT_ACTIONS.filter(a => a.blockId === 'center-pager')),
+            },
+        ]
+        for (const page of PAGE_DISPLAY_ORDER) {
+            const rows = filterList(DEFAULT_ACTIONS.filter(a => (
+                a.page === page && a.scope !== 'zone-jump' && a.blockId !== 'center-pager'
+            )))
+            for (const row of rows) {
+                const title = row.pageLabel === row.blockLabel ? row.pageLabel : `${row.pageLabel} · ${row.blockLabel}`
+                const key = `${page}:${title}`
+                const stratum = strata.find(item => item.key === key)
+                if (stratum) stratum.rows.push(row)
+                else strata.push({ key, group: page, title, rows: [row] })
+            }
+        }
 
         const fixedRows = FIXED_SHORTCUTS.map(item => {
             const pageMeta = PAGE_LABELS[item.page]
@@ -249,14 +273,10 @@ export function ShortcutEditorSection() {
             return { item, pageLabel, blockLabel, label, displayKeys }
         }).filter(row => matchesQuery([row.pageLabel, row.blockLabel, row.label, ...row.displayKeys]))
 
-        return { zoneJumps, globals, sharedPager, byPage, fixedRows }
+        return { strata: strata.filter(stratum => stratum.rows.length > 0), fixedRows }
     }, [bindings, overrides, matchesQuery, t])
 
-    const totalMatches = groupedActions.zoneJumps.length
-        + groupedActions.globals.length
-        + groupedActions.sharedPager.length
-        + groupedActions.byPage.reduce((sum, g) => sum + g.rows.length, 0)
-        + groupedActions.fixedRows.length
+    const totalMatches = groupedActions.strata.length + groupedActions.fixedRows.length
 
     const overrideCount = Object.keys(overrides).length
 
@@ -312,8 +332,6 @@ export function ShortcutEditorSection() {
 
     const renderEditableRow = (row: {
         action: ActionDefinition
-        pageLabel: string
-        blockLabel: string
         label: string
         chord: KeyChord | null
         displayKey: string
@@ -321,31 +339,22 @@ export function ShortcutEditorSection() {
     }) => {
         const isRecording = recordingActionId === row.action.id
         return (
-            <div
+            <li
                 key={row.action.id}
-                className="nb-keys-row"
+                className="nb-stack-row nb-keys-row"
                 data-shortcut-action={row.action.id}
                 data-recording={isRecording ? 'true' : undefined}
                 data-modified={row.modified ? 'true' : undefined}
+                aria-disabled={row.action.customizable ? undefined : 'true'}
             >
-                <div className="nb-keys-row-meta">
-                    <div className="nb-keys-row-title">
-                        <span>{row.label}</span>
-                        {row.modified && (
-                            <span className="nb-keys-badge">
-                                {t('settingsPage.shortcuts.modified', '변경됨')}
-                            </span>
-                        )}
-                        {!row.action.customizable && (
-                            <span className="nb-keys-badge nb-keys-badge-fixed">
-                                {t('settingsPage.shortcuts.fixed', '고정')}
-                            </span>
-                        )}
-                    </div>
-                    <span className="nb-keys-row-scope">
-                        {row.pageLabel} · {row.blockLabel}
-                    </span>
-                </div>
+                <span className="nb-keys-row-title">
+                    <span className="truncate" title={row.label}>{row.label}</span>
+                    {row.modified && (
+                        <span className="nb-keys-badge">
+                            {t('settingsPage.shortcuts.modified', '변경됨')}
+                        </span>
+                    )}
+                </span>
                 <div className="nb-keys-row-actions">
                     <button
                         type="button"
@@ -380,7 +389,7 @@ export function ShortcutEditorSection() {
                         </Button>
                     )}
                 </div>
-            </div>
+            </li>
         )
     }
 
@@ -399,7 +408,7 @@ export function ShortcutEditorSection() {
                     <div>
                         <div className="nb-ds-field-label">{t('settingsPage.shortcuts.enable', '단축키 쓰기')}</div>
                         <p className="nb-ds-note">
-                            {t('settingsPage.shortcuts.enableDesc', '끄면 화면의 모든 앱 단축키가 쉬고, 켠 상태에서는 아래에서 원하는 키로 바꿀 수 있어요.')}
+                            {t('settingsPage.shortcuts.enableDesc', '끄면 앱의 모든 단축키가 쉬어요.')}
                         </p>
                     </div>
                     <Switch
@@ -444,7 +453,7 @@ export function ShortcutEditorSection() {
                 </div>
 
                 <p className="nb-ds-note">
-                    {t('settingsPage.shortcuts.recordHint', '키 버튼을 눌러 원하는 키 조합을 누르면 바로 바뀌어요. Esc는 취소, Backspace는 지정 해제, Tab은 다음 칸으로 이동해요.')}
+                    {t('settingsPage.shortcuts.recordHint', '키 버튼을 누르고 새 키를 입력해요. Esc 취소 · Backspace 지정 해제')}
                 </p>
 
                 {recordingError && (
@@ -464,7 +473,7 @@ export function ShortcutEditorSection() {
                                 })}
                             </div>
                             <p className="nb-ds-note mt-1">
-                                {t('settingsPage.shortcuts.upgradeConflictDesc', '이미 지정해 둔 사용자 단축키를 우선 유지했어요. 아래 목록에서 비어 있는 동작에 새 키를 지정할 수 있어요.')}
+                                {t('settingsPage.shortcuts.upgradeConflictDesc', '직접 지정한 키를 지키느라 비웠어요. 아래에서 새 키를 지정해 주세요.')}
                             </p>
                         </div>
                     </div>
@@ -477,98 +486,45 @@ export function ShortcutEditorSection() {
                 </div>
             )}
 
-            {groupedActions.zoneJumps.length > 0 && (
-                <section className="nb-keys-group" data-shortcut-group="zone-jump">
-                    <div className="nb-keys-group-head">
-                        <span className="nb-keys-group-title">
-                            {t('settingsPage.shortcuts.zoneJumpTitle', '공통 · 블록 이동 (전 화면 공통 6자리)')}
-                        </span>
-                        <span className="nb-keys-group-sub">
-                            {t('settingsPage.shortcuts.zoneJumpSub', '이미지·프리셋·캐릭터·스마트 툴·그림체 연구소·데이터·설정 모든 화면에 함께 적용돼요')}
-                        </span>
-                    </div>
-                    <div className="nb-keys-list">
-                        {groupedActions.zoneJumps.map(renderEditableRow)}
-                    </div>
-                </section>
-            )}
+            <div className="nb-ds-strata">
+                {groupedActions.strata.map(stratum => (
+                    <section key={stratum.key} data-shortcut-group={stratum.group}>
+                        <div className="nb-stratum-head">
+                            <h3 className="nb-stratum-title">{stratum.title}</h3>
+                            <span className="nb-stratum-meta shrink-0">{stratum.rows.length}</span>
+                        </div>
+                        {stratum.note && <p className="nb-stratum-note">{stratum.note}</p>}
+                        <ul className="nb-stack-list">{stratum.rows.map(renderEditableRow)}</ul>
+                    </section>
+                ))}
 
-            {groupedActions.globals.length > 0 && (
-                <section className="nb-keys-group" data-shortcut-group="global">
-                    <div className="nb-keys-group-head">
-                        <span className="nb-keys-group-title">
-                            {t('settingsPage.shortcuts.globalTitle', '공통 · 전역 명령')}
-                        </span>
-                        <span className="nb-keys-group-sub">
-                            {t('settingsPage.shortcuts.globalSub', '어느 화면에서나 동작해요 (Ctrl, Alt 또는 F1~F12 조합 필요)')}
-                        </span>
-                    </div>
-                    <div className="nb-keys-list">
-                        {groupedActions.globals.map(renderEditableRow)}
-                    </div>
-                </section>
-            )}
-
-            {groupedActions.sharedPager.length > 0 && (
-                <section className="nb-keys-group" data-shortcut-group="center-pager">
-                    <div className="nb-keys-group-head">
-                        <span className="nb-keys-group-title">
-                            {t('settingsPage.shortcuts.pagerTitle', '공통 · 가운데 목록 페이지 이동')}
-                        </span>
-                    </div>
-                    <div className="nb-keys-list">
-                        {groupedActions.sharedPager.map(renderEditableRow)}
-                    </div>
-                </section>
-            )}
-
-            {groupedActions.byPage.map(group => (
-                <section key={group.page} className="nb-keys-group" data-shortcut-group={group.page}>
-                    <div className="nb-keys-group-head">
-                        <span className="nb-keys-group-title">{group.title}</span>
-                    </div>
-                    <div className="nb-keys-list">
-                        {group.rows.map(renderEditableRow)}
-                    </div>
-                </section>
-            ))}
-
-            {groupedActions.fixedRows.length > 0 && (
-                <section className="nb-keys-group" data-shortcut-group="fixed">
-                    <div className="nb-keys-group-head">
-                        <span className="nb-keys-group-title">
-                            {t('settingsPage.shortcuts.fixedTitle', '고정 단축키 (변경 불가)')}
-                        </span>
-                        <span className="nb-keys-group-sub">
-                            {t('settingsPage.shortcuts.fixedSub', '화면 전환, 탐색, 입력 기본 동작은 항상 고정돼요')}
-                        </span>
-                    </div>
-                    <div className="nb-keys-list">
-                        {groupedActions.fixedRows.map(row => (
-                            <div key={row.item.id} className="nb-keys-row">
-                                <div className="nb-keys-row-meta">
-                                    <div className="nb-keys-row-title">
-                                        <span>{row.label}</span>
-                                        <span className="nb-keys-badge nb-keys-badge-fixed">
-                                            {t('settingsPage.shortcuts.fixed', '고정')}
+                {groupedActions.fixedRows.length > 0 && (
+                    <section data-shortcut-group="fixed">
+                        <div className="nb-stratum-head">
+                            <h3 className="nb-stratum-title">
+                                {t('settingsPage.shortcuts.fixedTitle', '고정 단축키 · 변경 불가')}
+                            </h3>
+                            <span className="nb-stratum-meta shrink-0">{groupedActions.fixedRows.length}</span>
+                        </div>
+                        <ul className="nb-stack-list">
+                            {groupedActions.fixedRows.map(row => {
+                                // Most of these work everywhere; only the exceptions say where they apply.
+                                const scope = row.item.blockId === '*' ? null : row.blockLabel
+                                const keysText = row.displayKeys.join(' · ')
+                                return (
+                                    <li key={row.item.id} className="nb-stack-row nb-stack-row-fixed nb-keys-row" aria-disabled="true">
+                                        <span className="nb-keys-row-title">
+                                            <span className="truncate" title={row.label}>{row.label}</span>
+                                            {scope && <small>{scope}</small>}
                                         </span>
-                                    </div>
-                                    <span className="nb-keys-row-scope">
-                                        {row.pageLabel} · {row.blockLabel}
-                                    </span>
-                                </div>
-                                <div className="nb-keys-row-actions">
-                                    {row.displayKeys.map(key => (
-                                        <span key={key} className="nb-keys-btn" aria-disabled="true">
-                                            {key}
-                                        </span>
-                                    ))}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </section>
-            )}
+                                        <span className="nb-keys-fixed" title={keysText}>{keysText}</span>
+                                    </li>
+                                )
+                            })}
+                        </ul>
+                    </section>
+                )}
+            </div>
 
             <Dialog open={pendingConflict !== null} onOpenChange={open => { if (!open) setPendingConflict(null) }}>
                 <DialogContent className="sm:max-w-lg" data-testid="shortcut-conflict-dialog">

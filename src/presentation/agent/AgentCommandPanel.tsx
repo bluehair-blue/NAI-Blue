@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { Fragment, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Badge } from '@/components/ui/badge'
@@ -107,37 +107,48 @@ function generationSettingsRows(value: JsonValue): { label: string; value: strin
 }
 
 function renderGenerationPreview(item: AgentGenerationExecutionReview) {
-    return <details className="rounded-control border px-3 py-2">
-        <summary className="min-h-11 cursor-pointer py-2.5 font-medium">프롬프트와 생성 설정 확인 · {item.previewJobs.length}장</summary>
-        <div className="mt-3 max-h-[32rem] space-y-3 overflow-y-auto pr-1">
-            {item.previewJobs.map(job => {
-                const parameters = isJsonObject(job.generationParameters) ? job.generationParameters : {}
-                const characters = Array.isArray(parameters.characterPrompts)
-                    ? parameters.characterPrompts.filter(isJsonObject)
-                    : []
-                return <article key={job.ordinal} className="space-y-3 rounded-control border bg-muted/20 p-3">
-                    <div>
-                        <p className="font-medium">이미지 {job.ordinal + 1} · {job.model}</p>
-                        <p className="mt-1 text-muted-foreground">{job.width} × {job.height} · Steps {job.steps} · Seed {job.seed}</p>
-                    </div>
-                    <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
-                        {generationSettingsRows(job.generationParameters).map((row, index) => <div key={`${row.label}-${index}`} className="min-w-0">
-                            <dt className="text-muted-foreground">{row.label}</dt><dd className="break-words">{row.value}</dd>
-                        </div>)}
-                    </dl>
-                    <section><h4 className="font-medium">전체 프롬프트</h4><p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{job.prompt || '없음'}</p></section>
-                    <section><h4 className="font-medium">제외 프롬프트</h4><p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{job.negativePrompt || '없음'}</p></section>
-                    {characters.map((character, index) => {
-                        const position = isJsonObject(character.position) ? character.position : {}
-                        return <section key={index} className="border-t pt-2">
-                            <h4 className="font-medium">캐릭터 프롬프트 {index + 1}{character.enabled === false ? ' · 꺼짐' : ''}</h4>
-                            <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{typeof character.prompt === 'string' ? character.prompt : '없음'}</p>
-                            <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">제외 요소: {typeof character.negative === 'string' && character.negative ? character.negative : '없음'}</p>
-                            <p className="mt-1 text-muted-foreground">위치: {typeof position.x === 'number' ? position.x.toFixed(2) : '—'}, {typeof position.y === 'number' ? position.y.toFixed(2) : '—'}</p>
-                        </section>
-                    })}
-                </article>
-            })}
+    const strata = [...new Set(item.previewJobs.map(job => job.model))]
+        .map(model => ({ model, jobs: item.previewJobs.filter(job => job.model === model) }))
+    return <details className="nb-ds-disclosure">
+        <summary>프롬프트와 생성 설정 확인 · {item.previewJobs.length}장</summary>
+        <div className="nb-ds-disclosure-body nb-ds-strata max-h-[32rem] overflow-y-auto pr-1">
+            {strata.map(({ model, jobs }) => <section key={model}>
+                <div className="nb-stratum-head">
+                    <h4 className="nb-stratum-title break-all">{model}</h4>
+                    <span className="nb-stratum-meta shrink-0">{jobs.length}장</span>
+                </div>
+                <div className="nb-stack-list">{jobs.map(job => {
+                    const parameters = isJsonObject(job.generationParameters) ? job.generationParameters : {}
+                    const characters = Array.isArray(parameters.characterPrompts)
+                        ? parameters.characterPrompts.filter(isJsonObject)
+                        : []
+                    // Open from the start: the prompts are what the approval is about.
+                    return <details key={job.ordinal} open>
+                        <summary className="nb-stack-row cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                            <b className="shrink-0">이미지 {job.ordinal + 1}</b>
+                            <span className="min-w-0 truncate tabular-nums text-muted-foreground">{job.width} × {job.height} · Steps {job.steps} · Seed {job.seed}</span>
+                        </summary>
+                        <div className="grid gap-3 p-3">
+                            <section><h5 className="font-medium">전체 프롬프트</h5><p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{job.prompt || '없음'}</p></section>
+                            <section><h5 className="font-medium">제외 프롬프트</h5><p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{job.negativePrompt || '없음'}</p></section>
+                            {characters.map((character, index) => {
+                                const position = isJsonObject(character.position) ? character.position : {}
+                                return <section key={index}>
+                                    <h5 className="font-medium">캐릭터 프롬프트 {index + 1}{character.enabled === false ? ' · 꺼짐' : ''}</h5>
+                                    <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{typeof character.prompt === 'string' ? character.prompt : '없음'}</p>
+                                    <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">제외 요소: {typeof character.negative === 'string' && character.negative ? character.negative : '없음'}</p>
+                                    <p className="mt-1 text-muted-foreground">위치: {typeof position.x === 'number' ? position.x.toFixed(2) : '—'}, {typeof position.y === 'number' ? position.y.toFixed(2) : '—'}</p>
+                                </section>
+                            })}
+                            <dl className="nb-ds-kv">
+                                {generationSettingsRows(job.generationParameters).map((row, index) => <Fragment key={`${row.label}-${index}`}>
+                                    <dt>{row.label}</dt><dd>{row.value}</dd>
+                                </Fragment>)}
+                            </dl>
+                        </div>
+                    </details>
+                })}</div>
+            </section>)}
         </div>
     </details>
 }
@@ -249,7 +260,7 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
                 </h3>
                 {state.pendingApprovals.length === 0 && <span className="nb-ds-note">{t('agentInbox.noPendingApprovals')}</span>}
             </div>
-            {state.pendingApprovals.length > 0 && <ul className="space-y-4">{state.pendingApprovals.map(item => <li key={item.requestId} className="nb-agent-card text-xs" data-urgent="true">
+            {state.pendingApprovals.length > 0 && <ul className="space-y-4">{state.pendingApprovals.map(item => <li key={item.requestId} className="nb-agent-card text-xs">
                 <div className="space-y-1">
                     <p className="break-all text-sm font-semibold">{state.clients.find(client => client.clientId === item.clientId)?.label ?? item.clientId}</p>
                     <p className="break-all text-muted-foreground">{t('agentInbox.request')}: {item.requestId} · {item.clientId}</p>
@@ -390,7 +401,7 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
                     <span className="ml-auto mr-2 tabular-nums text-xs font-normal text-muted-foreground">{state.recent.length}</span>
                 </summary>
                 <div className="nb-ds-disclosure-body">
-                    <ul className="space-y-2">{state.recent.map(item => {
+                    <ul className="nb-stack-list">{state.recent.map(item => {
                         const actionLabel = item.cancelRequested
                             ? t('agentInbox.recentCancel', '작업 중단 요청')
                             : item.storageRegistered
@@ -410,12 +421,12 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
                         const liveJobs = liveRun && liveRun.state !== 'persisted' && liveRun.totalJobs > 0
                             ? t('agentInbox.trayJobs', { done: liveRun.completedJobs, total: liveRun.totalJobs })
                             : null
-                        return <li key={item.requestId} className="nb-agent-recent-row">
+                        return <li key={item.requestId} className="nb-stack-row justify-between text-sm">
                             <div className="flex min-w-0 items-center gap-2">
-                                <span className="font-medium text-foreground">{actionLabel}</span>
+                                <span className="truncate font-medium text-foreground">{actionLabel}</span>
                                 <span className="font-mono text-xs text-muted-foreground" title={item.requestId}>{shortIdSuffix(item.requestId)}</span>
                             </div>
-                            <div className="flex flex-wrap items-center gap-3">
+                            <div className="flex shrink-0 items-center gap-3">
                                 <span className="text-xs text-muted-foreground" data-live-state={liveRun ? liveRun.state : undefined}>
                                     {statusText}{liveJobs && ` · ${liveJobs}`}
                                 </span>
@@ -436,11 +447,19 @@ export function AgentCommandPanel({ runtime = runtimeAgentCommands }: { runtime?
 
             {state.capabilities.length > 0 && <details className="nb-ds-disclosure">
                 <summary>{t('agentInbox.capabilities', '요청별 지원 상태')}</summary>
-                <div className="nb-ds-disclosure-body">
-                    <ul className="space-y-2">{state.capabilities.map(capability => <li key={capability.command} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="font-medium text-foreground" title={capability.command}>{t(`agentInbox.cap_${capability.command}`, CAPABILITY_FALLBACKS[capability.command] ?? capability.command)}</span>
-                        <span className="text-muted-foreground">{capability.available ? t('agentInbox.available', '사용 가능') : t('agentInbox.notAvailable', '현재 사용 불가')}</span>
-                    </li>)}</ul>
+                <div className="nb-ds-disclosure-body nb-ds-strata">
+                    {[true, false].map(available => {
+                        const items = state.capabilities.filter(capability => capability.available === available)
+                        return items.length > 0 && <section key={String(available)}>
+                            <div className="nb-stratum-head">
+                                <h4 className="nb-stratum-title">{available ? t('agentInbox.available', '사용 가능') : t('agentInbox.notAvailable', '현재 사용 불가')}</h4>
+                                <span className="nb-stratum-meta">{items.length}</span>
+                            </div>
+                            <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-x-5 gap-y-1.5 text-xs">{items.map(capability => <li key={capability.command} title={capability.command}>
+                                {t(`agentInbox.cap_${capability.command}`, CAPABILITY_FALLBACKS[capability.command] ?? capability.command)}
+                            </li>)}</ul>
+                        </section>
+                    })}
                 </div>
             </details>}
         </section>
