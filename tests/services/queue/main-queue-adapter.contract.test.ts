@@ -45,11 +45,13 @@ describe('durable Main sequential-fragment execution contract', () => {
         ])
         const response = safeDispatch.indexOf('bytes = Uint8Array.from(binary')
         const seam = safeDispatch.indexOf("faultInjector('after-spool-commit')")
+        const dispatchCall = source.indexOf('spooled = await dispatchAndSpool')
         const outputWriter = source.indexOf('getRuntimeOutputWriter()')
 
         expect(response).toBeGreaterThan(-1)
         expect(seam).toBeGreaterThan(response)
-        expect(outputWriter).toBeGreaterThan(seam)
+        expect(dispatchCall).toBeGreaterThan(-1)
+        expect(outputWriter).toBeGreaterThan(dispatchCall)
     })
 
     it('exposes only staged proposals and rejects an incomplete planned batch', async () => {

@@ -359,6 +359,23 @@ function projectionOutputDirectory(snapshot: GenerationJobSnapshot): string | nu
     return [policy.saveContext.sceneSavePath, ...segments].filter(Boolean).join('/')
 }
 
+function assertResourceRecord(resource: QueueResourceRecord): void {
+    assertIdentifier(resource.id, 'resource id')
+    assertTimestamp(resource.createdAt, 'resource createdAt')
+    assertTimestamp(resource.updatedAt, 'resource updatedAt')
+    assertGenerationJobSnapshotSafe({ reference: resource.reference })
+}
+
+function matchesRequirement(
+    resource: QueueResourceRecord | undefined,
+    requirement: GenerationSnapshotResource,
+): boolean {
+    return resource !== undefined
+        && resource.digest === requirement.digest
+        && resource.persistence === requirement.persistence
+        && canonicalSerialize(resource.reference) === canonicalSerialize(requirement.reference)
+}
+
 function assertTimestamp(value: unknown, field: string): asserts value is string {
     if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) {
         throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', `${field} must be an ISO timestamp`)
@@ -476,10 +493,7 @@ function assertProviderExecutionEnvelope(
     if (expectedBindings.size !== providerResources.length
         || seenBindings.size !== expectedBindings.size
         || [...expectedBindings].some(identity => !seenBindings.has(identity))) {
-        throw new QueueRepositoryError(
-            'E_QUEUE_RECORD_INVALID',
-            'Provider resource bindings must exactly match the snapshot resources',
-        )
+        throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', 'Provider resource bindings must exactly match the snapshot resources')
     }
 }
 
@@ -822,10 +836,7 @@ function selectResourceRecord(
     candidate: QueueResourceRecord,
 ): QueueResourceRecord {
     if (!hasSameResourceIdentity(existing, candidate)) {
-        throw new QueueRepositoryError(
-            'E_QUEUE_IDEMPOTENCY_CONFLICT',
-            'Resource identity already represents different content',
-        )
+        throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Resource identity already represents different content')
     }
     return existing.availability === 'available' || candidate.availability !== 'available'
         ? existing
@@ -1533,9 +1544,7 @@ function upgradeQueueDatabase(database: IDBDatabase, transaction: IDBTransaction
     ensureCurrentIndexes(transaction)
 
     if (oldVersion < 5) {
-        const batches = transaction.objectStore('batches')
-        const jobs = transaction.objectStore('jobs')
-        const leases = transaction.objectStore('leases')
+        const [batches, jobs, leases] = objectStores(transaction, 'batches', 'jobs', 'leases')
         const batchSequenceById = new Map<string, number>()
         const summaries = new Map<string, GenerationBatchSummary>()
         const batchRequest = batches.getAll()
@@ -1593,10 +1602,7 @@ function upgradeQueueDatabase(database: IDBDatabase, transaction: IDBTransaction
                         }
                         const queueSequence = batchSequenceById.get(value.batchId)
                         if (queueSequence === undefined) {
-                            throw new QueueRepositoryError(
-                                'E_QUEUE_BATCH_NOT_FOUND',
-                                'Legacy queue job references a missing batch',
-                            )
+                            throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Legacy queue job references a missing batch')
                         }
                         const migrated = migrateLegacyJob(value, queueSequence)
                         const current = summaries.get(migrated.job.batchId)
@@ -1759,6 +1765,160 @@ function legacyReservationDirectoryIdentity(
     relativePath: string,
 ): `sha256:${string}` {
     return `sha256:${hashCanonicalValue({ legacyOutputReservation: { reservationId, relativePath } })}`
+}
+
+function objectStores<const Names extends readonly QueueStoreName[]>(
+    transaction: IDBTransaction,
+    ...names: Names
+): { [Index in keyof Names]: IDBObjectStore } {
+    return names.map(name => transaction.objectStore(name)) as { [Index in keyof Names]: IDBObjectStore }
+}
+
+function ownsLease(
+    lease: LeaseRecord | null,
+    owner: string | undefined,
+    token: string | undefined,
+    now: string,
+): lease is LeaseRecord {
+    return lease !== null
+        && lease.owner === owner
+        && lease.token === token
+        && !(Date.parse(lease.expiresAt) < Date.parse(now))
+}
+
+function requiredJob(value: unknown): StoredJobRecord {
+    if (value === undefined) throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Queue job does not exist')
+    return parseStoredJob(value)
+}
+
+async function readBatch(batches: IDBObjectStore, batchId: string): Promise<GenerationBatch> {
+    const value = await requestResult(batches.get(batchId))
+    if (value === undefined) throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
+    return parseBatch(value)
+}
+
+async function readReservation(reservations: IDBObjectStore, reservationId: string): Promise<OutputReservation> {
+    const value = await requestResult(reservations.get(reservationId))
+    if (value === undefined) throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Output reservation does not exist')
+    return parseOutputReservation(value)
+}
+
+/** The reservation must still belong to this job and match its immutable snapshot. */
+async function readJobReservation(
+    reservations: IDBObjectStore,
+    job: StoredJobRecord,
+    snapshot: OutputReservationSnapshot,
+    mismatchMessage: string,
+): Promise<OutputReservation> {
+    const reservation = await readReservation(reservations, snapshot.reservationId)
+    if (reservation.batchId !== job.batchId
+        || reservation.jobId !== job.id
+        || canonicalSerialize(snapshot) !== canonicalSerialize(snapshotForReservation(reservation))) {
+        throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', mismatchMessage)
+    }
+    return reservation
+}
+
+async function readLatestAttempt(attempts: IDBObjectStore, job: StoredJobRecord): Promise<StoredAttemptRecord | null> {
+    if (job.attemptCount === 0) return null
+    return parseGenerationAttempt(await requestResult(attempts.get(`${job.id}:${job.attemptCount}`)))
+}
+
+/** A dispatched or unknown Provider attempt keeps its output reservation when the job is cancelled. */
+async function settleCancelledReservation(
+    reservations: IDBObjectStore,
+    attempts: IDBObjectStore,
+    job: StoredJobRecord,
+    now: string,
+): Promise<{ abandoned: OutputReservation | null; retained: boolean }> {
+    if (job.snapshot.outputReservation === undefined) return { abandoned: null, retained: false }
+    const reservation = await readJobReservation(
+        reservations, job, job.snapshot.outputReservation,
+        'Output reservation does not match the cancelled job',
+    )
+    if (reservation.state === 'committed') {
+        throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'A committed output reservation cannot be cancelled')
+    }
+    const attempt = await readLatestAttempt(attempts, job)
+    const retained = attempt !== null && providerEvidenceForbidsGenericRetry(attempt.providerEvidence)
+    const abandoned = !retained && reservation.state !== 'abandoned'
+        ? withReservationState(reservation, 'abandoned', now)
+        : null
+    return { abandoned, retained }
+}
+
+async function releaseReservation(
+    reservations: IDBObjectStore,
+    claims: IDBObjectStore,
+    reservation: OutputReservation,
+): Promise<void> {
+    await requestResult(reservations.put(storedReservation(reservation)))
+    await releaseReservationClaims(claims, reservation.reservationId)
+}
+
+async function putJobWithProjection(
+    jobs: IDBObjectStore,
+    batches: IDBObjectStore,
+    batch: GenerationBatch,
+    previous: StoredJobRecord,
+    next: StoredJobRecord,
+): Promise<void> {
+    await Promise.all([
+        requestResult(jobs.put(next)),
+        requestResult(batches.put(withBatchProjectionDelta(batch, previous, next))),
+    ])
+}
+
+async function readOwnedSpooledJob(
+    jobs: IDBObjectStore,
+    leases: IDBObjectStore,
+    attempts: IDBObjectStore,
+    input: { jobId: string; attemptNumber: number; leaseOwner: string; leaseToken: string; now: string },
+    state: GenerationJobState,
+): Promise<StoredJobRecord> {
+    const [jobValue, leaseValue, attemptValue] = await Promise.all([
+        requestResult(jobs.get(input.jobId)),
+        requestResult(leases.get(input.jobId)),
+        requestResult(attempts.get(`${input.jobId}:${input.attemptNumber}`)),
+    ])
+    if (jobValue === undefined || attemptValue === undefined) {
+        throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Spooled queue job or attempt does not exist')
+    }
+    const stored = parseStoredJob(jobValue)
+    const lease = parseLease(leaseValue)
+    const attempt = parseGenerationAttempt(attemptValue)
+    if (stored.state !== state
+        || stored.attemptCount !== input.attemptNumber
+        || attempt.outcome !== 'running'
+        || attempt.providerEvidence?.dispatchState !== 'result-spooled'
+        || !ownsLease(lease, input.leaseOwner, input.leaseToken, input.now)) {
+        throw new QueueRepositoryError('E_QUEUE_LEASE_LOST', 'Spooled result lease is no longer owned')
+    }
+    return stored
+}
+
+function lastJournalTime(attempt: GenerationAttempt): string {
+    return attempt.providerTransitions[attempt.providerTransitions.length - 1]?.occurredAt ?? attempt.startedAt
+}
+
+function assertDistinctJobIdentities(jobs: readonly StoredJobRecord[]): void {
+    if (new Set(jobs.map(job => job.id)).size !== jobs.length
+        || new Set(jobs.map(job => job.idempotencyKey)).size !== jobs.length) {
+        throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Enqueue batch contains duplicate identity')
+    }
+}
+
+function assertSameImmutableWork(existing: StoredJobRecord, candidate: StoredJobRecord): void {
+    if (existing.snapshotHash !== candidate.snapshotHash
+        || existing.batchId !== candidate.batchId
+        || existing.workflow !== candidate.workflow
+        || existing.sceneId !== candidate.sceneId
+        || existing.compositionPlanHash !== candidate.compositionPlanHash) {
+        throw new QueueRepositoryError(
+            'E_QUEUE_IDEMPOTENCY_CONFLICT',
+            'Idempotency key already represents different immutable work',
+        )
+    }
 }
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
@@ -2002,11 +2162,7 @@ export class IndexedDBQueueRepository {
         if (input.failurePolicy !== undefined) assertFailurePolicy(input.failurePolicy)
         const version = await this.runTransaction(['batches'], 'readwrite', async transaction => {
             const store = transaction.objectStore('batches')
-            const value = await requestResult(store.get(input.batchId))
-            if (value === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            }
-            const batch = parseBatch(value)
+            const batch = await readBatch(store, input.batchId)
             const next: GenerationBatch = {
                 ...batch,
                 state: input.state,
@@ -2026,10 +2182,7 @@ export class IndexedDBQueueRepository {
     }
 
     async putResource(resource: QueueResourceRecord): Promise<QueueResourceRecord> {
-        assertIdentifier(resource.id, 'resource id')
-        assertTimestamp(resource.createdAt, 'resource createdAt')
-        assertTimestamp(resource.updatedAt, 'resource updatedAt')
-        assertGenerationJobSnapshotSafe({ reference: resource.reference })
+        assertResourceRecord(resource)
         await this.runTransaction(['resources'], 'readwrite', async transaction => {
             await requestResult(transaction.objectStore('resources').put(resource))
         })
@@ -2041,10 +2194,7 @@ export class IndexedDBQueueRepository {
     }
 
     async ensureResource(resource: QueueResourceRecord): Promise<QueueResourceRecord> {
-        assertIdentifier(resource.id, 'resource id')
-        assertTimestamp(resource.createdAt, 'resource createdAt')
-        assertTimestamp(resource.updatedAt, 'resource updatedAt')
-        assertGenerationJobSnapshotSafe({ reference: resource.reference })
+        assertResourceRecord(resource)
         await this.runTransaction(['resources'], 'readwrite', async transaction => {
             const store = transaction.objectStore('resources')
             const existing = await requestResult(store.get(resource.id))
@@ -2083,10 +2233,7 @@ export class IndexedDBQueueRepository {
         if (validatedCandidates.length === 0) {
             throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', 'A durable batch must contain at least one job')
         }
-        if (new Set(validatedCandidates.map(job => job.id)).size !== validatedCandidates.length
-            || new Set(validatedCandidates.map(job => job.idempotencyKey)).size !== validatedCandidates.length) {
-            throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Enqueue batch contains duplicate identity')
-        }
+        assertDistinctJobIdentities(validatedCandidates)
         if (new Set(resources.map(resource => resource.id)).size !== resources.length) {
             throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Enqueue batch contains duplicate resources')
         }
@@ -2113,12 +2260,7 @@ export class IndexedDBQueueRepository {
                 throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', 'Job does not match its atomic batch')
             }
         }
-        for (const resource of resources) {
-            assertIdentifier(resource.id, 'resource id')
-            assertTimestamp(resource.createdAt, 'resource createdAt')
-            assertTimestamp(resource.updatedAt, 'resource updatedAt')
-            assertGenerationJobSnapshotSafe({ reference: resource.reference })
-        }
+        resources.forEach(assertResourceRecord)
         if (reservations.some(reservation => reservation.batchId !== batchIdentity.id)) {
             throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', 'Reservation does not match its atomic batch')
         }
@@ -2128,16 +2270,10 @@ export class IndexedDBQueueRepository {
             const snapshotReservation = candidate.snapshot.outputReservation
             if (reservation === undefined || snapshotReservation === undefined) {
                 if (reservation === undefined && snapshotReservation === undefined) continue
-                throw new QueueRepositoryError(
-                    'E_QUEUE_RECORD_INVALID',
-                    'Reservation does not match the immutable job snapshot',
-                )
+                throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', 'Reservation does not match the immutable job snapshot')
             }
             if (canonicalSerialize(snapshotReservation) !== canonicalSerialize(snapshotForReservation(reservation))) {
-                throw new QueueRepositoryError(
-                    'E_QUEUE_RECORD_INVALID',
-                    'Reservation does not match the immutable job snapshot',
-                )
+                throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', 'Reservation does not match the immutable job snapshot')
             }
         }
 
@@ -2145,28 +2281,18 @@ export class IndexedDBQueueRepository {
             ['batches', 'jobs', 'output-reservation-claims', 'output-reservations', 'resources'],
             'readwrite',
             async transaction => {
-                const batches = transaction.objectStore('batches')
-                const jobs = transaction.objectStore('jobs')
-                const reservationStore = transaction.objectStore('output-reservations')
-                const reservationClaimStore = transaction.objectStore('output-reservation-claims')
-                const resourceStore = transaction.objectStore('resources')
+                const [batches, jobs, reservationStore, reservationClaimStore, resourceStore] = objectStores(transaction, 'batches', 'jobs', 'output-reservations', 'output-reservation-claims', 'resources')
                 const existingBatchValue = await requestResult(batches.get(batchIdentity.id))
                 const existingByBatchKey = await requestResult(
                     batches.index('by-idempotency-key').get(batchIdentity.idempotencyKey),
                 )
                 if (existingByBatchKey !== undefined
                     && parseBatch(existingByBatchKey).id !== batchIdentity.id) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Batch idempotency key already represents different work',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Batch idempotency key already represents different work')
                 }
                 if (existingBatchValue !== undefined
                     && !hasSameBatchIdentity(parseBatch(existingBatchValue), batchIdentity)) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Batch identity already represents different work',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Batch identity already represents different work')
                 }
                 const existingBatch = existingBatchValue === undefined
                     ? undefined
@@ -2195,14 +2321,8 @@ export class IndexedDBQueueRepository {
                 for (const candidate of candidates) {
                     for (const requirement of candidate.snapshot.resources) {
                         const materialized = existingResources.get(requirement.resourceId)
-                        if (materialized === undefined
-                            || materialized.digest !== requirement.digest
-                            || materialized.persistence !== requirement.persistence
-                            || canonicalSerialize(materialized.reference) !== canonicalSerialize(requirement.reference)) {
-                            throw new QueueRepositoryError(
-                                'E_QUEUE_RECORD_INVALID',
-                                'Snapshot resource was not materialized with matching immutable content',
-                            )
+                        if (!matchesRequirement(materialized, requirement)) {
+                            throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', 'Snapshot resource was not materialized with matching immutable content')
                         }
                     }
                 }
@@ -2218,16 +2338,7 @@ export class IndexedDBQueueRepository {
                         continue
                     }
                     const existing = parseStoredJob(existingValue)
-                    if (existing.snapshotHash !== candidate.snapshotHash
-                        || existing.batchId !== candidate.batchId
-                        || existing.workflow !== candidate.workflow
-                        || existing.sceneId !== candidate.sceneId
-                        || existing.compositionPlanHash !== candidate.compositionPlanHash) {
-                        throw new QueueRepositoryError(
-                            'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                            'Idempotency key already represents different immutable work',
-                        )
-                    }
+                    assertSameImmutableWork(existing, candidate)
                     result.push(existing)
                 }
                 const selectedJobIds = new Set(result.map(job => job.id))
@@ -2236,10 +2347,7 @@ export class IndexedDBQueueRepository {
                 const claimAdditions: StoredOutputReservationClaim[] = []
                 for (const reservation of reservations) {
                     if (!selectedJobIds.has(reservation.jobId)) {
-                        throw new QueueRepositoryError(
-                            'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                            'Reservation job identity does not match its atomic enqueue',
-                        )
+                        throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Reservation job identity does not match its atomic enqueue')
                     }
                     const [existingById, existingByPath] = await Promise.all([
                         requestResult(reservationStore.get(reservation.reservationId)),
@@ -2252,10 +2360,7 @@ export class IndexedDBQueueRepository {
                         if (existingReservation.batchId !== reservation.batchId
                             || existingReservation.jobId !== reservation.jobId
                             || !hasSameReservationIdentity(existingReservation, reservation)) {
-                            throw new QueueRepositoryError(
-                                'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                                'Reservation identity or owner already represents different output work',
-                            )
+                            throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Reservation identity or owner already represents different output work')
                         }
                         if (reservation.reservationSchemaVersion === 1) {
                             const existingClaims = (await requestResult(
@@ -2271,20 +2376,14 @@ export class IndexedDBQueueRepository {
                             })
                             if (canonicalSerialize(existingClaims.map(identity))
                                 !== canonicalSerialize(expectedClaims.map(identity))) {
-                                throw new QueueRepositoryError(
-                                    'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                                    'Reservation claims already represent different output work',
-                                )
+                                throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Reservation claims already represent different output work')
                             }
                         }
                         selectedReservations.push(existingById as StoredOutputReservation)
                         continue
                     }
                     if (existingByPath !== undefined) {
-                        throw new QueueRepositoryError(
-                            'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                            'Output path is already reserved by different work',
-                        )
+                        throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Output path is already reserved by different work')
                     }
                     reservationAdditions.push(reservation)
                     for (const claim of storedClaimsForReservation(reservation)) {
@@ -2293,10 +2392,7 @@ export class IndexedDBQueueRepository {
                                 reservationClaimStore.index('by-active-collision-key').get(claim.activeCollisionKey),
                             )
                             if (occupied !== undefined) {
-                                throw new QueueRepositoryError(
-                                    'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                                    'Output claim is already reserved by different work',
-                                )
+                                throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Output claim is already reserved by different work')
                             }
                         }
                         claimAdditions.push(claim)
@@ -2438,35 +2534,22 @@ export class IndexedDBQueueRepository {
             async transaction => {
                 const store = transaction.objectStore('output-reservations')
                 const claimStore = transaction.objectStore('output-reservation-claims')
-                const value = await requestResult(store.get(input.reservationId))
-                if (value === undefined) {
-                    throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Output reservation does not exist')
-                }
-                const current = parseOutputReservation(value)
+                const current = await readReservation(store, input.reservationId)
                 if (current.batchId !== input.owner.batchId
                     || current.jobId !== input.owner.jobId
                     || current.directoryIdentity !== input.owner.directoryIdentity
                     || normalizeReservationRelativePath(current.relativePath)
                         !== normalizeReservationRelativePath(input.owner.relativePath)) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Output reservation owner or destination changed',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Output reservation owner or destination changed')
                 }
                 if (current.reservationSchemaVersion === 1
                     && (input.expectedVersion === undefined || input.expectedVersion !== current.version)) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_INVALID_TRANSITION',
-                        'Output reservation version changed',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Output reservation version changed')
                 }
                 if (current.reservationSchemaVersion === 1
                     && current.state !== 'abandoned'
                     && input.state === 'abandoned') {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_INVALID_TRANSITION',
-                        'Current output reservations require the explicit abandon command',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Current output reservations require the explicit abandon command')
                 }
                 if (current.state === input.state) return current
                 if (current.state !== input.expectedState || !allowed[current.state].includes(input.state)) {
@@ -2486,13 +2569,7 @@ export class IndexedDBQueueRepository {
                 await requestResult(store.put(storedReservation(next)))
                 if (next.reservationSchemaVersion === 1
                     && (next.state === 'committed' || next.state === 'abandoned')) {
-                    const claims = await requestResult(
-                        claimStore.index('by-reservation-id').getAll(next.reservationId),
-                    ) as StoredOutputReservationClaim[]
-                    await Promise.all(claims.map(claim => requestResult(claimStore.put({
-                        ...claim,
-                        activeCollisionKey: undefined,
-                    }))))
+                    await releaseReservationClaims(claimStore, next.reservationId)
                 }
                 return next
             },
@@ -2522,15 +2599,8 @@ export class IndexedDBQueueRepository {
             ['attempts', 'jobs', 'output-reservation-claims', 'output-reservations'],
             'readwrite',
             async transaction => {
-                const attempts = transaction.objectStore('attempts')
-                const jobs = transaction.objectStore('jobs')
-                const claims = transaction.objectStore('output-reservation-claims')
-                const reservations = transaction.objectStore('output-reservations')
-                const value = await requestResult(reservations.get(input.reservationId))
-                if (value === undefined) {
-                    throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Output reservation does not exist')
-                }
-                const reservation = parseOutputReservation(value)
+                const [attempts, jobs, claims, reservations] = objectStores(transaction, 'attempts', 'jobs', 'output-reservation-claims', 'output-reservations')
+                const reservation = await readReservation(reservations, input.reservationId)
                 if (reservation.batchId !== input.owner.batchId
                     || reservation.jobId !== input.owner.jobId
                     || reservation.directoryIdentity !== input.owner.directoryIdentity
@@ -2552,9 +2622,7 @@ export class IndexedDBQueueRepository {
                     || job.outputTransactionId !== null || job.artifactReference !== null) {
                     throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Active or bound output cannot be abandoned')
                 }
-                const attempt = job.attemptCount === 0
-                    ? null
-                    : parseGenerationAttempt(await requestResult(attempts.get(`${job.id}:${job.attemptCount}`)))
+                const attempt = await readLatestAttempt(attempts, job)
                 const spooledReceipt = attempt?.providerEvidence?.dispatchState === 'result-spooled'
                     ? attempt.providerEvidence.spoolReceipt
                     : null
@@ -2567,8 +2635,7 @@ export class IndexedDBQueueRepository {
                     )
                 }
                 const abandoned = withReservationState(reservation, 'abandoned', input.now)
-                await requestResult(reservations.put(storedReservation(abandoned)))
-                await releaseReservationClaims(claims, reservation.reservationId)
+                await releaseReservation(reservations, claims, abandoned)
             },
         )
         const readback = await this.getOutputReservation(input.reservationId)
@@ -2585,10 +2652,7 @@ export class IndexedDBQueueRepository {
     async enqueueMany(inputs: readonly EnqueueGenerationJobInput[]): Promise<GenerationJob[]> {
         if (inputs.length === 0) return []
         const validatedCandidates = inputs.map(input => storedJobFromInput(input, 1))
-        if (new Set(validatedCandidates.map(job => job.id)).size !== validatedCandidates.length
-            || new Set(validatedCandidates.map(job => job.idempotencyKey)).size !== validatedCandidates.length) {
-            throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Enqueue batch contains duplicate identity')
-        }
+        assertDistinctJobIdentities(validatedCandidates)
 
         const selected = await this.runTransaction(['batches', 'jobs'], 'readwrite', async transaction => {
             const batches = transaction.objectStore('batches')
@@ -2631,16 +2695,7 @@ export class IndexedDBQueueRepository {
                     continue
                 }
                 const existing = parseStoredJob(existingValue)
-                if (existing.snapshotHash !== candidate.snapshotHash
-                    || existing.batchId !== candidate.batchId
-                    || existing.workflow !== candidate.workflow
-                    || existing.sceneId !== candidate.sceneId
-                    || existing.compositionPlanHash !== candidate.compositionPlanHash) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Idempotency key already represents different immutable work',
-                    )
-                }
+                assertSameImmutableWork(existing, candidate)
                 result.push(existing)
             }
             await Promise.all(additions.map(candidate => requestResult(jobs.add(candidate))))
@@ -2670,6 +2725,21 @@ export class IndexedDBQueueRepository {
             }
         }
         return readback as GenerationJob[]
+    }
+
+    private async verifiedJob(jobId: string, version: number, mismatchMessage: string): Promise<GenerationJob> {
+        const readback = await this.getJob(jobId)
+        if (readback === null || readback.version !== version) {
+            throw new QueueRepositoryError('E_QUEUE_WRITE_VERIFY', mismatchMessage)
+        }
+        return readback
+    }
+
+    private async verifyCancelledReservation(reservationId: string, retained: boolean): Promise<void> {
+        const reservation = await this.getOutputReservation(reservationId)
+        if (reservation === null || retained === (reservation.state === 'abandoned')) {
+            throw new QueueRepositoryError('E_QUEUE_WRITE_VERIFY', 'Cancelled reservation readback mismatch')
+        }
     }
 
     private async getJobsByIds(ids: readonly string[]): Promise<(GenerationJob | null)[]> {
@@ -2704,17 +2774,9 @@ export class IndexedDBQueueRepository {
             throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', 'Lease ttl is invalid')
         }
         const result = await this.runTransaction(['batches', 'jobs', 'leases'], 'readwrite', async transaction => {
-            const batches = transaction.objectStore('batches')
-            const jobs = transaction.objectStore('jobs')
-            const leases = transaction.objectStore('leases')
-            const storedValue = await requestResult(jobs.get(input.jobId))
-            if (storedValue === undefined) throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Queue job does not exist')
-            const stored = parseStoredJob(storedValue)
-            const batchValue = await requestResult(batches.get(stored.batchId))
-            if (batchValue === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            }
-            const batch = parseBatch(batchValue)
+            const [batches, jobs, leases] = objectStores(transaction, 'batches', 'jobs', 'leases')
+            const stored = requiredJob(await requestResult(jobs.get(input.jobId)))
+            const batch = await readBatch(batches, stored.batchId)
             const existing = parseLease(await requestResult(leases.get(input.jobId)))
             if (existing !== null
                 || stored.state !== 'queued'
@@ -2782,8 +2844,7 @@ export class IndexedDBQueueRepository {
                 requestResult(jobs.get(input.jobId)),
                 requestResult(leases.get(input.jobId)),
             ])
-            if (jobValue === undefined) throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Queue job does not exist')
-            const job = parseStoredJob(jobValue)
+            const job = requiredJob(jobValue)
             const lease = parseLease(leaseValue)
             if (lease === null
                 || lease.owner !== input.owner
@@ -2810,49 +2871,28 @@ export class IndexedDBQueueRepository {
             ['batches', 'jobs', 'leases', 'attempts', 'output-reservation-claims', 'output-reservations'],
             'readwrite',
             async transaction => {
-            const batches = transaction.objectStore('batches')
-            const jobs = transaction.objectStore('jobs')
-            const leases = transaction.objectStore('leases')
-            const attempts = transaction.objectStore('attempts')
-            const outputReservations = transaction.objectStore('output-reservations')
-            const outputReservationClaims = transaction.objectStore('output-reservation-claims')
-            const storedValue = await requestResult(jobs.get(input.jobId))
-            if (storedValue === undefined) throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Queue job does not exist')
-            const stored = parseStoredJob(storedValue)
+            const [batches, jobs, leases, attempts, outputReservations, outputReservationClaims] = objectStores(transaction, 'batches', 'jobs', 'leases', 'attempts', 'output-reservations', 'output-reservation-claims')
+            const stored = requiredJob(await requestResult(jobs.get(input.jobId)))
             const lease = parseLease(await requestResult(leases.get(input.jobId)))
             if (stored.state === input.to) {
                 if ((stored.state === 'leased' || stored.state === 'running')
-                    && (lease === null
-                        || input.leaseOwner === undefined
-                        || input.leaseToken === undefined
-                        || lease.owner !== input.leaseOwner
-                        || lease.token !== input.leaseToken
-                        || Date.parse(lease.expiresAt) < Date.parse(input.now))) {
+                    && !ownsLease(lease, input.leaseOwner, input.leaseToken, input.now)) {
                     throw new QueueRepositoryError('E_QUEUE_LEASE_LOST', 'Queue lease is no longer owned')
                 }
                 if (input.outputTransactionId !== undefined
                     && stored.outputTransactionId !== input.outputTransactionId) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Terminal output transaction does not match the committed job',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Terminal output transaction does not match the committed job')
                 }
                 if (input.artifactReference !== undefined
                     && canonicalSerialize(stored.artifactReference) !== canonicalSerialize(input.artifactReference)) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Terminal artifact does not match the committed job',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Terminal artifact does not match the committed job')
                 }
                 if (stored.state === 'succeeded' && stored.snapshot.outputReservation !== undefined) {
                     const value = await requestResult(
                         outputReservations.get(stored.snapshot.outputReservation.reservationId),
                     )
                     if (value === undefined || parseOutputReservation(value).state !== 'committed') {
-                        throw new QueueRepositoryError(
-                            'E_QUEUE_WRITE_VERIFY',
-                            'Succeeded queue job does not own a committed output reservation',
-                        )
+                        throw new QueueRepositoryError('E_QUEUE_WRITE_VERIFY', 'Succeeded queue job does not own a committed output reservation')
                     }
                 }
                 return { stored, lease, idempotent: true, reservationRetained: false }
@@ -2860,11 +2900,7 @@ export class IndexedDBQueueRepository {
             if (isTerminalJobState(stored.state)) {
                 throw new QueueRepositoryError('E_QUEUE_TERMINAL_IMMUTABLE', 'Terminal queue jobs are immutable')
             }
-            const batchValue = await requestResult(batches.get(stored.batchId))
-            if (batchValue === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            }
-            const batch = parseBatch(batchValue)
+            const batch = await readBatch(batches, stored.batchId)
             if (input.expectedVersion !== undefined && stored.version !== input.expectedVersion) {
                 throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Queue job version changed')
             }
@@ -2884,84 +2920,32 @@ export class IndexedDBQueueRepository {
                     || input.outputTransactionId === null
                     || input.artifactReference === undefined
                     || input.artifactReference === null)) {
-                throw new QueueRepositoryError(
-                    'E_QUEUE_RECORD_INVALID',
-                    'Succeeded queue jobs require OutputWriter transaction and artifact linkage',
-                )
+                throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', 'Succeeded queue jobs require OutputWriter transaction and artifact linkage')
             }
             if (stored.state === 'leased' || stored.state === 'running') {
-                if (lease === null
-                    || input.leaseOwner === undefined
-                    || input.leaseToken === undefined
-                    || lease.owner !== input.leaseOwner
-                    || lease.token !== input.leaseToken
-                    || Date.parse(lease.expiresAt) < Date.parse(input.now)) {
+                if (!ownsLease(lease, input.leaseOwner, input.leaseToken, input.now)) {
                     throw new QueueRepositoryError('E_QUEUE_LEASE_LOST', 'Queue lease is no longer owned')
                 }
             }
 
             let committedReservation: OutputReservation | null = null
             if (input.to === 'succeeded' && stored.snapshot.outputReservation !== undefined) {
-                const snapshotReservation = stored.snapshot.outputReservation
-                const reservationValue = await requestResult(outputReservations.get(snapshotReservation.reservationId))
-                if (reservationValue === undefined) {
-                    throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Output reservation does not exist')
-                }
-                const reservation = parseOutputReservation(reservationValue)
-                if (reservation.batchId !== stored.batchId
-                    || reservation.jobId !== stored.id
-                    || canonicalSerialize(snapshotReservation) !== canonicalSerialize(snapshotForReservation(reservation))) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Output reservation does not match the succeeded job',
-                    )
-                }
+                const reservation = await readJobReservation(
+                    outputReservations, stored, stored.snapshot.outputReservation,
+                    'Output reservation does not match the succeeded job',
+                )
                 if (reservation.state !== 'writing') {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_INVALID_TRANSITION',
-                        `Output reservation cannot commit from ${reservation.state}`,
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', `Output reservation cannot commit from ${reservation.state}`)
                 }
                 committedReservation = withReservationState(reservation, 'committed', input.now)
             }
-            let abandonedReservation: OutputReservation | null = null
-            let reservationRetained = false
-            if (input.to === 'cancelled' && stored.snapshot.outputReservation !== undefined) {
-                const snapshotReservation = stored.snapshot.outputReservation
-                const reservationValue = await requestResult(outputReservations.get(snapshotReservation.reservationId))
-                if (reservationValue === undefined) {
-                    throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Output reservation does not exist')
-                }
-                const reservation = parseOutputReservation(reservationValue)
-                if (reservation.batchId !== stored.batchId
-                    || reservation.jobId !== stored.id
-                    || canonicalSerialize(snapshotReservation) !== canonicalSerialize(snapshotForReservation(reservation))) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Output reservation does not match the cancelled job',
-                    )
-                }
-                if (reservation.state === 'committed') {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_INVALID_TRANSITION',
-                        'A committed output reservation cannot be cancelled',
-                    )
-                }
-                const attempt = stored.attemptCount === 0
-                    ? null
-                    : parseGenerationAttempt(await requestResult(attempts.get(`${stored.id}:${stored.attemptCount}`)))
-                reservationRetained = attempt !== null
-                    && providerEvidenceForbidsGenericRetry(attempt.providerEvidence)
-                if (!reservationRetained && reservation.state !== 'abandoned') {
-                    abandonedReservation = withReservationState(reservation, 'abandoned', input.now)
-                }
-            }
+            const { abandoned: abandonedReservation, retained: reservationRetained } = input.to === 'cancelled'
+                ? await settleCancelledReservation(outputReservations, attempts, stored, input.now)
+                : { abandoned: null, retained: false }
 
             let next = updateJobState(stored, input.to, input.now)
             if (stored.state === 'leased' && input.to === 'running') {
-                const previous = stored.attemptCount === 0 ? null : parseGenerationAttempt(
-                    await requestResult(attempts.get(`${stored.id}:${stored.attemptCount}`)),
-                )
+                const previous = await readLatestAttempt(attempts, stored)
                 const resumeReadiness = previous?.outcome === 'interrupted'
                     && previous.failureKind === 'r2-readiness' && isUndispatchedProviderAttempt(previous)
                 if (!resumeReadiness && stored.attemptCount >= stored.maxAttempts) {
@@ -3043,12 +3027,10 @@ export class IndexedDBQueueRepository {
             }
             await requestResult(jobs.put(next))
             if (committedReservation !== null) {
-                await requestResult(outputReservations.put(storedReservation(committedReservation)))
-                await releaseReservationClaims(outputReservationClaims, committedReservation.reservationId)
+                await releaseReservation(outputReservations, outputReservationClaims, committedReservation)
             }
             if (abandonedReservation !== null) {
-                await requestResult(outputReservations.put(storedReservation(abandonedReservation)))
-                await releaseReservationClaims(outputReservationClaims, abandonedReservation.reservationId)
+                await releaseReservation(outputReservations, outputReservationClaims, abandonedReservation)
             }
             if (input.to !== 'running' && lease !== null) await requestResult(leases.delete(stored.id))
             await requestResult(batches.put(withBatchProjectionDelta(batch, stored, next)))
@@ -3071,12 +3053,7 @@ export class IndexedDBQueueRepository {
             }
         }
         if (input.to === 'cancelled' && readback.snapshot.outputReservation !== undefined) {
-            const reservation = await this.getOutputReservation(readback.snapshot.outputReservation.reservationId)
-            if (reservation === null
-                || (result.reservationRetained && reservation.state === 'abandoned')
-                || (!result.reservationRetained && reservation.state !== 'abandoned')) {
-                throw new QueueRepositoryError('E_QUEUE_WRITE_VERIFY', 'Cancelled reservation readback mismatch')
-            }
+            await this.verifyCancelledReservation(readback.snapshot.outputReservation.reservationId, result.reservationRetained)
         }
         return readback
     }
@@ -3093,20 +3070,13 @@ export class IndexedDBQueueRepository {
         assertTimestamp(input.now, 'progress time')
         assertProgress(input.progress)
         const nextVersion = await this.runTransaction(['batches', 'jobs', 'leases'], 'readwrite', async transaction => {
-            const batches = transaction.objectStore('batches')
-            const jobs = transaction.objectStore('jobs')
-            const leases = transaction.objectStore('leases')
+            const [batches, jobs, leases] = objectStores(transaction, 'batches', 'jobs', 'leases')
             const [jobValue, leaseValue] = await Promise.all([
                 requestResult(jobs.get(input.jobId)),
                 requestResult(leases.get(input.jobId)),
             ])
-            if (jobValue === undefined) throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Queue job does not exist')
-            const stored = parseStoredJob(jobValue)
-            const batchValue = await requestResult(batches.get(stored.batchId))
-            if (batchValue === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            }
-            const batch = parseBatch(batchValue)
+            const stored = requiredJob(jobValue)
+            const batch = await readBatch(batches, stored.batchId)
             const lease = parseLease(leaseValue)
             if (isTerminalJobState(stored.state)) {
                 throw new QueueRepositoryError('E_QUEUE_TERMINAL_IMMUTABLE', 'Terminal queue jobs are immutable')
@@ -3114,10 +3084,7 @@ export class IndexedDBQueueRepository {
             if (input.expectedVersion !== undefined && stored.version !== input.expectedVersion) {
                 throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Queue job version changed')
             }
-            if (lease === null
-                || lease.owner !== input.leaseOwner
-                || lease.token !== input.leaseToken
-                || Date.parse(lease.expiresAt) < Date.parse(input.now)
+            if (!ownsLease(lease, input.leaseOwner, input.leaseToken, input.now)
                 || stored.state !== 'running') {
                 throw new QueueRepositoryError('E_QUEUE_LEASE_LOST', 'Queue lease is no longer owned')
             }
@@ -3130,14 +3097,10 @@ export class IndexedDBQueueRepository {
                     ? {}
                     : { lastDiagnosticEventId: input.lastDiagnosticEventId }),
             }
-            await requestResult(jobs.put(next))
-            await requestResult(batches.put(withBatchProjectionDelta(batch, stored, next)))
+            await putJobWithProjection(jobs, batches, batch, stored, next)
             return next.version
         })
-        const readback = await this.getJob(input.jobId)
-        if (readback === null || readback.version !== nextVersion) {
-            throw new QueueRepositoryError('E_QUEUE_WRITE_VERIFY', 'Progress readback mismatch')
-        }
+        const readback = await this.verifiedJob(input.jobId, nextVersion, 'Progress readback mismatch')
         return readback
     }
 
@@ -3158,36 +3121,22 @@ export class IndexedDBQueueRepository {
                 requestResult(jobs.get(input.jobId)),
                 requestResult(transaction.objectStore('leases').get(input.jobId)),
             ])
-            if (jobValue === undefined) throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Queue job does not exist')
-            const stored = parseStoredJob(jobValue)
-            const batchValue = await requestResult(batches.get(stored.batchId))
-            if (batchValue === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            }
-            const batch = parseBatch(batchValue)
+            const stored = requiredJob(jobValue)
+            const batch = await readBatch(batches, stored.batchId)
             const lease = parseLease(leaseValue)
             if (stored.cancelRequestedAt !== null && stored.state !== 'running') {
                 throw new QueueRepositoryError('E_QUEUE_CANCEL_REQUESTED', 'Queue job was cancelled before output bind')
             }
             if (stored.state !== 'running'
-                || lease === null
-                || lease.owner !== input.leaseOwner
-                || lease.token !== input.leaseToken
-                || Date.parse(lease.expiresAt) < Date.parse(input.now)) {
+                || !ownsLease(lease, input.leaseOwner, input.leaseToken, input.now)) {
                 throw new QueueRepositoryError('E_QUEUE_LEASE_LOST', 'Queue lease is no longer owned')
             }
             if (stored.outputTransactionId !== null) {
                 if (stored.outputTransactionId !== input.outputTransactionId) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Queue job is already bound to another output transaction',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Queue job is already bound to another output transaction')
                 }
                 if (canonicalSerialize(stored.artifactReference) !== canonicalSerialize(input.artifactReference)) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Queue job is already bound to another output artifact',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Queue job is already bound to another output artifact')
                 }
                 return stored.version
             }
@@ -3198,8 +3147,7 @@ export class IndexedDBQueueRepository {
                 updatedAt: input.now,
                 version: stored.version + 1,
             }
-            await requestResult(jobs.put(next))
-            await requestResult(batches.put(withBatchProjectionDelta(batch, stored, next)))
+            await putJobWithProjection(jobs, batches, batch, stored, next)
             return next.version
         })
         const readback = await this.getJob(input.jobId)
@@ -3225,13 +3173,8 @@ export class IndexedDBQueueRepository {
             ['batches', 'jobs', 'leases', 'attempts', 'output-reservation-claims', 'output-reservations'],
             'readwrite',
             async transaction => {
-            const batches = transaction.objectStore('batches')
-            const jobs = transaction.objectStore('jobs')
-            const outputReservations = transaction.objectStore('output-reservations')
-            const outputReservationClaims = transaction.objectStore('output-reservation-claims')
-            const value = await requestResult(jobs.get(input.jobId))
-            if (value === undefined) throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Queue job does not exist')
-            const stored = parseStoredJob(value)
+            const [batches, jobs, outputReservations, outputReservationClaims] = objectStores(transaction, 'batches', 'jobs', 'output-reservations', 'output-reservation-claims')
+            const stored = requiredJob(await requestResult(jobs.get(input.jobId)))
             const [leaseValue, attemptValue] = await Promise.all([
                 requestResult(transaction.objectStore('leases').get(stored.id)),
                 requestResult(transaction.objectStore('attempts').get(`${stored.id}:${stored.attemptCount}`)),
@@ -3246,20 +3189,14 @@ export class IndexedDBQueueRepository {
             if (stored.state === 'succeeded') {
                 if (stored.outputTransactionId !== input.outputTransactionId
                     || canonicalSerialize(stored.artifactReference) !== canonicalSerialize(input.artifactReference)) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Recovered output linkage differs from terminal queue state',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Recovered output linkage differs from terminal queue state')
                 }
                 if (stored.snapshot.outputReservation !== undefined) {
                     const reservationValue = await requestResult(
                         outputReservations.get(stored.snapshot.outputReservation.reservationId),
                     )
                     if (reservationValue === undefined || parseOutputReservation(reservationValue).state !== 'committed') {
-                        throw new QueueRepositoryError(
-                            'E_QUEUE_WRITE_VERIFY',
-                            'Recovered queue job does not own a committed output reservation',
-                        )
+                        throw new QueueRepositoryError('E_QUEUE_WRITE_VERIFY', 'Recovered queue job does not own a committed output reservation')
                     }
                 }
                 return stored.version
@@ -3267,42 +3204,22 @@ export class IndexedDBQueueRepository {
             if (isTerminalJobState(stored.state)) {
                 throw new QueueRepositoryError('E_QUEUE_TERMINAL_IMMUTABLE', 'Terminal queue jobs are immutable')
             }
-            const batchValue = await requestResult(batches.get(stored.batchId))
-            if (batchValue === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            }
-            const batch = parseBatch(batchValue)
+            const batch = await readBatch(batches, stored.batchId)
             if (stored.cancelRequestedAt !== null) {
                 throw new QueueRepositoryError('E_QUEUE_CANCEL_REQUESTED', 'Queue job was cancelled before recovery')
             }
             if (stored.outputTransactionId !== input.outputTransactionId
                 || canonicalSerialize(stored.artifactReference) !== canonicalSerialize(input.artifactReference)) {
-                throw new QueueRepositoryError(
-                    'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                    'Files-committed journal is not pre-bound to this queue job',
-                )
+                throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Files-committed journal is not pre-bound to this queue job')
             }
             let committedReservation: OutputReservation | null = null
             if (stored.snapshot.outputReservation !== undefined) {
-                const snapshotReservation = stored.snapshot.outputReservation
-                const reservationValue = await requestResult(outputReservations.get(snapshotReservation.reservationId))
-                if (reservationValue === undefined) {
-                    throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Output reservation does not exist')
-                }
-                const reservation = parseOutputReservation(reservationValue)
-                if (reservation.batchId !== stored.batchId
-                    || reservation.jobId !== stored.id
-                    || canonicalSerialize(snapshotReservation) !== canonicalSerialize(snapshotForReservation(reservation))) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Recovered output reservation does not match the queue job',
-                    )
-                }
+                const reservation = await readJobReservation(
+                    outputReservations, stored, stored.snapshot.outputReservation,
+                    'Recovered output reservation does not match the queue job',
+                )
                 if (reservation.state !== 'writing' && reservation.state !== 'committed') {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_INVALID_TRANSITION',
-                        `Recovered output reservation cannot commit from ${reservation.state}`,
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', `Recovered output reservation cannot commit from ${reservation.state}`)
                 }
                 if (reservation.state === 'writing') {
                     committedReservation = withReservationState(reservation, 'committed', input.now)
@@ -3376,15 +3293,8 @@ export class IndexedDBQueueRepository {
             ['attempts', 'batches', 'jobs', 'leases', 'output-reservation-claims', 'output-reservations'],
             'readwrite',
             async transaction => {
-            const batches = transaction.objectStore('batches')
-            const jobs = transaction.objectStore('jobs')
-            const leases = transaction.objectStore('leases')
-            const attempts = transaction.objectStore('attempts')
-            const outputReservations = transaction.objectStore('output-reservations')
-            const outputReservationClaims = transaction.objectStore('output-reservation-claims')
-            const value = await requestResult(jobs.get(input.jobId))
-            if (value === undefined) throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Queue job does not exist')
-            const stored = parseStoredJob(value)
+            const [batches, jobs, leases, attempts, outputReservations, outputReservationClaims] = objectStores(transaction, 'batches', 'jobs', 'leases', 'attempts', 'output-reservations', 'output-reservation-claims')
+            const stored = requiredJob(await requestResult(jobs.get(input.jobId)))
             if (isTerminalJobState(stored.state)) {
                 const snapshotReservation = stored.state === 'cancelled'
                     ? stored.snapshot.outputReservation
@@ -3401,11 +3311,7 @@ export class IndexedDBQueueRepository {
             if (stored.cancelRequestedAt !== null && stored.state === 'running') {
                 return { stored, reservationRetained: false }
             }
-            const batchValue = await requestResult(batches.get(stored.batchId))
-            if (batchValue === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            }
-            const batch = parseBatch(batchValue)
+            const batch = await readBatch(batches, stored.batchId)
             const reason = stored.cancelRequestedAt === null ? input.reason ?? 'user' : stored.cancelReason
             if (stored.state === 'running') {
                 const next: StoredJobRecord = {
@@ -3415,8 +3321,7 @@ export class IndexedDBQueueRepository {
                     updatedAt: input.now,
                     version: stored.version + 1,
                 }
-                await requestResult(jobs.put(next))
-                await requestResult(batches.put(withBatchProjectionDelta(batch, stored, next)))
+                await putJobWithProjection(jobs, batches, batch, stored, next)
                 return { stored: next, reservationRetained: false }
             }
             const next = {
@@ -3424,58 +3329,18 @@ export class IndexedDBQueueRepository {
                 cancelRequestedAt: stored.cancelRequestedAt ?? input.now,
                 cancelReason: reason,
             }
-            let abandonedReservation: OutputReservation | null = null
-            let reservationRetained = false
-            if (stored.snapshot.outputReservation !== undefined) {
-                const snapshotReservation = stored.snapshot.outputReservation
-                const reservationValue = await requestResult(outputReservations.get(snapshotReservation.reservationId))
-                if (reservationValue === undefined) {
-                    throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Output reservation does not exist')
-                }
-                const reservation = parseOutputReservation(reservationValue)
-                if (reservation.batchId !== stored.batchId
-                    || reservation.jobId !== stored.id
-                    || canonicalSerialize(snapshotReservation) !== canonicalSerialize(snapshotForReservation(reservation))) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Output reservation does not match the cancelled job',
-                    )
-                }
-                if (reservation.state === 'committed') {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_INVALID_TRANSITION',
-                        'A committed output reservation cannot be cancelled',
-                    )
-                }
-                const attempt = stored.attemptCount === 0
-                    ? null
-                    : parseGenerationAttempt(await requestResult(attempts.get(`${stored.id}:${stored.attemptCount}`)))
-                reservationRetained = attempt !== null
-                    && providerEvidenceForbidsGenericRetry(attempt.providerEvidence)
-                if (!reservationRetained && reservation.state !== 'abandoned') {
-                    abandonedReservation = withReservationState(reservation, 'abandoned', input.now)
-                }
-            }
+            const { abandoned: abandonedReservation, retained: reservationRetained } = await settleCancelledReservation(outputReservations, attempts, stored, input.now)
             if (stored.state === 'leased') await requestResult(leases.delete(stored.id))
             await requestResult(jobs.put(next))
             if (abandonedReservation !== null) {
-                await requestResult(outputReservations.put(storedReservation(abandonedReservation)))
-                await releaseReservationClaims(outputReservationClaims, abandonedReservation.reservationId)
+                await releaseReservation(outputReservations, outputReservationClaims, abandonedReservation)
             }
             await requestResult(batches.put(withBatchProjectionDelta(batch, stored, next)))
             return { stored: next, reservationRetained }
         })
-        const readback = await this.getJob(input.jobId)
-        if (readback === null || readback.version !== result.stored.version) {
-            throw new QueueRepositoryError('E_QUEUE_WRITE_VERIFY', 'Cancel request readback mismatch')
-        }
+        const readback = await this.verifiedJob(input.jobId, result.stored.version, 'Cancel request readback mismatch')
         if (readback.state === 'cancelled' && readback.snapshot.outputReservation !== undefined) {
-            const reservation = await this.getOutputReservation(readback.snapshot.outputReservation.reservationId)
-            if (reservation === null
-                || (result.reservationRetained && reservation.state === 'abandoned')
-                || (!result.reservationRetained && reservation.state !== 'abandoned')) {
-                throw new QueueRepositoryError('E_QUEUE_WRITE_VERIFY', 'Cancelled reservation readback mismatch')
-            }
+            await this.verifyCancelledReservation(readback.snapshot.outputReservation.reservationId, result.reservationRetained)
         }
         return readback
     }
@@ -3532,30 +3397,19 @@ export class IndexedDBQueueRepository {
         assertTimestamp(input.now, 'retry transition time')
         assertTimestamp(input.readyAt, 'retry readyAt')
         const version = await this.runTransaction(['batches', 'jobs', 'leases', 'attempts'], 'readwrite', async transaction => {
-            const batches = transaction.objectStore('batches')
-            const jobs = transaction.objectStore('jobs')
-            const leases = transaction.objectStore('leases')
-            const attempts = transaction.objectStore('attempts')
+            const [batches, jobs, leases, attempts] = objectStores(transaction, 'batches', 'jobs', 'leases', 'attempts')
             const [jobValue, leaseValue] = await Promise.all([
                 requestResult(jobs.get(input.jobId)),
                 requestResult(leases.get(input.jobId)),
             ])
-            if (jobValue === undefined) throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Queue job does not exist')
-            const stored = parseStoredJob(jobValue)
-            const batchValue = await requestResult(batches.get(stored.batchId))
-            if (batchValue === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            }
-            const batch = parseBatch(batchValue)
+            const stored = requiredJob(jobValue)
+            const batch = await readBatch(batches, stored.batchId)
             const lease = parseLease(leaseValue)
             if (stored.cancelRequestedAt !== null) {
                 throw new QueueRepositoryError('E_QUEUE_CANCEL_REQUESTED', 'Queue job was cancelled before retry')
             }
             if (stored.state !== 'running'
-                || lease === null
-                || lease.owner !== input.leaseOwner
-                || lease.token !== input.leaseToken
-                || Date.parse(lease.expiresAt) < Date.parse(input.now)) {
+                || !ownsLease(lease, input.leaseOwner, input.leaseToken, input.now)) {
                 throw new QueueRepositoryError('E_QUEUE_LEASE_LOST', 'Queue lease is no longer owned')
             }
             const attemptId = `${stored.id}:${stored.attemptCount}`
@@ -3565,10 +3419,7 @@ export class IndexedDBQueueRepository {
             }
             const attempt = parseGenerationAttempt(attemptValue)
             if (providerEvidenceForbidsGenericRetry(attempt.providerEvidence)) {
-                throw new QueueRepositoryError(
-                    'E_QUEUE_INVALID_TRANSITION',
-                    'Provider-dispatched attempts cannot use generic retry',
-                )
+                throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Provider-dispatched attempts cannot use generic retry')
             }
             await requestResult(attempts.put({
                 ...attempt,
@@ -3587,16 +3438,12 @@ export class IndexedDBQueueRepository {
                 lastDiagnosticEventId: input.lastDiagnosticEventId ?? stored.lastDiagnosticEventId,
             }
             await Promise.all([
-                requestResult(jobs.put(next)),
                 requestResult(leases.delete(stored.id)),
-                requestResult(batches.put(withBatchProjectionDelta(batch, stored, next))),
+                putJobWithProjection(jobs, batches, batch, stored, next),
             ])
             return next.version
         })
-        const readback = await this.getJob(input.jobId)
-        if (readback === null || readback.version !== version) {
-            throw new QueueRepositoryError('E_QUEUE_WRITE_VERIFY', 'Retry transition readback mismatch')
-        }
+        const readback = await this.verifiedJob(input.jobId, version, 'Retry transition readback mismatch')
         return readback
     }
 
@@ -3660,28 +3507,18 @@ export class IndexedDBQueueRepository {
             ['attempts', 'batches', 'jobs', 'output-reservations', 'resources'],
             'readwrite',
             async transaction => {
-                const attempts = transaction.objectStore('attempts')
-                const batches = transaction.objectStore('batches')
-                const jobStore = transaction.objectStore('jobs')
-                const reservations = transaction.objectStore('output-reservations')
-                const resources = transaction.objectStore('resources')
+                const [attempts, batches, jobStore, reservations, resources] = objectStores(transaction, 'attempts', 'batches', 'jobs', 'output-reservations', 'resources')
                 const [existingBatchValue, existingByBatchKey] = await Promise.all([
                     requestResult(batches.get(targetIdentity.id)),
                     requestResult(batches.index('by-idempotency-key').get(targetIdentity.idempotencyKey)),
                 ])
                 if (existingByBatchKey !== undefined
                     && parseBatch(existingByBatchKey).id !== targetIdentity.id) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Retry batch idempotency key already represents different work',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Retry batch idempotency key already represents different work')
                 }
                 if (existingBatchValue !== undefined
                     && !hasSameBatchIdentity(parseBatch(existingBatchValue), targetIdentity)) {
-                    throw new QueueRepositoryError(
-                        'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                        'Retry batch identity already represents different work',
-                    )
+                    throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Retry batch identity already represents different work')
                 }
                 const existingBatch = existingBatchValue === undefined ? null : parseBatch(existingBatchValue)
                 const batch = existingBatch
@@ -3698,10 +3535,7 @@ export class IndexedDBQueueRepository {
                         || parsed.batchId !== candidate.batchId
                         || parsed.snapshotHash !== candidate.snapshotHash
                         || parsed.compositionPlanHash !== candidate.compositionPlanHash) {
-                        throw new QueueRepositoryError(
-                            'E_QUEUE_IDEMPOTENCY_CONFLICT',
-                            'Retry job idempotency key already represents different work',
-                        )
+                        throw new QueueRepositoryError('E_QUEUE_IDEMPOTENCY_CONFLICT', 'Retry job idempotency key already represents different work')
                     }
                     existingCandidates.push(parsed)
                 }
@@ -3719,10 +3553,7 @@ export class IndexedDBQueueRepository {
                     }
                     for (const requirement of candidates[index].snapshot.resources) {
                         const resource = await requestResult(resources.get(requirement.resourceId)) as QueueResourceRecord | undefined
-                        if (resource === undefined
-                            || resource.digest !== requirement.digest
-                            || resource.persistence !== requirement.persistence
-                            || canonicalSerialize(resource.reference) !== canonicalSerialize(requirement.reference)) {
+                        if (!matchesRequirement(resource, requirement)) {
                             throw new QueueRepositoryError('E_QUEUE_RECORD_INVALID', 'Retry snapshot resource is unavailable')
                         }
                     }
@@ -3761,10 +3592,7 @@ export class IndexedDBQueueRepository {
                     if (reservation.batchId !== currentSource.batchId
                         || reservation.jobId !== currentSource.id
                         || (reservation.state !== 'reserved' && reservation.state !== 'writing')) {
-                        throw new QueueRepositoryError(
-                            'E_QUEUE_INVALID_TRANSITION',
-                            'Retry output reservation is not transferable',
-                        )
+                        throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Retry output reservation is not transferable')
                     }
                     const next: OutputReservation = {
                         ...reservation,
@@ -3810,10 +3638,7 @@ export class IndexedDBQueueRepository {
     ): Promise<string[]> {
         assertTimestamp(now, 'recovery time')
         const recoveredIds = await this.runTransaction(['batches', 'jobs', 'leases', 'attempts'], 'readwrite', async transaction => {
-            const batches = transaction.objectStore('batches')
-            const jobs = transaction.objectStore('jobs')
-            const leases = transaction.objectStore('leases')
-            const attempts = transaction.objectStore('attempts')
+            const [batches, jobs, leases, attempts] = objectStores(transaction, 'batches', 'jobs', 'leases', 'attempts')
             const expired = await requestResult(options.includeUnexpired === true
                 ? leases.getAll()
                 : leases.index('by-expires-at').getAll(this.keyRange.upperBound(now))) as LeaseRecord[]
@@ -3845,15 +3670,10 @@ export class IndexedDBQueueRepository {
                     }))
                 }
                 const next = updateJobState(stored, 'recovering', now)
-                const batchValue = await requestResult(batches.get(stored.batchId))
-                if (batchValue === undefined) {
-                    throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-                }
-                const batch = parseBatch(batchValue)
+                const batch = await readBatch(batches, stored.batchId)
                 await Promise.all([
-                    requestResult(jobs.put(next)),
                     requestResult(leases.delete(stored.id)),
-                    requestResult(batches.put(withBatchProjectionDelta(batch, stored, next))),
+                    putJobWithProjection(jobs, batches, batch, stored, next),
                 ])
                 ids.push(stored.id)
             }
@@ -3879,34 +3699,9 @@ export class IndexedDBQueueRepository {
         assertTimestamp(input.now, 'spooled retry transition time')
         assertTimestamp(input.readyAt, 'spooled retry readyAt')
         const version = await this.runTransaction(['batches', 'jobs', 'leases', 'attempts'], 'readwrite', async transaction => {
-            const batches = transaction.objectStore('batches')
-            const jobs = transaction.objectStore('jobs')
-            const leases = transaction.objectStore('leases')
-            const attempts = transaction.objectStore('attempts')
-            const [jobValue, leaseValue, attemptValue] = await Promise.all([
-                requestResult(jobs.get(input.jobId)),
-                requestResult(leases.get(input.jobId)),
-                requestResult(attempts.get(`${input.jobId}:${input.attemptNumber}`)),
-            ])
-            if (jobValue === undefined || attemptValue === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Spooled queue job or attempt does not exist')
-            }
-            const stored = parseStoredJob(jobValue)
-            const lease = parseLease(leaseValue)
-            const attempt = parseGenerationAttempt(attemptValue)
-            if (stored.state !== 'running'
-                || stored.attemptCount !== input.attemptNumber
-                || attempt.outcome !== 'running'
-                || attempt.providerEvidence?.dispatchState !== 'result-spooled'
-                || lease === null
-                || lease.owner !== input.leaseOwner
-                || lease.token !== input.leaseToken
-                || Date.parse(lease.expiresAt) < Date.parse(input.now)) {
-                throw new QueueRepositoryError('E_QUEUE_LEASE_LOST', 'Spooled result lease is no longer owned')
-            }
-            const batchValue = await requestResult(batches.get(stored.batchId))
-            if (batchValue === undefined) throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            const batch = parseBatch(batchValue)
+            const [batches, jobs, leases, attempts] = objectStores(transaction, 'batches', 'jobs', 'leases', 'attempts')
+            const stored = await readOwnedSpooledJob(jobs, leases, attempts, input, 'running')
+            const batch = await readBatch(batches, stored.batchId)
             let next = updateJobState(stored, 'recovering', input.now)
             next = updateJobState(next, 'queued', input.now)
             next = {
@@ -3915,9 +3710,8 @@ export class IndexedDBQueueRepository {
                 lastDiagnosticEventId: input.lastDiagnosticEventId ?? stored.lastDiagnosticEventId,
             }
             await Promise.all([
-                requestResult(jobs.put(next)),
                 requestResult(leases.delete(stored.id)),
-                requestResult(batches.put(withBatchProjectionDelta(batch, stored, next))),
+                putJobWithProjection(jobs, batches, batch, stored, next),
             ])
             return next.version
         })
@@ -3938,39 +3732,11 @@ export class IndexedDBQueueRepository {
     }): Promise<GenerationJob> {
         assertTimestamp(input.now, 'spooled resume time')
         const version = await this.runTransaction(['batches', 'jobs', 'leases', 'attempts'], 'readwrite', async transaction => {
-            const batches = transaction.objectStore('batches')
-            const jobs = transaction.objectStore('jobs')
-            const leases = transaction.objectStore('leases')
-            const attempts = transaction.objectStore('attempts')
-            const [jobValue, leaseValue, attemptValue] = await Promise.all([
-                requestResult(jobs.get(input.jobId)),
-                requestResult(leases.get(input.jobId)),
-                requestResult(attempts.get(`${input.jobId}:${input.attemptNumber}`)),
-            ])
-            if (jobValue === undefined || attemptValue === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_NOT_FOUND', 'Spooled queue job or attempt does not exist')
-            }
-            const stored = parseStoredJob(jobValue)
-            const lease = parseLease(leaseValue)
-            const attempt = parseGenerationAttempt(attemptValue)
-            if (stored.state !== 'leased'
-                || stored.attemptCount !== input.attemptNumber
-                || attempt.outcome !== 'running'
-                || attempt.providerEvidence?.dispatchState !== 'result-spooled'
-                || lease === null
-                || lease.owner !== input.leaseOwner
-                || lease.token !== input.leaseToken
-                || Date.parse(lease.expiresAt) < Date.parse(input.now)) {
-                throw new QueueRepositoryError('E_QUEUE_LEASE_LOST', 'Spooled result lease is no longer owned')
-            }
-            const batchValue = await requestResult(batches.get(stored.batchId))
-            if (batchValue === undefined) throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            const batch = parseBatch(batchValue)
+            const [batches, jobs, leases, attempts] = objectStores(transaction, 'batches', 'jobs', 'leases', 'attempts')
+            const stored = await readOwnedSpooledJob(jobs, leases, attempts, input, 'leased')
+            const batch = await readBatch(batches, stored.batchId)
             const next = updateJobState(stored, 'running', input.now)
-            await Promise.all([
-                requestResult(jobs.put(next)),
-                requestResult(batches.put(withBatchProjectionDelta(batch, stored, next))),
-            ])
+            await putJobWithProjection(jobs, batches, batch, stored, next)
             return next.version
         })
         const readback = await this.getJob(input.jobId)
@@ -4003,10 +3769,7 @@ export class IndexedDBQueueRepository {
         const evidenceChanged = canonicalSerialize(input.expectedEvidence) !== canonicalSerialize(input.nextEvidence)
         if (evidenceChanged) assertMonotonicProviderEvidence(input.expectedEvidence, input.nextEvidence)
         const version = await this.runTransaction(['attempts', 'batches', 'jobs', 'leases'], 'readwrite', async transaction => {
-            const attempts = transaction.objectStore('attempts')
-            const batches = transaction.objectStore('batches')
-            const jobs = transaction.objectStore('jobs')
-            const leases = transaction.objectStore('leases')
+            const [attempts, batches, jobs, leases] = objectStores(transaction, 'attempts', 'batches', 'jobs', 'leases')
             const [attemptValue, jobValue] = await Promise.all([
                 requestResult(attempts.get(attemptId)),
                 requestResult(jobs.get(input.jobId)),
@@ -4020,10 +3783,7 @@ export class IndexedDBQueueRepository {
                 || canonicalSerialize(attempt.providerEvidence) !== canonicalSerialize(input.expectedEvidence)) {
                 throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Provider recovery candidate changed')
             }
-            const previousTime = attempt.providerTransitions.length === 0
-                ? attempt.startedAt
-                : attempt.providerTransitions[attempt.providerTransitions.length - 1].occurredAt
-            if (Date.parse(input.now) < Date.parse(previousTime)) {
+            if (Date.parse(input.now) < Date.parse(lastJournalTime(attempt))) {
                 throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Provider recovery time moved backwards')
             }
             const nextAttempt: StoredAttemptRecord = {
@@ -4048,9 +3808,7 @@ export class IndexedDBQueueRepository {
                     }
                     : {}),
             }
-            const batchValue = await requestResult(batches.get(job.batchId))
-            if (batchValue === undefined) throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            const batch = parseBatch(batchValue)
+            const batch = await readBatch(batches, job.batchId)
             let next = input.disposition === 'blocked'
                 ? updateJobState(job, 'blocked', input.now)
                 : input.disposition === 'failed-known'
@@ -4067,10 +3825,7 @@ export class IndexedDBQueueRepository {
             ])
             return next.version
         })
-        const readback = await this.getJob(input.jobId)
-        if (readback === null || readback.version !== version) {
-            throw new QueueRepositoryError('E_QUEUE_WRITE_VERIFY', 'Provider startup reconcile readback mismatch')
-        }
+        const readback = await this.verifiedJob(input.jobId, version, 'Provider startup reconcile readback mismatch')
         return readback
     }
 
@@ -4111,10 +3866,7 @@ export class IndexedDBQueueRepository {
             ['attempts', 'batches', 'jobs', 'leases'],
             'readwrite',
             async transaction => {
-                const attempts = transaction.objectStore('attempts')
-                const batches = transaction.objectStore('batches')
-                const jobs = transaction.objectStore('jobs')
-                const leases = transaction.objectStore('leases')
+                const [attempts, batches, jobs, leases] = objectStores(transaction, 'attempts', 'batches', 'jobs', 'leases')
                 const [attemptValue, jobValue, leaseValue] = await Promise.all([
                     requestResult(attempts.get(attemptId)),
                     requestResult(jobs.get(input.jobId)),
@@ -4131,10 +3883,7 @@ export class IndexedDBQueueRepository {
                     || job.attemptCount !== input.attemptNumber
                     || attempt.jobId !== job.id
                     || attempt.outcome !== 'running'
-                    || lease === null
-                    || lease.owner !== input.leaseOwner
-                    || lease.token !== input.leaseToken
-                    || Date.parse(lease.expiresAt) < Date.parse(input.now)) {
+                    || !ownsLease(lease, input.leaseOwner, input.leaseToken, input.now)) {
                     throw new QueueRepositoryError('E_QUEUE_LEASE_LOST', 'Provider attempt lease is no longer owned')
                 }
                 if (attempt.providerEvidence === null) {
@@ -4143,10 +3892,7 @@ export class IndexedDBQueueRepository {
                 if (canonicalSerialize(attempt.providerEvidence) !== canonicalSerialize(input.expectedEvidence)) {
                     throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Provider attempt evidence changed')
                 }
-                const previousTime = attempt.providerTransitions.length === 0
-                    ? attempt.startedAt
-                    : attempt.providerTransitions[attempt.providerTransitions.length - 1].occurredAt
-                if (Date.parse(input.now) < Date.parse(previousTime)) {
+                if (Date.parse(input.now) < Date.parse(lastJournalTime(attempt))) {
                     throw new QueueRepositoryError('E_QUEUE_INVALID_TRANSITION', 'Provider transition time moved backwards')
                 }
                 const transition: ProviderAttemptTransition = {
@@ -4171,11 +3917,7 @@ export class IndexedDBQueueRepository {
 
                 let blockedVersion: number | null = null
                 if (input.blockReason !== undefined) {
-                    const batchValue = await requestResult(batches.get(job.batchId))
-                    if (batchValue === undefined) {
-                        throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-                    }
-                    const batch = parseBatch(batchValue)
+                    const batch = await readBatch(batches, job.batchId)
                     try {
                         assertJobTransition(job.state, 'blocked')
                     } catch (error) {
@@ -4375,11 +4117,7 @@ export class IndexedDBQueueRepository {
         }
 
         return this.runTransaction(['batches', 'jobs'], 'readonly', async transaction => {
-            const batchValue = await requestResult(transaction.objectStore('batches').get(input.batchId))
-            if (batchValue === undefined) {
-                throw new QueueRepositoryError('E_QUEUE_BATCH_NOT_FOUND', 'Queue batch does not exist')
-            }
-            const batch = parseBatch(batchValue)
+            const batch = await readBatch(transaction.objectStore('batches'), input.batchId)
             const state = input.state ?? null
             const total = state === null
                 ? batch.projectionSummary.total

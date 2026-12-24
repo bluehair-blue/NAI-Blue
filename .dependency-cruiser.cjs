@@ -94,7 +94,7 @@ module.exports = {
             comment: 'Durable execution replays snapshots and projects through workflow boundaries, not current UI state.',
             severity: 'error',
             from: {
-                path: '^src/services/(?:queue/(?:main|scene)-queue-executor|style-lab/style-lab-queue-executor)\\.ts$',
+                path: '^src/services/(?:queue/(?:(?:main|scene)-queue-executor|queue-executor-shared)|style-lab/style-lab-queue-executor)\\.ts$',
             },
             to: { path: '^src/stores/' },
         },
@@ -103,7 +103,7 @@ module.exports = {
             comment: 'Generation and local output execution consume immutable delivery bindings instead of live R2 services.',
             severity: 'error',
             from: {
-                path: '^src/(?:application/generation|services/(?:output|queue/(?:main|scene)-queue-executor))(?:/|\\.ts$)',
+                path: '^src/(?:application/generation|services/(?:output|queue/(?:(?:main|scene)-queue-executor|queue-executor-shared)))(?:/|\\.ts$)',
             },
             to: { path: '^src/services/r2/' },
         },
