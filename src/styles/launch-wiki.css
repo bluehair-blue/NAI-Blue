@@ -91,6 +91,11 @@
   outline: none;
 }
 
+/* Single focus ring belongs to .nb-wiki-search:focus-within so it never cuts across icon or clear button. */
+.workspace-shell .nb-wiki-search input:focus-visible {
+  outline: none;
+}
+
 .nb-wiki-search input::placeholder {
   color: oklch(var(--muted-foreground));
   opacity: 1;

@@ -461,7 +461,7 @@
 
 .nb-matrix-chips {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(272px, 100%), 1fr));
   gap: var(--gap-inline) var(--gap-panel);
 }
 
@@ -808,6 +808,7 @@
 
 .nb-prod-scene-search:focus-within {
   border-color: oklch(var(--primary));
+  box-shadow: 0 0 0 1px oklch(var(--primary));
 }
 
 .nb-prod-scene-search input {
@@ -817,6 +818,10 @@
   background: transparent;
   font-size: var(--text-label);
   color: oklch(var(--foreground));
+  outline: none;
+}
+
+.workspace-shell .nb-prod-scene-search input:focus-visible {
   outline: none;
 }
 

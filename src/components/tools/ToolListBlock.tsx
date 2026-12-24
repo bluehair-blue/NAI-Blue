@@ -59,10 +59,10 @@ const TOOL_TIERS: readonly {
     readonly title: string
     readonly meta: (count: number) => string
 }[] = [
-    { id: 'opus', title: 'Opus 무료', meta: count => `기본 해상도·스텝 · ${count}개` },
+    { id: 'opus', title: 'Opus 무료', meta: count => `기본 한도 · ${count}개` },
     { id: 'anlas', title: 'Anlas 과금', meta: count => `${count}개` },
     { id: 'local', title: '로컬 처리', meta: count => `무료 · ${count}개` },
-    { id: 'external', title: '외부 전송', meta: count => `외부 서버 · ${count}개` },
+    { id: 'external', title: '외부 전송', meta: count => `외부 · ${count}개` },
 ]
 
 function tierOf(tool: SmartToolDefinition, isOpus: boolean): ToolTier {

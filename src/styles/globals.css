@@ -222,29 +222,6 @@
 }
 
 @layer utilities {
-  /* Structural depth is intentionally limited to three matte application
-     surfaces. Raised is reserved for transient overlays. */
-  .surface-canvas {
-    @apply bg-canvas;
-  }
-
-  .surface-card {
-    @apply bg-card;
-  }
-
-  .surface-raised {
-    @apply bg-popover shadow-overlay;
-  }
-
-  .thumb-bare {
-    @apply rounded-control bg-muted/40 transition-colors duration-standard hover:bg-accent/60;
-  }
-
-  /* Text gradient */
-  .text-gradient {
-    @apply text-primary;
-  }
-
   /* Focus ring */
   .focus-ring {
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
@@ -324,10 +301,6 @@ body {
   .android-landscape-safe-inline {
     padding-left: max(5rem, env(safe-area-inset-left)) !important;
     padding-right: max(5rem, env(safe-area-inset-right)) !important;
-  }
-
-  .android-landscape-safe-close {
-    right: max(5rem, env(safe-area-inset-right)) !important;
   }
 }
 

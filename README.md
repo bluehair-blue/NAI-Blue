@@ -22,13 +22,15 @@
 
 | Screen | What it is for |
 |---|---|
-| **Make images** | Collect image descriptions in folders, set how many copies each one gets, check the quantities and save location, then generate the whole batch. A batch can be saved as a production request and run again later. |
-| **Single** | Write one prompt in four slots (Prompt, Boost, Detail, Exclude), add characters and image references, pick the model and resolution, and generate one image at a time. |
-| **Scenes** | Keep prompts as cards and generate many scenes in one run. |
-| **Work history** | Follow progress, review finished images, and handle jobs that need attention. |
-| **Tools** | Smart Tools (background removal, mosaic, upscale, style analysis), Style Lab (artist-tag combinations tuned to your taste), Library, Trash, Data Hub, R2 Upload, a tag-search browser, and Settings. |
+| **Images** | A three-column workspace: a **persistent left generation dock** with a top **Single \| Multi** mode toggle (`Alt+I` / `Alt+V`), a **center stage** that opens on the built-in **Launch Center Wiki** (`F1`) and switches cleanly between the wiki, Scenes/Images gallery, and the wide **Character Matrix** in Multi mode, and a **collapsible right folder explorer** (`Alt+A`). |
+| **Single mode** | Write a prompt in structured steps (Prompt, UC, Characters, References, Output), pick model and resolution, and generate straight into the selected folder or edit any Scene inline. |
+| **Multi mode** | Pick Scenes in the left dock, assign Characters across the wide center matrix, adjust execution rules at the bottom of the dock (`F4`), and run the whole batch from the floating bottom-right start layer (`Ctrl/Cmd+Enter`). |
+| **Presets & Characters** | Organize reusable style/composition presets (link or unpack into Scenes) and character profiles with references and test renders. |
+| **Smart Tools** | Inpainting, Image to Image, Lineart/Sketch/Colorize/Emotion/Declutter (grouped by Opus free / Anlas / Local / External tiers), Upscale, Enhance, Mosaic, Pixel Snap, Background Removal, and Style Analysis. |
+| **Style Lab** | Build artist-tag combinations, run blind 1-on-1 duels, evolve winning mixes, and save verified styles as Presets. |
+| **Data Hub & Settings** | Read metadata from up to 500 images, restore from 30-day Trash, configure optional R2 upload, backup/restore, sync devices, register AI agents, and tune theme brightness, API vault, output paths, and shortcuts. |
 
-`Ctrl/Cmd+K` opens **Find command** from any screen, and `Ctrl/Cmd+Enter` runs the main action of the screen you are on.
+`F1` opens the built-in **Launch Center Wiki** (also shown in the center stage on every startup), `Alt+I` / `Alt+V` switches **Single \| Multi**, and `Ctrl/Cmd+Enter` runs the main action of the screen you are on.
 
 ![Single: the prompt panel with four slots, model settings, and the Generate Image button](docs/images/en-single.png)
 
@@ -44,18 +46,18 @@ Download the installer for your platform from [GitHub Releases](https://github.c
 
 ## First run
 
-You need your own NovelAI account. **Tools → Help** opens the built-in getting-started guide and shows which of these steps still need attention.
+You need your own NovelAI account. On every startup, the center stage opens on the built-in **Launch Center Wiki** (`F1`) with step-by-step playbooks by goal and instant search (`/`).
 
-1. Open the Credential Vault (from the guide or **Settings → API**), unlock it, then add your NovelAI token and verify it. The token is encrypted by the operating system's vault.
-2. In the guide's **Output and privacy** step, choose where images are saved, the image format, and how metadata is handled: **Embed metadata**, **Sidecar only**, or **Strip image metadata and write sidecar**.
-3. In **Make images**, write one description per image, set the copies, choose **Add images to make**, and start the batch with **Make N images**. For a one-off image, use **Single** and **Generate Image**.
-4. Follow the jobs in **Work history**.
+1. Open **Settings → NovelAI Account** to unlock the Credential Vault, add your NovelAI token, and verify it. The token is encrypted by the operating system's vault.
+2. Open **Settings → Output Location** (or step 5 **Output** in the left dock) to choose where images are saved, the image format, and how metadata is handled: **Embed metadata**, **Sidecar only**, or **Strip image metadata and write sidecar**.
+3. Use the left dock in **Single** mode (`Alt+I`) for one-off generations straight into your chosen folder, or switch to **Multi** (`Alt+V`) to pair Scenes with Characters in the center matrix and start the batch with `Ctrl/Cmd+Enter`.
+4. Track queue progress in the bottom queue tray or in **Multi → Progress**.
 
-Cloudflare R2 upload is optional. Set it up in **Tools → R2 Upload** only if you want remote storage.
+Cloudflare R2 upload is optional. Set it up in **Data Hub → R2 Upload** only if you want remote storage.
 
 ## Importing metadata
 
-Drag an image onto **Single** to load its generation settings, or read up to 500 files at once in **Data Hub → Image info**. NAI Blue reads PNG, WebP, and JPEG images (including those made with NAIS2 and NAIS3), `.nai-blue.json` sidecars, and supported external sidecar JSON.
+Drag an image onto the **Images** screen to restore its generation settings as a Scene, Preset, or Character, or read up to 500 files at once in **Data Hub → Read Image Info**. NAI Blue reads PNG, WebP, and JPEG images (including those made with NAIS2 and NAIS3), `.nai-blue.json` sidecars, and supported external sidecar JSON.
 
 ## Folders, devices, and privacy
 

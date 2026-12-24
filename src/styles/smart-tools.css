@@ -60,6 +60,15 @@
   margin-top: var(--gap-panel);
 }
 
+.nb-tool-list .nb-stratum-head {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.nb-tool-list .nb-stratum-title {
+  white-space: nowrap;
+}
+
 /* ---- Center: Tool Stage (Alt+G, --surface-view or --surface-edit when guide open) ---- */
 .nb-tool-stage {
   grid-area: stage;
