@@ -49,7 +49,6 @@ import {
     type FlowContext,
 } from '@/domain/workbench/prompt-flow'
 import {
-    createDefaultWorkbenchState,
     DEFAULT_LIBRARY_FOLDER_NAME,
     type FlowChannel,
     type PromptPresetRecord,
@@ -74,6 +73,20 @@ import {
     type WorkbenchDataset,
 } from '@/application/workbench/workbench-commands'
 import type { WorkbenchDiskPort } from '@/application/workbench/workbench-repository'
+import {
+    commitWorkbench,
+    createId,
+    ensureLibraryFolders,
+    getLatestWorkbench,
+    mapCharacters,
+    mergeFolderNames,
+    opusCostAccess,
+    prependCharacters,
+    replaceStoredCharacters,
+    setCharacterFolders,
+    toastError,
+    useWorkbenchView,
+} from '@/hooks/workbench-runtime-helpers'
 import { toast } from '@/lib/toast'
 import { toNativeAssetUrl } from '@/platform/asset-url'
 import {
@@ -102,8 +115,6 @@ import {
 import { subscribeImageIndexChanges } from '@/services/workbench/image-index-events'
 import {
     ensureMockWorkbenchLoaded,
-    getMockWorkbenchSnapshot,
-    subscribeMockWorkbench,
     updateMockWorkbench,
 } from '@/services/workbench/mock-workbench-store'
 import { ingestReferenceFile } from '@/services/workbench/reference-image-service'
@@ -150,12 +161,6 @@ export interface LibraryUsedInResult {
 
 const MAX_CHARACTER_PRECISE_REFS = 10
 
-function createId(prefix: string): string {
-    if (typeof globalThis.crypto?.randomUUID === 'function') {
-        return `${prefix}-${globalThis.crypto.randomUUID().slice(0, 10)}`
-    }
-    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-}
 
 function toDataset(source: {
     readonly state: WorkbenchStateDocument
@@ -188,11 +193,7 @@ function storeCharacters(records: readonly WorkbenchCharacterRecord[]): void {
 }
 
 function reportSaveFailure(error: unknown): void {
-    toast({
-        title: '변경 사항을 저장하지 못했어요',
-        description: error instanceof Error ? error.message : String(error),
-        variant: 'destructive',
-    })
+    toastError('변경 사항을 저장하지 못했어요', error)
 }
 
 function createInMemoryMockDiskPort(initialFolders: readonly string[], kind: LibraryItemKind): WorkbenchDiskPort {
@@ -243,9 +244,6 @@ export function useLibraryWorkbenchRuntime(
 
     // Real stores
     const realHydrated = useWorkbenchDataStore(s => s.hydrated)
-    const realState = useWorkbenchDataStore(s => s.state)
-    const realScenes = useWorkbenchDataStore(s => s.scenes)
-    const realPresets = useWorkbenchDataStore(s => s.presets)
     const hydrateWorkbench = useWorkbenchDataStore(s => s.hydrate)
     const updateAtomic = useWorkbenchDataStore(s => s.updateAtomic)
     const replaceAll = useWorkbenchDataStore(s => s.replaceAll)
@@ -262,12 +260,7 @@ export function useLibraryWorkbenchRuntime(
     const v5OpusAvailable = useAuthStore(selectV5OpusAllowanceAvailable)
     const refreshAllAnlas = useAuthStore(s => s.refreshAllAnlas)
 
-    // Mock store (shared across /, /presets, /characters)
-    const mockData = useSyncExternalStore(
-        subscribeMockWorkbench,
-        getMockWorkbenchSnapshot,
-        getMockWorkbenchSnapshot,
-    )
+    const { mockData, state, scenes, presets } = useWorkbenchView(isMock)
 
     // Module-level Character Test Generation state
     const testLive = useSyncExternalStore(
@@ -318,18 +311,6 @@ export function useLibraryWorkbenchRuntime(
         })
     }, [])
 
-    const state = useMemo(
-        () => (isMock ? (mockData?.state ?? createDefaultWorkbenchState()) : realState),
-        [isMock, mockData?.state, realState],
-    )
-    const scenes = useMemo(
-        () => (isMock ? (mockData?.scenes ?? {}) : realScenes),
-        [isMock, mockData?.scenes, realScenes],
-    )
-    const presets = useMemo(
-        () => (isMock ? (mockData?.presets ?? []) : realPresets),
-        [isMock, mockData?.presets, realPresets],
-    )
     const characters = useMemo<readonly WorkbenchCharacterRecord[]>(() => {
         if (isMock) return mockData?.characters ?? []
         return realCharPresets.map(characterPresetToWorkbench)
@@ -549,7 +530,7 @@ export function useLibraryWorkbenchRuntime(
         options?: { readonly selectAfterCreate?: boolean },
     ): Promise<boolean> => {
         const disk = buildDiskPort()
-        const latestState = isMock ? (getMockWorkbenchSnapshot()?.state ?? state) : useWorkbenchDataStore.getState().state
+        const latestState = getLatestWorkbench(isMock)?.state ?? state
         const res = await createRealLibraryFolderCommand({
             disk,
             state: latestState,
@@ -561,31 +542,13 @@ export function useLibraryWorkbenchRuntime(
             return false
         }
         const addedAncestors = expandLibraryFolderAncestors(res.folderName)
-        const mergeLibFolders = (curFolders: readonly string[]) => {
-            const next = [...curFolders]
-            for (const anc of addedAncestors) {
-                if (!next.some(f => f.toLowerCase() === anc.toLowerCase())) next.push(anc)
-            }
-            return next
-        }
-        if (isMock) {
-            updateMockWorkbench(prev => ({
-                ...prev,
-                state: {
-                    ...prev.state,
-                    libFolders: { ...prev.state.libFolders, [kind]: mergeLibFolders(prev.state.libFolders[kind]) },
-                    updatedAt: new Date().toISOString(),
-                },
-            }))
-        } else {
-            await updateAtomic(cur => ({
-                state: {
-                    ...cur.state,
-                    libFolders: { ...cur.state.libFolders, [kind]: mergeLibFolders(cur.state.libFolders[kind]) },
-                    updatedAt: new Date().toISOString(),
-                },
-            }))
-        }
+        await commitWorkbench(isMock, updateAtomic, cur => ({
+            state: {
+                ...cur.state,
+                libFolders: { ...cur.state.libFolders, [kind]: mergeFolderNames(cur.state.libFolders[kind], addedAncestors) },
+                updatedAt: new Date().toISOString(),
+            },
+        }))
         if (options?.selectAfterCreate !== false) {
             setActiveFolder(res.folderName)
         }
@@ -614,6 +577,39 @@ export function useLibraryWorkbenchRuntime(
         toast({ title: `'${folderName}' 디스크 폴더를 복구했어요` })
     }, [buildDiskPort, state, kind])
 
+    const commitFolderResult = useCallback(async (
+        res: {
+            readonly nextState: WorkbenchStateDocument
+            readonly nextPresets: readonly PromptPresetRecord[]
+            readonly nextCharacters: readonly WorkbenchCharacterRecord[]
+        },
+        restoreOnCharacterFailure: boolean,
+    ): Promise<void> => {
+        if (isMock) {
+            updateMockWorkbench(prev => ({
+                ...prev,
+                state: res.nextState,
+                presets: res.nextPresets,
+                characters: res.nextCharacters,
+            }))
+            return
+        }
+        const { presets: prevPresets, state: prevState } = useWorkbenchDataStore.getState()
+        await replaceAll({
+            state: res.nextState,
+            ...(kind === 'preset' ? { presets: res.nextPresets } : {}),
+        })
+        if (kind !== 'character') return
+        try {
+            replaceStoredCharacters(res.nextCharacters)
+        } catch (error) {
+            if (restoreOnCharacterFailure) {
+                await replaceAll({ state: prevState, presets: prevPresets }).catch(() => undefined)
+            }
+            throw error
+        }
+    }, [isMock, kind, replaceAll])
+
     const renameFolder = useCallback(async (oldFolderName: string, newFolderName: string): Promise<boolean> => {
         const disk = buildDiskPort()
         const res = await renameRealLibraryFolderCommand({
@@ -630,39 +626,10 @@ export function useLibraryWorkbenchRuntime(
             return false
         }
         try {
-            if (isMock) {
-                updateMockWorkbench(prev => ({
-                    ...prev,
-                    state: res.nextState,
-                    presets: res.nextPresets,
-                    characters: res.nextCharacters,
-                }))
-            } else {
-                const prevPresets = useWorkbenchDataStore.getState().presets
-                const prevState = useWorkbenchDataStore.getState().state
-                await replaceAll({
-                    state: res.nextState,
-                    ...(kind === 'preset' ? { presets: res.nextPresets } : {}),
-                })
-                if (kind === 'character') {
-                    try {
-                        const existingById = new Map(useCharacterPromptStore.getState().presets.map(c => [c.id, c]))
-                        useCharacterPromptStore.setState({
-                            presets: res.nextCharacters.map(rec => workbenchToCharacterPreset(rec, existingById.get(rec.id))),
-                        })
-                    } catch (charErr) {
-                        await replaceAll({ state: prevState, presets: prevPresets }).catch(() => undefined)
-                        throw charErr
-                    }
-                }
-            }
+            await commitFolderResult(res, true)
         } catch (commitErr) {
             await res.rollbackDisk()
-            toast({
-                title: '폴더 변경 저장에 실패했어요',
-                description: commitErr instanceof Error ? commitErr.message : String(commitErr),
-                variant: 'destructive',
-            })
+            toastError('폴더 변경 저장에 실패했어요', commitErr)
             return false
         }
 
@@ -671,7 +638,7 @@ export function useLibraryWorkbenchRuntime(
         }
         toast({ title: `'${res.newFolderName}'(으)로 이름을 바꿨어요` })
         return true
-    }, [buildDiskPort, state, kind, presets, characters, isMock, replaceAll, activeFolder])
+    }, [buildDiskPort, state, kind, presets, characters, commitFolderResult, activeFolder])
 
     const deleteFolder = useCallback(async (folderName: string): Promise<boolean> => {
         const disk = buildDiskPort()
@@ -688,25 +655,7 @@ export function useLibraryWorkbenchRuntime(
             return false
         }
 
-        if (isMock) {
-            updateMockWorkbench(prev => ({
-                ...prev,
-                state: res.nextState,
-                presets: res.nextPresets,
-                characters: res.nextCharacters,
-            }))
-        } else {
-            await replaceAll({
-                state: res.nextState,
-                ...(kind === 'preset' ? { presets: res.nextPresets } : {}),
-            })
-            if (kind === 'character') {
-                const existingById = new Map(useCharacterPromptStore.getState().presets.map(c => [c.id, c]))
-                useCharacterPromptStore.setState({
-                    presets: res.nextCharacters.map(rec => workbenchToCharacterPreset(rec, existingById.get(rec.id))),
-                })
-            }
-        }
+        await commitFolderResult(res, false)
 
         if (activeFolder === folderName || isLibraryFolderOrDescendant(activeFolder, folderName)) {
             setActiveFolder('ALL')
@@ -726,9 +675,7 @@ export function useLibraryWorkbenchRuntime(
                 // so any concurrent edits or new items created after deletion are never overwritten!
                 void (async () => {
                     const undoDisk = buildDiskPort()
-                    const latestState = isMock
-                        ? (getMockWorkbenchSnapshot()?.state ?? state)
-                        : useWorkbenchDataStore.getState().state
+                    const latestState = getLatestWorkbench(isMock)?.state ?? state
                     for (const restoredFolder of res.removedFolders) {
                         await createRealLibraryFolderCommand({
                             disk: undoDisk,
@@ -738,68 +685,32 @@ export function useLibraryWorkbenchRuntime(
                             allowExisting: true,
                         }).catch(() => undefined)
                     }
-                    const mergeRestoredFolders = (curFolders: readonly string[]) => {
-                        const next = [...curFolders]
-                        for (const folder of res.removedFolders) {
-                            if (!next.some(f => f.toLowerCase() === folder.toLowerCase())) next.push(folder)
-                        }
-                        return next
-                    }
                     const nowIso = new Date().toISOString()
-                    if (isMock) {
-                        updateMockWorkbench(prev => ({
-                            ...prev,
-                            state: {
-                                ...prev.state,
-                                libFolders: { ...prev.state.libFolders, [kind]: mergeRestoredFolders(prev.state.libFolders[kind]) },
-                                updatedAt: nowIso,
-                            },
-                            presets: kind === 'preset'
-                                ? prev.presets.map(p => (
+                    await commitWorkbench(isMock, updateAtomic, cur => ({
+                        state: {
+                            ...cur.state,
+                            libFolders: { ...cur.state.libFolders, [kind]: mergeFolderNames(cur.state.libFolders[kind], res.removedFolders) },
+                            updatedAt: nowIso,
+                        },
+                        ...(kind === 'preset'
+                            ? {
+                                presets: cur.presets.map(p => (
                                     res.previousItemFolders[p.id] ? { ...p, folder: res.previousItemFolders[p.id], updatedAt: nowIso } : p
-                                ))
-                                : prev.presets,
-                            characters: kind === 'character'
-                                ? prev.characters.map(c => (
-                                    res.previousItemFolders[c.id] ? { ...c, folder: res.previousItemFolders[c.id], updatedAt: nowIso } : c
-                                ))
-                                : prev.characters,
-                        }))
-                    } else {
-                        await updateAtomic(cur => ({
-                            state: {
-                                ...cur.state,
-                                libFolders: { ...cur.state.libFolders, [kind]: mergeRestoredFolders(cur.state.libFolders[kind]) },
-                                updatedAt: nowIso,
-                            },
-                            ...(kind === 'preset'
-                                ? {
-                                    presets: cur.presets.map(p => (
-                                        res.previousItemFolders[p.id] ? { ...p, folder: res.previousItemFolders[p.id], updatedAt: nowIso } : p
-                                    )),
-                                }
-                                : {}),
-                        }))
-                        if (kind === 'character') {
-                            useCharacterPromptStore.setState(prev => ({
-                                presets: prev.presets.map(c => (
-                                    res.previousItemFolders[c.id] ? { ...c, folder: res.previousItemFolders[c.id] } : c
                                 )),
-                            }))
-                        }
+                            }
+                            : {}),
+                    }))
+                    if (kind === 'character') {
+                        setCharacterFolders(isMock, id => res.previousItemFolders[id], nowIso)
                     }
                     toast({ title: `'${folderName}' 폴더를 되돌렸어요` })
                 })().catch(err => {
-                    toast({
-                        title: '폴더 되돌리기에 실패했어요',
-                        description: err instanceof Error ? err.message : String(err),
-                        variant: 'destructive',
-                    })
+                    toastError('폴더 되돌리기에 실패했어요', err)
                 })
             },
         })
         return true
-    }, [buildDiskPort, state, kind, presets, characters, isMock, replaceAll, updateAtomic, activeFolder])
+    }, [buildDiskPort, state, kind, presets, characters, isMock, commitFolderResult, updateAtomic, activeFolder])
 
     // ---- Preset & Character CRUD ----
     const createNewItem = useCallback(async (): Promise<string> => {
@@ -819,11 +730,7 @@ export function useLibraryWorkbenchRuntime(
                 createdAt: nowIso,
                 updatedAt: nowIso,
             }
-            if (isMock) {
-                updateMockWorkbench(prev => ({ ...prev, presets: [created, ...prev.presets] }))
-            } else {
-                await updateAtomic(cur => ({ presets: [created, ...cur.presets] }))
-            }
+            await commitWorkbench(isMock, updateAtomic, cur => ({ presets: [created, ...cur.presets] }))
             setActiveItemId(id)
             return id
         }
@@ -845,13 +752,7 @@ export function useLibraryWorkbenchRuntime(
             createdAt: nowIso,
             updatedAt: nowIso,
         }
-        if (isMock) {
-            updateMockWorkbench(prev => ({ ...prev, characters: [created, ...prev.characters] }))
-        } else {
-            useCharacterPromptStore.setState(prev => ({
-                presets: [workbenchToCharacterPreset(created), ...prev.presets],
-            }))
-        }
+        prependCharacters(isMock, [created])
         setActiveItemId(id)
         return id
     }, [activeFolder, kind, isMock, updateAtomic])
@@ -890,18 +791,7 @@ export function useLibraryWorkbenchRuntime(
             ...updated,
             updatedAt: new Date().toISOString(),
         }
-        if (isMock) {
-            updateMockWorkbench(prev => ({
-                ...prev,
-                characters: prev.characters.map(c => (c.id === stamped.id ? stamped : c)),
-            }))
-            return
-        }
-        useCharacterPromptStore.setState(prev => ({
-            presets: prev.presets.map(orig => (
-                orig.id === stamped.id ? workbenchToCharacterPreset(stamped, orig) : orig
-            )),
-        }))
+        mapCharacters(isMock, id => id === stamped.id, () => stamped)
     }, [isMock])
 
     const patchCharacter = useCallback((
@@ -916,20 +806,7 @@ export function useLibraryWorkbenchRuntime(
                 : current.folder,
             updatedAt: new Date().toISOString(),
         })
-        if (isMock) {
-            updateMockWorkbench(prev => ({
-                ...prev,
-                characters: prev.characters.map(c => (c.id === characterId ? applyPatch(c) : c)),
-            }))
-            return
-        }
-        useCharacterPromptStore.setState(prev => ({
-            presets: prev.presets.map(orig => (
-                orig.id === characterId
-                    ? workbenchToCharacterPreset(applyPatch(characterPresetToWorkbench(orig)), orig)
-                    : orig
-            )),
-        }))
+        mapCharacters(isMock, id => id === characterId, applyPatch)
     }, [isMock])
 
     // ---- Character PromptFlowEditor operations (Decision 21) ----
@@ -1049,27 +926,11 @@ export function useLibraryWorkbenchRuntime(
         const nowIso = new Date().toISOString()
 
         if (kind === 'preset') {
-            if (isMock) {
-                updateMockWorkbench(prev => ({
-                    ...prev,
-                    presets: prev.presets.map(p => (idSet.has(p.id) ? { ...p, folder: targetFolder, updatedAt: nowIso } : p)),
-                }))
-            } else {
-                await updateAtomic(cur => ({
-                    presets: cur.presets.map(p => (idSet.has(p.id) ? { ...p, folder: targetFolder, updatedAt: nowIso } : p)),
-                }))
-            }
+            await commitWorkbench(isMock, updateAtomic, cur => ({
+                presets: cur.presets.map(p => (idSet.has(p.id) ? { ...p, folder: targetFolder, updatedAt: nowIso } : p)),
+            }))
         } else {
-            if (isMock) {
-                updateMockWorkbench(prev => ({
-                    ...prev,
-                    characters: prev.characters.map(c => (idSet.has(c.id) ? { ...c, folder: targetFolder, updatedAt: nowIso } : c)),
-                }))
-            } else {
-                useCharacterPromptStore.setState(prev => ({
-                    presets: prev.presets.map(c => (idSet.has(c.id) ? { ...c, folder: targetFolder } : c)),
-                }))
-            }
+            setCharacterFolders(isMock, id => (idSet.has(id) ? targetFolder : undefined), nowIso)
         }
         setSelectedIds(new Set())
         toast({ title: `${ids.length}개 항목을 '${targetFolder}' 폴더로 옮겼어요` })
@@ -1092,11 +953,7 @@ export function useLibraryWorkbenchRuntime(
                     updatedAt: nowIso,
                 }))
             if (clones.length === 0) return
-            if (isMock) {
-                updateMockWorkbench(prev => ({ ...prev, presets: [...clones, ...prev.presets] }))
-            } else {
-                await updateAtomic(cur => ({ presets: [...clones, ...cur.presets] }))
-            }
+            await commitWorkbench(isMock, updateAtomic, cur => ({ presets: [...clones, ...cur.presets] }))
             setActiveItemId(clones[0].id)
             setSelectedIds(new Set())
             toast({ title: `프리셋 ${clones.length}개를 복제했어요` })
@@ -1113,13 +970,7 @@ export function useLibraryWorkbenchRuntime(
                 updatedAt: nowIso,
             }))
         if (clones.length === 0) return
-        if (isMock) {
-            updateMockWorkbench(prev => ({ ...prev, characters: [...clones, ...prev.characters] }))
-        } else {
-            useCharacterPromptStore.setState(prev => ({
-                presets: [...clones.map(rec => workbenchToCharacterPreset(rec)), ...prev.presets],
-            }))
-        }
+        prependCharacters(isMock, clones)
         setActiveItemId(clones[0].id)
         setSelectedIds(new Set())
         toast({ title: `캐릭터 ${clones.length}명을 복제했어요` })
@@ -1128,12 +979,36 @@ export function useLibraryWorkbenchRuntime(
     const trashItems = useCallback(async (ids: readonly string[]): Promise<void> => {
         if (ids.length === 0) return
 
+        const announceTrashed = (count: number, undo: () => unknown) => {
+            const copy = kind === 'preset'
+                ? {
+                    trashed: `프리셋 ${count}개를 휴지통으로 보냈어요`,
+                    detached: '연결된 씬·캐릭터 흐름에서 해제됐어요.',
+                    restored: `프리셋 ${count}개와 연결 자리를 되돌렸어요`,
+                }
+                : {
+                    trashed: `캐릭터 ${count}명을 휴지통으로 보냈어요`,
+                    detached: '연결된 씬에서 해제됐어요.',
+                    restored: `캐릭터 ${count}명과 씬 연결을 되돌렸어요`,
+                }
+            setSelectedIds(new Set())
+            toast({
+                title: copy.trashed,
+                description: copy.detached,
+                onUndo: () => {
+                    void Promise.resolve(undo())
+                        .then(() => { toast({ title: copy.restored }) })
+                        .catch(err => toastError('되돌리기에 실패했어요', err))
+                },
+            })
+        }
+
         if (isMock) {
+            const restoreDataset = (prev: Parameters<typeof toDataset>[0] & Pick<WorkbenchDataset, 'folders'>): WorkbenchDataset => (
+                { ...toDataset(prev), folders: prev.folders }
+            )
             if (kind === 'preset') {
-                const res = deletePresetsToTrashCommand({
-                    dataset: makeDatasetSnapshot(),
-                    presetIds: ids,
-                })
+                const res = deletePresetsToTrashCommand({ dataset: makeDatasetSnapshot(), presetIds: ids })
                 if (res.trashed.length === 0) return
                 updateMockWorkbench(prev => ({
                     ...prev,
@@ -1142,42 +1017,21 @@ export function useLibraryWorkbenchRuntime(
                     characters: res.characters,
                     trashedPresets: [...res.trashed, ...prev.trashedPresets],
                 }))
-                setSelectedIds(new Set())
-                toast({
-                    title: `프리셋 ${res.trashed.length}개를 휴지통으로 보냈어요`,
-                    description: '연결된 씬·캐릭터 흐름에서 해제됐어요.',
-                    onUndo: () => {
-                        updateMockWorkbench(prev => {
-                            const restored = restorePresetsFromTrashCommand({
-                                dataset: {
-                                    state: prev.state,
-                                    scenes: prev.scenes,
-                                    presets: prev.presets,
-                                    characters: prev.characters,
-                                    folders: prev.folders,
-                                    sceneDocuments: [],
-                                },
-                                payloads: res.trashed,
-                            })
-                            const restoredIdSet = new Set(res.trashed.map(t => t.item.id))
-                            return {
-                                ...prev,
-                                presets: restored.presets,
-                                scenes: restored.scenes,
-                                characters: restored.characters,
-                                trashedPresets: prev.trashedPresets.filter(t => !restoredIdSet.has(t.item.id)),
-                            }
-                        })
-                        toast({ title: `프리셋 ${res.trashed.length}개와 연결 자리를 되돌렸어요` })
-                    },
-                })
+                announceTrashed(res.trashed.length, () => updateMockWorkbench(prev => {
+                    const restored = restorePresetsFromTrashCommand({ dataset: restoreDataset(prev), payloads: res.trashed })
+                    const restoredIdSet = new Set(res.trashed.map(t => t.item.id))
+                    return {
+                        ...prev,
+                        presets: restored.presets,
+                        scenes: restored.scenes,
+                        characters: restored.characters,
+                        trashedPresets: prev.trashedPresets.filter(t => !restoredIdSet.has(t.item.id)),
+                    }
+                }))
                 return
             }
 
-            const res = deleteCharactersToTrashCommand({
-                dataset: makeDatasetSnapshot(),
-                characterIds: ids,
-            })
+            const res = deleteCharactersToTrashCommand({ dataset: makeDatasetSnapshot(), characterIds: ids })
             if (res.trashed.length === 0) return
             updateMockWorkbench(prev => ({
                 ...prev,
@@ -1185,88 +1039,28 @@ export function useLibraryWorkbenchRuntime(
                 scenes: res.scenes,
                 trashedCharacters: [...res.trashed, ...prev.trashedCharacters],
             }))
-            setSelectedIds(new Set())
-            toast({
-                title: `캐릭터 ${res.trashed.length}명을 휴지통으로 보냈어요`,
-                description: '연결된 씬에서 해제됐어요.',
-                onUndo: () => {
-                    updateMockWorkbench(prev => {
-                        const restored = restoreCharactersFromTrashCommand({
-                            dataset: {
-                                state: prev.state,
-                                scenes: prev.scenes,
-                                presets: prev.presets,
-                                characters: prev.characters,
-                                folders: prev.folders,
-                                sceneDocuments: [],
-                            },
-                            payloads: res.trashed,
-                        })
-                        const restoredIdSet = new Set(res.trashed.map(t => t.item.id))
-                        return {
-                            ...prev,
-                            characters: restored.characters,
-                            scenes: restored.scenes,
-                            trashedCharacters: prev.trashedCharacters.filter(t => !restoredIdSet.has(t.item.id)),
-                        }
-                    })
-                    toast({ title: `캐릭터 ${res.trashed.length}명과 씬 연결을 되돌렸어요` })
-                },
-            })
+            announceTrashed(res.trashed.length, () => updateMockWorkbench(prev => {
+                const restored = restoreCharactersFromTrashCommand({ dataset: restoreDataset(prev), payloads: res.trashed })
+                const restoredIdSet = new Set(res.trashed.map(t => t.item.id))
+                return {
+                    ...prev,
+                    characters: restored.characters,
+                    scenes: restored.scenes,
+                    trashedCharacters: prev.trashedCharacters.filter(t => !restoredIdSet.has(t.item.id)),
+                }
+            }))
             return
         }
 
         // Real mode: trash-first transactional commit + batch Undo restoring exact slot order!
         try {
-            if (kind === 'preset') {
-                const archived = await archiveWorkbenchPresetsToTrash(ids)
-                if (archived.length === 0) return
-                setSelectedIds(new Set())
-                toast({
-                    title: `프리셋 ${archived.length}개를 휴지통으로 보냈어요`,
-                    description: '연결된 씬·캐릭터 흐름에서 해제됐어요.',
-                    onUndo: () => {
-                        void restoreWorkbenchTrashBatch(archived)
-                            .then(() => {
-                                toast({ title: `프리셋 ${archived.length}개와 연결 자리를 되돌렸어요` })
-                            })
-                            .catch(err => {
-                                toast({
-                                    title: '되돌리기에 실패했어요',
-                                    description: err instanceof Error ? err.message : String(err),
-                                    variant: 'destructive',
-                                })
-                            })
-                    },
-                })
-            } else {
-                const archived = await archiveWorkbenchCharactersToTrash(ids)
-                if (archived.length === 0) return
-                setSelectedIds(new Set())
-                toast({
-                    title: `캐릭터 ${archived.length}명을 휴지통으로 보냈어요`,
-                    description: '연결된 씬에서 해제됐어요.',
-                    onUndo: () => {
-                        void restoreWorkbenchTrashBatch(archived)
-                            .then(() => {
-                                toast({ title: `캐릭터 ${archived.length}명과 씬 연결을 되돌렸어요` })
-                            })
-                            .catch(err => {
-                                toast({
-                                    title: '되돌리기에 실패했어요',
-                                    description: err instanceof Error ? err.message : String(err),
-                                    variant: 'destructive',
-                                })
-                            })
-                    },
-                })
-            }
+            const archived = kind === 'preset'
+                ? await archiveWorkbenchPresetsToTrash(ids)
+                : await archiveWorkbenchCharactersToTrash(ids)
+            if (archived.length === 0) return
+            announceTrashed(archived.length, () => restoreWorkbenchTrashBatch(archived))
         } catch (error) {
-            toast({
-                title: '휴지통으로 보내지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
-                variant: 'destructive',
-            })
+            toastError('휴지통으로 보내지 못했어요', error)
         }
     }, [isMock, kind, makeDatasetSnapshot])
 
@@ -1297,131 +1091,40 @@ export function useLibraryWorkbenchRuntime(
 
     const importItemsFromJsonText = useCallback(async (rawJson: string): Promise<boolean> => {
         const disk = buildDiskPort()
-        if (kind === 'preset') {
-            const parsed = parseImportedPresetsJson({
-                rawJson,
-                createId: () => createId('preset'),
-            })
-            if (!parsed.ok) {
-                toast({ title: '가져오지 못했어요', description: parsed.reason, variant: 'destructive' })
-                return false
-            }
-            const createdFolders = new Set<string>([DEFAULT_LIBRARY_FOLDER_NAME.toLowerCase()])
-            const latestState = isMock ? (getMockWorkbenchSnapshot()?.state ?? state) : useWorkbenchDataStore.getState().state
-            const addedFolders: string[] = []
-            for (const folder of parsed.folders) {
-                const folderRes = await createRealLibraryFolderCommand({
-                    disk,
-                    state: latestState,
-                    kind: 'preset',
-                    folderName: folder,
-                    allowExisting: true,
-                })
-                if (folderRes.ok) {
-                    for (const anc of expandLibraryFolderAncestors(folderRes.folderName)) {
-                        createdFolders.add(anc.toLowerCase())
-                        if (!addedFolders.some(f => f.toLowerCase() === anc.toLowerCase())) addedFolders.push(anc)
-                    }
-                }
-            }
-            const safeItems = parsed.items.map(item => (
-                createdFolders.has(item.folder.toLowerCase()) ? item : { ...item, folder: DEFAULT_LIBRARY_FOLDER_NAME }
-            ))
-            const mergeFolders = (cur: readonly string[]) => {
-                const next = [...cur]
-                for (const f of addedFolders) {
-                    if (!next.some(existing => existing.toLowerCase() === f.toLowerCase())) next.push(f)
-                }
-                return next
-            }
-            if (isMock) {
-                updateMockWorkbench(prev => ({
-                    ...prev,
-                    state: {
-                        ...prev.state,
-                        libFolders: { ...prev.state.libFolders, preset: mergeFolders(prev.state.libFolders.preset) },
-                    },
-                    presets: [...safeItems, ...prev.presets],
-                }))
-            } else {
-                await updateAtomic(cur => ({
-                    state: {
-                        ...cur.state,
-                        libFolders: { ...cur.state.libFolders, preset: mergeFolders(cur.state.libFolders.preset) },
-                    },
-                    presets: [...safeItems, ...cur.presets],
-                }))
-            }
-            setSearchQuery('')
-            setActiveItemId(safeItems[0].id)
-            toast({
-                title: `프리셋 ${safeItems.length}개를 가져왔어요`,
-                ...(parsed.skippedCount > 0 ? { description: `형식이 맞지 않는 ${parsed.skippedCount}개는 건너뛰었어요.` } : {}),
-            })
-            return true
-        }
-
-        const parsed = parseImportedCharactersJson({
-            rawJson,
-            createId: () => createId('char'),
-        })
+        const isPreset = kind === 'preset'
+        const parsed = isPreset
+            ? parseImportedPresetsJson({ rawJson, createId: () => createId('preset') })
+            : parseImportedCharactersJson({ rawJson, createId: () => createId('char') })
         if (!parsed.ok) {
             toast({ title: '가져오지 못했어요', description: parsed.reason, variant: 'destructive' })
             return false
         }
-        const createdCharFolders = new Set<string>([DEFAULT_LIBRARY_FOLDER_NAME.toLowerCase()])
-        const latestCharState = isMock ? (getMockWorkbenchSnapshot()?.state ?? state) : useWorkbenchDataStore.getState().state
-        const addedCharFolders: string[] = []
-        for (const folder of parsed.folders) {
-            const folderRes = await createRealLibraryFolderCommand({
-                disk,
-                state: latestCharState,
-                kind: 'character',
-                folderName: folder,
-                allowExisting: true,
-            })
-            if (folderRes.ok) {
-                for (const anc of expandLibraryFolderAncestors(folderRes.folderName)) {
-                    createdCharFolders.add(anc.toLowerCase())
-                    if (!addedCharFolders.some(f => f.toLowerCase() === anc.toLowerCase())) addedCharFolders.push(anc)
-                }
-            }
-        }
-        const safeCharItems = parsed.items.map(item => (
-            createdCharFolders.has(item.folder.toLowerCase()) ? item : { ...item, folder: DEFAULT_LIBRARY_FOLDER_NAME }
+        const addedFolders = await ensureLibraryFolders({
+            disk,
+            state: getLatestWorkbench(isMock)?.state ?? state,
+            kind,
+            folders: parsed.folders,
+        })
+        const available = new Set([DEFAULT_LIBRARY_FOLDER_NAME, ...addedFolders].map(f => f.toLowerCase()))
+        const safeItems = (parsed.items as readonly (PromptPresetRecord | WorkbenchCharacterRecord)[]).map((item): PromptPresetRecord | WorkbenchCharacterRecord => (
+            available.has(item.folder.toLowerCase()) ? item : { ...item, folder: DEFAULT_LIBRARY_FOLDER_NAME }
         ))
-        const mergeCharFolders = (cur: readonly string[]) => {
-            const next = [...cur]
-            for (const f of addedCharFolders) {
-                if (!next.some(existing => existing.toLowerCase() === f.toLowerCase())) next.push(f)
-            }
-            return next
-        }
-        if (isMock) {
-            updateMockWorkbench(prev => ({
-                ...prev,
-                state: {
-                    ...prev.state,
-                    libFolders: { ...prev.state.libFolders, character: mergeCharFolders(prev.state.libFolders.character) },
-                },
-                characters: [...safeCharItems, ...prev.characters],
-            }))
-        } else {
-            await updateAtomic(cur => ({
-                state: {
-                    ...cur.state,
-                    libFolders: { ...cur.state.libFolders, character: mergeCharFolders(cur.state.libFolders.character) },
-                },
-            }))
-            useCharacterPromptStore.setState(prev => ({
-                presets: [...safeCharItems.map(rec => workbenchToCharacterPreset(rec)), ...prev.presets],
-            }))
-        }
+        await commitWorkbench(isMock, updateAtomic, cur => ({
+            state: {
+                ...cur.state,
+                libFolders: { ...cur.state.libFolders, [kind]: mergeFolderNames(cur.state.libFolders[kind], addedFolders) },
+            },
+            ...(isPreset ? { presets: [...safeItems as readonly PromptPresetRecord[], ...cur.presets] } : {}),
+        }))
+        if (!isPreset) prependCharacters(isMock, safeItems as readonly WorkbenchCharacterRecord[])
         setSearchQuery('')
-        setActiveItemId(safeCharItems[0].id)
+        setActiveItemId(safeItems[0].id)
+        const unit = isPreset ? '개' : '명'
         toast({
-            title: `캐릭터 ${safeCharItems.length}명을 가져왔어요`,
-            ...(parsed.skippedCount > 0 ? { description: `형식이 맞지 않는 ${parsed.skippedCount}명은 건너뛰었어요.` } : {}),
+            title: isPreset ? `프리셋 ${safeItems.length}개를 가져왔어요` : `캐릭터 ${safeItems.length}명을 가져왔어요`,
+            ...(parsed.skippedCount > 0
+                ? { description: `형식이 맞지 않는 ${parsed.skippedCount}${unit}${isPreset ? '는' : '은'} 건너뛰었어요.` }
+                : {}),
         })
         return true
     }, [buildDiskPort, kind, state, isMock, updateAtomic])
@@ -1452,36 +1155,19 @@ export function useLibraryWorkbenchRuntime(
                 })
                 ingested.push(item)
             } catch (error) {
-                toast({
-                    title: `'${file.name}' 이미지를 불러오지 못했어요`,
-                    description: error instanceof Error ? error.message : String(error),
-                    variant: 'destructive',
-                })
+                toastError(`'${file.name}' 이미지를 불러오지 못했어요`, error)
             }
         }
         if (ingested.length === 0) return
 
         // Re-read LATEST character record from store after await so concurrent name/prompt/ref edits are NEVER clobbered!
         const nowIso = new Date().toISOString()
-        if (isMock) {
-            updateMockWorkbench(prev => ({
-                ...prev,
-                characters: prev.characters.map(c => {
-                    if (c.id !== characterId) return c
-                    const merged = [...c.refImages, ...ingested].slice(0, MAX_CHARACTER_PRECISE_REFS)
-                    return { ...c, precise: true, refImages: merged, updatedAt: nowIso }
-                }),
-            }))
-        } else {
-            useCharacterPromptStore.setState(prev => ({
-                presets: prev.presets.map(orig => {
-                    if (orig.id !== characterId) return orig
-                    const latest = characterPresetToWorkbench(orig)
-                    const merged = [...latest.refImages, ...ingested].slice(0, MAX_CHARACTER_PRECISE_REFS)
-                    return workbenchToCharacterPreset({ ...latest, precise: true, refImages: merged, updatedAt: nowIso }, orig)
-                }),
-            }))
-        }
+        mapCharacters(isMock, id => id === characterId, latest => ({
+            ...latest,
+            precise: true,
+            refImages: [...latest.refImages, ...ingested].slice(0, MAX_CHARACTER_PRECISE_REFS),
+            updatedAt: nowIso,
+        }))
         if (files.length > initialRemaining) {
             toast({ title: `최대 ${MAX_CHARACTER_PRECISE_REFS}장까지라 ${ingested.length}장만 추가했어요` })
         }
@@ -1514,8 +1200,7 @@ export function useLibraryWorkbenchRuntime(
         estimateCharacterTestCost({
             state,
             character: char,
-            activeCredentialsAreOpus: isMock ? true : isOpus,
-            v5OpusAllowanceAvailable: isMock ? true : v5OpusAvailable,
+            ...opusCostAccess(isMock, isOpus, v5OpusAvailable),
         })
     ), [state, isMock, isOpus, v5OpusAvailable])
 
@@ -1529,8 +1214,7 @@ export function useLibraryWorkbenchRuntime(
                 state,
                 character: char,
                 presets,
-                activeCredentialsAreOpus: isMock ? true : isOpus,
-                v5OpusAllowanceAvailable: isMock ? true : v5OpusAvailable,
+                ...opusCostAccess(isMock, isOpus, v5OpusAvailable),
                 persistentAssets: !isMock,
                 imageFormat: settingsImageFormat === 'webp' ? 'webp' : 'png',
             })
@@ -1554,11 +1238,7 @@ export function useLibraryWorkbenchRuntime(
                     }
                     return saved
                 } catch (err) {
-                    toast({
-                        title: '시험 생성에 실패했어요',
-                        description: err instanceof Error ? err.message : String(err),
-                        variant: 'destructive',
-                    })
+                    toastError('시험 생성에 실패했어요', err)
                     return null
                 }
             }
@@ -1592,11 +1272,7 @@ export function useLibraryWorkbenchRuntime(
 
             await runNow(plan.cost.totalAnlas)
         } catch (error) {
-            toast({
-                title: '시험 생성을 준비하지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
-                variant: 'destructive',
-            })
+            toastError('시험 생성을 준비하지 못했어요', error)
         }
     }, [
         testLive.runningCharacterId,

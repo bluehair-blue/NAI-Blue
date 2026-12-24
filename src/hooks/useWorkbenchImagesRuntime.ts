@@ -92,7 +92,6 @@ import type { NaiUcPresetId } from '@/domain/generation/model-capability-table'
 import { normalizeWorkbenchSettingsForModel } from '@/domain/workbench/model-normalization'
 import {
     createDefaultWorkbenchParts,
-    createDefaultWorkbenchState,
     DEFAULT_LIBRARY_FOLDER_NAME,
     type CharacterPositionValue,
     type FlowChannel,
@@ -128,6 +127,20 @@ import {
     type ThumbnailFillOutcome,
 } from '@/application/image-index/thumbnail-fill'
 import { reportDiagnostic } from '@/services/diagnostics/error-registry'
+import {
+    ABSOLUTE_DISK_PATH_PATTERN,
+    appendMockCharacters,
+    commitWorkbench,
+    createId,
+    createOutputDiskPort,
+    getLatestWorkbench,
+    opusCostAccess,
+    parseParamsJson,
+    toastDiagnosticFailure,
+    toastError,
+    useWorkbenchView,
+    type WorkbenchUpdater,
+} from '@/hooks/workbench-runtime-helpers'
 import { toast } from '@/lib/toast'
 import { toNativeAssetUrl } from '@/platform/asset-url'
 import { subscribeNativeImageIndexEvents } from '@/platform/image-index-events-bridge'
@@ -167,12 +180,9 @@ import type { NAIMetadata } from '@/lib/metadata-parser'
 import { splitFileName } from '@/domain/image-index/rename-template'
 import {
     type MockSceneMeta,
-    type MockWorkbenchDataset,
 } from '@/services/workbench/mock-workbench-seed'
 import {
     ensureMockWorkbenchLoaded,
-    getMockWorkbenchSnapshot,
-    subscribeMockWorkbench,
     updateMockWorkbench,
 } from '@/services/workbench/mock-workbench-store'
 import {
@@ -182,7 +192,6 @@ import {
     readOriginalImageAsDataUrl,
 } from '@/services/workbench/reference-image-service'
 import { getVibeEncoding } from '@/services/workbench/reference-asset-store'
-import { createTauriWorkbenchDiskPort } from '@/services/workbench/tauri-workbench-disk'
 import {
     buildWorkbenchGenerationPlan,
     enqueueRealWorkbenchGeneration,
@@ -229,12 +238,6 @@ function createDefaultSceneWorkbenchRecord(
     }
 }
 
-function createId(prefix: string): string {
-    if (typeof globalThis.crypto?.randomUUID === 'function') {
-        return `${prefix}-${globalThis.crypto.randomUUID().slice(0, 10)}`
-    }
-    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-}
 
 interface MobileSingleResumeContext {
     readonly plan: WorkbenchGenerationPlan
@@ -429,11 +432,7 @@ async function runMobileSingleGeneration(ctx: MobileSingleResumeContext): Promis
                 }
             } catch (error) {
                 outcome = 'failed'
-                toast({
-                    title: '생성을 시작하지 못했어요',
-                    description: error instanceof Error ? error.message : String(error),
-                    variant: 'destructive',
-                })
+                toastError('생성을 시작하지 못했어요', error)
             } finally {
                 mobileForegroundCoordinator.settleDispatchIntent(requestId, outcome)
             }
@@ -475,15 +474,7 @@ async function runMobileSingleGeneration(ctx: MobileSingleResumeContext): Promis
 }
 
 function parseDetailMetadata(item: ImageIndexItem, detail: ImageDetailRecord | null): HistoryImageMetadataInput {
-    let parsed: Record<string, unknown> = {}
-    if (detail?.parsedParamsJson) {
-        try {
-            const candidate = JSON.parse(detail.parsedParamsJson)
-            if (candidate && typeof candidate === 'object') parsed = candidate as Record<string, unknown>
-        } catch {
-            // Ignore non-JSON params
-        }
-    }
+    const parsed = parseParamsJson(detail?.parsedParamsJson)
     return {
         model: (typeof parsed.model === 'string' ? parsed.model : null) ?? (item.model || null),
         prompt: detail?.prompt ?? null,
@@ -508,7 +499,6 @@ function parseDetailMetadata(item: ImageIndexItem, detail: ImageDetailRecord | n
     }
 }
 
-const ABSOLUTE_DISK_PATH_PATTERN = /^[A-Za-z]:[/\\]|^\\\\|^\//
 const METADATA_DRAIN_BATCH_SIZE = 200
 // Bounds one drain at 100k images so a backend that never reports progress cannot spin forever.
 const METADATA_DRAIN_MAX_BATCHES = 500
@@ -540,9 +530,6 @@ export function useWorkbenchImagesRuntime() {
 
     // Real stores
     const realHydrated = useWorkbenchDataStore(s => s.hydrated)
-    const realState = useWorkbenchDataStore(s => s.state)
-    const realScenes = useWorkbenchDataStore(s => s.scenes)
-    const realPresets = useWorkbenchDataStore(s => s.presets)
     const hydrateWorkbench = useWorkbenchDataStore(s => s.hydrate)
     const updateAtomic = useWorkbenchDataStore(s => s.updateAtomic)
 
@@ -590,25 +577,9 @@ export function useWorkbenchImagesRuntime() {
     const { scheduler: productionScheduler, snapshot: productionSnap } = useProductionRuntime()
 
     // Mock ephemeral state shared across /, /presets, /characters (never writes to IndexedDB)
-    const mockData = useSyncExternalStore(
-        subscribeMockWorkbench,
-        getMockWorkbenchSnapshot,
-        getMockWorkbenchSnapshot,
-    )
-    const mockDataRef = useRef<MockWorkbenchDataset | null>(null)
-    mockDataRef.current = mockData
-    const setMockData = useCallback((
-        updater: MockWorkbenchDataset | null | ((prev: MockWorkbenchDataset | null) => MockWorkbenchDataset | null),
-    ) => {
-        if (typeof updater === 'function') {
-            updateMockWorkbench(prev => {
-                const next = updater(prev)
-                return next ? { ...prev, ...next } : prev
-            })
-        } else if (updater) {
-            updateMockWorkbench(prev => ({ ...prev, ...updater }))
-        }
-    }, [])
+    const { mockData, state, scenes, presets } = useWorkbenchView(isMock)
+    // Disk scanning, watching and reveal exist only for the real desktop app.
+    const nativeDisk = !isMock && isDesktopRuntime
     const [realFolderDoc, setRealFolderDoc] = useState<GenerationFolderDocument | null>(null)
     const [resolvedOutputRoot, setResolvedOutputRoot] = useState<string | null>(null)
 
@@ -682,11 +653,7 @@ export function useWorkbenchImagesRuntime() {
 
         if (!realHydrated) {
             void hydrateWorkbench().catch((error: unknown) => {
-                toast({
-                    title: '워크벤치 데이터를 불러오지 못했어요',
-                    description: error instanceof Error ? error.message : String(error),
-                    variant: 'destructive',
-                })
+                toastError('워크벤치 데이터를 불러오지 못했어요', error)
             })
         }
         void import('@/services/folder/apply-runtime-folder-changes').then(async mod => {
@@ -739,38 +706,23 @@ export function useWorkbenchImagesRuntime() {
     // Resolve the real platform output root so default/relative folders have canonical absolute paths
     // for native folder watching, lazy scanning, and manual rescans (including QA AppData confinement).
     useEffect(() => {
-        if (isMock || !isDesktopRuntime) {
+        if (!nativeDisk) {
             setResolvedOutputRoot(null)
             return
         }
         let cancelled = false
-        const customPath = settingsSceneSavePath?.trim() || settingsSavePath?.trim() || ''
-        const disk = createTauriWorkbenchDiskPort({
-            customOutputPath: customPath,
-            useAbsoluteOutputPath: ABSOLUTE_DISK_PATH_PATTERN.test(customPath),
-        })
+        const disk = createOutputDiskPort(settingsSceneSavePath?.trim() || settingsSavePath?.trim() || '')
         void disk.getStorageRoots().then(roots => {
             if (!cancelled && roots.outputRoot) setResolvedOutputRoot(roots.outputRoot)
         }).catch(() => undefined)
         return () => { cancelled = true }
-    }, [isMock, settingsSceneSavePath, settingsSavePath])
+    }, [nativeDisk, settingsSceneSavePath, settingsSavePath])
 
     // Unified read view across mock vs real mode
     const defaultOutputRoot = isMock
         ? (mockData?.defaultOutputRoot ?? 'E:/NAI_Blue_Mock')
         : (resolvedOutputRoot || settingsSceneSavePath?.trim() || settingsSavePath?.trim() || 'NAI_Blue_Output')
 
-    const state: WorkbenchStateDocument = isMock
-        ? (mockData?.state ?? createDefaultWorkbenchState())
-        : realState
-
-    const scenes: Readonly<Record<string, SceneWorkbenchRecord>> = isMock
-        ? (mockData?.scenes ?? {})
-        : realScenes
-
-    const presets: readonly PromptPresetRecord[] = isMock
-        ? (mockData?.presets ?? [])
-        : realPresets
 
     const characters: readonly WorkbenchCharacterRecord[] = useMemo(() => {
         if (isMock) return mockData?.characters ?? []
@@ -1376,11 +1328,7 @@ export function useWorkbenchImagesRuntime() {
                     : '제외를 해제했어요',
             })
         } catch (error) {
-            toast({
-                title: '제외 상태를 바꾸지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
-                variant: 'destructive',
-            })
+            toastError('제외 상태를 바꾸지 못했어요', error)
         }
     }, [queueShots, pinnedHistoryItem, activeSceneShots, productionScheduler, productionSnap.plan.runId])
 
@@ -1430,39 +1378,11 @@ export function useWorkbenchImagesRuntime() {
     }, [historyOpen, activeHistorySourceShots, shotDetailsMap])
 
     // Atomic state/scene/preset mutation helper (works identically in mock and real modes)
-    const mutateWorkbench = useCallback(async (
-        updater: (cur: {
-            readonly state: WorkbenchStateDocument
-            readonly scenes: Readonly<Record<string, SceneWorkbenchRecord>>
-            readonly presets: readonly PromptPresetRecord[]
-        }) => {
-            readonly state?: WorkbenchStateDocument
-            readonly scenes?: Readonly<Record<string, SceneWorkbenchRecord>>
-            readonly presets?: readonly PromptPresetRecord[]
-        } | null,
-    ) => {
-        if (isMock) {
-            setMockData(prev => {
-                if (!prev) return prev
-                const patch = updater({ state: prev.state, scenes: prev.scenes, presets: prev.presets })
-                if (!patch) return prev
-                return {
-                    ...prev,
-                    state: patch.state ?? prev.state,
-                    scenes: patch.scenes ?? prev.scenes,
-                    presets: patch.presets ?? prev.presets,
-                }
-            })
-            return
-        }
+    const mutateWorkbench = useCallback(async (updater: WorkbenchUpdater) => {
         try {
-            await updateAtomic(cur => updater(cur))
+            await commitWorkbench(isMock, updateAtomic, updater)
         } catch (error) {
-            toast({
-                title: '변경 사항을 저장하지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
-                variant: 'destructive',
-            })
+            toastError('변경 사항을 저장하지 못했어요', error)
         }
     }, [isMock, updateAtomic])
 
@@ -1552,17 +1472,13 @@ export function useWorkbenchImagesRuntime() {
 
     // Folders registered before a restart or through Settings are scanned once per session when shown as images.
     useEffect(() => {
-        if (isMock || !isDesktopRuntime || state.galleryMode !== 'images') return
+        if (!nativeDisk || state.galleryMode !== 'images') return
         const folderId = activeFolderId
         if (scannedFoldersInSessionRef.current.has(folderId)) return
         const folderPath = folderPathById.get(folderId)
         if (!folderPath || !ABSOLUTE_DISK_PATH_PATTERN.test(folderPath)) return
         scannedFoldersInSessionRef.current.add(folderId)
-        const customPath = settingsSceneSavePath?.trim() || settingsSavePath?.trim() || ''
-        const disk = createTauriWorkbenchDiskPort({
-            customOutputPath: customPath,
-            useAbsoluteOutputPath: ABSOLUTE_DISK_PATH_PATTERN.test(customPath),
-        })
+        const disk = createOutputDiskPort(settingsSceneSavePath?.trim() || settingsSavePath?.trim() || '')
         const notifyOnce = (reasonKey: string, description: string) => {
             const key = `${folderId}:${reasonKey}`
             if (reportedScanFailuresRef.current.has(key)) return
@@ -1593,12 +1509,12 @@ export function useWorkbenchImagesRuntime() {
                 notifyOnce(error instanceof Error ? error.message : String(error), describeFolderScanFailure(error))
             }
         })()
-    }, [isMock, state.galleryMode, activeFolderId, folderPathById, settingsSceneSavePath, settingsSavePath, drainPendingMetadata, reportFolderScanFailure])
+    }, [nativeDisk, state.galleryMode, activeFolderId, folderPathById, settingsSceneSavePath, settingsSavePath, drainPendingMetadata, reportFolderScanFailure])
 
     // The native watcher covers the folder itself; files changed inside a Scene folder with Explorer are
     // picked up when the user comes back to the window.
     useEffect(() => {
-        if (isMock || !isDesktopRuntime) return
+        if (!nativeDisk) return
         const folderPath = folderPathById.get(activeFolderId)
         if (!folderPath || !ABSOLUTE_DISK_PATH_PATTERN.test(folderPath)) return
         const rescan = () => {
@@ -1618,7 +1534,7 @@ export function useWorkbenchImagesRuntime() {
         }
         window.addEventListener('focus', rescan)
         return () => window.removeEventListener('focus', rescan)
-    }, [isMock, activeFolderId, folderPathById, sceneFolderPathsOf, drainPendingMetadata, reportFolderScanFailure])
+    }, [nativeDisk, activeFolderId, folderPathById, sceneFolderPathsOf, drainPendingMetadata, reportFolderScanFailure])
 
     // ---- Native folder watching ----
     const activeFolderIdRef = useRef(activeFolderId)
@@ -1626,7 +1542,7 @@ export function useWorkbenchImagesRuntime() {
 
     // Watcher pushes refresh the grid and folder counts without a restart, and record each folder's watch health.
     useEffect(() => {
-        if (isMock || !isDesktopRuntime) return
+        if (!nativeDisk) return
         let disposed = false
         let unsubscribe: (() => void) | null = null
         void subscribeNativeImageIndexEvents({
@@ -1650,20 +1566,20 @@ export function useWorkbenchImagesRuntime() {
             disposed = true
             unsubscribe?.()
         }
-    }, [isMock, drainPendingMetadata])
+    }, [nativeDisk, drainPendingMetadata])
 
     const folderWatchTargets = useMemo<readonly FolderWatchTarget[]>(() => {
-        if (isMock || !isDesktopRuntime) return []
+        if (!nativeDisk) return []
         return folderList.flatMap(folder => {
             const folderPath = folderPathById.get(folder.id)
             return folderPath && ABSOLUTE_DISK_PATH_PATTERN.test(folderPath) ? [{ folderId: folder.id, folderPath }] : []
         })
-    }, [isMock, folderList, folderPathById])
+    }, [nativeDisk, folderList, folderPathById])
     const folderWatchTargetsKey = useMemo(() => JSON.stringify(folderWatchTargets), [folderWatchTargets])
 
     // Keep the native watcher on exactly the registered folders; it reports SMB/UNC drives as unsupported.
     useEffect(() => {
-        if (isMock || !isDesktopRuntime) return
+        if (!nativeDisk) return
         const index = getRuntimeImageIndex()
         if (!index.syncFolderWatches) return
         let cancelled = false
@@ -1686,7 +1602,7 @@ export function useWorkbenchImagesRuntime() {
         })
         return () => { cancelled = true }
         // The key carries the target list; the array identity changes on unrelated folder edits.
-    }, [isMock, folderWatchTargetsKey])
+    }, [nativeDisk, folderWatchTargetsKey])
 
     const activeFolderWatchStatus: FolderWatchStatus | null = folderWatchStatuses[activeFolderId] ?? null
 
@@ -1705,11 +1621,7 @@ export function useWorkbenchImagesRuntime() {
         if (rescanInFlightRef.current) return
         rescanInFlightRef.current = true
         try {
-            const customPath = settingsSceneSavePath?.trim() || settingsSavePath?.trim() || ''
-            const disk = createTauriWorkbenchDiskPort({
-                customOutputPath: customPath,
-                useAbsoluteOutputPath: ABSOLUTE_DISK_PATH_PATTERN.test(customPath),
-            })
+            const disk = createOutputDiskPort(settingsSceneSavePath?.trim() || settingsSavePath?.trim() || '')
             const reachable = disk.restoreDirectoryAccess ? await disk.restoreDirectoryAccess(folderPath) : true
             const index = getRuntimeImageIndex()
             if (!reachable) {
@@ -1792,13 +1704,9 @@ export function useWorkbenchImagesRuntime() {
 
     const addFolderViaPicker = useCallback(async () => {
         try {
-            const customPath = settingsSceneSavePath?.trim() || settingsSavePath?.trim() || ''
             const disk = isMock
                 ? null
-                : createTauriWorkbenchDiskPort({
-                    customOutputPath: customPath,
-                    useAbsoluteOutputPath: ABSOLUTE_DISK_PATH_PATTERN.test(customPath),
-                })
+                : createOutputDiskPort(settingsSceneSavePath?.trim() || settingsSavePath?.trim() || '')
             let defaultPickerPath = activeFolderPath
             if (IS_QA_BUILD && disk) {
                 const roots = await disk.getStorageRoots().catch(() => null)
@@ -1811,8 +1719,7 @@ export function useWorkbenchImagesRuntime() {
             if (isMock) {
                 const leaf = normalizeDiskPath(picked).split('/').filter(Boolean).pop() ?? '새 폴더'
                 const newId = createId('folder')
-                setMockData(prev => {
-                    if (!prev) return prev
+                updateMockWorkbench(prev => {
                     const nextFolder: GenerationFolderV2 = {
                         id: newId,
                         displayName: leaf,
@@ -1851,11 +1758,7 @@ export function useWorkbenchImagesRuntime() {
                     latestDoc = await initializeGenerationFolderAuthority()
                 }
             } catch (error) {
-                toast({
-                    title: '폴더 권한 저장소를 읽지 못했어요',
-                    description: error instanceof Error ? error.message : String(error),
-                    variant: 'destructive',
-                })
+                toastError('폴더 권한 저장소를 읽지 못했어요', error)
                 return
             }
             if (!latestDoc) {
@@ -1945,11 +1848,7 @@ export function useWorkbenchImagesRuntime() {
             })
             if (scan.pendingMetaCount > 0) void drainPendingMetadata(res.folder.id)
         } catch (error) {
-            toast({
-                title: '폴더를 추가하지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
-                variant: 'destructive',
-            })
+            toastError('폴더를 추가하지 못했어요', error)
         }
     }, [backend.system, activeFolderPath, isMock, settingsSceneSavePath, settingsSavePath, characters, mutateWorkbench, sceneMetaList, defaultOutputRoot, reportFolderScanFailure, drainPendingMetadata])
 
@@ -1992,8 +1891,7 @@ export function useWorkbenchImagesRuntime() {
         if (isMock) {
             const id = createId('scene')
             const rec = createDefaultSceneWorkbenchRecord(id, 'mock-preset', nowIso)
-            setMockData(prev => {
-                if (!prev) return prev
+            updateMockWorkbench(prev => {
                 return {
                     ...prev,
                     scenes: { ...prev.scenes, [id]: rec },
@@ -2032,8 +1930,8 @@ export function useWorkbenchImagesRuntime() {
         const trimmed = nextName.trim()
         if (!trimmed) return
         if (isMock) {
-            setMockData(prev => {
-                if (!prev || !prev.sceneMeta[sceneId]) return prev
+            updateMockWorkbench(prev => {
+                if (!prev.sceneMeta[sceneId]) return prev
                 return {
                     ...prev,
                     sceneMeta: {
@@ -2058,11 +1956,7 @@ export function useWorkbenchImagesRuntime() {
             else toast({ title: '씬 이름을 바꾸지 않았어요', description: result.reason, variant: 'destructive' })
         }).catch((error: unknown) => {
             reportDiagnostic(error, { operation: 'workbench.rename-scene', stage: 'relocate-folder', sceneId })
-            toast({
-                title: '씬 이름을 바꾸지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
-                variant: 'destructive',
-            })
+            toastError('씬 이름을 바꾸지 못했어요', error)
         })
     }, [isMock, sceneMetaById, folderPathById, defaultOutputRoot])
 
@@ -2123,23 +2017,19 @@ export function useWorkbenchImagesRuntime() {
         })
     }, [mutateWorkbench])
 
-    const patchSettings = useCallback((
-        patch: Partial<WorkbenchSettingsPart>,
-        applies?: (cur: {
-            readonly state: WorkbenchStateDocument
-            readonly scenes: Readonly<Record<string, SceneWorkbenchRecord>>
-        }) => boolean,
+    // A pinned part is shared by every scene; otherwise the edit belongs to the active scene.
+    const patchScopedPart = useCallback(<K extends 'settings' | 'size' | 'refs'>(
+        part: K,
+        change: (current: WorkbenchStateDocument['shared'][K]) => WorkbenchStateDocument['shared'][K],
+        applies?: (cur: Pick<Parameters<WorkbenchUpdater>[0], 'state' | 'scenes'>) => boolean,
     ) => {
         void mutateWorkbench(cur => {
             if (applies && !applies(cur)) return null
-            if (cur.state.pins.includes('settings')) {
+            if (cur.state.pins.includes(part)) {
                 return {
                     state: {
                         ...cur.state,
-                        shared: {
-                            ...cur.state.shared,
-                            settings: { ...cur.state.shared.settings, ...patch },
-                        },
+                        shared: { ...cur.state.shared, [part]: change(cur.state.shared[part]) },
                         updatedAt: new Date().toISOString(),
                     },
                 }
@@ -2151,65 +2041,28 @@ export function useWorkbenchImagesRuntime() {
                     ...cur.scenes,
                     [activeSceneId]: {
                         ...rec,
-                        own: { ...rec.own, settings: { ...rec.own.settings, ...patch } },
+                        own: { ...rec.own, [part]: change(rec.own[part]) },
                         updatedAt: new Date().toISOString(),
                     },
                 },
             }
         })
     }, [activeSceneId, activeSceneMeta?.presetId, mutateWorkbench])
+
+    const patchSettings = useCallback((
+        patch: Partial<WorkbenchSettingsPart>,
+        applies?: (cur: Pick<Parameters<WorkbenchUpdater>[0], 'state' | 'scenes'>) => boolean,
+    ) => {
+        patchScopedPart('settings', current => ({ ...current, ...patch }), applies)
+    }, [patchScopedPart])
 
     const patchSize = useCallback((size: WorkbenchSizePart) => {
-        void mutateWorkbench(cur => {
-            if (cur.state.pins.includes('size')) {
-                return {
-                    state: {
-                        ...cur.state,
-                        shared: { ...cur.state.shared, size },
-                        updatedAt: new Date().toISOString(),
-                    },
-                }
-            }
-            if (!activeSceneId) return null
-            const rec = cur.scenes[activeSceneId] ?? createDefaultSceneWorkbenchRecord(activeSceneId, activeSceneMeta?.presetId ?? 'default')
-            return {
-                scenes: {
-                    ...cur.scenes,
-                    [activeSceneId]: {
-                        ...rec,
-                        own: { ...rec.own, size },
-                        updatedAt: new Date().toISOString(),
-                    },
-                },
-            }
-        })
-    }, [activeSceneId, activeSceneMeta?.presetId, mutateWorkbench])
+        patchScopedPart('size', () => size)
+    }, [patchScopedPart])
 
     const patchRefs = useCallback((patch: Partial<WorkbenchRefsPart>) => {
-        void mutateWorkbench(cur => {
-            if (cur.state.pins.includes('refs')) {
-                return {
-                    state: {
-                        ...cur.state,
-                        shared: { ...cur.state.shared, refs: { ...cur.state.shared.refs, ...patch } },
-                        updatedAt: new Date().toISOString(),
-                    },
-                }
-            }
-            if (!activeSceneId) return null
-            const rec = cur.scenes[activeSceneId] ?? createDefaultSceneWorkbenchRecord(activeSceneId, activeSceneMeta?.presetId ?? 'default')
-            return {
-                scenes: {
-                    ...cur.scenes,
-                    [activeSceneId]: {
-                        ...rec,
-                        own: { ...rec.own, refs: { ...rec.own.refs, ...patch } },
-                        updatedAt: new Date().toISOString(),
-                    },
-                },
-            }
-        })
-    }, [activeSceneId, activeSceneMeta?.presetId, mutateWorkbench])
+        patchScopedPart('refs', current => ({ ...current, ...patch }))
+    }, [patchScopedPart])
 
     // ---- Prompt & UC Flow actions ----
     const makeFlowCtx = useCallback((curState: WorkbenchStateDocument, curPresets: readonly PromptPresetRecord[]): FlowContext => ({
@@ -2402,8 +2255,7 @@ export function useWorkbenchImagesRuntime() {
 
     const updateCharacterPromptUc = useCallback((charId: string, patch: { readonly prompt?: string; readonly uc?: string }) => {
         if (isMock) {
-            setMockData(prev => {
-                if (!prev) return prev
+            updateMockWorkbench(prev => {
                 return {
                     ...prev,
                     characters: prev.characters.map(c => {
@@ -2457,7 +2309,7 @@ export function useWorkbenchImagesRuntime() {
                 createdAt: nowIso,
                 updatedAt: nowIso,
             }
-            setMockData(prev => (prev ? { ...prev, characters: [...prev.characters, created] } : prev))
+            appendMockCharacters([created])
         } else {
             addCharPreset({
                 id,
@@ -2490,37 +2342,14 @@ export function useWorkbenchImagesRuntime() {
 
     // Atomic reference list mutator reading fresh state inside mutateWorkbench (never stale closure).
     const updateRefsAtomic = useCallback((fn: (currentRefs: WorkbenchRefsPart) => WorkbenchRefsPart) => {
-        void mutateWorkbench(cur => {
-            if (cur.state.pins.includes('refs')) {
-                return {
-                    state: {
-                        ...cur.state,
-                        shared: { ...cur.state.shared, refs: fn(cur.state.shared.refs) },
-                        updatedAt: new Date().toISOString(),
-                    },
-                }
-            }
-            if (!activeSceneId) return null
-            const rec = cur.scenes[activeSceneId] ?? createDefaultSceneWorkbenchRecord(activeSceneId, activeSceneMeta?.presetId ?? 'default')
-            return {
-                scenes: {
-                    ...cur.scenes,
-                    [activeSceneId]: {
-                        ...rec,
-                        own: { ...rec.own, refs: fn(rec.own.refs) },
-                        updatedAt: new Date().toISOString(),
-                    },
-                },
-            }
-        })
-    }, [activeSceneId, activeSceneMeta?.presetId, mutateWorkbench])
+        patchScopedPart('refs', fn)
+    }, [patchScopedPart])
 
     const attachRefFiles = useCallback(async (kind: WorkbenchRefKind, files: readonly File[]) => {
         try {
-            const latestState = isMock ? (mockDataRef.current?.state ?? state) : useWorkbenchDataStore.getState().state
-            const latestRec = activeSceneId
-                ? (isMock ? mockDataRef.current?.scenes[activeSceneId] : useWorkbenchDataStore.getState().scenes[activeSceneId])
-                : undefined
+            const latest = getLatestWorkbench(isMock)
+            const latestState = latest?.state ?? state
+            const latestRec = activeSceneId ? latest?.scenes[activeSceneId] : undefined
             const effectiveModel = normalizeWorkbenchSettingsForModel(
                 latestRec ? resolveEffectiveSceneParts(latestState, latestRec).settings : latestState.shared.settings,
             ).model
@@ -2543,11 +2372,7 @@ export function useWorkbenchImagesRuntime() {
             }))
             toast({ title: `레퍼런스 ${ingested.length}장을 추가했어요` })
         } catch (error) {
-            toast({
-                title: '레퍼런스를 추가하지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
-                variant: 'destructive',
-            })
+            toastError('레퍼런스를 추가하지 못했어요', error)
         }
     }, [isMock, state, activeSceneId, updateRefsAtomic])
 
@@ -2650,11 +2475,7 @@ export function useWorkbenchImagesRuntime() {
                     : '이 씬에만 적용돼요 (다른 씬에는 영향 없음).',
             })
         } catch (error) {
-            toast({
-                title: '기록 이미지를 첨부하지 못했어요',
-                description: error instanceof Error ? error.message : String(error),
-                variant: 'destructive',
-            })
+            toastError('기록 이미지를 첨부하지 못했어요', error)
         }
     }, [imagesPageResult, queueShots, pinnedHistoryItem, sceneShotsMap, isMock, activeSceneId, activeSceneMeta?.presetId, activeSceneRecord?.own.settings.model, state.pins, state.shared.settings.model, mutateWorkbench])
 
@@ -2680,10 +2501,9 @@ export function useWorkbenchImagesRuntime() {
 
     const encodeVibeRef = useCallback(async (itemId: string) => {
         if (!activeSceneRecord || pendingConsent || encodingRefIds.has(itemId)) return
-        const latestState = isMock ? (mockDataRef.current?.state ?? state) : useWorkbenchDataStore.getState().state
-        const latestRec = activeSceneId
-            ? ((isMock ? mockDataRef.current?.scenes[activeSceneId] : useWorkbenchDataStore.getState().scenes[activeSceneId]) ?? activeSceneRecord)
-            : activeSceneRecord
+        const latest = getLatestWorkbench(isMock)
+        const latestState = latest?.state ?? state
+        const latestRec = activeSceneId ? (latest?.scenes[activeSceneId] ?? activeSceneRecord) : activeSceneRecord
         const effective = resolveEffectiveSceneParts(latestState, latestRec)
         const item = effective.refs.vibeImages.find(i => i.id === itemId)
         if (!item || !item.assetId) return
@@ -2748,26 +2568,13 @@ export function useWorkbenchImagesRuntime() {
     }, [activeSceneRecord, activeSceneId, pendingConsent, encodingRefIds, state, isMock, activeToken, refreshAllAnlas, updateRefItem])
 
     // ---- Cost estimation & single-scene generation ----
-    const activeCost = useMemo(() => {
-        if (!activeSceneRecord) {
-            return estimateWorkbenchSceneCost({
-                state,
-                scene: createDefaultSceneWorkbenchRecord('empty', 'default'),
-                characters,
-                count: state.count,
-                activeCredentialsAreOpus: isMock ? true : isOpus,
-                v5OpusAllowanceAvailable: isMock ? true : v5OpusAvailable,
-            })
-        }
-        return estimateWorkbenchSceneCost({
-            state,
-            scene: activeSceneRecord,
-            characters,
-            count: state.count,
-            activeCredentialsAreOpus: isMock ? true : isOpus,
-            v5OpusAllowanceAvailable: isMock ? true : v5OpusAvailable,
-        })
-    }, [activeSceneRecord, characters, state, isMock, isOpus, v5OpusAvailable])
+    const activeCost = useMemo(() => estimateWorkbenchSceneCost({
+        state,
+        scene: activeSceneRecord ?? createDefaultSceneWorkbenchRecord('empty', 'default'),
+        characters,
+        count: state.count,
+        ...opusCostAccess(isMock, isOpus, v5OpusAvailable),
+    }), [activeSceneRecord, characters, state, isMock, isOpus, v5OpusAvailable])
 
     const executePlan = useCallback(async (plan: WorkbenchGenerationPlan, approvedTotalAnlas: number, approvedAt?: string) => {
         if (isMobileRuntime) {
@@ -2856,23 +2663,12 @@ export function useWorkbenchImagesRuntime() {
                 }
             }
         } catch (error) {
-            const event = reportDiagnostic(error, {
+            toastDiagnosticFailure('생성을 시작하지 못했어요', error, {
                 operation: 'workbench.generate',
                 stage: 'enqueue',
                 severity: 'error',
                 recoverable: true,
                 sceneId: plan.sceneId,
-            })
-            const rawMessage = error instanceof Error ? error.message.trim() : ''
-            const summary = event.code === 'UNKNOWN_FAILURE' && rawMessage
-                ? `${rawMessage} (${event.code})`
-                : `${event.userSummary} (${event.code})`
-            toast({
-                title: '생성을 시작하지 못했어요',
-                description: summary,
-                variant: 'destructive',
-                actionLabel: '진단 보기',
-                onAction: () => useDiagnosticsStore.getState().openDrawer(event.eventId),
             })
         } finally {
             setGeneratingSceneIds(prev => {
@@ -2889,11 +2685,10 @@ export function useWorkbenchImagesRuntime() {
         if (pendingConsent) return
 
         // Always read the latest synchronous store snapshot (never a stale render closure).
-        const latestState = isMock ? (mockDataRef.current?.state ?? state) : useWorkbenchDataStore.getState().state
-        const latestPresets = isMock ? (mockDataRef.current?.presets ?? presets) : useWorkbenchDataStore.getState().presets
-        const latestScene = (isMock
-            ? mockDataRef.current?.scenes[activeSceneId]
-            : useWorkbenchDataStore.getState().scenes[activeSceneId]) ?? activeSceneRecord
+        const latest = getLatestWorkbench(isMock)
+        const latestState = latest?.state ?? state
+        const latestPresets = latest?.presets ?? presets
+        const latestScene = latest?.scenes[activeSceneId] ?? activeSceneRecord
         if (!latestScene) return
 
         // Korean IME safety: if user pressed Ctrl+Enter mid-composition, flush the latest DOM textarea value first.
@@ -2927,8 +2722,7 @@ export function useWorkbenchImagesRuntime() {
                 characters,
                 count: latestState.count,
                 seedText: latestState.seed,
-                activeCredentialsAreOpus: isMock ? true : isOpus,
-                v5OpusAllowanceAvailable: isMock ? true : v5OpusAvailable,
+                ...opusCostAccess(isMock, isOpus, v5OpusAvailable),
                 persistentAssets: !isMock,
             })
 
@@ -2961,23 +2755,12 @@ export function useWorkbenchImagesRuntime() {
 
             await executePlan(plan, 0, new Date().toISOString())
         } catch (error) {
-            const event = reportDiagnostic(error, {
+            toastDiagnosticFailure('생성 준비에 실패했어요', error, {
                 operation: 'workbench.generate',
                 stage: 'plan',
                 severity: 'error',
                 recoverable: true,
                 sceneId: activeSceneId ?? undefined,
-            })
-            const rawMessage = error instanceof Error ? error.message.trim() : ''
-            const summary = event.code === 'UNKNOWN_FAILURE' && rawMessage
-                ? `${rawMessage} (${event.code})`
-                : `${event.userSummary} (${event.code})`
-            toast({
-                title: '생성 준비에 실패했어요',
-                description: summary,
-                variant: 'destructive',
-                actionLabel: '진단 보기',
-                onAction: () => useDiagnosticsStore.getState().openDrawer(event.eventId),
             })
         }
     }, [
@@ -3188,15 +2971,7 @@ export function useWorkbenchImagesRuntime() {
         const item = findImageItemById(imageId)
         if (!item) return null
         const detail = shotDetailsMap[imageId] ?? await getRuntimeImageIndex().getDetail(imageId).catch(() => null)
-        let parsed: Record<string, unknown> = {}
-        if (detail?.parsedParamsJson) {
-            try {
-                const candidate = JSON.parse(detail.parsedParamsJson)
-                if (candidate && typeof candidate === 'object') parsed = candidate as Record<string, unknown>
-            } catch {
-                // ignore malformed params json
-            }
-        }
+        const parsed = parseParamsJson(detail?.parsedParamsJson)
         const input: MetadataConvertInput = {
             prompt: detail?.prompt || (typeof parsed.prompt === 'string' ? parsed.prompt : undefined),
             negativePrompt: detail?.negativePrompt || (typeof parsed.negativePrompt === 'string' ? parsed.negativePrompt : undefined),
@@ -3254,7 +3029,7 @@ export function useWorkbenchImagesRuntime() {
         // Persist converted characters with their exact bundle IDs so scene.characterIds always resolve.
         if (bundle.characters.length > 0) {
             if (isMock) {
-                setMockData(prev => prev ? { ...prev, characters: [...prev.characters, ...bundle.characters] } : prev)
+                appendMockCharacters(bundle.characters)
             } else {
                 for (const c of bundle.characters) {
                     addCharPreset({
@@ -3269,8 +3044,7 @@ export function useWorkbenchImagesRuntime() {
         }
 
         if (isMock) {
-            setMockData(prev => {
-                if (!prev) return prev
+            updateMockWorkbench(prev => {
                 return {
                     ...prev,
                     sceneMeta: {
@@ -3345,7 +3119,7 @@ export function useWorkbenchImagesRuntime() {
         })
         if (chars.length === 0) return
         if (isMock) {
-            setMockData(prev => prev ? { ...prev, characters: [...prev.characters, ...chars] } : prev)
+            appendMockCharacters(chars)
         } else {
             for (const c of chars) {
                 addCharPreset({
@@ -3468,38 +3242,45 @@ export function useWorkbenchImagesRuntime() {
         }
     }, [findImageItemById])
 
-    const renameRegisteredFolder = useCallback(async (folderId: string, newName: string) => {
-        const clean = newName.trim()
-        if (!clean) return
+    const commitRegisteredFolderChange = useCallback(async (change: {
+        readonly folderId: string
+        readonly patch: Partial<GenerationFolderV2>
+        readonly commit: () => Promise<unknown>
+        readonly done: string
+        readonly failed: string
+    }) => {
         if (isMock) {
-            setMockData(prev => {
-                if (!prev) return prev
-                return {
-                    ...prev,
-                    folders: {
-                        ...prev.folders,
-                        folders: prev.folders.folders.map(f => (
-                            f.id === folderId ? { ...f, displayName: clean } : f
-                        )),
-                    },
-                }
-            })
-            toast({ title: `폴더 이름을 '${clean}'으로 바꿨어요` })
+            updateMockWorkbench(prev => ({
+                ...prev,
+                folders: {
+                    ...prev.folders,
+                    folders: prev.folders.folders.map(f => (f.id === change.folderId ? { ...f, ...change.patch } : f)),
+                },
+            }))
+            toast({ title: change.done })
             return
         }
         try {
-            await useSettingsStore.getState().updateGenerationFolder(folderId, { name: clean })
+            await change.commit()
             const updatedDoc = useSettingsStore.getState().generationFolderDocument
             if (updatedDoc) setRealFolderDoc(updatedDoc)
-            toast({ title: `폴더 이름을 '${clean}'으로 바꿨어요` })
-        } catch (err) {
-            toast({
-                title: '폴더 이름을 바꾸지 못했어요',
-                description: err instanceof Error ? err.message : String(err),
-                variant: 'destructive',
-            })
+            toast({ title: change.done })
+        } catch (error) {
+            toastError(change.failed, error)
         }
     }, [isMock])
+
+    const renameRegisteredFolder = useCallback(async (folderId: string, newName: string) => {
+        const clean = newName.trim()
+        if (!clean) return
+        await commitRegisteredFolderChange({
+            folderId,
+            patch: { displayName: clean },
+            commit: () => useSettingsStore.getState().updateGenerationFolder(folderId, { name: clean }),
+            done: `폴더 이름을 '${clean}'으로 바꿨어요`,
+            failed: '폴더 이름을 바꾸지 못했어요',
+        })
+    }, [commitRegisteredFolderChange])
 
     const moveRegisteredFolder = useCallback(async (folderId: string, newParentId: string | null) => {
         if (folderId === DEFAULT_GENERATION_FOLDER_ID || folderId === newParentId) return
@@ -3517,35 +3298,14 @@ export function useWorkbenchImagesRuntime() {
                 cursor = parentById.get(cursor)
             }
         }
-        if (isMock) {
-            setMockData(prev => {
-                if (!prev) return prev
-                return {
-                    ...prev,
-                    folders: {
-                        ...prev.folders,
-                        folders: prev.folders.folders.map(f => (
-                            f.id === folderId ? { ...f, parentId: newParentId } : f
-                        )),
-                    },
-                }
-            })
-            toast({ title: '폴더 위치를 이동했어요' })
-            return
-        }
-        try {
-            await useSettingsStore.getState().moveGenerationFolders([folderId], newParentId)
-            const updatedDoc = useSettingsStore.getState().generationFolderDocument
-            if (updatedDoc) setRealFolderDoc(updatedDoc)
-            toast({ title: '폴더 위치를 이동했어요' })
-        } catch (err) {
-            toast({
-                title: '폴더를 이동하지 못했어요',
-                description: err instanceof Error ? err.message : String(err),
-                variant: 'destructive',
-            })
-        }
-    }, [isMock])
+        await commitRegisteredFolderChange({
+            folderId,
+            patch: { parentId: newParentId },
+            commit: () => useSettingsStore.getState().moveGenerationFolders([folderId], newParentId),
+            done: '폴더 위치를 이동했어요',
+            failed: '폴더를 이동하지 못했어요',
+        })
+    }, [folderList, commitRegisteredFolderChange])
 
     const importFilesToFolder = useCallback(async (options: {
         readonly files: readonly File[]
@@ -3822,11 +3582,7 @@ export function useWorkbenchImagesRuntime() {
             try {
                 await current.onConfirm()
             } catch (error) {
-                toast({
-                    title: '요청을 완료하지 못했어요',
-                    description: error instanceof Error ? error.message : String(error),
-                    variant: 'destructive',
-                })
+                toastError('요청을 완료하지 못했어요', error)
             } finally {
                 consentConfirmingRef.current = false
             }
@@ -3910,7 +3666,7 @@ export function useWorkbenchImagesRuntime() {
         historyScope,
         setHistoryScope,
         moveFolderOptions,
-        canOpenFolder: isDesktopRuntime && !isMock,
+        canOpenFolder: nativeDisk,
         findImageItemById,
         resolveImageDisplayUrl,
         shotDetailsMap,
