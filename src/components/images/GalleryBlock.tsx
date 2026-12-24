@@ -717,6 +717,7 @@ export function GalleryBlock({
         if (galleryMode === 'scenes') {
             if (sceneSlice.items.length === 0) return
             if (event.target instanceof Element && event.target.closest('input, textarea, select')) return
+            if (event.target instanceof Element && event.target.closest('button') && (event.key === ' ' || event.key === 'Enter')) return
             const currentIdx = Math.max(0, orderedScenes.findIndex(item => item.id === activeSceneId))
             const stepCols = viewMode === 'list' ? 1 : effectiveCols
 
@@ -1630,17 +1631,40 @@ export function GalleryBlock({
                                         <span className="nb-stratum-meta shrink-0">{run.items.length}개</span>
                                     </div>
                                 ),
-                                ...run.items.map(scene => {
+                                ...run.items.map((scene, offset) => {
                                     const links = formatLinkSummary(scene.linkLabels)
                                     const displayImg = scene.livePreviewUrl ?? scene.coverUrl
+                                    const isQueued = (scene.queuedCount ?? 0) > 0
+                                    const idx = run.start + offset
+                                    const handleRowClick = (event: React.MouseEvent) => {
+                                        if (event.shiftKey && lastScenePickAnchorRef.current && onToggleScenesQueued) {
+                                            const anchorIdx = orderedScenes.findIndex(s => s.id === lastScenePickAnchorRef.current)
+                                            if (anchorIdx >= 0) {
+                                                const start = Math.min(anchorIdx, idx)
+                                                const end = Math.max(anchorIdx, idx)
+                                                onToggleScenesQueued(orderedScenes.slice(start, end + 1).map(s => s.id))
+                                                onSelectScene(scene.id, false)
+                                                return
+                                            }
+                                        }
+                                        if (sceneSelectMode || event.ctrlKey || event.metaKey) {
+                                            onToggleSceneQueued?.(scene.id)
+                                            lastScenePickAnchorRef.current = scene.id
+                                            onSelectScene(scene.id, false)
+                                            return
+                                        }
+                                        onSelectScene(scene.id, true)
+                                    }
                                     return (
                                         <div
                                             key={scene.id}
                                             role="button"
                                             tabIndex={-1}
+                                            data-scene-card={scene.id}
                                             data-current={scene.id === activeSceneId ? 'true' : undefined}
+                                            data-queued={isQueued ? 'true' : undefined}
                                             className="nb-stack-row nb-scene-row"
-                                            onClick={() => onSelectScene(scene.id, true)}
+                                            onClick={handleRowClick}
                                         >
                                             <div className="nb-scene-shot w-10">
                                                 <SafeThumbImage

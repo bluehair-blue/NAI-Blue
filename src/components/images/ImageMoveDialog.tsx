@@ -117,7 +117,7 @@ export function ImageMoveDialog({
                                         {folder.name}
                                         {isCurrent && <span className="ml-1.5 text-xs text-muted-foreground">(현재 폴더)</span>}
                                     </p>
-                                    <p className="truncate tabular-nums text-[11px] text-muted-foreground">
+                                    <p className="truncate tabular-nums text-xs text-muted-foreground">
                                         {folder.diskPath}
                                     </p>
                                 </div>

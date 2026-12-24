@@ -72,7 +72,7 @@ function Tip({
         <div className="flex items-center gap-2">
           <span>{content}</span>
           {shortcut && (
-            <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <kbd className="rounded bg-muted px-1.5 py-0.5 text-[14px] font-medium text-muted-foreground">
               {formatKeyChordDisplay(shortcut)}
             </kbd>
           )}

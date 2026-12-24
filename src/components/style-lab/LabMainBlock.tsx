@@ -688,6 +688,7 @@ export function LabMainBlock({
         const fresh = isFreshCombo(combo)
         const tags = formatComboShortLabel(combo.tags)
         const meta = [
+            `조합 ${num}`,
             combo.favorite ? '★' : '',
             combo.locked ? '잠금' : '',
             fresh || hasComboSample(combo) ? '' : '견본 없음',

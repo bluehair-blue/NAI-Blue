@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { shouldHideTrayRunCta } from '@/components/shell/AppShell'
 import { createEmptyProductionPlan } from '@/domain/production/types'
 import { createDefaultWorkbenchParts, createDefaultWorkbenchState, type SceneWorkbenchRecord } from '@/domain/workbench/types'
 import { MemoryProductionPlanStorage } from '@/services/production/production-plan-repository'
@@ -176,5 +177,16 @@ describe('generation dock state', () => {
         const result = await scheduler.start({ requireExplicitConfirmIfPaid: true })
         expect(result).toEqual({ started: false, needsConsent: true })
         expect(scheduler.getSnapshot().pendingConsent).not.toBeNull()
+    })
+
+    it('hides bottom tray run CTA only when the left dock floating run button is actually visible', () => {
+        expect(shouldHideTrayRunCta({ onImages: true, dockMode: 'multi', dockDrilldown: null, compact: false, mobileDockOpen: false })).toBe(true)
+        expect(shouldHideTrayRunCta({ onImages: true, dockMode: 'multi', dockDrilldown: null, compact: true, mobileDockOpen: true })).toBe(true)
+        // H1 guard: closed mobile dock hides floating button, so tray CTA must stay visible.
+        expect(shouldHideTrayRunCta({ onImages: true, dockMode: 'multi', dockDrilldown: null, compact: true, mobileDockOpen: false })).toBe(false)
+        // Drilldown, single mode, and non-Images tabs keep tray CTA visible.
+        expect(shouldHideTrayRunCta({ onImages: true, dockMode: 'multi', dockDrilldown: { kind: 'scene', sceneId: 's1' }, compact: false, mobileDockOpen: false })).toBe(false)
+        expect(shouldHideTrayRunCta({ onImages: true, dockMode: 'single', dockDrilldown: null, compact: false, mobileDockOpen: false })).toBe(false)
+        expect(shouldHideTrayRunCta({ onImages: false, dockMode: 'multi', dockDrilldown: null, compact: false, mobileDockOpen: false })).toBe(false)
     })
 })

@@ -710,7 +710,7 @@ export function HistoryBlock({
                             />
                             {shot.excluded && (
                                 <span
-                                    className="absolute top-1 left-1 rounded bg-destructive px-1.5 py-0.5 text-[10px] font-bold text-destructive-foreground"
+                                    className="absolute top-1 left-1 rounded bg-destructive px-1.5 py-0.5 text-xs font-bold text-destructive-foreground"
                                     title="제외됨"
                                 >
                                     제외

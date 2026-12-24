@@ -53,7 +53,7 @@ export function SafeThumbImage({
                 {fallbackSize !== 'compact' && (
                     <span className={cn(
                         'text-center font-medium leading-tight opacity-75',
-                        fallbackSize === 'stage' ? 'text-sm' : 'text-[11px]',
+                        fallbackSize === 'stage' ? 'text-sm' : 'text-xs',
                     )}>
                         {fallbackLabel}
                     </span>

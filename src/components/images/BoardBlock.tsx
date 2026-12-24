@@ -206,6 +206,12 @@ export function BoardBlock({
             }
         }
 
+        const targetEl = event.target as HTMLElement | null
+        const isItemButton = Boolean(targetEl?.closest('.nb-board-item'))
+        const isNonItemInteractive = Boolean(targetEl?.closest('button, a, input, select, textarea')) && !isItemButton
+        if (isNonItemInteractive && event.key !== 'Escape') return
+        if (isItemButton && (event.key === ' ' || event.key === 'Enter')) return
+
         if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
             event.preventDefault()
             const nextCol = ((column + (event.key === 'ArrowLeft' ? 2 : 1)) % 3) as 0 | 1 | 2
@@ -305,6 +311,7 @@ export function BoardBlock({
                                             data-linked={linked ? 'true' : undefined}
                                             data-cursor={column === 0 && cursorIdx === idx ? 'true' : undefined}
                                             className="nb-board-item"
+                                            onFocus={() => { setColumn(0); setCursorIdx(idx) }}
                                             onClick={() => onTogglePresetLink(preset.id)}
                                         >
                                             <kbd className="nb-kbd">{LOWER_KEYS[idx] ?? '·'}</kbd>
@@ -331,6 +338,7 @@ export function BoardBlock({
                                         data-current={current ? 'true' : undefined}
                                         data-cursor={column === 1 && cursorIdx === idx ? 'true' : undefined}
                                         className="nb-board-item"
+                                        onFocus={() => { setColumn(1); setCursorIdx(idx) }}
                                         onClick={() => onSelectScene(scene.id)}
                                     >
                                         <kbd className="nb-kbd">{idx + 1}</kbd>
@@ -361,6 +369,7 @@ export function BoardBlock({
                                             data-linked={linked ? 'true' : undefined}
                                             data-cursor={column === 2 && cursorIdx === idx ? 'true' : undefined}
                                             className="nb-board-item"
+                                            onFocus={() => { setColumn(2); setCursorIdx(idx) }}
                                             onClick={() => onToggleCharacterLink(char.id)}
                                         >
                                             <kbd className="nb-kbd">{UPPER_KEYS[idx] ?? '·'}</kbd>

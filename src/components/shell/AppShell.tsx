@@ -28,6 +28,7 @@ import { ShortcutBadge } from '@/components/workbench/ShortcutBadge'
 import { useWorkbenchAction } from '@/components/workbench/PageFrame'
 import { useWorkbenchBackend } from '@/composition-root/workbench-backend-provider'
 import { useProductionRuntime } from '@/hooks/useProductionRuntime'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { mobileBackStack } from '@/domain/mobile/back-stack'
 import { ACTION_BY_ID, PAGE_LABELS } from '@/domain/shortcuts/keymap'
 import { resolveGuidanceForProductionError } from '@/domain/diagnostics/error-guidance'
@@ -399,6 +400,20 @@ function AgentTelemetryStrip({ shortcutsEnabled, defaultOpen = false }: { readon
     )
 }
 
+/** Pure visibility rule for the tray run CTA: hidden only when the left dock's floating button is actually on screen. */
+export function shouldHideTrayRunCta(params: {
+    readonly onImages: boolean
+    readonly dockMode: 'single' | 'multi'
+    readonly dockDrilldown: unknown
+    readonly compact: boolean
+    readonly mobileDockOpen: boolean
+}): boolean {
+    return params.onImages
+        && params.dockMode === 'multi'
+        && params.dockDrilldown === null
+        && (!params.compact || params.mobileDockOpen)
+}
+
 /** Exported for render tests of the tray states; the app mounts it only through AppShell. */
 export function BottomQueueBar() {
     const { t } = useTranslation()
@@ -406,9 +421,11 @@ export function BottomQueueBar() {
     const { pathname, search } = useLocation()
     const backend = useWorkbenchBackend()
     const { scheduler, snapshot: prod } = useProductionRuntime()
+    const compact = useMediaQuery('(max-width: 900px)')
     const openDock = useWorkbenchShellStore(state => state.openDock)
     const dockMode = useWorkbenchShellStore(state => state.dockMode)
     const dockDrilldown = useWorkbenchShellStore(state => state.dockDrilldown)
+    const mobileDockOpen = useWorkbenchShellStore(state => state.mobileDockOpen)
     const requestOpenHistory = useWorkbenchShellStore(state => state.requestOpenHistory)
     const shortcutsEnabled = useShortcutStore(state => state.enabled)
     const agentPendingCount = useAgentTelemetryStore(state => state.pendingApprovals.length)
@@ -440,8 +457,8 @@ export function BottomQueueBar() {
 
     const onImages = pathname === '/'
     const imagesUrl = search ? `/${search}` : '/'
-    // On Images multi listing, the left dock's floating action layer is the sole primary run CTA.
-    const dockOwnsRunCta = onImages && dockMode === 'multi' && dockDrilldown === null
+    // On Images multi listing, the left dock's floating action layer is the sole primary run CTA while visible.
+    const dockOwnsRunCta = shouldHideTrayRunCta({ onImages, dockMode, dockDrilldown, compact, mobileDockOpen })
 
     // Dev-only tray demo seeding; the whole effect body is a dead branch in production builds.
     useEffect(() => {

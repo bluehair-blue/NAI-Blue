@@ -138,14 +138,6 @@ export function ToolListBlock({
             bodyRef.current?.querySelector<HTMLElement>(`[data-tool-id="${nextTool.id}"]`)?.scrollIntoView({ block: 'nearest' })
             return
         }
-        if (event.key === 'Tab') {
-            event.preventDefault()
-            const sIdx = Math.max(0, strata.findIndex(s => s.tools.some(t => t.id === selectedToolId)))
-            const firstInNext = strata[(sIdx + (event.shiftKey ? -1 : 1) + strata.length) % strata.length].tools[0]
-            onSelectTool(firstInNext.id)
-            bodyRef.current?.querySelector<HTMLElement>(`[data-tool-id="${firstInNext.id}"]`)?.scrollIntoView({ block: 'nearest' })
-            return
-        }
         if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey) {
             event.preventDefault()
             workbenchFocusRegistry.goToZone('tool-options', false)

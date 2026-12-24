@@ -564,6 +564,9 @@ export function EditorBlock({
     }
 
     const [heldVibe, setHeldVibe] = useState<{ readonly id: string; readonly encoded: boolean } | null>(null)
+    useEffect(() => {
+        setHeldVibe(null)
+    }, [activeStep, scene.sceneId, normalizedSettings.model])
     const vibeStrata = [true, false].map(ready => ({
         ready,
         items: effective.refs.vibeImages.filter(item => (
@@ -1335,7 +1338,7 @@ export function EditorBlock({
                                         <div className="flex items-center gap-2">
                                             <span className="truncate text-xs font-medium text-foreground">{item.name}</span>
                                             {item.width && item.height && (
-                                                <span className="tabular-nums text-[11px] text-muted-foreground">
+                                                <span className="tabular-nums text-xs text-muted-foreground">
                                                     {item.width}×{item.height}
                                                 </span>
                                             )}
@@ -1925,7 +1928,7 @@ function CharacterPositionPopup({
                     ))}
                 </div>
 
-                <p className="text-[11px] text-muted-foreground">방향키 이동 · Enter 적용 · 0 자동 · Esc 닫기</p>
+                <p className="text-xs text-muted-foreground">방향키 이동 · Enter 적용 · 0 자동 · Esc 닫기</p>
             </div>
         </div>,
         document.body,

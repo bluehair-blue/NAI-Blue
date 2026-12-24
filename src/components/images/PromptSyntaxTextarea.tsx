@@ -549,7 +549,7 @@ export function PromptSyntaxTextarea({
                     )}
                     {autocompletePort?.setRemoteEnabled && (
                         <div className="nb-ac-foot">
-                            <span className="truncate text-[11px] text-muted-foreground">
+                            <span className="truncate text-xs text-muted-foreground">
                                 ↑↓ · Enter/Tab · Esc
                             </span>
                             <button
