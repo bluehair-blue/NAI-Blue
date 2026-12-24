@@ -7,7 +7,7 @@ import { describeAgentCommandCapabilities } from '@/application/agent/runtime-ca
 import type { AgentCommandHandler, AgentCommandRuntimeState } from '@/application/agent/runtime-capability-registry'
 import type { CommandReceiptRepository } from '@/application/agent/command-receipt-repository'
 import { IndexedDbCommandReceiptRepository } from '@/adapters/agent/indexeddb-command-receipt-repository'
-import { WebCryptoAgentAuthentication } from '@/adapters/agent/webcrypto-agent-authentication'
+import { WebCryptoAgentAuthentication } from '../helpers/webcrypto-agent-authentication'
 import { createInboxSubmissionReceipt, processAgentInboxFile } from '@/adapters/agent/inbox/process-agent-inbox-file'
 import { initializeAgentCommandRuntime } from '@/composition-root/agent-command-runtime'
 import { resetIndexedDBConnectionForRetry } from '@/lib/indexed-db'

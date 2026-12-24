@@ -11,7 +11,6 @@ const SRC_DIR = join(ROOT, 'src')
 const LEGACY_RAW_COLOR_ALLOWLIST = new Set([
     'src/lib/image-metadata-purge.ts',
     'src/services/agent/saved-artifact-image.ts',
-    'src/services/library/library-image-workflow.ts',
     'src/services/nai/refs.ts',
 ])
 

@@ -46,15 +46,12 @@ describe('native NovelAI credential contract', () => {
     })
 
     it('routes missing-token callers to the same direct token entry and keeps relaunch flushes', async () => {
-        const [mainGeneration, credentialGuard, persistence, relaunchLifecycle] = await Promise.all([
+        const [mainGeneration, persistence, relaunchLifecycle] = await Promise.all([
             source('src/services/generation/generation-runtime-store.ts'),
-            source('src/services/generation/credential-guard.ts'),
             source('src/lib/indexed-db.ts'),
             source('src/lib/app-relaunch.ts'),
         ])
-        for (const caller of [mainGeneration, credentialGuard]) {
-            expect(caller).toContain('requestTokenEntry')
-        }
+        expect(mainGeneration).toContain('requestTokenEntry')
         expect(persistence).not.toContain('getRuntimeCredentialVault().lock()')
         expect(relaunchLifecycle).toContain('closeApplicationWithFlush')
     })

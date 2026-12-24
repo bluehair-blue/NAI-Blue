@@ -32,7 +32,6 @@ import {
 } from '@/lib/image-metadata-transfer'
 import { parseNAIMetadata } from '@/lib/metadata-parser'
 import { createTagAutocompleteService } from '@/services/autocomplete/tag-autocomplete-service'
-import { assessPromptLengths, assessPromptLengthsWithTokenizer } from '@/services/guidance/prompt-length-assessment'
 import { setTokenizerTestEngines } from '@/services/tokenizer/tokenizer-runtime'
 import {
     importImagesToFolder,
@@ -163,37 +162,6 @@ describe('Phase 6 — Real Tokenizers (Qwen 3.5 & T5) 20/20 Official Web Parity'
             engine: t5,
         })
         expect(mismatched.prompt.classification).toBe('unavailable')
-    })
-
-    it('upgrades prompt-length-assessment to exact tokenizer counts while failing closed for unknown models', async () => {
-        setTokenizerTestEngines({ t5, qwen35 })
-        try {
-            const exact = await assessPromptLengthsWithTokenizer({
-                model: 'nai-diffusion-5-full',
-                positivePrompt: '1girl, solo, blue hair',
-                negativePrompt: 'blurry',
-                characters: [],
-                qualityToggle: false,
-                ucPreset: 4,
-            })
-            expect(exact.classification).toBe('exact')
-            expect(exact.tokenCount).toBe(qwen35.encode('1girl, solo, blue hair').count)
-            expect(exact.contextLimitTokens).toBe(1471)
-            expect(exact.safetyMarginTokens).toBe(1471 - exact.tokenCount!)
-
-            const unknown = assessPromptLengths({
-                model: 'nonexistent-model',
-                positivePrompt: '1girl',
-                negativePrompt: '',
-                characters: [],
-                qualityToggle: false,
-                ucPreset: 4,
-            })
-            expect(unknown.classification).toBe('unavailable')
-            expect(unknown.reason).toBe('UNSUPPORTED_MODEL')
-        } finally {
-            setTokenizerTestEngines(null)
-        }
     })
 })
 

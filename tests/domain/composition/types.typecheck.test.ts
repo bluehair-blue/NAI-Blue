@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest'
 // Compile-only fixtures. This module is intentionally not imported by runtime callers;
 // root `tsc` includes it so the v2 contracts and negative type assertions stay executable.
 import type {
@@ -27,7 +28,7 @@ import type {
     ResourceBinding,
     ResourceRef,
     RevisionMeta,
-} from './types'
+} from '@/domain/composition/types'
 
 export const typeFixtureEntityId: EntityId = 'entity:type-fixture'
 
@@ -375,3 +376,9 @@ export const invalidStringCfg: ParamsOverride = { cfgScale: '0' }
 
 // @ts-expect-error updatedBy is an ActorRef, not the legacy plain string.
 export const invalidStringActor: RevisionMeta = { ...typeFixtureRevision, updatedBy: 'agent' }
+
+describe('Composition v2 compile-time type fixtures', () => {
+    it('retains valid fixture constants', () => {
+        expect(typeFixtureEntityId).toBe('entity:type-fixture')
+    })
+})

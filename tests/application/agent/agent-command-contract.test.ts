@@ -4,7 +4,7 @@ import {
     agentRequestHash, assertAgentPublicValue, assertAgentRequestId, canonicalAgentSigningPayload,
     parseAgentCommandEnvelope, type AgentCommandEnvelope,
 } from '@/application/agent/agent-command-contract'
-import { WebCryptoAgentAuthentication, type RegisteredAgentIdentity } from '@/adapters/agent/webcrypto-agent-authentication'
+import { WebCryptoAgentAuthentication, type RegisteredAgentIdentity } from '../../helpers/webcrypto-agent-authentication'
 
 const NOW = '2026-09-05T00:00:00.000Z'
 const LATER = '2026-09-05T01:00:00.000Z'

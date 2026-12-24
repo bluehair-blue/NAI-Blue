@@ -243,7 +243,8 @@ const storage = read('src/platform/storage.ts')
 const capabilities = read('src/platform/capabilities.ts')
 const portableResources = read('src/platform/portable-resources.ts')
 const shell = read('src/components/shell/AppShell.tsx')
-const sheet = read('src/components/ui/sheet.tsx')
+const libraryWorkbenchCss = read('src/styles/library-workbench.css')
+const productionPopupCss = read('src/styles/production-popup.css')
 const shortcuts = read('src/hooks/useShortcuts.ts')
 const settingsPage = read('src/pages/Settings.tsx')
 const autoBackup = read('src/lib/auto-backup.ts')
@@ -297,8 +298,9 @@ assert.ok(
     'mobile shell must hide the desktop titlebar and respect both system insets',
 )
 assert.ok(
-    sheet.includes('safe-area-inset-top'),
-    'sheet close controls must remain below the mobile status bar',
+    libraryWorkbenchCss.includes('safe-area-inset-top') &&
+        productionPopupCss.includes('safe-area-inset-top'),
+    'mobile sheets must remain below the mobile status bar',
 )
 for (const symbol of [
     'MEDIA_STORAGE_BASE_DIRECTORY',

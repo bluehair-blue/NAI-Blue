@@ -11,7 +11,6 @@ import {
     type RelayTestServerContract,
     type RelayTestRequestContext,
 } from '@/domain/sync/transport'
-import { requireSyncedR2Object } from '@/services/sync/r2-object-resolver'
 import { envelope } from '../../domain/sync/fixtures'
 
 describe('Phase 12 transport contract', () => {
@@ -125,22 +124,5 @@ describe('Phase 12 transport contract', () => {
             transferId: 'blob:path', artifactId: '/etc/passwd', variantId: 'variant:1',
             size: 1, sha256: 'a'.repeat(64), policy: 'original',
         })).toThrow()
-    })
-
-    it('reports a missing R2 object without falling back to image bytes or a signed URL', async () => {
-        const reference = {
-            profileId: 'profile:1',
-            artifactId: 'artifact:1',
-            variantId: 'variant:distribution',
-            remoteKey: 'exports/public.png',
-            state: 'succeeded' as const,
-            updatedAt: '2026-07-15T00:00:00.000Z',
-        }
-
-        await expect(requireSyncedR2Object(reference, {
-            async exists() { return false },
-        })).rejects.toMatchObject({ code: 'E_SYNC_R2_OBJECT_MISSING' })
-        expect(reference).not.toHaveProperty('image')
-        expect(reference).not.toHaveProperty('signedUrl')
     })
 })

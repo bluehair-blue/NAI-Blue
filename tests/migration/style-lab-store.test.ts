@@ -4,7 +4,7 @@ import { styleCombinationIdentity } from '@/domain/style-lab'
 import {
     STYLE_LAB_STORE_SCHEMA_VERSION,
     migrateStyleLabPersistedState,
-} from '@/stores/style-lab-store-migration'
+} from '@/lib/style-lab/store-migration'
 
 describe('Style-Lab persisted store migration', () => {
     it('preserves legacy candidates while clearing an unverifiable Arena round', () => {

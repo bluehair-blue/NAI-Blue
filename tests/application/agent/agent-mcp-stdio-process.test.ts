@@ -12,7 +12,7 @@ import { getAgentCommandInputContract } from '@/application/agent/agent-command-
 import type { AgentCommandName } from '@/application/agent/agent-command-contract'
 import type { AgentCommandHandler } from '@/application/agent/runtime-capability-registry'
 import { IndexedDbCommandReceiptRepository } from '@/adapters/agent/indexeddb-command-receipt-repository'
-import { WebCryptoAgentAuthentication } from '@/adapters/agent/webcrypto-agent-authentication'
+import { WebCryptoAgentAuthentication } from '../../helpers/webcrypto-agent-authentication'
 import { processAgentInboxFile } from '@/adapters/agent/inbox/process-agent-inbox-file'
 import { resetIndexedDBConnectionForRetry } from '@/lib/indexed-db'
 import { canonicalSerialize, hashCanonicalValue } from '@/domain/composition/canonical-serialize'

@@ -12,7 +12,7 @@ import { createAgentMcpInbox } from '../../../scripts/run-agent-mcp-stdio.mjs'
 import { agentResultDigest } from '@/application/agent/command-receipt-repository'
 import { AgentCommandDispatcher } from '@/application/agent/agent-command-dispatcher'
 import { IndexedDbCommandReceiptRepository } from '@/adapters/agent/indexeddb-command-receipt-repository'
-import { WebCryptoAgentAuthentication } from '@/adapters/agent/webcrypto-agent-authentication'
+import { WebCryptoAgentAuthentication } from '../../helpers/webcrypto-agent-authentication'
 import { resetIndexedDBConnectionForRetry } from '@/lib/indexed-db'
 
 const folders: string[] = []
