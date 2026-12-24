@@ -1604,7 +1604,7 @@
 }
 
 .workspace-shell .nb-stepper input:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
 }
 
 .nb-stepper-btn {

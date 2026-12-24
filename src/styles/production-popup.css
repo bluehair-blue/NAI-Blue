@@ -822,7 +822,7 @@
 }
 
 .workspace-shell .nb-prod-scene-search input:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
 }
 
 .nb-prod-chip-mini {

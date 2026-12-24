@@ -91,9 +91,9 @@
   outline: none;
 }
 
-/* Single focus ring belongs to .nb-wiki-search:focus-within so it never cuts across icon or clear button. */
+/* Single focus ring belongs to .nb-wiki-search:focus-within; transparent outline preserves Windows High Contrast visibility. */
 .workspace-shell .nb-wiki-search input:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
 }
 
 .nb-wiki-search input::placeholder {

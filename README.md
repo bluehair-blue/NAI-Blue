@@ -30,7 +30,7 @@
 | **Style Lab** | Build artist-tag combinations, run blind 1-on-1 duels, evolve winning mixes, and save verified styles as Presets. |
 | **Data Hub & Settings** | Read metadata from up to 500 images, restore from 30-day Trash, configure optional R2 upload, backup/restore, sync devices, register AI agents, and tune theme brightness, API vault, output paths, and shortcuts. |
 
-`F1` opens the built-in **Launch Center Wiki** (also shown in the center stage on every startup), `Alt+I` / `Alt+V` switches **Single \| Multi**, and `Ctrl/Cmd+Enter` runs the main action of the screen you are on.
+On startup, the center stage opens on the built-in **Launch Center Wiki**. Press `F1` to open the Wiki from Images, Data Hub, or Settings (or the tab-specific guide on Presets, Characters, Smart Tools, and Style Lab), `Alt+I` / `Alt+V` on Images to switch **Single | Multi** (`Alt+V` focuses the trail on Smart Tools), and `Ctrl/Cmd+Enter` to run the primary action of the current screen.
 
 ![Single: the prompt panel with four slots, model settings, and the Generate Image button](docs/images/en-single.png)
 

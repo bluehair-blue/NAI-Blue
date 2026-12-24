@@ -73,7 +73,7 @@
 }
 
 .workspace-shell .nb-tree-search input:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
 }
 
 .nb-tree {
