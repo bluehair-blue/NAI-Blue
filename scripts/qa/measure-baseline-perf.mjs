@@ -129,7 +129,7 @@ async function measureWebViewThumbnailAndLibrary() {
     })
     await vite.listen()
     const port = vite.httpServer.address().port
-    const browser = await chromium.launch({ channel: 'msedge', headless: true })
+    const browser = await chromium.launch({ headless: true })
     try {
         const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
         await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' })

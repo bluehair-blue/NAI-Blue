@@ -53,6 +53,7 @@
     "tauri": "npx tauri",
     "tauri:dev": "npx tauri dev",
     "tauri:build": "npx tauri build",
+    "tauri:build:qa": "npx tauri build --config src-tauri/tauri.qa.conf.json --no-bundle",
     "tauri:android:init": "npx tauri android init",
     "tauri:android:dev": "npx tauri android dev --host 0.0.0.0",
     "tauri:android:build:apk": "npx tauri android build --apk",
