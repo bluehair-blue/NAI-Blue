@@ -238,8 +238,8 @@ export function DataDetailBlock({
                         <KvRow label="프리픽스" value={r2Profile.r2.keyPrefix || '(루트)'} numeric />
                         <KvRow label="공개 기본 주소" value={r2Profile.r2.publicBaseUrl || '비공개'} />
                     </dl>
-                    <p className="nb-ds-note">
-                        {t('dataHub.r2.detailNote', '폴더의 이미지를 Cloudflare R2 버킷에 올려 공유 링크로 쓸 수 있어요. R2 비밀 키는 OS 보안 저장소에만 두고 백업이나 동기화에 포함하지 않아요.')}
+                    <p className="nb-ds-foot-note">
+                        {t('dataHub.r2.detailNote', 'R2 비밀 키는 OS 보안 저장소에만 두고 백업·동기화에 포함하지 않아요.')}
                     </p>
                 </div>
             )}
@@ -264,8 +264,8 @@ export function DataDetailBlock({
                             value={backupMeta.blockingReason ? '진행 중 작업 있음 (차단됨)' : '지금 복원 가능'}
                         />
                     </dl>
-                    <p className="nb-ds-note">
-                        {t('dataHub.backup.pathPrivacyNote', '백업 파일에는 이 PC의 폴더 경로가 들어가요. 다른 사람에게 줄 때는 확인해 주세요. API 토큰과 R2 키는 절대 포함되지 않아요.')}
+                    <p className="nb-ds-foot-note">
+                        {t('dataHub.backup.pathPrivacyNote', '백업 파일에 폴더 경로가 포함되며, API 토큰·R2 키는 제외돼요.')}
                     </p>
                 </div>
             )}
@@ -308,8 +308,8 @@ export function DataDetailBlock({
                             }
                         />
                     </dl>
-                    <p className="nb-ds-note">
-                        {t('dataHub.agents.detailNote', '토큰, R2 키, 이미지 원본, 진단 로그는 에이전트 작업공간에 노출되지 않아요.')}
+                    <p className="nb-ds-foot-note">
+                        {t('dataHub.agents.detailNote', '토큰, R2 키, 이미지 원본, 진단 로그는 에이전트에 노출되지 않아요.')}
                     </p>
                 </div>
             )}

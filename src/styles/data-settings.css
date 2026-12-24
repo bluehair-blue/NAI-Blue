@@ -358,9 +358,10 @@
   display: flex;
   align-items: flex-start;
   gap: var(--gap-pair);
-  padding: var(--gap-inline) var(--gap-inline);
+  padding: var(--gap-inline) var(--gap-panel);
   border-radius: var(--radius-control);
-  border: 1px solid oklch(var(--warning) / 0.45);
+  border: 0;
+  border-left: 3px solid oklch(var(--warning));
   background: oklch(var(--warning) / 0.10);
   color: oklch(var(--foreground));
   font-size: var(--text-label);
@@ -550,7 +551,7 @@
   max-height: 260px;
   border-radius: var(--radius-control);
   overflow: hidden;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   background: oklch(var(--surface-view));
   display: grid;
   place-items: center;

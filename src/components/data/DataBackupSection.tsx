@@ -504,7 +504,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                     <p className="nb-ds-note">
                         {t(
                             'settingsPage.backup.manualDesc',
-                            '폴더 · 씬 · 프리셋 · 캐릭터 · 대기열 · 그림체 연구소 · 설정 · 단축키 · 이미지 주석을 JSON 파일 하나로 내보내고 복원해요. API 토큰과 R2 비밀 키는 백업에 들어가지 않아요.',
+                            '모든 작업 데이터와 설정을 JSON 파일 하나로 내보내고 복원해요.',
                         )}
                     </p>
                     <OverflowRow label="백업 파일" align="start">
@@ -538,7 +538,7 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                     <p className="nb-ds-note">
                         {t(
                             'settingsPage.backup.autoSnapshotDesc',
-                            '문제가 생겼을 때 이전 시점으로 되돌아갈 수 있어요. 전체 스냅샷은 Pictures/NAI_Blue_Backup에 보관돼요.',
+                            '이전 시점으로 되돌릴 전체·항목별 스냅샷을 Pictures/NAI_Blue_Backup에 보관해요.',
                         )}
                     </p>
                     <OverflowRow label="복구 스냅샷" align="start">
@@ -635,6 +635,13 @@ export const DataBackupSection = forwardRef<DataBackupSectionHandle, DataBackupS
                             </div>
                         </details>
                     )}
+
+                    <p className="nb-ds-foot-note">
+                        {t(
+                            'settingsPage.backup.securityFootNote',
+                            'API 토큰과 R2 비밀 키는 백업 파일·스냅샷에 포함되지 않아요.',
+                        )}
+                    </p>
                 </section>
 
                 <ConfirmDialog

@@ -109,7 +109,8 @@ try {
     if (!page) throw new Error('Connected WebView2 has no active page')
 
     await page.waitForLoadState('domcontentloaded')
-    await page.waitForSelector('header nav a', { timeout: 15_000 })
+    // Cold-boot isolated QA profiles run the composition migration worker first; allow 30s before timing out.
+    await page.waitForSelector('header nav a', { timeout: 30_000 })
     const initialUrl = page.url()
     const initialTitle = await page.title()
 
