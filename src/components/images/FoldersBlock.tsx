@@ -8,6 +8,7 @@ import {
     FolderPlus,
     ImageDown,
     MoreHorizontal,
+    PanelRightClose,
     Pencil,
     Search,
     X,
@@ -44,6 +45,7 @@ export interface FoldersBlockProps {
     readonly onExportFolderToGallery?: (folderId: string, folderName: string) => void
     readonly mobileOpen?: boolean
     readonly onCloseMobile?: () => void
+    readonly onCollapseDesktop?: () => void
 }
 
 const FOLDER_LONG_PRESS_MS = 500
@@ -65,6 +67,7 @@ export function FoldersBlock({
     onExportFolderToGallery,
     mobileOpen = false,
     onCloseMobile,
+    onCollapseDesktop,
 }: FoldersBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const treeRef = useRef<HTMLDivElement | null>(null)
@@ -209,10 +212,10 @@ export function FoldersBlock({
             tabIndex={-1}
         >
             <div className="nb-folders-head">
-                <ZoneHead title="폴더" zoneId="folders" slot="left" />
+                <ZoneHead title="폴더" zoneId="folders" slot="left" className="overflow-hidden whitespace-nowrap" />
                 <button
                     type="button"
-                    className="nb-act ml-auto min-h-7 px-2 text-xs"
+                    className="nb-act ml-auto min-h-7 min-w-0 shrink-0 px-2 text-xs"
                     onClick={onAddFolder}
                     title="시스템 폴더 선택기로 폴더 추가"
                 >
@@ -229,6 +232,18 @@ export function FoldersBlock({
                     >
                         <X className="h-4 w-4" aria-hidden="true" />
                         <span>닫기</span>
+                    </button>
+                )}
+                {onCollapseDesktop && (
+                    <button
+                        type="button"
+                        className="nb-act nb-desktop-folder-toggle"
+                        data-icon-only="true"
+                        aria-label="폴더 패널 접기"
+                        title="폴더 패널 접기"
+                        onClick={onCollapseDesktop}
+                    >
+                        <PanelRightClose className="h-4 w-4" aria-hidden="true" />
                     </button>
                 )}
             </div>

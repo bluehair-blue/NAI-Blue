@@ -3,7 +3,7 @@
  * (`/` scenes/images and `/characters` cards).
  *
  * Guarantees:
- * - Strictly even column counts (`2` when EditSheet/narrow pane is open, `4` when wide) — never odd (3/5/7).
+ * - Strictly even column counts (`2` when the gallery is narrow, `4` when wide) — never odd (3/5/7).
  * - Uniform-aspect collections render as clean even-column uniform grids (0px column drift across all rows).
  * - Mixed-aspect collections pack 1 portrait (`row-span: 2`) beside 2 stacked landscape/square cards
  *   (`row-span: 1` x 2) inside a 2-column CSS Grid module so `H_portrait === H_top + gap + H_bottom`.
@@ -71,8 +71,17 @@ export function classifyMondrianOrientation(aspectRatio: number): MondrianOrient
     return 'square'
 }
 
-export function normalizeEvenCols(requestedCols: number, sheetOpen: boolean): MondrianEvenCols {
-    if (sheetOpen) return 2
+export const MONDRIAN_FOUR_COL_MIN_WIDTH = 800
+
+/** An unmeasured width (0, negative, non-finite) does not narrow the grid. */
+export function canUseFourCols(containerWidthPx: number): boolean {
+    return !Number.isFinite(containerWidthPx) || containerWidthPx <= 0
+        ? true
+        : containerWidthPx >= MONDRIAN_FOUR_COL_MIN_WIDTH
+}
+
+export function normalizeEvenCols(requestedCols: number, narrowOrSheetOpen: boolean): MondrianEvenCols {
+    if (narrowOrSheetOpen) return 2
     return requestedCols <= 2 ? 2 : 4
 }
 

@@ -404,9 +404,7 @@ export function BottomQueueBar() {
     const { pathname, search } = useLocation()
     const backend = useWorkbenchBackend()
     const { scheduler, snapshot: prod } = useProductionRuntime()
-    const productionOpen = useWorkbenchShellStore(state => state.productionOpen)
-    const toggleProduction = useWorkbenchShellStore(state => state.toggleProduction)
-    const openProduction = useWorkbenchShellStore(state => state.openProduction)
+    const openDock = useWorkbenchShellStore(state => state.openDock)
     const closeSheet = useWorkbenchShellStore(state => state.closeSheet)
     const requestOpenHistory = useWorkbenchShellStore(state => state.requestOpenHistory)
     const shortcutsEnabled = useShortcutStore(state => state.enabled)
@@ -474,20 +472,15 @@ export function BottomQueueBar() {
                     projectToTools: surface === 'tools' || pathname === '/tools',
                 })
                 if (isMock && surface === 'production') {
-                    openProduction()
+                    openDock('multi')
                 }
             }).catch(() => undefined)
         }
-    }, [openProduction, pathname, search])
+    }, [openDock, pathname, search])
 
     const handleOpenProduction = () => {
-        if (onImages) {
-            toggleProduction()
-        } else {
-            closeSheet()
-            openProduction()
-            navigate(imagesUrl)
-        }
+        openDock('multi')
+        if (!onImages) navigate(imagesUrl)
     }
 
     const handleOpenRecentShot = (imageId?: string) => {
@@ -561,19 +554,6 @@ export function BottomQueueBar() {
             <span>{t('agentInbox.trayPendingApprovals', 'AI 승인 대기 {{count}}건', { count: agentPendingCount })}</span>
         </Link>
     ) : null
-    const settingButton = (
-        <button
-            type="button"
-            tabIndex={shortcutsEnabled ? -1 : 0}
-            className="nb-act"
-            data-current={onImages && productionOpen ? 'true' : undefined}
-            onClick={handleOpenProduction}
-        >
-            <span>{t('workbench.queueBar.setting', '생산 세팅')}</span>
-            {onImages && <ShortcutBadge actionId="zone.bottom" />}
-        </button>
-    )
-
     const clearDoneButton = (
         <button
             type="button"
@@ -587,7 +567,7 @@ export function BottomQueueBar() {
 
     let leftNode: ReactNode
     let centerNode: ReactNode = null
-    let rightNode: ReactNode = settingButton
+    let rightNode: ReactNode = null
 
     if (running) {
         const activeText = stopping
@@ -1072,12 +1052,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     const backend = useWorkbenchBackend()
     const pageId = resolvePageIdFromPathname(pathname)
     const { scheduler, snapshot: productionSnap } = useProductionRuntime()
-    const sheetOpen = useWorkbenchShellStore(state => state.sheetOpen)
+    const dockMode = useWorkbenchShellStore(state => state.dockMode)
     const foldersCollapsed = useWorkbenchShellStore(state => state.foldersCollapsed)
     const sidePaneCount = useWorkbenchShellStore(state => state.sidePaneCount)
     const leftPaneCount = useWorkbenchShellStore(state => state.leftPaneCount)
-    const openProduction = useWorkbenchShellStore(state => state.openProduction)
-    const closeSheet = useWorkbenchShellStore(state => state.closeSheet)
+    const openDock = useWorkbenchShellStore(state => state.openDock)
     const mobileKeepScreenOn = useSettingsStore(state => state.mobileKeepScreenOn)
     const isVerified = useAuthStore(state => state.isVerified)
     const anlas = useAuthStore(state => state.anlas)
@@ -1211,21 +1190,19 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         },
     })
 
-    // Allow Alt+V from non-image screens to jump straight into the image production popup.
+    // Allow Alt+V from non-image screens to jump straight into multi generation on the Images dock.
     useWorkbenchAction({
         actionId: 'zone.bottom',
         blockId: '*',
         when: () => pageId !== 'images' && pageId !== 'tools',
         run: () => {
-            closeSheet()
-            openProduction()
+            openDock('multi')
             navigate(search ? `/${search}` : '/')
             return true
         },
     })
 
     const isWorkbenchNative = WORKBENCH_NATIVE_ROUTES.includes(pathname)
-    const isImagesSheetOpen = pageId === 'images' && sheetOpen
 
     const navRef = useRef<HTMLElement | null>(null)
     const navPagesRef = useRef<HTMLElement | null>(null)
@@ -1276,9 +1253,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                 isAndroidRuntime && 'android-landscape-safe-inline',
             )}
             data-page={pageId}
-            data-sheet-open={isImagesSheetOpen ? 'true' : undefined}
+            data-dock-mode={pageId === 'images' ? dockMode : undefined}
             data-folders-collapsed={pageId === 'images' && foldersCollapsed ? 'true' : undefined}
-            data-side-open={!isImagesSheetOpen && sidePaneCount > 0 ? 'true' : undefined}
+            data-side-open={sidePaneCount > 0 ? 'true' : undefined}
             data-has-left={leftPaneCount > 0 ? 'true' : undefined}
             style={isMobileRuntime ? {
                 // Some Android WebViews report zero CSS safe-area insets despite edge-to-edge system bars.

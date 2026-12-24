@@ -61,8 +61,7 @@ function RouterGuidanceActionButton({
 }: RouterActionButtonProps) {
     const navigate = useNavigate()
     const { pathname, search } = useLocation()
-    const openProduction = useWorkbenchShellStore(state => state.openProduction)
-    const closeSheet = useWorkbenchShellStore(state => state.closeSheet)
+    const openDock = useWorkbenchShellStore(state => state.openDock)
 
     const handleClick = () => {
         if (onAction?.(target) === true) return
@@ -89,8 +88,7 @@ function RouterGuidanceActionButton({
                 navigate(buildDataSectionUrl('logs', search))
                 return
             case 'production-popup':
-                closeSheet()
-                openProduction()
+                openDock('multi')
                 if (pathname !== '/') navigate(search ? `/${search}` : '/')
                 return
             case 'resume-queue':
@@ -98,8 +96,7 @@ function RouterGuidanceActionButton({
                     onRetry()
                     return
                 }
-                closeSheet()
-                openProduction()
+                openDock('multi')
                 if (pathname !== '/') navigate(search ? `/${search}` : '/')
                 return
             case 'retry':

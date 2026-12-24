@@ -1,18 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
     ArrowUpDown,
     CheckSquare,
     ChevronDown,
     Folder,
     FolderInput,
-    Image as ImageIcon,
     ImageDown,
     LayoutGrid,
     List,
     Menu,
     MoreHorizontal,
-    PanelLeftClose,
-    PanelLeftOpen,
+    PanelRightClose,
+    PanelRightOpen,
     Pencil,
     Plus,
     RefreshCw,
@@ -26,6 +25,7 @@ import type { FolderWatchStatus, ImageSortKey } from '@/domain/image-index/types
 import { formatKeyChordDisplay } from '@/domain/shortcuts/normalize'
 import type { ActionId } from '@/domain/shortcuts/types'
 import {
+    canUseFourCols,
     computeMondrianLayout,
     findNextMondrianIndex,
     normalizeEvenCols,
@@ -91,18 +91,20 @@ export interface GalleryBlockProps {
     readonly viewMode: GalleryViewMode
     readonly galleryMode: GalleryContentMode
     readonly galleryCols: GalleryGridCols
-    readonly sheetOpen: boolean
+    readonly sheetOpen?: boolean
     readonly onViewModeChange: (next: GalleryViewMode) => void
     readonly onGalleryModeChange: (next: GalleryContentMode) => void
     readonly onGalleryColsChange: (next: GalleryGridCols) => void
     readonly onSelectScene: (sceneId: string, openSheet?: boolean) => void
     readonly onOpenHistory: (sceneId: string) => void
     readonly onNewScene: () => void
-    readonly singleSheetOpen: boolean
-    readonly onToggleSingleImage: () => void
+    readonly singleSheetOpen?: boolean
+    readonly onToggleSingleImage?: () => void
     readonly onRenameScene: (sceneId: string) => void
     readonly onStepFolder: (delta: -1 | 1) => void
-    readonly onCloseSheet: () => void
+    readonly onCloseSheet?: () => void
+    /** Rendered before the folder identity, for switching what the center stage shows. */
+    readonly centerStageLeading?: ReactNode
     // Phase 6: Images mode props
     readonly images?: readonly GalleryImageCardItem[]
     readonly imagesTotalCount?: number
@@ -257,18 +259,15 @@ export function GalleryBlock({
     viewMode,
     galleryMode,
     galleryCols,
-    sheetOpen,
     onViewModeChange,
     onGalleryModeChange,
     onGalleryColsChange,
     onSelectScene,
     onOpenHistory,
     onNewScene,
-    singleSheetOpen,
-    onToggleSingleImage,
     onRenameScene,
     onStepFolder,
-    onCloseSheet,
+    centerStageLeading,
     images = [],
     imagesTotalCount = 0,
     imagesPage = 1,
@@ -313,6 +312,8 @@ export function GalleryBlock({
 }: GalleryBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const scrollRef = useRef<HTMLDivElement | null>(null)
+    const stageRef = useRef<HTMLDivElement | null>(null)
+    const [containerWidth, setContainerWidth] = useState(0)
     const headActionsRef = useRef<OverflowRowHandle | null>(null)
     const swallowContextMenuUntilRef = useRef(0)
     const suppressClickUntilRef = useRef(0)
@@ -363,9 +364,21 @@ export function GalleryBlock({
 
     useEffect(() => () => cancelLongPress(), [cancelLongPress])
 
+    // The stage, not the scroll area: a scrollbar appearing with 4 columns must not flip the layout back to 2.
+    useLayoutEffect(() => {
+        const el = stageRef.current
+        if (!el || typeof ResizeObserver === 'undefined') return
+        const measure = () => setContainerWidth(el.clientWidth)
+        measure()
+        const observer = new ResizeObserver(measure)
+        observer.observe(el)
+        return () => observer.disconnect()
+    }, [])
+    const isNarrowGallery = containerWidth > 0 ? !canUseFourCols(containerWidth) : false
+
     const effectiveCols: MondrianEvenCols = isCompactViewport
         ? (mobileCols >= 4 ? 4 : 2)
-        : normalizeEvenCols(galleryCols, sheetOpen)
+        : normalizeEvenCols(galleryCols, isNarrowGallery)
 
     // Exit scene select mode automatically when switching to Images mode.
     useEffect(() => {
@@ -522,7 +535,7 @@ export function GalleryBlock({
         home: true,
         ref: blockRef,
         onFocus: focusGallery,
-        canLeave: () => sceneSelectMode || sheetOpen || (galleryMode === 'images' && selectedImageIds.size > 0),
+        canLeave: () => sceneSelectMode || (galleryMode === 'images' && selectedImageIds.size > 0),
         onLeave: () => {
             if (sceneSelectMode) {
                 setSceneSelectMode(false)
@@ -532,9 +545,7 @@ export function GalleryBlock({
                 onSelectedImageIdsChange?.(new Set())
                 return true
             }
-            if (!sheetOpen) return false
-            onCloseSheet()
-            return true
+            return false
         },
     })
 
@@ -1079,22 +1090,7 @@ export function GalleryBlock({
         >
             <div className="nb-gallery-head" data-testid="gallery-head">
                 <div className="nb-gallery-identity">
-                    {onToggleFoldersCollapsed && (
-                        <button
-                            type="button"
-                            className="nb-act nb-desktop-folder-toggle"
-                            data-icon-only="true"
-                            aria-expanded={!foldersCollapsed}
-                            aria-label={foldersCollapsed ? '폴더 패널 펼치기' : '폴더 패널 접기'}
-                            title={foldersToggleHint}
-                            data-testid="folders-rail-toggle"
-                            onClick={onToggleFoldersCollapsed}
-                        >
-                            {foldersCollapsed
-                                ? <PanelLeftOpen className="h-5 w-5" aria-hidden="true" />
-                                : <PanelLeftClose className="h-5 w-5" aria-hidden="true" />}
-                        </button>
-                    )}
+                    {centerStageLeading}
                     {onOpenFoldersOverlay && (
                         <button
                             type="button"
@@ -1254,22 +1250,7 @@ export function GalleryBlock({
                         </>
                     )}
 
-                    <OverflowItem key="single" keep={5} className="nb-gallery-desktop-only">
-                        <button
-                            type="button"
-                            className="nb-act text-xs"
-                            aria-expanded={singleSheetOpen}
-                            data-current={singleSheetOpen ? 'true' : undefined}
-                            title="씬을 만들지 않고 한 장씩 생성"
-                            onClick={onToggleSingleImage}
-                        >
-                            <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>단일 이미지</span>
-                            <ShortcutBadge actionId="images.single" />
-                        </button>
-                    </OverflowItem>
-
-                    {viewMode === 'grid' && !sheetOpen && (
+                    {viewMode === 'grid' && !isNarrowGallery && (
                         <OverflowItem key="cols" keep={0} menuLabel="열 수" className="nb-gallery-desktop-only">
                             <div className="nb-cols-toggle" role="radiogroup" aria-label="카드 열 수">
                                 {([
@@ -1337,6 +1318,22 @@ export function GalleryBlock({
                         </OverflowItem>
                     )}
                 </OverflowRow>
+                {onToggleFoldersCollapsed && (
+                    <button
+                        type="button"
+                        className="nb-act nb-desktop-folder-toggle"
+                        data-icon-only="true"
+                        aria-expanded={!foldersCollapsed}
+                        aria-label={foldersCollapsed ? '폴더 패널 펼치기' : '폴더 패널 접기'}
+                        title={foldersToggleHint}
+                        data-testid="folders-rail-toggle"
+                        onClick={onToggleFoldersCollapsed}
+                    >
+                        {foldersCollapsed
+                            ? <PanelRightOpen className="h-5 w-5" aria-hidden="true" />
+                            : <PanelRightClose className="h-5 w-5" aria-hidden="true" />}
+                    </button>
+                )}
             </div>
 
             {galleryMode === 'images' && (
@@ -1459,7 +1456,7 @@ export function GalleryBlock({
                 </div>
             )}
 
-            <div className="nb-gallery-stage" data-more={hasMoreBelow ? 'true' : undefined}>
+            <div ref={stageRef} className="nb-gallery-stage" data-more={hasMoreBelow ? 'true' : undefined}>
                 <div
                     ref={scrollRef}
                     tabIndex={0}

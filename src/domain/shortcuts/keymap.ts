@@ -80,12 +80,12 @@ export const DEFAULT_ACTIONS: readonly ActionDefinition[] = Object.freeze([
         ['global.help', 'F1', '진행 순서 안내', IN_INPUT],
     ]),
     ...actionGroup('zone-jump', '*', '*', 'zones', '블록 이동', [
-        ['zone.left', 'Alt+A', '왼쪽 블록으로 이동 (폴더 · 목록)', { zoneSlot: 'left', allowInInput: true }],
+        ['zone.left', 'Alt+A', '폴더 · 목록으로 이동', { zoneSlot: 'left', allowInInput: true }],
         ['zone.main', 'Alt+G', '가운데 블록으로 이동 (갤러리 · 본문)', { zoneSlot: 'main', allowInInput: true }],
         ['zone.board', 'Alt+X', '조합 보드로 이동', { zoneSlot: 'board', allowInInput: true }],
-        ['zone.edit', 'Alt+C', '편집 시트 열기 · 닫기', { zoneSlot: 'edit', allowInInput: true }],
+        ['zone.edit', 'Alt+C', '생성 도크 편집으로 이동', { zoneSlot: 'edit', allowInInput: true }],
         ['zone.side', 'Alt+S', '기록 · 옵션 · 상세 블록으로 이동', { zoneSlot: 'side', allowInInput: true }],
-        ['zone.bottom', 'Alt+V', '생산 세팅 열기 · 닫기 (여러 씬)', { zoneSlot: 'bottom', allowInInput: true }],
+        ['zone.bottom', 'Alt+V', '다수 생성 모드 · 거쳐 온 길', { zoneSlot: 'bottom', allowInInput: true }],
     ]),
     ...actionGroup('block', '*', 'center-pager', 'pager', '가운데 목록 페이지', [
         ['pager.prev', 'Ctrl+ArrowLeft', '이전 페이지', { allowRepeat: true, allowInInput: false }],
@@ -96,7 +96,7 @@ export const DEFAULT_ACTIONS: readonly ActionDefinition[] = Object.freeze([
         ['folders.search', '/', '폴더 검색'],
     ]),
     ...actionGroup('global', 'images', '*', 'gallery', '이미지', [
-        ['images.single', 'Alt+I', '단일 이미지 시트 열기 · 닫기', IN_INPUT],
+        ['images.single', 'Alt+I', '단일 생성 모드로 전환', IN_INPUT],
     ]),
     ...actionGroup('block', 'images', 'gallery', 'gallery', '이미지', [
         ['gallery.newScene', 'Alt+N', '새 씬', IN_INPUT],

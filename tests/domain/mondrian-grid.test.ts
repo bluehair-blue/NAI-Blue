@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+    canUseFourCols,
     classifyMondrianOrientation,
     computeMondrianLayout,
     findNextMondrianIndex,
@@ -13,6 +14,17 @@ describe('mondrian-grid (2D De Stijl Composite Bento)', () => {
         expect(classifyMondrianOrientation(1216 / 832)).toBe('landscape')
         expect(classifyMondrianOrientation(0)).toBe('square')
         expect(classifyMondrianOrientation(Number.NaN)).toBe('square')
+    })
+
+    it('allows four columns from 800px of container width, and while the width is unmeasured', () => {
+        expect(canUseFourCols(799)).toBe(false)
+        expect(canUseFourCols(800)).toBe(true)
+        expect(canUseFourCols(1600)).toBe(true)
+        expect(canUseFourCols(1)).toBe(false)
+        expect(canUseFourCols(0)).toBe(true)
+        expect(canUseFourCols(-10)).toBe(true)
+        expect(canUseFourCols(Number.NaN)).toBe(true)
+        expect(canUseFourCols(Number.POSITIVE_INFINITY)).toBe(true)
     })
 
     it('enforces strictly even columns (2 when EditSheet open, 2 or 4 when closed)', () => {
