@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { useLocation, useNavigate } from 'react-router'
 import {
     ArrowLeft,
+    BookOpen,
     CheckSquare,
     Folder,
     History,
@@ -41,7 +42,10 @@ import { EmbeddedCharacterSheetHost } from '@/components/library-workbench/Embed
 import { FoldersBlock } from '@/components/images/FoldersBlock'
 import { GalleryBlock } from '@/components/images/GalleryBlock'
 import { HistoryBlock } from '@/components/images/HistoryBlock'
+import { LaunchCenterWiki } from '@/components/images/LaunchCenterWiki'
 import { LeftGenerationDock } from '@/components/images/LeftGenerationDock'
+import type { WikiBridgeAction } from '@/domain/workbench/launch-wiki'
+import { buildDataSectionUrl, buildSettingsSectionUrl, type DataSectionId, type SettingsSectionId } from '@/domain/workbench/section-routes'
 import {
     ImageContextMenu,
     type ImageContextActionId,
@@ -186,6 +190,7 @@ export function ImagesPage() {
     const compact = useMediaQuery('(max-width: 900px)')
     const narrow = useMediaQuery('(max-width: 1279px)')
     const multi = rt.dockMode === 'multi'
+    const wikiShown = rt.centerStageTab === 'wiki'
     const matrixShown = multi && rt.centerStageTab === 'matrix'
     const drilldown = rt.dockDrilldown
     const editsSingle = !multi && rt.sheetKind === 'single'
@@ -208,10 +213,64 @@ export function ImagesPage() {
     }, [location.pathname, location.search, navigate, openSceneById])
 
     const focusCenterStage = useCallback(() => {
+        if (workbenchFocusRegistry.goToZone('wiki', false)) return
         if (!workbenchFocusRegistry.goToZone('gallery', false)) {
             focusMatrixStage(gridRef.current?.querySelector('.nb-matrix-stage') ?? null)
         }
     }, [])
+
+    // F1 always brings up the Launch Center Wiki and focuses its search input.
+    useWorkbenchAction({
+        actionId: 'global.help',
+        blockId: '*',
+        page: 'images',
+        when: () => !workbenchFocusRegistry.hasOpenOverlay(),
+        run: () => {
+            rt.openWiki()
+            return true
+        },
+    })
+
+    // Non-destructive wiki bridge: switches tabs, dock mode, or editor step/focus only — never overwrites prompts or starts generation.
+    const handleWikiBridgeAction = useCallback((action: WikiBridgeAction) => {
+        switch (action.kind) {
+            case 'dock-single-step':
+                rt.setDockMode('single', { openMobile: true, keepCenterTab: true })
+                rt.setActiveStep(action.step)
+                requestAnimationFrame(() => {
+                    workbenchFocusRegistry.goToZone('editor', false)
+                    if (action.openSettings) {
+                        requestAnimationFrame(() => {
+                            gridRef.current?.querySelector<HTMLElement>('[data-settings-box] button, [data-settings-box] input')?.focus()
+                        })
+                    }
+                })
+                break
+            case 'dock-multi':
+                rt.openDock('multi')
+                requestAnimationFrame(() => workbenchFocusRegistry.goToZone('production', false))
+                break
+            case 'center-gallery':
+                rt.setGalleryMode(action.mode)
+                rt.setCenterStageTab('gallery')
+                requestAnimationFrame(focusCenterStage)
+                break
+            case 'open-history':
+                rt.openHistory()
+                requestAnimationFrame(() => workbenchFocusRegistry.goToZone('history', false))
+                break
+            case 'navigate': {
+                if (action.path === '/data' && action.section) {
+                    navigate(buildDataSectionUrl(action.section as DataSectionId, location.search))
+                } else if (action.path === '/settings' && action.section) {
+                    navigate(buildSettingsSectionUrl(action.section as SettingsSectionId, location.search))
+                } else {
+                    navigate(`${action.path}${location.search}`)
+                }
+                break
+            }
+        }
+    }, [rt, focusCenterStage, navigate, location.search])
     const focusZoneSoon = (zoneId: string) => requestAnimationFrame(() => workbenchFocusRegistry.goToZone(zoneId, false))
 
     // Where focus was before a drilldown or the history covered it. A control that is gone hands over to `fallback`.
@@ -846,10 +905,20 @@ export function ImagesPage() {
             onTrigger: () => setFoldersOpen(!foldersOverlayOpen),
         },
         {
+            id: 'wiki',
+            label: '위키',
+            icon: <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            active: !foldersOverlayOpen && !rt.mobileDockOpen && !rt.historyOpen && wikiShown,
+            onTrigger: () => {
+                setFoldersOverlayOpen(false)
+                rt.openWiki()
+            },
+        },
+        {
             id: 'gallery',
             label: '갤러리',
             icon: <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />,
-            active: !foldersOverlayOpen && !rt.mobileDockOpen && !rt.historyOpen && !matrixShown,
+            active: !foldersOverlayOpen && !rt.mobileDockOpen && !rt.historyOpen && !matrixShown && !wikiShown,
             onTrigger: () => {
                 setFoldersOverlayOpen(false)
                 if (rt.historyOpen) rt.closeHistory()
@@ -1115,7 +1184,32 @@ export function ImagesPage() {
             />
 
             <div className="nb-center-stage">
-                {matrixShown ? (
+                {wikiShown ? (
+                    <LaunchCenterWiki
+                        multiMode={multi}
+                        foldersOpen={foldersOpen}
+                        activeFolderName={rt.activeFolderName}
+                        focusNonce={rt.wikiFocusNonce}
+                        onSelectCenterView={(view) => {
+                            if (view === 'wiki') return
+                            if (view === 'matrix') {
+                                if (!multi) rt.setDockMode('multi')
+                                else rt.setCenterStageTab('matrix')
+                                requestAnimationFrame(focusCenterStage)
+                                return
+                            }
+                            rt.setGalleryMode(view)
+                            rt.setCenterStageTab('gallery')
+                            requestAnimationFrame(focusCenterStage)
+                        }}
+                        onToggleFolders={() => setFoldersOpen(!foldersOpen)}
+                        onOpenFoldersOverlay={() => setFoldersOpen(!foldersOverlayOpen)}
+                        onToggleMobileRemote={() => setMobileRemoteOpen(prev => !prev)}
+                        onBridgeAction={handleWikiBridgeAction}
+                        canEscapeLayer={canEscapeLayer}
+                        onEscapeLayer={escapeLayer}
+                    />
+                ) : matrixShown ? (
                     <ProductionMatrixStage
                         scenes={rt.productionScenes}
                         characters={rt.characters}
@@ -1123,6 +1217,10 @@ export function ImagesPage() {
                         foldersOpen={foldersOpen}
                         onViewChange={(view) => {
                             if (view === 'matrix') return
+                            if (view === 'wiki') {
+                                rt.openWiki()
+                                return
+                            }
                             rt.setGalleryMode(view)
                             rt.setCenterStageTab('gallery')
                             requestAnimationFrame(focusCenterStage)
@@ -1136,6 +1234,7 @@ export function ImagesPage() {
                     />
                 ) : (
                     <GalleryBlock
+                        onOpenWiki={rt.openWiki}
                         folderName={rt.activeFolderName}
                         folderBreadcrumb={rt.activeFolderBreadcrumb}
                         scenes={rt.galleryScenes}
@@ -1264,8 +1363,8 @@ export function ImagesPage() {
                 onRootModeChange={rt.setRootMode}
                 onSelectFolder={(row, moveFocus) => {
                     rt.selectFolder(row)
-                    // The matrix does not depend on the folder, so picking one brings the gallery forward.
-                    if (matrixShown) rt.setCenterStageTab('gallery')
+                    // The matrix and wiki do not depend on the folder, so picking one brings the gallery forward.
+                    if (matrixShown || wikiShown) rt.setCenterStageTab('gallery')
                     if (foldersOverlayOpen) setFoldersOpen(false)
                     else if (moveFocus) focusCenterStage()
                 }}

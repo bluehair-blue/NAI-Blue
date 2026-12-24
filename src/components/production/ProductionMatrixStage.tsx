@@ -50,7 +50,7 @@ const CHIP_LONG_PRESS_MS = 500
 const CHIP_LONG_PRESS_MOVE_LIMIT_PX = 10
 const RECENT_SHOTS_LIMIT = 8
 
-export type CenterStageView = 'matrix' | 'scenes' | 'images'
+export type CenterStageView = 'matrix' | 'wiki' | 'scenes' | 'images'
 
 export interface ProductionMatrixStageProps {
     readonly scenes: readonly ProductionSceneEntry[]
@@ -129,6 +129,7 @@ export function ProductionMatrixStage(props: ProductionMatrixStageProps) {
                             onChange={props.onViewChange}
                             options={[
                                 { value: 'matrix', label: '캐릭터 매트릭스' },
+                                { value: 'wiki', label: '위키' },
                                 { value: 'scenes', label: '씬' },
                                 { value: 'images', label: '이미지' },
                             ]}

@@ -149,6 +149,8 @@ export interface GalleryBlockProps {
     /** Native watch health of the shown folder; unsupported or failed watching shows a manual refresh notice. */
     readonly activeFolderWatchStatus?: FolderWatchStatus | null
     readonly onRescanFolder?: () => Promise<void>
+    /** Opens the center Launch Center Wiki view when provided. */
+    readonly onOpenWiki?: () => void
 }
 
 const IMAGE_LONG_PRESS_MS = 500
@@ -322,6 +324,7 @@ export function GalleryBlock({
     mobileMoreTriggerRef,
     activeFolderWatchStatus = null,
     onRescanFolder,
+    onOpenWiki,
 }: GalleryBlockProps) {
     const blockRef = useRef<HTMLElement | null>(null)
     const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -1138,17 +1141,35 @@ export function GalleryBlock({
 
                 <OverflowRow label="갤러리" className="nb-gallery-actions" handleRef={headActionsRef}>
                     <OverflowItem key="mode" keep={9}>
-                        <SwitchControl
-                            ariaLabel="갤러리 보기 대상"
-                            value={galleryMode}
-                            onChange={onGalleryModeChange}
-                            actionId="gallery.toggleMode"
-                            zoneOnly="gallery"
-                            options={[
-                                { value: 'scenes', label: '씬' },
-                                { value: 'images', label: '이미지' },
-                            ]}
-                        />
+                        {onOpenWiki ? (
+                            <SwitchControl<'wiki' | 'scenes' | 'images'>
+                                ariaLabel="갤러리 보기 대상"
+                                value={galleryMode}
+                                onChange={next => {
+                                    if (next === 'wiki') onOpenWiki()
+                                    else onGalleryModeChange(next)
+                                }}
+                                actionId="gallery.toggleMode"
+                                zoneOnly="gallery"
+                                options={[
+                                    { value: 'wiki', label: '위키' },
+                                    { value: 'scenes', label: '씬' },
+                                    { value: 'images', label: '이미지' },
+                                ]}
+                            />
+                        ) : (
+                            <SwitchControl
+                                ariaLabel="갤러리 보기 대상"
+                                value={galleryMode}
+                                onChange={onGalleryModeChange}
+                                actionId="gallery.toggleMode"
+                                zoneOnly="gallery"
+                                options={[
+                                    { value: 'scenes', label: '씬' },
+                                    { value: 'images', label: '이미지' },
+                                ]}
+                            />
+                        )}
                     </OverflowItem>
 
                     {galleryMode === 'images' ? (

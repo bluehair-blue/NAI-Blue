@@ -1070,6 +1070,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     const sidePaneCount = useWorkbenchShellStore(state => state.sidePaneCount)
     const leftPaneCount = useWorkbenchShellStore(state => state.leftPaneCount)
     const openDock = useWorkbenchShellStore(state => state.openDock)
+    const openWiki = useWorkbenchShellStore(state => state.openWiki)
     const mobileKeepScreenOn = useSettingsStore(state => state.mobileKeepScreenOn)
     const isVerified = useAuthStore(state => state.isVerified)
     const anlas = useAuthStore(state => state.anlas)
@@ -1181,6 +1182,18 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             if (!scheduler.pause()) {
                 toast({ title: t('workbench.queueBar.noRunning', '실행 중인 대기열이 없어요') })
             }
+            return true
+        },
+    })
+
+    // F1 on Data/Settings navigates to the Launch Center Wiki (Library, Tools, and Style Lab keep their own page F1 guides).
+    useWorkbenchAction({
+        actionId: 'global.help',
+        blockId: '*',
+        when: () => (pageId === 'data' || pageId === 'settings') && !workbenchFocusRegistry.hasOpenOverlay(),
+        run: () => {
+            openWiki()
+            navigate(search ? `/${search}` : '/')
             return true
         },
     })

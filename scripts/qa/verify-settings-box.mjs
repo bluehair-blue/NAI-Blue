@@ -49,6 +49,9 @@ async function verify(width, height) {
     const dock = page.locator('.nb-dock[data-open="true"]')
     const radio = (group, index) => page.locator(`[aria-label="${group}"] [role=radio]`).nth(index)
     await page.goto(new URL('/?backend=mock', base).href)
+    // SSOT-3: every launch opens the Launch Center Wiki in the center stage first; switch to '씬' to open a Scene card.
+    await page.locator('[data-block="wiki"]').waitFor()
+    await page.locator('[data-block="wiki"] [aria-label="가운데 보기"] [role="radio"]').filter({ hasText: '씬' }).click()
     await page.locator('.nb-scene-card').first().click({ position: { x: 60, y: 70 } })
     const prompt = page.locator('.nb-dock textarea[data-flow-seg]').first()
 

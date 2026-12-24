@@ -559,12 +559,14 @@ export function useWorkbenchImagesRuntime() {
     const dockMode = useWorkbenchShellStore(s => s.dockMode)
     const dockDrilldown = useWorkbenchShellStore(s => s.dockDrilldown)
     const centerStageTab = useWorkbenchShellStore(s => s.centerStageTab)
+    const wikiFocusNonce = useWorkbenchShellStore(s => s.wikiFocusNonce)
     const mobileDockOpen = useWorkbenchShellStore(s => s.mobileDockOpen)
     const productionUi = useWorkbenchShellStore(s => s.productionUi)
     const sheetKind = useWorkbenchShellStore(s => s.sheetKind)
     const setDockMode = useWorkbenchShellStore(s => s.setDockMode)
     const openDock = useWorkbenchShellStore(s => s.openDock)
     const setCenterStageTab = useWorkbenchShellStore(s => s.setCenterStageTab)
+    const openWiki = useWorkbenchShellStore(s => s.openWiki)
     const setMobileDockOpen = useWorkbenchShellStore(s => s.setMobileDockOpen)
     const openDockDrilldown = useWorkbenchShellStore(s => s.openDockDrilldown)
     const exitDockDrilldown = useWorkbenchShellStore(s => s.exitDockDrilldown)
@@ -3573,11 +3575,13 @@ export function useWorkbenchImagesRuntime() {
         dockMode,
         dockDrilldown,
         centerStageTab,
+        wikiFocusNonce,
         mobileDockOpen,
         productionUi,
         setDockMode,
         openDock,
         setCenterStageTab,
+        openWiki,
         setMobileDockOpen,
         openDockDrilldown,
         exitDockDrilldown,

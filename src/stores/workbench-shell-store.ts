@@ -115,8 +115,10 @@ export interface WorkbenchShellState extends SavedSplits {
     dockMode: GenerationDockMode
     /** Scene or character being edited inside the dock while in 'multi' mode; null shows the Scene list. */
     dockDrilldown: DockDrilldownTarget | null
-    /** Active center stage view on `/` ('gallery' | 'matrix' | 'wiki'). */
+    /** Active center stage view on `/` ('wiki' | 'gallery' | 'matrix'). Never persisted; every launch opens 'wiki'. */
     centerStageTab: ImagesCenterStageTab
+    /** Incremented to request focusing the Launch Center Wiki search input (e.g. via F1). */
+    wikiFocusNonce: number
     /** On narrow mobile viewports (<= 900px), controls whether the dock view covers the screen. */
     mobileDockOpen: boolean
     /** Hoisted multi-generation selection & filter state so switching single <-> multi never loses progress. */
@@ -139,9 +141,10 @@ export interface WorkbenchShellState extends SavedSplits {
     setLastSettingsSection: (section: SettingsSectionId) => void
     setLastDataSection: (section: DataSectionId) => void
 
-    setDockMode: (mode: GenerationDockMode, options?: { readonly openMobile?: boolean }) => void
-    openDock: (mode: GenerationDockMode, options?: { readonly openMobile?: boolean }) => void
+    setDockMode: (mode: GenerationDockMode, options?: { readonly openMobile?: boolean; readonly keepCenterTab?: boolean }) => void
+    openDock: (mode: GenerationDockMode, options?: { readonly openMobile?: boolean; readonly keepCenterTab?: boolean }) => void
     setCenterStageTab: (tab: ImagesCenterStageTab) => void
+    openWiki: () => void
     setMobileDockOpen: (open: boolean) => void
     openDockDrilldown: (target: DockDrilldownTarget) => void
     exitDockDrilldown: () => void
@@ -183,7 +186,9 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
     ...initialSplits,
     dockMode: initialDockMode,
     dockDrilldown: null,
-    centerStageTab: initialDockMode === 'multi' ? 'matrix' : 'gallery',
+    // SSOT-3: every fresh app launch opens the Launch Center Wiki in the center stage regardless of stored data or dockMode.
+    centerStageTab: 'wiki',
+    wikiFocusNonce: 0,
     mobileDockOpen: false,
     productionUi: INITIAL_PRODUCTION_UI,
 
@@ -205,17 +210,23 @@ export const useWorkbenchShellStore = create<WorkbenchShellState>()((set, get) =
 
     setDockMode: (mode, options) => {
         writeDockMode(mode)
-        set({
+        set(state => ({
             dockMode: mode,
             dockDrilldown: null,
-            centerStageTab: mode === 'multi' ? 'matrix' : 'gallery',
+            centerStageTab: options?.keepCenterTab ? state.centerStageTab : (mode === 'multi' ? 'matrix' : 'gallery'),
             ...(options?.openMobile !== undefined ? { mobileDockOpen: options.openMobile } : {}),
-        })
+        }))
     },
     openDock: (mode, options) => {
-        get().setDockMode(mode, { openMobile: options?.openMobile ?? true })
+        get().setDockMode(mode, { openMobile: options?.openMobile ?? true, keepCenterTab: options?.keepCenterTab })
     },
     setCenterStageTab: (tab) => set({ centerStageTab: tab }),
+    openWiki: () => set(state => ({
+        centerStageTab: 'wiki',
+        historyOpen: false,
+        mobileDockOpen: false,
+        wikiFocusNonce: state.wikiFocusNonce + 1,
+    })),
     setMobileDockOpen: (open) => set({ mobileDockOpen: open }),
     openDockDrilldown: (target) => {
         writeDockMode('multi')
