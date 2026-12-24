@@ -33,9 +33,9 @@ import { isLegacyPreWorkbenchBackup } from '@/lib/auto-backup'
 import { runStartupCompositionMigration } from '@/lib/composition-migration-startup'
 
 /**
- * Frozen NAI Blue 1.0.0 legacy storage snapshot (ADR-021 / AGENTS.md 1.0.0 compatibility anchor).
- * Exercises the full 3-stage upgrade chain:
- *   1.0.0 legacy stores -> CompositionDocument v2 -> SceneDocument v2 -> Workbench documents.
+ * Synthetic frozen NAI Blue 1.0.0 legacy storage snapshot (ADR-021 / AGENTS.md 1.0.0 anchor).
+ * Exercises the Composition v2 migration and the SceneDocument v2 -> Workbench migration
+ * on the same baseline 1.0.0 store shapes (store persist/rehydrate is covered separately).
  */
 const V1_0_0_APP_VERSION = '1.0.0' as const
 const FIXED_MIGRATION_TIME = '2026-12-24T00:00:00.000Z'
@@ -349,7 +349,7 @@ describe('NAI Blue 1.0.0 golden migration compatibility anchor', () => {
         expect(secondRun.status).toBe('already-current')
     })
 
-    it('migrates a frozen 1.0.0 store snapshot through SceneDocument v2 into Workbench documents without data loss', async () => {
+    it('migrates a synthetic 1.0.0 store snapshot through SceneDocument v2 into Workbench documents preserving prompts, settings, and characters', async () => {
         const snapshot = createV100LegacySnapshot()
         const migratedSceneDocs = migrateSceneDocuments(snapshot.scenesProjection, FIXED_MIGRATION_TIME)
         expect(migratedSceneDocs).toHaveLength(1)
@@ -386,7 +386,17 @@ describe('NAI Blue 1.0.0 golden migration compatibility anchor', () => {
             presetById,
         })
         expect(assembled.prompt).toContain('golden hour lighting')
+        expect(assembled.uc).toContain('lowres')
+        expect(migratedScene!.own.settings.model).toBe('nai-diffusion-4-5-full')
+        expect(migratedScene!.own.settings.steps).toBe(28)
+        expect(migratedScene!.own.settings.guidance).toBe(5)
+        expect(migratedScene!.own.size.width).toBe(832)
+        expect(migratedScene!.own.size.height).toBe(1216)
         expect(presetsDoc.presets.some(p => p.name === 'Rim Light')).toBe(true)
+
+        const rawChars = map.get(MIGRATION_KEYS.characterPrompts)
+        expect(rawChars).toBeTruthy()
+        expect(rawChars).toContain('Lapis Base')
 
         // Legacy 1.0.0 keys remain intact for rollback / recovery and re-running is a no-op.
         expect(map.get('nai-blue-scenes')).toBe(snapshot.workbenchSerializedStores['nai-blue-scenes'])
