@@ -46,10 +46,11 @@ async function verify(width, height) {
     const page = await (await browser.newContext({ viewport: { width, height } })).newPage()
     page.setDefaultTimeout(10_000)
     const press = key => page.keyboard.press(key)
+    const dock = page.locator('.nb-dock[data-open="true"]')
     const radio = (group, index) => page.locator(`[aria-label="${group}"] [role=radio]`).nth(index)
     await page.goto(new URL('/?backend=mock', base).href)
     await page.locator('.nb-scene-card').first().click({ position: { x: 60, y: 70 } })
-    const prompt = page.locator('.nb-sheet textarea[data-flow-seg]').first()
+    const prompt = page.locator('.nb-dock textarea[data-flow-seg]').first()
 
     for (const step of [1, 2, 4, 5]) {
         await press(`Alt+Digit${step}`)
@@ -73,7 +74,7 @@ async function verify(width, height) {
         assert.equal(end.mode, 'move')
         await press('Escape')
         assert.equal((await readBox(page)).mode, 'off')
-        assert.ok(await page.locator('.nb-sheet[data-open="true"]').count(), 'Esc가 시트를 닫지 않음')
+        assert.ok(await dock.isVisible(), 'Esc가 도크를 닫지 않음')
     }
 
     await press('Alt+Digit1')
@@ -101,6 +102,13 @@ async function verify(width, height) {
 
     await press('Escape')
     assert.ok(await prompt.evaluate(element => element === document.activeElement), 'Esc로 쓰던 자리에 복귀')
+
+    if (width > 900) {
+        await page.locator('.nb-editor-block').evaluate(element => element.focus())
+        await press('Escape')
+        assert.ok(await dock.isVisible(), '편집 영역에서 Esc를 눌러도 도크가 남음')
+        assert.ok(await page.evaluate(() => Boolean(document.activeElement.closest('.nb-dock'))), 'Esc가 포커스를 도크 밖으로 옮기지 않음')
+    }
     await page.context().close()
 }
 

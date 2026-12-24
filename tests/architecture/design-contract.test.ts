@@ -195,8 +195,8 @@ describe('NAI Blue executable design & workspace contracts', () => {
 
     it('keeps header and action bars on one row', () => {
         const oneRowBars = [
-            'nb-overflow-row', 'nb-gallery-head', 'nb-batch-bar', 'nb-fp-head', 'nb-sheet-head', 'nb-editor-foot',
-            'nb-pe-head', 'nb-pe-foot', 'nb-fp-order-bar', 'nb-ref-head', 'nb-rec-head', 'nb-rec-info', 'nb-prod-head',
+            'nb-overflow-row', 'nb-gallery-head', 'nb-batch-bar', 'nb-fp-head', 'nb-dock-head', 'nb-editor-foot',
+            'nb-pe-head', 'nb-pe-foot', 'nb-fp-order-bar', 'nb-ref-head', 'nb-rec-head', 'nb-rec-info', 'nb-matrix-head',
             'nb-lib-main-head', 'nb-lib-batch-bar', 'nb-lab-head', 'nb-lib-head-bar', 'nb-tool-stage-head', 'nb-ds-head',
             'nb-agent-section-head', 'nb-zone-actions',
         ]

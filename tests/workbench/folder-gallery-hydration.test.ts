@@ -226,8 +226,8 @@ describe('folders the OS cannot watch say so in the image grid', () => {
     const noop = () => undefined
     const renderGallery = (patch: Partial<GalleryBlockProps>) => renderToStaticMarkup(createElement(GalleryBlock, {
         folderName: 'NAS', folderBreadcrumb: '', scenes: [], activeSceneId: null, viewMode: 'grid', galleryMode: 'images',
-        galleryCols: 4, sheetOpen: false, onViewModeChange: noop, onGalleryModeChange: noop, onGalleryColsChange: noop,
-        onSelectScene: noop, onOpenHistory: noop, onNewScene: noop, onRenameScene: noop, onStepFolder: noop, onCloseSheet: noop,
+        galleryCols: 4, onViewModeChange: noop, onGalleryModeChange: noop, onGalleryColsChange: noop,
+        onSelectScene: noop, onOpenHistory: noop, onNewScene: noop, onRenameScene: noop, onStepFolder: noop,
         onRescanFolder: async () => undefined,
         ...patch,
     }))

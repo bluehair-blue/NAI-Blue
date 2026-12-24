@@ -42,6 +42,18 @@ describe('Grid modal and card horizontal overflow guards', () => {
             )
         }
 
+        // Long Scene and character names give way inside the dock and matrix bars instead of pushing the actions out.
+        for (const [css, selector] of [
+            [imagesCss, '.nb-dock-head'],
+            [imagesCss, '.nb-dock-identity'],
+            [imagesCss, '.nb-dock-title'],
+            [productionCss, '.nb-matrix-head'],
+            [productionCss, '.nb-matrix-chip-main > b'],
+            [productionCss, '.nb-prod-row > b'],
+        ] as const) {
+            expect(extractTopLevelCssRuleBody(css, selector), `${selector} must be allowed to shrink`).toMatch(/min-width\s*:\s*0/)
+        }
+
         const miniInputBody = extractTopLevelCssRuleBody(productionCss, '.nb-prod-mini-field input')
         expect(miniInputBody).toMatch(/width\s*:\s*100%/)
         expect(miniInputBody).toMatch(/min-width\s*:\s*0/)
