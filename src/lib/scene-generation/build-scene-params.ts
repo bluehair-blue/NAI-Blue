@@ -24,7 +24,6 @@ import {
     type SceneCard,
 } from '@/stores/scene-store'
 import { useSettingsStore } from '@/stores/settings-store'
-import type { AssetModulePlan } from '@/lib/asset-modules/resolver'
 import { cloneCompositionRandomTrace } from '@/lib/generation-metadata'
 import {
     diagnosticsFromSceneResolution,
@@ -32,7 +31,6 @@ import {
     SCENE_DIRECT_RECIPE_ID,
     type SceneCompositionResolution,
     type SceneCompositionSnapshot,
-    type SceneRuntimeCharacterOverride,
 } from '@/lib/composition/scene-adapter'
 import {
     type MainReferenceSnapshot,
@@ -48,12 +46,10 @@ import { preciseReferenceCaption, type PreciseReferenceType } from '@/domain/gen
 import { runtimeCapabilities } from '@/platform/capabilities'
 import { assessPortableCompositionPlan } from '@/platform/portable-resources'
 import {
-    resolveLegacySceneAssetModulePlan,
     selectSceneGenerationSeed,
 } from './legacy-build-scene-params'
 import {
     buildSceneFragmentInput,
-    collectSceneFragmentSourceTexts,
 } from './fragment-runtime'
 
 type ReadonlyScenePlan = DeepReadonly<CompositionEnginePlan>
@@ -98,11 +94,9 @@ interface SceneMaterializedReference {
 }
 
 interface ResolveSceneRuntimeOptions {
-    mode: 'preview' | 'generate'
     seed: number
     now: Date
     requestId: string
-    scenePrompt?: string
     /** Queue snapshots use this to keep a non-active scene folder's context. */
     presetId?: string
 }
@@ -112,7 +106,6 @@ interface SceneRuntimeCompositionCapture {
     snapshot: SceneCompositionSnapshot
     sourceImage: string | null
     mask: string | null
-    runtimeCharacterOverride?: SceneRuntimeCharacterOverride
 }
 
 const roundTo64 = (value: number): number => Math.round(value / 64) * 64
@@ -216,30 +209,14 @@ async function resolveSourceDimensions(
     }
 }
 
-function effectiveRecipeSources(snapshot: SceneCompositionSnapshot): string[] {
-    const requestedId = snapshot.scene.compositionRef?.recipeId
-    const recipe = snapshot.scene.compositionRef?.selectionKind === 'direct'
-        ? undefined
-        : requestedId === undefined
-            ? snapshot.profile.recipes.find(candidate => candidate.enabled)
-            : snapshot.profile.recipes.find(candidate => candidate.id === requestedId)
-    if (recipe === undefined) return []
-    return collectSceneFragmentSourceTexts({
-        steps: recipe.steps,
-        modules: recipe.steps.map(step => snapshot.profile.modules[step.moduleId]),
-    })
-}
-
 async function createSceneCompositionSnapshot(
     scene: SceneCard,
     seed: number,
-    scenePrompt = scene.scenePrompt,
     presetId?: string,
 ): Promise<{
     snapshot: SceneCompositionSnapshot
     sourceImage: string | null
     mask: string | null
-    runtimeCharacterOverride?: SceneRuntimeCharacterOverride
 }> {
     const currentGeneration = useGenerationStore.getState()
     const explicitSourceImage = scene.imageSource
@@ -251,11 +228,7 @@ async function createSceneCompositionSnapshot(
         strength: scene.imageSource?.strength ?? currentGeneration.strength,
         noise: scene.imageSource?.noise ?? currentGeneration.noise,
     }
-    const scenePrompts = {
-        ...resolveScenePrompts(scene),
-        // Compatibility previews may still supply the old single-prompt field.
-        ...(scenePrompt === scene.scenePrompt ? {} : { additional: scenePrompt }),
-    }
+    const scenePrompts = resolveScenePrompts(scene)
     const sceneGeneration = resolveSceneGeneration(scene)
     const settings = useSettingsStore.getState()
     const referenceState = useCharacterStore.getState()
@@ -273,7 +246,6 @@ async function createSceneCompositionSnapshot(
 
     const characters = resolveSceneCharacterCaptions(scene)
     const characterPositionEnabled = scene.characterPositionEnabled === true
-    const runtimeCharacterOverride: SceneRuntimeCharacterOverride | undefined = undefined
     const snapshot: SceneCompositionSnapshot = {
         profile: useAssetModuleStore.getState().profile,
         scene: {
@@ -363,7 +335,6 @@ async function createSceneCompositionSnapshot(
         snapshot,
         sourceImage: generation.sourceImage,
         mask: generation.mask,
-        ...(runtimeCharacterOverride === undefined ? {} : { runtimeCharacterOverride }),
     }
 }
 
@@ -374,11 +345,10 @@ async function resolveSceneRuntimeComposition(
     const captured = await createSceneCompositionSnapshot(
         scene,
         options.seed,
-        options.scenePrompt ?? scene.scenePrompt,
         options.presetId,
     )
     const { snapshot } = captured
-    const fragment = await buildSceneFragmentInput(options.mode, [
+    const fragment = await buildSceneFragmentInput('generate', [
         snapshot.prompt.base,
         snapshot.prompt.inpainting,
         snapshot.prompt.additional,
@@ -386,8 +356,6 @@ async function resolveSceneRuntimeComposition(
         snapshot.prompt.detail,
         snapshot.prompt.negative,
         ...snapshot.characters.flatMap(character => [character.prompt, character.negative]),
-        ...collectSceneFragmentSourceTexts(snapshot.scene.compositionRef?.sceneContributions ?? []),
-        ...effectiveRecipeSources(snapshot),
     ])
     return {
         ...captured,
@@ -397,8 +365,7 @@ async function resolveSceneRuntimeComposition(
             now: options.now.toISOString(),
         seed: options.seed,
         fragment,
-        fragmentMode: options.mode,
-        runtimeCharacterOverride: captured.runtimeCharacterOverride,
+        fragmentMode: 'generate',
     }),
     }
 }
@@ -412,63 +379,12 @@ function clonePlanHash(plan: ReadonlyScenePlan): CompositionPlanHash {
     }
 }
 
-function promptGroupsFromPlan(plan: ReadonlyScenePlan): Record<string, string> {
-    const groups: Record<string, string> = {
-        'main.base': plan.promptParts.base,
-        'main.inpainting': plan.promptParts.inpainting,
-        'main.additional': plan.promptParts.additional,
-        'main.workflow': plan.promptParts.workflow,
-        'main.detail': plan.promptParts.detail,
-        'main.negative': plan.promptParts.negative,
-    }
-    plan.characters.forEach((character, index) => {
-        groups[`v4.char.${index}.positive`] = character.positive
-        groups[`v4.char.${index}.negative`] = character.negative
-    })
-    return Object.fromEntries(Object.entries(groups).filter(([, value]) => value.length > 0))
-}
-
-function reconcileSceneAssetModulePlan(
-    modulePlan: AssetModulePlan | null,
-    plan: ReadonlyScenePlan,
-): AssetModulePlan | null {
-    if (modulePlan === null) return null
-    const promptGroups = promptGroupsFromPlan(plan)
-    return {
-        ...modulePlan,
-        promptGroups,
-        contributions: modulePlan.contributions.map(contribution => ({
-            ...contribution,
-            prompt: promptGroups[contribution.target] ?? '',
-        })),
-        generationParams: {
-            ...modulePlan.generationParams,
-            prompt: plan.positivePrompt,
-            negative_prompt: plan.negativePrompt,
-            seed: plan.params.seed,
-            promptGroups,
-            characterPrompts: plan.characters.filter(character => character.enabled).map(character => ({
-                prompt: character.positive,
-                negative: character.negative,
-                enabled: true,
-                position: character.position.mode === 'manual'
-                    ? { x: character.position.x, y: character.position.y }
-                    : { x: 0.5, y: 0.5 },
-            })),
-        },
-    }
-}
-
 async function materializeV2GenerationParams(
     scene: SceneCard,
     plan: ReadonlyScenePlan,
-    now: Date,
-    selectedRecipeId: string,
-    directRecipeId: string,
     sourceImage: string | null,
     mask: string | null,
     output: SceneCompositionSnapshot['output'],
-    presetId?: string,
 ): Promise<GenerationParams> {
     const portability = assessPortableCompositionPlan(plan, runtimeCapabilities)
     if (!portability.readyForGeneration) {
@@ -497,16 +413,6 @@ async function materializeV2GenerationParams(
         throw new Error(materialized.errors.map(error => `${error.code}:${error.resourceId}`).join(', '))
     }
     const references = materialized.value
-    const requestedRecipeId = selectedRecipeId === directRecipeId ? undefined : selectedRecipeId
-    const legacyModulePlan = requestedRecipeId === undefined
-        ? null
-        : await resolveLegacySceneAssetModulePlan(scene, plan.params.seed, {
-            recipeId: requestedRecipeId,
-            presetId,
-            now,
-            wildcardProcessor: prompt => prompt,
-        })
-    const modulePlan = reconcileSceneAssetModulePlan(legacyModulePlan, plan)
 
     return {
         prompt: plan.positivePrompt,
@@ -549,8 +455,7 @@ async function materializeV2GenerationParams(
         characterPositionEnabled: plan.params.characterPositionEnabled,
         // Scene output ownership remains in saveSceneResult during this phase.
         imageFormat: output.imageFormat,
-        metadataMode: modulePlan?.output.metadataMode ?? output.metadataMode,
-        ...(modulePlan === null ? {} : { assetModulePlan: modulePlan }),
+        metadataMode: output.metadataMode,
         qualityToggle: plan.params.qualityToggle,
         ucPreset: plan.params.ucPreset,
         transparentBackground: plan.params.transparentBackground,
@@ -577,10 +482,10 @@ async function materializeV2GenerationParams(
         compositionRandomTrace: cloneCompositionRandomTrace(plan.randomTrace),
         outputPolicySummary: {
             imageFormat: output.imageFormat,
-            metadataMode: modulePlan?.output.metadataMode ?? output.metadataMode,
+            metadataMode: output.metadataMode,
             destinationKind: output.useAbsolutePath ? 'custom' : 'default',
-            writesSidecar: (modulePlan?.output.metadataMode ?? output.metadataMode) !== 'strip-only'
-                && ((modulePlan?.output.metadataMode ?? output.metadataMode) !== 'embedded'
+            writesSidecar: output.metadataMode !== 'strip-only'
+                && (output.metadataMode !== 'embedded'
                     || output.imageFormat === 'webp'),
             writesThumbnail: true,
             filenameTemplateId: plan.outputPolicy.filenameTemplate,
@@ -647,24 +552,6 @@ function applyGenerationFolderPolicy(
     }
 }
 
-export async function previewSceneComposition(
-    scene: SceneCard,
-    options: { scenePrompt?: string; seed?: number; now?: Date } = {},
-): Promise<SceneCompositionResolution> {
-    const preparedScene = applyGenerationFolderPolicy(scene)
-    const sceneGeneration = resolveSceneGeneration(preparedScene)
-    const seed = options.seed ?? (sceneGeneration.seed || 1)
-    const now = options.now ?? new Date()
-    const captured = await resolveSceneRuntimeComposition(preparedScene, {
-        mode: 'preview',
-        seed,
-        now,
-        requestId: `scene-preview:${scene.id}:${seed}`,
-        scenePrompt: options.scenePrompt,
-    })
-    return captured.resolution
-}
-
 // Scene inputs converge on one Composition plan before NovelAI parameter materialization.
 export async function buildSceneGenerationParams(
     scene: SceneCard,
@@ -675,7 +562,6 @@ export async function buildSceneGenerationParams(
     const seed = options.seed ?? selectSceneGenerationSeed(sceneGeneration.seedLocked, sceneGeneration.seed)
     const now = options.now ?? new Date()
     const captured = await resolveSceneRuntimeComposition(preparedScene, {
-        mode: 'generate',
         seed,
         now,
         requestId: options.requestId ?? `scene-request:${options.sessionId ?? 0}:${scene.id}:${seed}`,
@@ -693,13 +579,9 @@ export async function buildSceneGenerationParams(
     const params = await materializeV2GenerationParams(
         preparedScene,
         resolution.result.plan,
-        now,
-        resolution.selectedRecipeId,
-        resolution.directRecipeId,
         captured.sourceImage,
         captured.mask,
         captured.snapshot.output,
-        options.presetId,
     )
     return {
         success: true,

@@ -2,7 +2,7 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
 
 import { canonicalSerialize } from '@/domain/composition/canonical-serialize'
-import { typeFixtureModule } from '@/domain/composition/types.typecheck'
+import { typeFixtureModule } from '../../helpers/composition-types.typecheck'
 import { createSyncEnvelope } from '@/domain/sync'
 import { IndexedDBSyncOutboxRepository } from '@/services/sync/outbox-repository'
 import { sanitizeSyncPayload } from '@/services/sync/sanitizer'

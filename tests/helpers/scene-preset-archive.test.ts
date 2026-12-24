@@ -74,17 +74,13 @@ describe('Scene preset archive', () => {
         now.mockRestore()
     })
 
-    it('names what an archive or a restore changes before it runs, and copies a folder without its archived sub-folders', async () => {
+    it('names what an archive or a restore changes before it runs', async () => {
         storage.set(KEY, persisted([shell('scene-default'), shell('kept'), shell('folder'), shell('old', 'folder'), shell('fresh', 'folder')]))
         const { useSceneStore, scenePresetsToArchive, scenePresetsToRestore } = await loadStore()
         useSceneStore.getState().archivePresets(['old'])
         const presets = () => useSceneStore.getState().presets
         expect([...scenePresetsToArchive(presets(), ['folder', 'scene-default', 'missing'])]).toEqual(['folder', 'fresh'])
         expect([...scenePresetsToRestore(presets(), ['folder'])]).toEqual([])
-        useSceneStore.getState().duplicatePresets(['folder'])
-        const copies = presets().slice(5)
-        expect(copies.map(preset => preset.name)).toEqual(['folder (복사본)', 'fresh'])
-        expect(copies.every(preset => preset.archivedAt === undefined)).toBe(true)
         useSceneStore.getState().archivePresets(['folder'])
         expect([...scenePresetsToRestore(presets(), ['fresh'])].sort()).toEqual(['folder', 'fresh'])
     })

@@ -5,7 +5,7 @@ import {
     typeFixtureModule,
     typeFixtureProfile,
     typeFixtureRecipe,
-} from '@/domain/composition/types.typecheck'
+} from '../../helpers/composition-types.typecheck'
 import type { CompositionDocument } from '@/domain/composition/types'
 import { createArtifactRecord } from '@/domain/organizer/types'
 import { ACTIVE_SYNC_ENTITY_TYPES, type ActiveSyncEntityType } from '@/domain/sync'

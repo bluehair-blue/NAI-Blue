@@ -15,7 +15,7 @@ import type {
     ProvenanceRef,
     ResolutionIssueCode,
 } from '@/domain/composition/types'
-import { typeFixtureDocument } from '@/domain/composition/types.typecheck'
+import { typeFixtureDocument } from '../../helpers/composition-types.typecheck'
 
 const sourceRef = {
     kind: 'external',

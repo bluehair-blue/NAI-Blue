@@ -47,23 +47,9 @@ export interface FragmentSequenceState extends FragmentSequenceSnapshot {
     schemaVersion: typeof FRAGMENT_SEQUENCE_SCHEMA_VERSION
 }
 
-export interface FragmentExportBundle {
-    schemaVersion: typeof FRAGMENT_STORE_SCHEMA_VERSION
-    meta: FragmentFileMeta[]
-    contents: Record<FragmentId, string[]>
-}
-
-export interface FragmentImportBundle {
-    schemaVersion?: number
-    meta: readonly unknown[]
-    contents: Record<string, string[]>
-}
-
 export interface FragmentContentRepository {
     read(contentKey: string): Promise<string[] | null>
     write(contentKey: string, content: readonly string[]): Promise<void>
-    remove(contentKey: string): Promise<void>
-    clear(): Promise<void>
 }
 
 /**
@@ -78,17 +64,6 @@ export interface FragmentLookupRepository {
 }
 
 export type FragmentSequenceLeaseStatus = 'active' | 'committed' | 'released' | 'conflict'
-
-/**
- * Signals that a fragment sequence mutation cannot start because a runtime
- * lease or another repository-backed mutation owns the sequence boundary.
- */
-export class FragmentSequenceMutationLockedError extends Error {
-    constructor() {
-        super('Fragment sequence is locked by an active lease or mutation')
-        this.name = 'FragmentSequenceMutationLockedError'
-    }
-}
 
 /**
  * Runtime-only lease used to keep concurrent generation workers from publishing
@@ -112,34 +87,13 @@ export interface FragmentState {
     _initialized: boolean
     _migrated: boolean
 
-    addFile: (name: string, folder?: string, content?: string[]) => Promise<FragmentFile>
-    updateFile: (
-        id: FragmentId,
-        updates: Partial<Pick<FragmentFile, 'name' | 'folder' | 'content'>>,
-    ) => Promise<void>
-    deleteFile: (id: FragmentId) => Promise<void>
-    duplicateFile: (id: FragmentId) => Promise<FragmentFile | null>
-
     loadFileContent: (id: FragmentId) => Promise<string[]>
-    getFileWithContent: (id: FragmentId) => Promise<FragmentFile | null>
 
     getFileByPath: (path: string) => FragmentFileMeta | undefined
-    resetSequentialCounter: (path?: string) => void
     getSequenceSnapshot: () => FragmentSequenceSnapshot
     commitSequenceProposal: (proposal: FragmentSequenceCommitProposal | null) => boolean
     reserveSequenceProposal: (proposal: FragmentSequenceCommitProposal | null) => FragmentSequenceLease | null
     getLookupRepository: () => FragmentLookupRepository
-
-    getFolders: () => string[]
-    getFilesInFolder: (folder: string) => FragmentFileMeta[]
-    reorderFiles: (files: FragmentFileMeta[]) => void
-
-    importFromText: (name: string, text: string, folder?: string) => Promise<FragmentFile>
-    exportToText: (id: FragmentId) => Promise<string | null>
-    exportAll: () => Promise<FragmentExportBundle>
-    importAll: (data: FragmentImportBundle) => Promise<number>
-
-    clearAll: () => Promise<void>
     _migrateOldData: () => Promise<void>
 }
 
@@ -204,28 +158,6 @@ export const indexedDbFragmentContentRepository: FragmentContentRepository = {
             transaction.oncomplete = () => resolve()
             transaction.onerror = () => reject(transaction.error)
             transaction.onabort = () => reject(transaction.error ?? new Error('Fragment content write aborted'))
-        })
-    },
-
-    async remove(contentKey) {
-        const db = await getContentDb()
-        return new Promise((resolve, reject) => {
-            const transaction = db.transaction(CONTENT_STORE_NAME, 'readwrite')
-            transaction.objectStore(CONTENT_STORE_NAME).delete(contentKey)
-            transaction.oncomplete = () => resolve()
-            transaction.onerror = () => reject(transaction.error)
-            transaction.onabort = () => reject(transaction.error ?? new Error('Fragment content delete aborted'))
-        })
-    },
-
-    async clear() {
-        const db = await getContentDb()
-        return new Promise((resolve, reject) => {
-            const transaction = db.transaction(CONTENT_STORE_NAME, 'readwrite')
-            transaction.objectStore(CONTENT_STORE_NAME).clear()
-            transaction.oncomplete = () => resolve()
-            transaction.onerror = () => reject(transaction.error)
-            transaction.onabort = () => reject(transaction.error ?? new Error('Fragment content clear aborted'))
         })
     },
 }
@@ -522,31 +454,7 @@ export function createFragmentStore(
     const contentRepository = options.contentRepository ?? indexedDbFragmentContentRepository
     const metadataStorage = options.metadataStorage ?? indexedDBStorage
     const contentCache = new Map<string, string[]>()
-    let creationOrdinal = 0
     let activeSequenceLease: symbol | null = null
-    let activeSequenceMutation: symbol | null = null
-
-    // Repository writes and sequence leases share this runtime-only exclusion
-    // boundary. Holding the token across async IO prevents a proposal from
-    // observing metadata before its corresponding content mutation completes.
-    const acquireSequenceMutation = (): symbol => {
-        if (activeSequenceLease !== null || activeSequenceMutation !== null) {
-            throw new FragmentSequenceMutationLockedError()
-        }
-        const token = Symbol('fragment-sequence-mutation')
-        activeSequenceMutation = token
-        return token
-    }
-
-    const releaseSequenceMutation = (token: symbol): void => {
-        if (activeSequenceMutation === token) activeSequenceMutation = null
-    }
-
-    const assertSequenceMutationAvailable = (): void => {
-        if (activeSequenceLease !== null || activeSequenceMutation !== null) {
-            throw new FragmentSequenceMutationLockedError()
-        }
-    }
 
     const cacheContent = (contentKey: string, content: readonly string[]): void => {
         if (contentCache.has(contentKey)) contentCache.delete(contentKey)
@@ -571,138 +479,6 @@ export function createFragmentStore(
                 _initialized: false,
                 _migrated: true,
 
-                addFile: async (name, folder = '', content = []) => {
-                    const mutationToken = acquireSequenceMutation()
-                    try {
-                        const timestamp = Date.now()
-                        const normalizedName = name.trim()
-                        const normalizedFolder = normalizeFragmentPath(folder)
-                        const usedIds = new Set(get().files.map(file => file.id))
-                        const id = allocateFragmentId(
-                            undefined,
-                            `new:${timestamp}:${creationOrdinal}:${normalizedFolder}/${normalizedName}`,
-                            usedIds,
-                        )
-                        creationOrdinal += 1
-                        await contentRepository.write(id, content)
-                        cacheContent(id, content)
-
-                        const newFileMeta: FragmentFileMeta = {
-                            schemaVersion: FRAGMENT_FILE_SCHEMA_VERSION,
-                            id,
-                            contentKey: id,
-                            name: normalizedName,
-                            folder: normalizedFolder,
-                            lineCount: content.length,
-                            createdAt: timestamp,
-                            updatedAt: timestamp,
-                        }
-                        set(state => ({
-                            files: [...state.files, newFileMeta],
-                            sequenceState: bumpedSequenceState(state),
-                        }))
-                        return { ...newFileMeta, content: [...content] }
-                    } finally {
-                        releaseSequenceMutation(mutationToken)
-                    }
-                },
-
-                updateFile: async (id, updates) => {
-                    const mutationToken = acquireSequenceMutation()
-                    try {
-                        const before = get().files.find(file => file.id === id)
-                        if (before === undefined) return
-
-                        if (updates.content !== undefined) {
-                            // Copy-on-write detaches metadata that shared a legacy content key.
-                            await contentRepository.write(id, updates.content)
-                            cacheContent(id, updates.content)
-                        }
-
-                        set(state => {
-                            const current = state.files.find(file => file.id === id)
-                            if (current === undefined) return {}
-                            const nextFiles = state.files.map(file => file.id === id
-                                ? {
-                                    ...file,
-                                    schemaVersion: FRAGMENT_FILE_SCHEMA_VERSION,
-                                    contentKey: updates.content === undefined ? file.contentKey : id,
-                                    name: updates.name === undefined ? file.name : updates.name.trim(),
-                                    folder: updates.folder === undefined
-                                        ? file.folder
-                                        : normalizeFragmentPath(updates.folder),
-                                    lineCount: updates.content === undefined
-                                        ? file.lineCount
-                                        : updates.content.length,
-                                    updatedAt: Date.now(),
-                                }
-                                : file)
-                            const stableCounters = { ...projectFragmentSequenceSnapshot(state).counters }
-                            const sequentialCounters = { ...state.sequentialCounters }
-                            const nextFile = nextFiles.find(file => file.id === id)
-                            const pathChanged = nextFile !== undefined && (
-                                getFragmentCanonicalPath(nextFile) !== getFragmentCanonicalPath(current)
-                            )
-                            if (pathChanged && nextFile !== undefined) {
-                                removeLegacyCounterAliases(
-                                    sequentialCounters,
-                                    current,
-                                    nextFiles.filter(file => file.id !== id),
-                                )
-                                sequentialCounters[getFragmentCanonicalPath(nextFile)] = stableCounters[id] ?? 0
-                            }
-                            return {
-                                files: nextFiles,
-                                sequentialCounters,
-                                sequenceState: bumpedSequenceState(state, stableCounters),
-                            }
-                        })
-                    } finally {
-                        releaseSequenceMutation(mutationToken)
-                    }
-                },
-
-                deleteFile: async id => {
-                    const mutationToken = acquireSequenceMutation()
-                    try {
-                        const stateBefore = get()
-                        const file = stateBefore.files.find(candidate => candidate.id === id)
-                        if (file === undefined) return
-                        const contentKey = file.contentKey || file.id
-                        const contentKeyIsShared = stateBefore.files.some(candidate => (
-                            candidate.id !== id && (candidate.contentKey || candidate.id) === contentKey
-                        ))
-                        if (!contentKeyIsShared) {
-                            await contentRepository.remove(contentKey)
-                            contentCache.delete(contentKey)
-                        }
-
-                        set(state => {
-                            const current = state.files.find(candidate => candidate.id === id)
-                            if (current === undefined) return {}
-                            const files = state.files.filter(candidate => candidate.id !== id)
-                            const counters = { ...projectFragmentSequenceSnapshot(state).counters }
-                            delete counters[id]
-                            const sequentialCounters = { ...state.sequentialCounters }
-                            removeLegacyCounterAliases(sequentialCounters, current, files)
-                            return {
-                                files,
-                                sequentialCounters,
-                                sequenceState: bumpedSequenceState(state, counters),
-                            }
-                        })
-                    } finally {
-                        releaseSequenceMutation(mutationToken)
-                    }
-                },
-
-                duplicateFile: async id => {
-                    const file = get().files.find(candidate => candidate.id === id)
-                    if (file === undefined) return null
-                    const content = await get().loadFileContent(id)
-                    return get().addFile(`${file.name}_copy`, file.folder, content)
-                },
-
                 loadFileContent: async id => {
                     const file = get().files.find(candidate => candidate.id === id) as
                         | (FragmentFileMeta & { content?: string[] })
@@ -723,62 +499,7 @@ export function createFragmentStore(
                     return []
                 },
 
-                getFileWithContent: async id => {
-                    const file = get().files.find(candidate => candidate.id === id)
-                    if (file === undefined) return null
-                    const content = await get().loadFileContent(id)
-                    const latest = get().files.find(candidate => candidate.id === id)
-                    return latest === undefined ? null : { ...latest, content }
-                },
-
                 getFileByPath: path => findFileByPath(get().files, path),
-
-                resetSequentialCounter: path => {
-                    assertSequenceMutationAvailable()
-                    set(state => {
-                        if (path === undefined) {
-                            if (
-                                Object.keys(state.sequentialCounters).length === 0
-                                && Object.keys(state.sequenceState.counters).length === 0
-                            ) return {}
-                            return {
-                                sequentialCounters: {},
-                                sequenceState: bumpedSequenceState(state, {}),
-                            }
-                        }
-
-                        const file = findFileByPath(state.files, path)
-                        const stableCounters = { ...projectFragmentSequenceSnapshot(state).counters }
-                        const legacyCounters = { ...state.sequentialCounters }
-                        let changed = false
-                        if (file !== undefined) {
-                            if (stableCounters[file.id] !== undefined) {
-                                delete stableCounters[file.id]
-                                changed = true
-                            }
-                            const beforeSize = Object.keys(legacyCounters).length
-                            removeLegacyCounterAliases(
-                                legacyCounters,
-                                file,
-                                state.files.filter(candidate => candidate.id !== file.id),
-                            )
-                            changed = changed || Object.keys(legacyCounters).length !== beforeSize
-                        } else {
-                            const normalized = normalizeLookupPath(path)
-                            for (const key of Object.keys(legacyCounters)) {
-                                if (normalizeLookupPath(key) === normalized) {
-                                    delete legacyCounters[key]
-                                    changed = true
-                                }
-                            }
-                        }
-                        if (!changed) return {}
-                        return {
-                            sequentialCounters: legacyCounters,
-                            sequenceState: bumpedSequenceState(state, stableCounters),
-                        }
-                    })
-                },
 
                 getSequenceSnapshot: () => projectFragmentSequenceSnapshot(get()),
 
@@ -787,7 +508,7 @@ export function createFragmentStore(
                     // A worker holding the runtime lease depends on this CAS
                     // state until OutputWriter publishes its result. Direct
                     // callers must wait instead of invalidating paid work.
-                    if (activeSequenceLease !== null || activeSequenceMutation !== null) return false
+                    if (activeSequenceLease !== null) return false
                     let committed = false
                     set(state => {
                         const snapshot = projectFragmentSequenceSnapshot(state)
@@ -841,9 +562,6 @@ export function createFragmentStore(
                         }
                     }
 
-                    // A no-op proposal above owns no sequence state. Only a real
-                    // CAS proposal must wait for repository-backed mutations.
-                    if (activeSequenceMutation !== null) return null
                     if (activeSequenceLease !== null) return null
                     const snapshot = get().getSequenceSnapshot()
                     if (snapshot.revision !== proposal.expectedRevision) return null
@@ -905,122 +623,6 @@ export function createFragmentStore(
                     getSequenceSnapshot: () => get().getSequenceSnapshot(),
                     commitSequenceProposal: proposal => get().commitSequenceProposal(proposal),
                 }),
-
-                getFolders: () => [...new Set(
-                    get().files.map(file => file.folder).filter(folder => folder.length > 0),
-                )].sort(),
-
-                getFilesInFolder: folder => get().files.filter(file => file.folder === folder),
-
-                reorderFiles: files => {
-                    assertSequenceMutationAvailable()
-                    set(state => ({
-                        files: [...files],
-                        sequenceState: bumpedSequenceState(state),
-                    }))
-                },
-
-                importFromText: async (name, text, folder = '') => {
-                    const lines = text
-                        .split('\n')
-                        .map(line => line.trim())
-                        .filter(line => line.length > 0 && !line.startsWith('#'))
-                    return get().addFile(name, folder, lines)
-                },
-
-                exportToText: async id => {
-                    const content = await get().loadFileContent(id)
-                    return content.length === 0 ? null : content.join('\n')
-                },
-
-                exportAll: async () => {
-                    const files = get().files
-                    const contents: Record<FragmentId, string[]> = {}
-                    for (const file of files) {
-                        contents[file.id] = await get().loadFileContent(file.id)
-                    }
-                    return {
-                        schemaVersion: FRAGMENT_STORE_SCHEMA_VERSION,
-                        meta: files.map(file => ({ ...file })),
-                        contents,
-                    }
-                },
-
-                importAll: async data => {
-                    const mutationToken = acquireSequenceMutation()
-                    try {
-                        if (!Array.isArray(data.meta) || asRecord(data.contents) === null) return 0
-                        const usedIds = new Set(get().files.map(file => file.id))
-                        let importedCount = 0
-
-                        for (let index = 0; index < data.meta.length; index += 1) {
-                            const raw = asRecord(data.meta[index])
-                            if (raw === null) continue
-                            const name = typeof raw.name === 'string' ? raw.name.trim() : ''
-                            const folder = typeof raw.folder === 'string'
-                                ? normalizeFragmentPath(raw.folder)
-                                : ''
-                            const sourceId = typeof raw.id === 'string' && raw.id.trim().length > 0
-                                ? raw.id.trim()
-                                : undefined
-                            const id = allocateFragmentId(
-                                sourceId,
-                                `import:${sourceId ?? 'missing'}:${folder}/${name}:${index}`,
-                                usedIds,
-                            )
-                            usedIds.add(id)
-                            const sourceContentKey = typeof raw.contentKey === 'string'
-                                ? raw.contentKey
-                                : undefined
-                            const rawContent = (sourceId === undefined ? undefined : data.contents[sourceId])
-                                ?? (sourceContentKey === undefined ? undefined : data.contents[sourceContentKey])
-                                ?? []
-                            const content = Array.isArray(rawContent)
-                                ? rawContent.filter(line => typeof line === 'string')
-                                : []
-                            await contentRepository.write(id, content)
-                            cacheContent(id, content)
-
-                            const timestamp = Date.now()
-                            const file: FragmentFileMeta = {
-                                schemaVersion: FRAGMENT_FILE_SCHEMA_VERSION,
-                                id,
-                                contentKey: id,
-                                name,
-                                folder,
-                                lineCount: content.length,
-                                createdAt: safeTimestamp(raw.createdAt) || timestamp,
-                                updatedAt: safeTimestamp(raw.updatedAt) || timestamp,
-                            }
-                            set(state => ({
-                                files: [...state.files, file],
-                                sequenceState: bumpedSequenceState(state),
-                            }))
-                            importedCount += 1
-                        }
-                        return importedCount
-                    } finally {
-                        releaseSequenceMutation(mutationToken)
-                    }
-                },
-
-                clearAll: async () => {
-                    const mutationToken = acquireSequenceMutation()
-                    try {
-                        await contentRepository.clear()
-                        contentCache.clear()
-                        set(state => ({
-                            schemaVersion: FRAGMENT_STORE_SCHEMA_VERSION,
-                            files: [],
-                            sequentialCounters: {},
-                            sequenceState: bumpedSequenceState(state, {}),
-                            _migrated: true,
-                            _initialized: true,
-                        }))
-                    } finally {
-                        releaseSequenceMutation(mutationToken)
-                    }
-                },
 
                 _migrateOldData: async () => {
                     const state = get()

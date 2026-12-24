@@ -10,7 +10,7 @@ import {
     type CompositionRepositoryStorage,
 } from '@/domain/composition/repository'
 import type { CompositionDocument } from '@/domain/composition/types'
-import { typeFixtureActor, typeFixtureDocument } from '@/domain/composition/types.typecheck'
+import { typeFixtureActor, typeFixtureDocument } from '../helpers/composition-types.typecheck'
 
 const NOW = '2026-07-13T01:00:00.000Z'
 

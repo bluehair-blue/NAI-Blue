@@ -4,7 +4,6 @@ import {
     applyCompositionChangeSet,
     CompositionAuthoringError,
     createCompositionChangeSet,
-    mergeCompositionDocuments,
     validateCompositionAuthoringDocument,
 } from '@/domain/composition/authoring'
 import type { CompositionDocument, CompositionModule, RecipeStep } from '@/domain/composition/types'
@@ -12,7 +11,7 @@ import {
     typeFixtureActor,
     typeFixtureDocument,
     typeFixtureStep,
-} from '@/domain/composition/types.typecheck'
+} from '../../helpers/composition-types.typecheck'
 
 const NOW = '2026-07-13T01:00:00.000Z'
 
@@ -110,65 +109,5 @@ describe('Composition authoring transactions', () => {
         expect(validation.valid).toBe(true)
         expect(validation.schemaIssues).toEqual([])
         expect(validation.blockingIssues).toEqual([])
-    })
-})
-
-describe('Composition document three-way merge', () => {
-    it('combines non-overlapping entity edits and reports exact paths for overlapping edits', () => {
-        const base = document()
-        const local = document()
-        const external = document()
-        local.modules[0].name = 'Local module name'
-        external.recipes[0].name = 'External recipe name'
-
-        const clean = mergeCompositionDocuments({ base, local, external })
-        expect(clean.conflicts).toEqual([])
-        expect(clean.document?.modules[0].name).toBe('Local module name')
-        expect(clean.document?.recipes[0].name).toBe('External recipe name')
-
-        external.modules[0].name = 'External module name'
-        const conflicted = mergeCompositionDocuments({ base, local, external })
-        expect(conflicted.conflicts).toEqual([
-            expect.objectContaining({
-                path: ['modules', base.modules[0].id, 'name'],
-                base: 'Hero prompt',
-                local: 'Local module name',
-                external: 'External module name',
-                resolution: 'unresolved',
-            }),
-        ])
-        expect(conflicted.document?.modules[0].name).toBe('Local module name')
-
-        const resolved = mergeCompositionDocuments({
-            base,
-            local,
-            external,
-            resolutions: [{
-                path: ['modules', base.modules[0].id, 'name'],
-                choice: 'external',
-            }],
-        })
-        expect(resolved.conflicts[0].resolution).toBe('external')
-        expect(resolved.document?.modules[0].name).toBe('External module name')
-    })
-
-    it('treats a simultaneous create of the same stable ID as an entity-level conflict', () => {
-        const base = document()
-        const local = document()
-        const external = document()
-        const newModule = {
-            ...structuredClone(base.modules[0]),
-            id: 'module:new',
-            contributions: [],
-            characterPatches: [],
-        }
-        local.modules.push({ ...newModule, name: 'Local new' })
-        external.modules.push({ ...newModule, name: 'External new' })
-
-        const result = mergeCompositionDocuments({ base, local, external })
-        expect(result.conflicts).toEqual([
-            expect.objectContaining({ path: ['modules', 'module:new'] }),
-        ])
-        expect(result.document?.modules.find(module => module.id === 'module:new')?.name).toBe('Local new')
     })
 })

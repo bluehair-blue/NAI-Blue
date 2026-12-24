@@ -14,10 +14,8 @@ import {
 } from '@/services/asset-profile-file'
 import {
     createDefaultAssetProfile,
-    type AssetModuleProfile,
     type AssetProfile,
     type AssetProfileUpdatedBy,
-    type AssetRecipe,
 } from '@/types/asset-profile'
 
 export const ASSET_MODULE_STORE_KEY = 'nai-blue-asset-modules'
@@ -39,14 +37,7 @@ interface AssetModuleStoreState {
     reloadFromDisk: () => Promise<void>
     saveToDisk: (profile?: AssetProfile, updatedBy?: AssetProfileUpdatedBy) => Promise<SaveAssetProfileFileResult>
     replaceProfileDraft: (profile: AssetProfile) => void
-    updateSettings: (settings: AssetProfile['settings']) => Promise<SaveAssetProfileFileResult>
-    upsertModule: (module: AssetModuleProfile) => Promise<SaveAssetProfileFileResult>
-    removeModule: (moduleId: string) => Promise<SaveAssetProfileFileResult>
-    upsertRecipe: (recipe: AssetRecipe) => Promise<SaveAssetProfileFileResult>
-    removeRecipe: (recipeId: string) => Promise<SaveAssetProfileFileResult>
-    clearConflictWarning: () => void
     startDiskWatcher: () => void
-    stopDiskWatcher: () => void
 }
 
 let stopAssetProfileWatcher: (() => void) | null = null
@@ -137,65 +128,6 @@ export const useAssetModuleStore = create<AssetModuleStoreState>()(
 
             replaceProfileDraft: (profile) => set({ profile }),
 
-            updateSettings: async (settings) => {
-                const profile = get().profile
-                return get().saveToDisk({
-                    ...profile,
-                    settings: {
-                        ...profile.settings,
-                        ...settings,
-                    },
-                })
-            },
-
-            upsertModule: async (module) => {
-                const profile = get().profile
-                return get().saveToDisk({
-                    ...profile,
-                    modules: {
-                        ...profile.modules,
-                        [module.id]: module,
-                    },
-                })
-            },
-
-            removeModule: async (moduleId) => {
-                const profile = get().profile
-                const modules = { ...profile.modules }
-                delete modules[moduleId]
-                return get().saveToDisk({
-                    ...profile,
-                    modules,
-                })
-            },
-
-            upsertRecipe: async (recipe) => {
-                const profile = get().profile
-                const existingIndex = profile.recipes.findIndex(item => item.id === recipe.id)
-                const recipes = existingIndex >= 0
-                    ? profile.recipes.map(item => item.id === recipe.id ? recipe : item)
-                    : [...profile.recipes, recipe]
-
-                return get().saveToDisk({
-                    ...profile,
-                    recipes,
-                })
-            },
-
-            removeRecipe: async (recipeId) => {
-                const profile = get().profile
-                return get().saveToDisk({
-                    ...profile,
-                    recipes: profile.recipes.filter(recipe => recipe.id !== recipeId),
-                })
-            },
-
-            clearConflictWarning: () => set({
-                hasConflict: false,
-                conflictFilePath: null,
-                conflictMessage: null,
-            }),
-
             startDiskWatcher: () => {
                 if (stopAssetProfileWatcher) return
                 if (!runtimeCapabilities.externalProfileFileWatch.supported) {
@@ -219,12 +151,6 @@ export const useAssetModuleStore = create<AssetModuleStoreState>()(
                     },
                 )
                 set({ isWatchingDisk: true })
-            },
-
-            stopDiskWatcher: () => {
-                stopAssetProfileWatcher?.()
-                stopAssetProfileWatcher = null
-                set({ isWatchingDisk: false })
             },
         }),
         {
@@ -250,8 +176,4 @@ export const useAssetModuleStore = create<AssetModuleStoreState>()(
 export async function startAssetProfileDiskSync(): Promise<void> {
     await useAssetModuleStore.getState().reloadFromDisk()
     useAssetModuleStore.getState().startDiskWatcher()
-}
-
-export function stopAssetProfileDiskSync(): void {
-    useAssetModuleStore.getState().stopDiskWatcher()
 }

@@ -23,7 +23,7 @@ import {
     typeFixtureDocument,
     typeFixturePlan,
     typeFixtureRequest,
-} from '@/domain/composition/types.typecheck'
+} from '../../helpers/composition-types.typecheck'
 
 const actor = { kind: 'system', id: 'actor:engine-test' } as const
 const timestamp = '2026-07-11T00:00:00.000Z'

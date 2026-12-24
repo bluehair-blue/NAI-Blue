@@ -168,18 +168,11 @@ describe('RuntimeCapabilities', () => {
     })
 
     it('never leaves the legacy Android output fallback silent', async () => {
-        const [generation, sceneOutput, scenePresentation] = await Promise.all([
-            'src/services/generation/generation-runtime-store.ts',
+        const [sceneOutput, scenePresentation] = await Promise.all([
             'src/lib/scene-generation/save-scene-result.ts',
             'src/presentation/scene/zustand-scene-result-presentation.ts',
         ].map(path => readFile(resolve(process.cwd(), path), 'utf8')))
 
-        for (const source of [generation]) {
-            expect(source).toContain('capabilityFallbackUsed')
-            expect(source).toContain('capabilityFallbackReason')
-            expect(source).toContain('capabilityFallbackAlternative')
-            expect(source).toContain('outputCapabilityFallbackTitle')
-        }
         expect(sceneOutput).toContain('capabilityFallbackUsed')
         expect(sceneOutput).toContain('capabilityFallbackReason')
         expect(sceneOutput).toContain('capabilityFallbackAlternative')

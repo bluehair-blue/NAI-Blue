@@ -1,4 +1,3 @@
-import { canonicalSerialize } from './canonical-serialize'
 import { safeParseCompositionDocument, type CompositionSchemaIssue } from './schema'
 import type {
     ActorRef,
@@ -6,7 +5,6 @@ import type {
     CompositionChangeSet,
     CompositionDocument,
     CompositionEntityKind,
-    JsonValue,
     PromptContribution,
     RecipeStep,
     RevisionedEntity,
@@ -50,38 +48,6 @@ export interface CompositionAuthoringApplyResult {
     document: CompositionDocument
     validation: CompositionAuthoringValidation
     inverseChangeSet: CompositionChangeSet
-}
-
-export type CompositionMergePath = readonly (string | number)[]
-
-export interface CompositionMergeResolution {
-    path: CompositionMergePath
-    choice: 'local' | 'external'
-}
-
-export interface CompositionMergeConflict {
-    path: CompositionMergePath
-    base?: JsonValue
-    local?: JsonValue
-    external?: JsonValue
-    basePresent: boolean
-    localPresent: boolean
-    externalPresent: boolean
-    resolution: 'unresolved' | 'local' | 'external'
-}
-
-export interface MergeCompositionDocumentsInput {
-    base: Readonly<CompositionDocument>
-    local: Readonly<CompositionDocument>
-    external: Readonly<CompositionDocument>
-    resolutions?: readonly CompositionMergeResolution[]
-}
-
-export interface CompositionMergeResult {
-    document: CompositionDocument | null
-    value: unknown
-    conflicts: readonly CompositionMergeConflict[]
-    validation: CompositionAuthoringValidation
 }
 
 function clone<T>(value: T): T {
@@ -464,131 +430,5 @@ export function applyCompositionChangeSet(
             updatedBy: clone(changeSet.updatedBy),
             changes: inverseChanges,
         },
-    }
-}
-
-const MISSING = Symbol('composition-merge-missing')
-type MergeValue = JsonValue | typeof MISSING
-
-function isRecord(value: MergeValue): value is { [key: string]: JsonValue } {
-    return value !== MISSING && value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function equalValue(left: MergeValue, right: MergeValue): boolean {
-    if (left === MISSING || right === MISSING) return left === right
-    return canonicalSerialize(left) === canonicalSerialize(right)
-}
-
-function asConflictValue(value: MergeValue): JsonValue | undefined {
-    return value === MISSING ? undefined : clone(value)
-}
-
-function entityArray(value: MergeValue): value is Array<{ id: string; [key: string]: JsonValue }> {
-    return Array.isArray(value) && value.every(item => (
-        isRecord(item) && typeof item.id === 'string' && item.id.length > 0
-    ))
-}
-
-function resolutionKey(path: CompositionMergePath): string {
-    return canonicalSerialize(path)
-}
-
-function mergeValue(
-    base: MergeValue,
-    local: MergeValue,
-    external: MergeValue,
-    path: readonly (string | number)[],
-    resolutions: ReadonlyMap<string, 'local' | 'external'>,
-    conflicts: CompositionMergeConflict[],
-): MergeValue {
-    if (equalValue(local, external)) return cloneMergeValue(local)
-    if (equalValue(local, base)) return cloneMergeValue(external)
-    if (equalValue(external, base)) return cloneMergeValue(local)
-
-    const field = path[path.length - 1]
-    if (field === 'revision' || field === 'updatedAt' || field === 'updatedBy') {
-        return cloneMergeValue(external === MISSING ? local : external)
-    }
-
-    if (isRecord(base) && isRecord(local) && isRecord(external)) {
-        const result: { [key: string]: JsonValue } = {}
-        const keys = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(external)])
-        for (const key of [...keys].sort()) {
-            const merged = mergeValue(
-                Object.prototype.hasOwnProperty.call(base, key) ? base[key] : MISSING,
-                Object.prototype.hasOwnProperty.call(local, key) ? local[key] : MISSING,
-                Object.prototype.hasOwnProperty.call(external, key) ? external[key] : MISSING,
-                [...path, key],
-                resolutions,
-                conflicts,
-            )
-            if (merged !== MISSING) result[key] = merged
-        }
-        return result
-    }
-
-    if (entityArray(base) && entityArray(local) && entityArray(external)) {
-        const baseMap = new Map(base.map(item => [item.id, item]))
-        const localMap = new Map(local.map(item => [item.id, item]))
-        const externalMap = new Map(external.map(item => [item.id, item]))
-        const ids = [
-            ...base.map(item => item.id),
-            ...local.map(item => item.id),
-            ...external.map(item => item.id),
-        ].filter((id, index, all) => all.indexOf(id) === index)
-        const result: JsonValue[] = []
-        for (const id of ids) {
-            const merged = mergeValue(
-                baseMap.get(id) ?? MISSING,
-                localMap.get(id) ?? MISSING,
-                externalMap.get(id) ?? MISSING,
-                [...path, id],
-                resolutions,
-                conflicts,
-            )
-            if (merged !== MISSING) result.push(merged)
-        }
-        return result
-    }
-
-    const choice = resolutions.get(resolutionKey(path))
-    conflicts.push({
-        path: [...path],
-        ...(base === MISSING ? {} : { base: asConflictValue(base) }),
-        ...(local === MISSING ? {} : { local: asConflictValue(local) }),
-        ...(external === MISSING ? {} : { external: asConflictValue(external) }),
-        basePresent: base !== MISSING,
-        localPresent: local !== MISSING,
-        externalPresent: external !== MISSING,
-        resolution: choice ?? 'unresolved',
-    })
-    return cloneMergeValue(choice === 'external' ? external : local)
-}
-
-function cloneMergeValue(value: MergeValue): MergeValue {
-    return value === MISSING ? MISSING : clone(value)
-}
-
-export function mergeCompositionDocuments(input: MergeCompositionDocumentsInput): CompositionMergeResult {
-    const resolutions = new Map(
-        (input.resolutions ?? []).map(resolution => [resolutionKey(resolution.path), resolution.choice]),
-    )
-    const conflicts: CompositionMergeConflict[] = []
-    const value = mergeValue(
-        clone(input.base) as unknown as JsonValue,
-        clone(input.local) as unknown as JsonValue,
-        clone(input.external) as unknown as JsonValue,
-        [],
-        resolutions,
-        conflicts,
-    )
-    const mergedValue = value === MISSING ? null : value
-    const validation = validateCompositionAuthoringDocument(mergedValue)
-    const parsed = safeParseCompositionDocument(mergedValue)
-    return {
-        document: parsed.success ? parsed.data : null,
-        value: mergedValue,
-        conflicts,
-        validation,
     }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { typeFixtureDocument } from '@/domain/composition/types.typecheck'
+import { typeFixtureDocument } from '../helpers/composition-types.typecheck'
 import type { CompositionDocument } from '@/domain/composition/types'
 import {
     compositionDocumentHash,

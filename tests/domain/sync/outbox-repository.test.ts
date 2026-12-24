@@ -2,7 +2,7 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
 
 import { createSyncEnvelope } from '@/domain/sync'
-import { typeFixtureDocument } from '@/domain/composition/types.typecheck'
+import { typeFixtureDocument } from '../../helpers/composition-types.typecheck'
 import type { CompositionDocument } from '@/domain/composition/types'
 import {
     IndexedDBSyncOutboxRepository,

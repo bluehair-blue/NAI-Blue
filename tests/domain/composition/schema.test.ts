@@ -9,7 +9,7 @@ import {
     serializeCompositionDocument,
 } from '@/domain/composition/schema'
 import type { CompositionDocument } from '@/domain/composition/types'
-import { typeFixtureDocument } from '@/domain/composition/types.typecheck'
+import { typeFixtureDocument } from '../../helpers/composition-types.typecheck'
 
 function cloneDocument(): CompositionDocument {
     return JSON.parse(JSON.stringify(typeFixtureDocument)) as CompositionDocument

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { typeFixtureDocument } from '@/domain/composition/types.typecheck'
+import { typeFixtureDocument } from '../helpers/composition-types.typecheck'
 import {
     CANONICAL_HASH_ALGORITHM,
     CANONICAL_SERIALIZATION_VERSION,

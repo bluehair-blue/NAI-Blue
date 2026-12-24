@@ -10,10 +10,10 @@ import {
     FRAGMENT_FILE_SCHEMA_VERSION,
     FRAGMENT_SEQUENCE_SCHEMA_VERSION,
     FRAGMENT_STORE_SCHEMA_VERSION,
-    FragmentSequenceMutationLockedError,
     createFragmentStore,
     migrateFragmentPersistedState,
     type FragmentContentRepository,
+    type FragmentFileMeta,
 } from '@/stores/fragment-store'
 
 class MemoryFragmentContentRepository implements FragmentContentRepository {
@@ -26,14 +26,6 @@ class MemoryFragmentContentRepository implements FragmentContentRepository {
 
     async write(contentKey: string, content: readonly string[]): Promise<void> {
         this.records.set(contentKey, [...content])
-    }
-
-    async remove(contentKey: string): Promise<void> {
-        this.records.delete(contentKey)
-    }
-
-    async clear(): Promise<void> {
-        this.records.clear()
     }
 }
 
@@ -61,7 +53,17 @@ function createTestStore() {
         storageName: `fragment-test-${testStoreOrdinal}`,
     })
     testStoreOrdinal += 1
-    return { contentRepository, store }
+    const seedFile = (name: string, folder: string, lines: string[]): FragmentFileMeta => {
+        const id = `fragment:${folder}/${name}`
+        const file: FragmentFileMeta = {
+            schemaVersion: FRAGMENT_FILE_SCHEMA_VERSION,
+            id, contentKey: id, name, folder, lineCount: lines.length, createdAt: 1, updatedAt: 1,
+        }
+        contentRepository.records.set(id, lines)
+        store.setState(state => ({ files: [...state.files, file] }))
+        return file
+    }
+    return { seedFile, store }
 }
 
 type RehydratableFragmentStore = ReturnType<typeof createFragmentStore> & {
@@ -138,26 +140,6 @@ describe('Fragment store v2 migration', () => {
         expect(migrated.sequenceState.counters).toEqual({
             'fragment:first': 5,
         })
-    })
-
-    it('round-trips stable IDs, metadata, and separately stored content', async () => {
-        const source = createTestStore().store
-        const hair = await source.getState().addFile('hair', '', ['silver', 'blue'])
-        const outfit = await source.getState().addFile('outfit', 'wardrobe', ['coat'])
-        const exported = await source.getState().exportAll()
-
-        expect(exported.schemaVersion).toBe(FRAGMENT_STORE_SCHEMA_VERSION)
-        expect(exported.meta.map(file => file.id)).toEqual([hair.id, outfit.id])
-        expect(exported.contents).toEqual({
-            [hair.id]: ['silver', 'blue'],
-            [outfit.id]: ['coat'],
-        })
-
-        const restored = createTestStore().store
-        expect(await restored.getState().importAll(exported)).toBe(2)
-        expect(restored.getState().files.map(file => file.id)).toEqual([hair.id, outfit.id])
-        expect(await restored.getState().loadFileContent(hair.id)).toEqual(['silver', 'blue'])
-        expect(await restored.getState().loadFileContent(outfit.id)).toEqual(['coat'])
     })
 
     it('hydrates legacy metadata against the existing separate content key', async () => {
@@ -269,12 +251,8 @@ describe('Fragment compatibility facade lifecycle', () => {
     })
 
     it('does not consume preview or cancelled/failed generation proposals', async () => {
-        const { store } = createTestStore()
-        const file = await store.getState().addFile(
-            'outfit',
-            'wardrobe',
-            ['coat', 'dress', 'uniform'],
-        )
+        const { seedFile, store } = createTestStore()
+        const file = seedFile('outfit', 'wardrobe', ['coat', 'dress', 'uniform'])
         const repository = store.getState().getLookupRepository()
         const initialRevision = store.getState().getSequenceSnapshot().revision
 
@@ -316,12 +294,8 @@ describe('Fragment compatibility facade lifecycle', () => {
     })
 
     it('stages sequential choices across concurrent legacy prompt fields and commits them atomically', async () => {
-        const { store } = createTestStore()
-        const file = await store.getState().addFile(
-            'outfit',
-            'wardrobe',
-            ['coat', 'dress', 'uniform'],
-        )
+        const { seedFile, store } = createTestStore()
+        const file = seedFile('outfit', 'wardrobe', ['coat', 'dress', 'uniform'])
         const session = createWildcardResolutionSession({
             repository: store.getState().getLookupRepository(),
         })
@@ -364,8 +338,8 @@ describe('Fragment compatibility facade lifecycle', () => {
     })
 
     it('leases a proposal without consuming it and excludes a concurrent stale worker', async () => {
-        const { store } = createTestStore()
-        const file = await store.getState().addFile('sequence', '', ['first', 'second'])
+        const { seedFile, store } = createTestStore()
+        const file = seedFile('sequence', '', ['first', 'second'])
         const repository = store.getState().getLookupRepository()
         const first = createWildcardResolutionSession({ repository })
         const second = createWildcardResolutionSession({ repository })
@@ -408,102 +382,9 @@ describe('Fragment compatibility facade lifecycle', () => {
         expect(store.getState().getSequenceSnapshot().counters[file.id]).toBe(1)
     })
 
-    it('keeps content and revision unchanged when a sequence lease rejects mutations', async () => {
-        const { store } = createTestStore()
-        const file = await store.getState().addFile('sequence', '', ['first', 'second'])
-        const generated = await prepareWildcardResolution('<*sequence>', {
-            seed: 17,
-            mode: 'generate',
-            repository: store.getState().getLookupRepository(),
-        })
-        const proposal = generated.result.sequenceCommitProposal
-        if (proposal === null) throw new Error('expected a sequential proposal')
-
-        const lease = store.getState().reserveSequenceProposal({
-            expectedRevision: proposal.expectedRevision,
-            changes: proposal.changes.map(change => ({ ...change })),
-        })
-        const snapshotBefore = store.getState().getSequenceSnapshot()
-        const contentBefore = await store.getState().loadFileContent(file.id)
-
-        await expect(store.getState().updateFile(file.id, {
-            content: ['changed'],
-        })).rejects.toBeInstanceOf(FragmentSequenceMutationLockedError)
-        expect(() => store.getState().resetSequentialCounter('sequence'))
-            .toThrow(FragmentSequenceMutationLockedError)
-        expect(() => store.getState().reorderFiles([...store.getState().files].reverse()))
-            .toThrow(FragmentSequenceMutationLockedError)
-        expect(await store.getState().loadFileContent(file.id)).toEqual(contentBefore)
-        expect(store.getState().getSequenceSnapshot()).toEqual(snapshotBefore)
-
-        // Rejected mutations do not poison the owner: its synchronous CAS
-        // commit still advances exactly the proposal held by the lease.
-        expect(lease?.commit()).toBe(true)
-        expect(store.getState().getSequenceSnapshot().counters[file.id]).toBe(1)
-    })
-
-    it('defers lease acquisition while an async fragment mutation is awaiting repository IO', async () => {
-        const { contentRepository, store } = createTestStore()
-        const file = await store.getState().addFile('sequence', '', ['first', 'second'])
-        const generated = await prepareWildcardResolution('<*sequence>', {
-            seed: 23,
-            mode: 'generate',
-            repository: store.getState().getLookupRepository(),
-        })
-        const proposal = generated.result.sequenceCommitProposal
-        if (proposal === null) throw new Error('expected a sequential proposal')
-
-        let markWriteStarted: (() => void) | undefined
-        const writeStarted = new Promise<void>(resolve => {
-            markWriteStarted = resolve
-        })
-        let releaseWrite: (() => void) | undefined
-        const writeGate = new Promise<void>(resolve => {
-            releaseWrite = resolve
-        })
-        vi.spyOn(contentRepository, 'write').mockImplementationOnce(async (contentKey, content) => {
-            markWriteStarted?.()
-            await writeGate
-            contentRepository.records.set(contentKey, [...content])
-        })
-
-        const mutation = store.getState().updateFile(file.id, { content: ['changed'] })
-        await writeStarted
-
-        expect(store.getState().reserveSequenceProposal({
-            expectedRevision: proposal.expectedRevision,
-            changes: proposal.changes.map(change => ({ ...change })),
-        })).toBeNull()
-        const noOpLease = store.getState().reserveSequenceProposal(null)
-        expect(noOpLease).not.toBeNull()
-        expect(noOpLease?.commit()).toBe(true)
-
-        releaseWrite?.()
-        await mutation
-        expect(await store.getState().loadFileContent(file.id)).toEqual(['changed'])
-
-        const refreshed = await prepareWildcardResolution('<*sequence>', {
-            seed: 23,
-            mode: 'generate',
-            repository: store.getState().getLookupRepository(),
-        })
-        const refreshedProposal = refreshed.result.sequenceCommitProposal
-        if (refreshedProposal === null) throw new Error('expected a refreshed proposal')
-        const lease = store.getState().reserveSequenceProposal({
-            expectedRevision: refreshedProposal.expectedRevision,
-            changes: refreshedProposal.changes.map(change => ({ ...change })),
-        })
-        expect(lease).not.toBeNull()
-        lease?.release()
-    })
-
-    it('commits once after success and keeps the counter attached to the stable ID after rename', async () => {
-        const { store } = createTestStore()
-        const file = await store.getState().addFile(
-            'outfit',
-            'wardrobe',
-            ['coat', 'dress', 'uniform'],
-        )
+    it('commits once after success and records the counter under the canonical path', async () => {
+        const { seedFile, store } = createTestStore()
+        const file = seedFile('outfit', 'wardrobe', ['coat', 'dress', 'uniform'])
         const repository = store.getState().getLookupRepository()
         const generated = await prepareWildcardResolution('<*outfit>', {
             seed: 9,
@@ -517,20 +398,14 @@ describe('Fragment compatibility facade lifecycle', () => {
         expect(generated.commitSequence()).toBe(false)
         expect(store.getState().getSequenceSnapshot().counters[file.id]).toBe(1)
 
-        await store.getState().updateFile(file.id, { folder: 'closet' })
-        const renamed = await prepareWildcardResolution('<*closet/outfit>', {
+        const next = await prepareWildcardResolution('<*wardrobe/outfit>', {
             seed: 9,
             mode: 'generate',
             repository,
         })
-        expect(renamed.resolvedText).toBe('dress')
-        expect(renamed.commitSequence()).toBe(true)
+        expect(next.resolvedText).toBe('dress')
+        expect(next.commitSequence()).toBe(true)
         expect(store.getState().getSequenceSnapshot().counters[file.id]).toBe(2)
-        expect(store.getState().sequentialCounters['closet/outfit']).toBe(2)
-        expect(store.getState().sequentialCounters).not.toHaveProperty('outfit')
-        expect(store.getState().sequentialCounters).not.toHaveProperty('wardrobe/outfit')
-
-        const replacement = await store.getState().addFile('outfit', 'wardrobe', ['new coat'])
-        expect(store.getState().getSequenceSnapshot().counters[replacement.id]).toBe(0)
+        expect(store.getState().sequentialCounters).toEqual({ 'wardrobe/outfit': 2 })
     })
 })

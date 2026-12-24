@@ -11,7 +11,7 @@ import {
     type CompositionRepositoryStorage,
 } from '@/domain/composition/repository'
 import type { CompositionDocument } from '@/domain/composition/types'
-import { typeFixtureDocument } from '@/domain/composition/types.typecheck'
+import { typeFixtureDocument } from '../helpers/composition-types.typecheck'
 import {
     MAX_RAW_MIGRATION_BACKUP_SNAPSHOTS,
     RAW_MIGRATION_BACKUP_FORMAT,

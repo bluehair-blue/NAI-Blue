@@ -53,10 +53,9 @@ const sceneBuilder = read('src/lib/scene-generation/build-scene-params.ts')
 const legacySceneBuilder = read('src/lib/scene-generation/legacy-build-scene-params.ts')
 const sceneQueueExecutor = read('src/services/queue/scene-queue-executor.ts')
 const imageTransport = read('src/services/generation/novelai-image-transport.ts')
-const sceneStore = read('src/stores/scene-store.ts')
-const sceneCancellation = read('src/lib/scene-generation/request-cancellation.ts')
 const sceneSave = read('src/lib/scene-generation/save-scene-result.ts')
 const generationStore = read('src/services/generation/generation-runtime-store.ts')
+const mainQueueExecutor = read('src/services/queue/main-queue-executor.ts')
 const mainGenerationPlan = read('src/services/generation/main-generation-plan.ts')
 const styleLabQueueExecutor = read('src/services/style-lab/style-lab-queue-executor.ts')
 const outputMetadataWriter = read('src/services/output/metadata-writer.ts')
@@ -346,7 +345,9 @@ check(
 check(
   'sent payload summaries reach history and sidecar metadata',
   /sentPayloadSummary\?: string/.test(types) &&
-  /sentPayloadSummary: result\.sentPayloadSummary/.test(generationStore) &&
+  /sentPayloadSummary = spooled\.sentPayloadSummary/.test(mainQueueExecutor) &&
+  /sentPayloadSummary = result\.sentPayloadSummary/.test(mainQueueExecutor) &&
+  /params: \{ \.\.\.params, sentPayloadSummary,/.test(mainQueueExecutor) &&
   /sentPayloadSummary = spooled\.sentPayloadSummary/.test(sceneQueueExecutor) &&
   /sentPayloadSummary = result\.sentPayloadSummary/.test(sceneQueueExecutor) &&
   /sentPayloadSummary: generated\.sentPayloadSummary/.test(styleLabQueueExecutor) &&
@@ -354,21 +355,16 @@ check(
   /sentPayloadSummary: options\.sentPayloadSummary/.test(sceneSave)
 )
 check(
-  'Scene cancellation owns and aborts session-slot-request controllers',
-  /acquireSceneRequestController/.test(sceneCancellation) &&
+  'Scene queue cancellation propagates context abort signals through image transport',
   /signal:\s*context\.signal/.test(sceneQueueExecutor) &&
   /if \(!context\.canCommit\(\)\) return/.test(sceneQueueExecutor) &&
   /generateImageStream\([\s\S]*\.\.\.streamArguments/.test(imageTransport) &&
   /request\.signal/.test(imageTransport) &&
-  /generateImage\(request\.token, request\.params, request\.signal/.test(imageTransport) &&
-  /abortSceneSessionRequests\(cancelledSessionId\)/.test(sceneStore) &&
-  /sessionId:\s*number/.test(sceneCancellation) &&
-  /slot:\s*ApiSlot/.test(sceneCancellation) &&
-  /requestId:\s*string/.test(sceneCancellation)
+  /generateImage\(request\.token, request\.params, request\.signal/.test(imageTransport)
 )
 check(
   'main webp writes compatibility sidecar',
-  /includeWebpCompatibilitySidecar:\s*true/.test(generationStore) &&
+  /includeWebpCompatibilitySidecar:\s*true/.test(mainQueueExecutor) &&
   /shouldWriteNaiBlueSidecar\(/.test(outputMetadataWriter) &&
   /request\.includeWebpCompatibilitySidecar \?\? true/.test(outputMetadataWriter)
 )

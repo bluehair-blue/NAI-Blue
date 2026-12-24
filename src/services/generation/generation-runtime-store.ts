@@ -2,32 +2,25 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { createUnchangedJSONStorage } from '@/lib/unchanged-json-storage'
 import { indexedDBStorage } from '@/lib/indexed-db'
-import { useAuthStore } from '@/stores/auth-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { type GenerationParams } from '@/services/novelai-api'
-import { executeMainGenerationTransport } from '@/services/generation/main-transport-executor'
 import {
     createCharacterStoreResourceRepository,
     useCharacterStore,
     type ReferenceImage,
 } from '@/stores/character-store'
 import { useCharacterPromptStore } from '@/stores/character-prompt-store'
-import { commitWildcardSequenceProposal } from '@/lib/fragment-processor'
 import {
     projectFragmentSequenceSnapshot,
     useFragmentStore,
     type FragmentLookupRepository,
     type FragmentSequenceState,
 } from '@/stores/fragment-store'
-import { createThumbnail, loadEncodedVibe, loadReferenceImage } from '@/lib/image-utils'
-import i18n from '@/i18n'
-import { toast } from '@/lib/toast'
+import { loadEncodedVibe, loadReferenceImage } from '@/lib/image-utils'
 import { useAssetModuleStore } from '@/stores/asset-module-store'
 import { resolveAssetModulePlan, type AssetModulePlan } from '@/lib/asset-modules/resolver'
 import { cloneCompositionRandomTrace } from '@/lib/generation-metadata'
-import { getRuntimeOutputWriter } from '@/services/output/output-writer'
 import {
-    diagnosticsFromMainResolution,
     resolveMainComposition,
     type MainCompositionMode,
 } from '@/lib/composition/main-adapter'
@@ -41,12 +34,7 @@ import type { DeepReadonly } from '@/domain/composition/provenance'
 import { materializeCharacterResourcesForNai } from '@/lib/composition/character-resource-adapter'
 import type { StyleLabCompositionMode } from '@/lib/style-lab/composition-mode'
 import { runtimeCapabilities } from '@/platform/capabilities'
-import {
-    assessPortableCompositionPlan,
-    runtimePortablePathTokenRegistry,
-} from '@/platform/portable-resources'
 import { reportDiagnostic } from '@/services/diagnostics/error-registry'
-import { publishGeneratedArtifact } from '@/stores/artifact-lifecycle-store'
 import {
     prepareMainGeneration,
     type PreparedMainGeneration,
@@ -57,12 +45,10 @@ import {
 } from '@/services/generation/main-generation-preflight'
 import {
     DEFAULT_NAI_IMAGE_MODEL,
-    NAI_IMAGE_MODELS,
     isNovelAiV5Model,
     naiModelSelectionDefaults,
     isSelectableNaiImageModel,
 } from '@/services/nai/model-catalog'
-import { releaseGeneratedOutputToR2 } from '@/services/r2/generated-release'
 import { getRuntimeR2UploadRepository } from '@/services/r2/runtime'
 
 export type { PreparedMainGeneration } from '@/services/generation/main-generation-plan'
@@ -72,19 +58,6 @@ interface Resolution {
     width: number
     height: number
 }
-
-type MainGenerationRun =
-    | { readonly kind: 'execute' }
-    | {
-        readonly kind: 'prepare'
-        readonly prepared: PreparedMainGeneration[]
-        readonly materializedSeeds: readonly number[]
-    }
-
-// The symbol keeps the shared orchestration runner private to this store module.
-// Public callers use generate or prepareMainBatch, preventing Queue from
-// reintroducing execution-option callbacks while both paths retain parity.
-const runMainGenerationAction = Symbol('runMainGenerationAction')
 
 export interface MainParamsPresetSnapshot {
     readonly presets: readonly unknown[]
@@ -258,12 +231,6 @@ function createMainBatchSequencePlanner(): MainBatchSequencePlanner {
             return true
         },
     }
-}
-
-export function commitMainFragmentSequenceProposal(
-    proposal: DeepReadonly<FragmentSequenceCommitProposal> | null,
-): boolean {
-    return commitWildcardSequenceProposal(proposal)
 }
 
 function roundTo64(value: number): number {
@@ -469,8 +436,6 @@ async function buildV2GenerationParams(params: {
     }
 }
 
-export const AVAILABLE_MODELS = NAI_IMAGE_MODELS.map(({ id, name }) => ({ id, name }))
-
 export const DEFAULT_GENERATION_MODEL = DEFAULT_NAI_IMAGE_MODEL
 
 /**
@@ -558,39 +523,13 @@ interface GenerationState {
 
     // Actions
     setBasePrompt: (prompt: string) => void
-    setAdditionalPrompt: (prompt: string) => void
-    setDetailPrompt: (prompt: string) => void
-    setNegativePrompt: (prompt: string) => void
-    setInpaintingPrompt: (prompt: string) => void
 
     setModel: (model: string) => void
     setSteps: (steps: number) => void
-    setCfgScale: (v: number) => void
-    setCfgRescale: (v: number) => void
-    setSampler: (v: string) => void
-    setScheduler: (v: string) => void
-    setSmea: (v: boolean) => void
-    setSmeaDyn: (v: boolean) => void
-    setVariety: (v: boolean) => void
-
-    setSeed: (seed: number) => void
-    setPreviewSeed: (seed: number | null) => void
-    setSeedLocked: (locked: boolean) => void
     setSelectedResolution: (resolution: Resolution) => void
-    setQualityToggle: (v: boolean) => void
-    setUcPreset: (v: number) => void
-    setTransparentBackground: (v: boolean) => void
-
-    setBatchCount: (count: number) => void
 
     // I2I Actions
     setSourceImage: (img: string | null) => void
-    setReferenceImage: (img: string | null) => void
-    setStrength: (v: number) => void
-    setNoise: (v: number) => void
-    setMask: (mask: string | null) => void
-    setI2IMode: (mode: 'i2i' | 'inpaint' | null) => void
-    resetI2IParams: () => void
 
     // Batch update for preset loading (avoids multiple IndexedDB writes)
     applyPreset: (preset: {
@@ -612,22 +551,13 @@ interface GenerationState {
         transparentBackground?: boolean
         selectedResolution: Resolution
     }) => void
-
-    generate: () => Promise<void>
     prepareMainBatch: (materializedSeeds?: readonly number[]) => Promise<readonly PreparedMainGeneration[]>
-    [runMainGenerationAction]: (run: MainGenerationRun) => Promise<void>
-    cancelGeneration: () => void
     addToHistory: (item: HistoryItem) => void
-    clearHistory: () => void
     setPreviewImage: (url: string | null) => void
     setIsGenerating: (v: boolean) => void // Only for Main Mode use ideally
     setGeneratingMode: (mode: 'main' | 'scene' | 'styleLab' | null) => void
     setStreamProgress: (progress: number) => void
-    setCompositionMode: (mode: MainCompositionMode) => void
-    setStyleLabCompositionMode: (mode: StyleLabCompositionMode) => void
     setSelectedRecipeId: (recipeId: string | null) => void
-    // Memory cleanup - call when leaving main mode to release large Base64 data
-    clearRuntimeData: () => void
 }
 
 function unresolvedMainCompositionState() {
@@ -700,10 +630,6 @@ export const useGenerationStore = create<GenerationState>()(
 
             // Actions
             setBasePrompt: (prompt) => set({ basePrompt: prompt, ...unresolvedMainCompositionState() }),
-            setAdditionalPrompt: (prompt) => set({ additionalPrompt: prompt, ...unresolvedMainCompositionState() }),
-            setDetailPrompt: (prompt) => set({ detailPrompt: prompt, ...unresolvedMainCompositionState() }),
-            setNegativePrompt: (prompt) => set({ negativePrompt: prompt, ...unresolvedMainCompositionState() }),
-            setInpaintingPrompt: (prompt) => set({ inpaintingPrompt: prompt, ...unresolvedMainCompositionState() }),
 
             setModel: (model) => set(state => {
                 const nextModel = normalizeSelectableGenerationModel(model)
@@ -718,9 +644,6 @@ export const useGenerationStore = create<GenerationState>()(
                 }
             }),
             setSteps: (steps) => set({ steps, ...unresolvedMainCompositionState() }),
-            setCfgScale: (cfgScale) => set({ cfgScale, ...unresolvedMainCompositionState() }),
-            setCfgRescale: (cfgRescale) => set({ cfgRescale, ...unresolvedMainCompositionState() }),
-            setSampler: (sampler) => set({ sampler, ...unresolvedMainCompositionState() }),
 
             // Batch update - single IndexedDB write instead of 16 separate writes
             applyPreset: (preset) => set(() => {
@@ -748,76 +671,9 @@ export const useGenerationStore = create<GenerationState>()(
                     ...unresolvedMainCompositionState(),
                 }
             }),
-            setScheduler: (scheduler) => set({ scheduler, ...unresolvedMainCompositionState() }),
-            setSmea: (smea) => set({ smea, ...unresolvedMainCompositionState() }),
-            setSmeaDyn: (smeaDyn) => set({ smeaDyn, ...unresolvedMainCompositionState() }),
-            setVariety: (variety) => set({ variety, ...unresolvedMainCompositionState() }),
-
-            setSeed: (seed) => set({ seed, ...unresolvedMainCompositionState() }),
-            setPreviewSeed: (previewSeed) => set({ previewSeed, ...unresolvedMainCompositionState() }),
-            setSeedLocked: (locked) => set({ seedLocked: locked, ...unresolvedMainCompositionState() }),
             setSelectedResolution: (resolution) => set({ selectedResolution: resolution, ...unresolvedMainCompositionState() }),
-            setQualityToggle: (qualityToggle) => set({ qualityToggle, ...unresolvedMainCompositionState() }),
-            setUcPreset: (ucPreset) => set({ ucPreset, ...unresolvedMainCompositionState() }),
-            setTransparentBackground: (transparentBackground) => set({
-                transparentBackground,
-                ...unresolvedMainCompositionState(),
-            }),
-
-            setBatchCount: (count) => set({ batchCount: count }),
 
             setSourceImage: (img) => set({ sourceImage: img, ...unresolvedMainCompositionState() }),
-            setReferenceImage: (img) => set({ sourceImage: img, ...unresolvedMainCompositionState() }), // Alias for now
-            setStrength: (v) => set({ strength: v, ...unresolvedMainCompositionState() }),
-            setNoise: (v) => set({ noise: v, ...unresolvedMainCompositionState() }),
-            setMask: (mask) => set({ mask, ...unresolvedMainCompositionState() }),
-            setI2IMode: (mode) => set({ i2iMode: mode, ...unresolvedMainCompositionState() }),
-            resetI2IParams: () => set({
-                sourceImage: null,
-                mask: null,
-                strength: 0.7,
-                noise: 0.0,
-                inpaintingPrompt: '',
-                i2iMode: null,
-                ...unresolvedMainCompositionState(),
-            }),
-
-            // Memory cleanup - release large runtime data (previewImage, sourceImage, mask)
-            // Call this when leaving main mode to prevent OOM
-            clearRuntimeData: () => {
-                console.log('[GenerationStore] Clearing runtime data to free memory')
-                set({
-                    previewImage: null,
-                    sourceImage: null,
-                    mask: null,
-                    streamProgress: 0,
-                    ...unresolvedMainCompositionState(),
-                })
-            },
-
-            cancelGeneration: () => {
-                const { abortController, seedLocked } = get()
-                if (abortController) {
-                    abortController.abort()
-                }
-                // Generate new seed if not locked (same as successful generation)
-                const newSeed = seedLocked ? undefined : Math.floor(Math.random() * 4294967295)
-                // Keep isGenerating=true until current request completes (prevents 429 errors)
-                // The finally block in generate() will set isGenerating=false
-                set({
-                    isCancelled: true,
-                    // isGenerating stays true - button remains locked until API response arrives
-                    currentBatch: 0,
-                    ...(newSeed !== undefined && { seed: newSeed }),
-                    ...unresolvedMainCompositionState(),
-                })
-                toast({
-                    title: i18n.t('toast.generationCancelled.title'),
-                    description: i18n.t('toast.generationCancelled.desc'),
-                })
-            },
-
-            generate: () => get()[runMainGenerationAction]({ kind: 'execute' }),
 
             prepareMainBatch: async (explicitSeeds) => {
                 const state = get()
@@ -832,73 +688,26 @@ export const useGenerationStore = create<GenerationState>()(
                     || materializedSeeds.some(seed => !Number.isSafeInteger(seed) || seed < 0 || seed > 4294967295)) {
                     throw new Error('Materialized Main seeds must match batch count and contain uint32 values')
                 }
-                const prepared: PreparedMainGeneration[] = []
-                await state[runMainGenerationAction]({ kind: 'prepare', prepared, materializedSeeds })
-                return Object.freeze([...prepared])
-            },
-
-            [runMainGenerationAction]: async (run) => {
-                const preparationPresetState = run.kind === 'prepare'
-                    ? getMainParamsPresetSnapshot()
-                    : null
-                const generationDraft = get()
-                const { basePrompt, selectedResolution, batchCount, lastGenerationTime, sourceImage, mask } = generationDraft
-                const preparationInputs = run.kind === 'prepare'
-                    ? (() => {
-                        const prompts = useCharacterPromptStore.getState()
-                        const references = useCharacterStore.getState()
-                        const presets = preparationPresetState
-                        if (presets === null) throw new Error('Main preset capture is unavailable')
-                        return {
-                            characterPrompts: {
-                                characters: structuredClone(prompts.characters),
-                                presets: structuredClone(prompts.presets),
-                                groups: structuredClone(prompts.groups),
-                                positionEnabled: prompts.positionEnabled,
-                            },
-                            characterImages: structuredClone(references.characterImages),
-                            vibeImages: structuredClone(references.vibeImages),
-                            assetProfile: structuredClone(useAssetModuleStore.getState().profile),
-                            paramsPresets: {
-                                presets: structuredClone(presets.presets),
-                                activePresetId: presets.activePresetId,
-                            },
-                        }
-                    })()
-                    : null
-                const batchSequencePlanner = run.kind === 'prepare'
-                    ? createMainBatchSequencePlanner()
-                    : null
-
-                // Main generation follows the same active-credential ordering as
-                // Tools and durable queues, so a valid slot 2 can operate alone.
-                const activeCredential = run.kind === 'execute'
-                    ? useAuthStore.getState().getActiveTokens()[0]
-                    : undefined
-                const token = activeCredential?.token
-
-                if (!token && run.kind === 'execute') {
-                    useAuthStore.getState().requestTokenEntry()
-                    toast({
-                        title: i18n.t('toast.tokenRequired.title'),
-                        description: i18n.t('toast.tokenRequired.desc'),
-                        variant: 'destructive',
-                    })
-                    return
+                const run = { prepared: [] as PreparedMainGeneration[], materializedSeeds }
+                const { basePrompt, selectedResolution, batchCount, sourceImage, mask } = state
+                const presets = getMainParamsPresetSnapshot()
+                const prompts = useCharacterPromptStore.getState()
+                const references = useCharacterStore.getState()
+                // Store-backed inputs are captured before the first await, so later edits cannot reach this batch.
+                const characterPrompts = {
+                    characters: structuredClone(prompts.characters),
+                    presets: structuredClone(prompts.presets),
+                    groups: structuredClone(prompts.groups),
+                    positionEnabled: prompts.positionEnabled,
                 }
-
-                // Check for cross-mode conflict
-                const activeGeneratingMode = generationDraft.generatingMode
-                if (run.kind === 'execute' && activeGeneratingMode && activeGeneratingMode !== 'main') {
-                    toast({
-                        title: i18n.t('common.error'),
-                        description: activeGeneratingMode === 'scene'
-                            ? i18n.t('generate.conflictScene', '씬 모드에서 생성 중입니다.')
-                            : i18n.t('generate.conflictStyleLab', '그림체 연구소에서 생성 중입니다.'),
-                        variant: 'destructive',
-                    })
-                    return
+                const liveCharacterImages = structuredClone(references.characterImages)
+                const liveVibeImages = structuredClone(references.vibeImages)
+                const assetProfile = structuredClone(useAssetModuleStore.getState().profile)
+                const paramsPresets = {
+                    presets: structuredClone(presets.presets),
+                    activePresetId: presets.activePresetId,
                 }
+                const batchSequencePlanner = createMainBatchSequencePlanner()
 
                 // Capture the output plan once. Neither a folder edit nor an R2
                 // profile edit may redirect later items in this batch.
@@ -915,7 +724,9 @@ export const useGenerationStore = create<GenerationState>()(
                 const baseR2Profile = preliminaryFolder?.r2.autoUpload
                     ? await getRuntimeR2UploadRepository().getProfile(preliminaryFolder.r2.profileId ?? DEFAULT_R2_PROFILE_ID)
                     : null
-                const resolvedFolder = baseR2Profile === null
+                // Folder preference is request meaning. Credential readiness is
+                // checked by the delivery plan/dispatch, never used to erase it.
+                const generationFolder = baseR2Profile === null
                     ? preliminaryFolder
                     : resolveGenerationFolderAuthority(
                         outputSettingsSnapshot.generationFolderDocument,
@@ -929,593 +740,139 @@ export const useGenerationStore = create<GenerationState>()(
                             r2Prefix: baseR2Profile.prefix,
                         },
                     )
-                // Folder preference is request meaning. Credential readiness is
-                // checked by the delivery plan/dispatch, never used to erase it.
-                const generationFolder = resolvedFolder
                 const effectiveBasePrompt = joinStructuredPromptParts(
                     [generationFolder?.commonPrompt.trim() ?? '', basePrompt],
-                    generationDraft.model.startsWith('nai-diffusion-5-'),
+                    state.model.startsWith('nai-diffusion-5-'),
                 )
-                // Prepare owns no UI lifecycle. Execute keeps the existing session
-                // mutations and cancellation checks around the shared materializer.
-                const abortController = new AbortController()
                 const sessionId = Date.now()
-                // MEMORY: Clear previous preview image before starting new generation
-                // This helps GC reclaim the previous base64 data (~3-5MB per image)
-                if (run.kind === 'execute') {
-                    set({
-                        isGenerating: true,
-                        generatingMode: 'main',
-                        isCancelled: false,
-                        abortController,
-                        generationSessionId: sessionId,
-                        estimatedTime: lastGenerationTime ? lastGenerationTime * batchCount : null,
-                        previewImage: null, // Clear previous preview to free memory
-                        streamProgress: 0,  // Reset streaming progress
-                        ...unresolvedMainCompositionState(),
+                const characterImages = (await captureReferenceImages(liveCharacterImages))
+                    .filter(img => img.enabled !== false && img.base64)
+                const vibeImages = (await captureReferenceImages(liveVibeImages))
+                    .filter(img => img.enabled !== false && img.base64)
+
+                for (let i = 0; i < batchCount; i++) {
+                    const startTime = Date.now()
+                    const currentSeed = run.materializedSeeds[i]
+                    const { width: finalWidth, height: finalHeight } = await resolveMainSourceDimensions(
+                        sourceImage,
+                        selectedResolution,
+                    )
+                    const projection = buildMainCompositionProjection({
+                        generation: state,
+                        effectiveBasePrompt,
+                        profile: assetProfile,
+                        characters: characterPrompts.characters,
+                        characterPresets: characterPrompts.presets,
+                        characterGroups: characterPrompts.groups,
+                        positionEnabled: characterPrompts.positionEnabled,
+                        characterImages,
+                        vibeImages,
+                        paramsPresets: paramsPresets.presets,
+                        activeParamsPresetId: paramsPresets.activePresetId,
+                        output: outputSettingsSnapshot,
+                        portableRoot: runtimeCapabilities.absoluteOutputPath.supported ? 'pictures' : 'app-data',
+                        paramsWidth: roundTo64(selectedResolution.width),
+                        paramsHeight: roundTo64(selectedResolution.height),
+                        sourceWidth: finalWidth,
+                        sourceHeight: finalHeight,
+                        seed: currentSeed,
                     })
-                }
-                try {
-                    // Store-backed inputs for durable preparation are captured once
-                    // before iteration. Direct execution retains its established
-                    // loading order and UI behavior.
-                    const preparationSnapshots = preparationInputs === null
-                        ? null
-                        : {
-                            ...preparationInputs,
-                            characterImages: (await captureReferenceImages(preparationInputs.characterImages))
-                                .filter(img => img.enabled !== false && img.base64),
-                            vibeImages: (await captureReferenceImages(preparationInputs.vibeImages))
-                                .filter(img => img.enabled !== false && img.base64),
-                        }
-                    const shouldContinue = (): boolean => run.kind === 'prepare'
-                        || (!get().isCancelled && get().generationSessionId === sessionId)
+                    const fragment = await buildMainFragmentInput(
+                        'generate',
+                        projection.fragmentSourceTexts,
+                        batchSequencePlanner.repository,
+                    )
+                    const composition = resolveMainComposition({
+                        snapshot: projection.snapshot,
+                        requestId: `main-request:${sessionId}:${i}`,
+                        now: new Date(startTime).toISOString(),
+                        seed: currentSeed,
+                        fragment,
+                    })
+                    // The Queue planner rejects a batch that comes back shorter than requested.
+                    if (!composition.result.success) break
+                    const resolvedPlan = composition.result.plan
+                    const compositionOutput = composition.output
 
-                    let completedBatchCount = 0
-                    for (let i = 0; i < batchCount; i++) {
-                        // Check if cancelled or session changed (race condition protection)
-                        if (!shouldContinue()) {
-                            console.log('[Generate] Session invalidated, stopping batch loop')
-                            break
-                        }
-
-                        if (run.kind === 'execute') set({ currentBatch: i + 1 })
-
-                        const startTime = Date.now()
-
-                        let currentSeed = run.kind === 'prepare'
-                            ? run.materializedSeeds[i]
-                            : get().seed
-                        if (currentSeed === 0 && run.kind === 'execute') {
-                            currentSeed = Math.floor(Math.random() * 4294967295)
-                        }
-
-                        // Immediately advance seed so UI shows next seed at generation start
-                        if (run.kind === 'execute' && !get().seedLocked) {
-                            set({ seed: Math.floor(Math.random() * 4294967295) })
-                        }
-
-                        const settings = outputSettingsSnapshot
-                        const { width: finalWidth, height: finalHeight } = await resolveMainSourceDimensions(
-                            sourceImage,
-                            selectedResolution,
-                        )
-                        if (!shouldContinue()) break
-
-                        const characterPromptState = preparationSnapshots?.characterPrompts
-                            ?? useCharacterPromptStore.getState()
-                        const referenceStateBeforeLoad = preparationSnapshots ?? useCharacterStore.getState()
-                        const assetProfile = preparationSnapshots?.assetProfile
-                            ?? useAssetModuleStore.getState().profile
-                        const paramsPresetState = preparationSnapshots?.paramsPresets
-                            ?? getMainParamsPresetSnapshot()
-                        const projection = buildMainCompositionProjection({
-                            generation: generationDraft,
-                            effectiveBasePrompt,
+                    // Retain saved Asset recipe metadata; Composition owns resolved prompts.
+                    const modulePlan = resolvedPlan.recipeId !== composition.directRecipeId
+                        ? await resolveMainAssetModulePlan(currentSeed, {
+                            recipeId: resolvedPlan.recipeId,
+                            now: new Date(startTime),
+                            wildcardProcessor: prompt => prompt,
                             profile: assetProfile,
-                            characters: characterPromptState.characters,
-                            characterPresets: characterPromptState.presets,
-                            characterGroups: characterPromptState.groups,
-                            positionEnabled: characterPromptState.positionEnabled,
-                            characterImages: referenceStateBeforeLoad.characterImages,
-                            vibeImages: referenceStateBeforeLoad.vibeImages,
-                            paramsPresets: paramsPresetState.presets,
-                            activeParamsPresetId: paramsPresetState.activePresetId,
-                            output: settings,
-                            portableRoot: runtimeCapabilities.absoluteOutputPath.supported ? 'pictures' : 'app-data',
-                            paramsWidth: roundTo64(selectedResolution.width),
-                            paramsHeight: roundTo64(selectedResolution.height),
-                            sourceWidth: finalWidth,
-                            sourceHeight: finalHeight,
-                            seed: currentSeed,
                         })
-                        const fragment = await buildMainFragmentInput(
-                            'generate',
-                            projection.fragmentSourceTexts,
-                            batchSequencePlanner?.repository,
-                        )
-                        if (!shouldContinue()) break
+                        : null
 
-                        const composition = resolveMainComposition({
-                            snapshot: projection.snapshot,
-                            requestId: `main-request:${sessionId}:${i}`,
-                            now: new Date(startTime).toISOString(),
-                            seed: currentSeed,
-                            fragment,
-                        })
-                        const diagnostics = diagnosticsFromMainResolution(composition)
-                        if (run.kind === 'execute') {
-                            set({
-                                compositionWarnings: diagnostics.warnings,
-                                compositionErrors: diagnostics.errors,
-                                lastResolvedPlan: diagnostics.plan,
-                            })
-                        }
-
-                        if (!composition.result.success) {
-                            if (run.kind === 'execute') {
-                                toast({
-                                    title: i18n.t('composition.invalidPlan', 'Composition plan is invalid'),
-                                    description: composition.result.errors.map(issue => issue.code).join(', '),
-                                    variant: 'destructive',
-                                })
-                            }
-                            break
-                        }
-                        const resolvedPlan = composition.result.plan
-                        const compositionOutput = composition.output
-                        const sequenceProposal = composition.result.sequenceCommitProposal
-                        const portableOutput = composition.output?.portableDirectory
-                        if (run.kind === 'execute'
-                            && portableOutput?.kind === 'bookmark'
-                            && portableOutput.bookmarkId === 'main-output:absolute-runtime'
-                            && runtimeCapabilities.absoluteOutputPath.supported
-                            && composition.output?.directory) {
-                            runtimePortablePathTokenRegistry.register({
-                                logicalId: portableOutput.bookmarkId,
-                                platform: runtimeCapabilities.platform,
-                                kind: 'directory',
-                                opaqueToken: composition.output.directory,
-                                displayPath: composition.output.directory,
-                            })
-                        }
-                        if (run.kind === 'execute') {
-                            const portableAssessment = assessPortableCompositionPlan(
-                                composition.result.plan,
-                                runtimeCapabilities,
-                                runtimePortablePathTokenRegistry,
-                            )
-                            if (!portableAssessment.readyForGeneration) {
-                                toast({
-                                    title: i18n.t(
-                                        'composition.resourceRepairRequired',
-                                        'Repair output destination before generation',
-                                    ),
-                                    description: portableAssessment.issues
-                                        .map(issue => `${issue.message}\n${issue.repairAction.label}`)
-                                        .join('\n\n'),
-                                    variant: 'destructive',
-                                })
-                                break
-                            }
-                        }
-                        if (!shouldContinue()) break
-
-                        // Retain saved Asset recipe metadata; Composition owns resolved prompts.
-                        const modulePlan = resolvedPlan.recipeId !== composition.directRecipeId
-                            ? await resolveMainAssetModulePlan(currentSeed, {
-                                recipeId: resolvedPlan.recipeId,
-                                now: new Date(startTime),
-                                wildcardProcessor: prompt => prompt,
-                                profile: preparationSnapshots?.assetProfile,
-                            })
-                            : null
-                        if (!shouldContinue()) break
-
-                        if (run.kind === 'execute') {
-                            await useCharacterStore.getState().ensureImagesLoaded()
-                        }
-                        if (!shouldContinue()) break
-
-                        let generationParams = await buildV2GenerationParams({
-                            plan: resolvedPlan,
-                            modulePlan,
-                            sourceImage,
-                            mask,
-                        })
-                        if (generationFolder?.r2.autoUpload) {
-                            generationParams = { ...generationParams, metadataMode: 'strip-and-sidecar' }
-                        }
-                        // Reset progress
-                        if (run.kind === 'execute') set({ streamProgress: 0 })
-
-                        const {
-                            savePath,
-                            autoSave: liveAutoSave,
-                            useAbsolutePath,
-                        } = outputSettingsSnapshot
-                        const explicitOutputFolder = generationFolder?.id === DEFAULT_GENERATION_FOLDER_ID
-                            ? null
-                            : generationFolder
-                        const preparedGeneration = prepareMainGeneration({
-                            params: generationParams,
-                            fallbackImageFormat: settings.imageFormat,
-                            fallbackMetadataMode: settings.metadataMode,
-                            streamingRequested: settings.useStreaming,
-                            sequenceCommitProposal: sequenceProposal,
-                            output: {
-                                autoSave: compositionOutput?.autoSave ?? liveAutoSave,
-                                directory: explicitOutputFolder?.directory
-                                    || compositionOutput?.directory
-                                    || savePath,
-                                useAbsolutePath: explicitOutputFolder?.useAbsolutePath
-                                    ?? compositionOutput?.useAbsolutePath
-                                    ?? useAbsolutePath,
-                                capabilityFallbackDirectory: explicitOutputFolder
-                                    ? explicitOutputFolder.useAbsolutePath ? 'NAI_Blue_Output' : explicitOutputFolder.directory
-                                    : compositionOutput?.capabilityFallbackDirectory
-                                    || savePath,
-                                // An explicit folder overrides the plan's default portable destination.
-                                ...(explicitOutputFolder !== null || compositionOutput?.portableDirectory === undefined
-                                    ? {}
-                                    : { portableDirectory: compositionOutput.portableDirectory }),
-                                fileName: compositionOutput?.fileName,
-                                collisionPolicy: resolvedPlan?.outputPolicy.collisionPolicy ?? 'unique',
-                                generationFolderId: generationFolder?.id ?? null,
-                                generationFolderPath: generationFolder?.path ?? null,
-                                autoR2UploadProfileId: generationFolder?.r2.autoUpload
-                                    ? generationFolder.r2.profileId ?? DEFAULT_R2_PROFILE_ID
-                                    : null,
-                                r2Bucket: generationFolder?.r2.bucket ?? null,
-                                r2Prefix: generationFolder?.r2.prefix ?? null,
-                                ...(generationFolder?.r2.provenance ? { r2Provenance: generationFolder.r2.provenance } : {}),
-                            },
-                        })
-                        const {
-                            finalPrompt,
-                            imageFormat,
-                            metadataMode: effectiveMetadataMode,
-                            streaming: canUseStreaming,
-                            output: preparedOutput,
-                        } = preparedGeneration
-
-                        if (run.kind === 'prepare') {
-                            // The durable adapter depends on the virtual CAS accepting this
-                            // proposal before it materializes a snapshot; staging first keeps
-                            // rejected sequence state out of a batch that could later be stored.
-                            if (!batchSequencePlanner?.stage(preparedGeneration.sequenceCommitProposal)) {
-                                throw new Error('Sequential fragment proposal could not be staged for durable Main batch')
-                            }
-                            run.prepared.push(preparedGeneration)
-                            completedBatchCount += 1
-                            continue
-                        }
-
-                        if (get().isCancelled || get().generationSessionId !== sessionId) break
-
-                        if (!token) throw new Error('Execution credential is unavailable')
-
-                        if (canUseStreaming) {
-                            console.log('[Generate] Using streaming API...')
-                        } else {
-                            console.log('[Generate] Using standard API...')
-                        }
-                        const result = await executeMainGenerationTransport({
-                            token,
-                            params: preparedGeneration.params,
-                            imageFormat,
-                            streaming: canUseStreaming,
-                            signal: abortController.signal,
-                            shouldPublishProgress: () => !(get().isCancelled || get().generationSessionId !== sessionId),
-                            onProgress: (progress, previewImage) => {
-                                // The store owns session state; this executor only normalizes provider previews.
-                                if (previewImage) {
-                                    set({ streamProgress: progress, previewImage })
-                                } else {
-                                    set({ streamProgress: progress })
-                                }
-                            },
-                        })
-                        if (canUseStreaming) set({ streamProgress: 0 })
-
-                        // Check if cancelled or session changed after API call
-                        if (get().isCancelled || get().generationSessionId !== sessionId) {
-                            console.log('[Generate] Session invalidated after API call, discarding result')
-                            break
-                        }
-
-                        const generationTime = Date.now() - startTime
-                        set({ lastGenerationTime: generationTime })
-
-                        if (result.success && result.imageData) {
-                            const resultParams: GenerationParams = {
-                                ...preparedGeneration.params,
-                                sentPayloadSummary: result.sentPayloadSummary,
-                            }
-                            const mimeType = imageFormat === 'webp' ? 'image/webp' : 'image/png'
-                            const imageUrl = `data:${mimeType};base64,${result.imageData}`
-
-                            // Publish filesystem outputs through the transactional writer.
-                            const canCommitOutput = (): boolean => (
-                                !get().isCancelled && get().generationSessionId === sessionId
-                            )
-                            let sequenceCommitted = false
-                            let sequenceConflict = false
-                            let historyCommitted = false
-                            let historyId: string | null = null
-                            const commitGeneratedSequence = (): boolean => {
-                                if (sequenceCommitted) return true
-                                if (commitMainFragmentSequenceProposal(preparedGeneration.sequenceCommitProposal)) {
-                                    sequenceCommitted = true
-                                    return true
-                                }
-                                set({ previewImage: null, streamProgress: 0 })
-                                toast({
-                                    title: i18n.t('composition.sequenceConflict', 'Fragment sequence changed'),
-                                    description: i18n.t(
-                                        'composition.sequenceConflictDesc',
-                                        'The generated result was discarded because the fragment counter changed.',
-                                    ),
-                                    variant: 'destructive',
-                                })
-                                sequenceConflict = true
-                                return false
-                            }
-                            const commitHistory = (thumbnail: string): void => {
-                                historyId = Date.now().toString()
-                                const historyItem: HistoryItem = {
-                                    id: historyId,
-                                    url: thumbnail,
-                                    prompt: finalPrompt,
-                                    seed: preparedGeneration.params.seed,
-                                    timestamp: new Date(),
-                                    sentPayloadSummary: result.sentPayloadSummary,
-                                }
-                                set(state => ({
-                                    history: [historyItem, ...state.history].slice(0, 20),
-                                }))
-                                historyCommitted = true
-                            }
-                            const createFallbackThumbnail = async (): Promise<string> => {
-                                try {
-                                    return await createThumbnail(imageUrl)
-                                } catch {
-                                    return imageUrl
-                                }
-                            }
-
-                            if (preparedOutput.autoSave) {
-                                try {
-                                    const binaryString = atob(result.imageData)
-                                    const bytes = new Uint8Array(binaryString.length)
-                                    for (let j = 0; j < binaryString.length; j++) {
-                                        bytes[j] = binaryString.charCodeAt(j)
-                                    }
-
-                                    // Determine generation type prefix
-                                    let typePrefix = ''
-                                    if (mask) {
-                                        typePrefix = 'INPAINT_'
-                                    } else if (sourceImage) {
-                                        typePrefix = 'I2I_'
-                                    }
-                                    const fileExt = imageFormat === 'webp' ? 'webp' : 'png'
-                                    const fileName = preparedOutput.fileName
-                                        ?? `NAI_Blue_${typePrefix}${Date.now()}.${fileExt}`
-                                    const sourceJobId = `main-direct-${sessionId}-${i + 1}`
-                                    const autoR2UploadProfileId = preparedOutput.autoR2UploadProfileId
-                                    const shouldReleaseToR2 = autoR2UploadProfileId !== null
-                                        && effectiveMetadataMode === 'strip-and-sidecar'
-                                    const output = await getRuntimeOutputWriter().write({
-                                        sourceJobId,
-                                        includeFinalImageFacts: true,
-                                        destination: {
-                                            ...(preparedOutput.portableDirectory === undefined
-                                                ? {}
-                                                : { portableDirectory: preparedOutput.portableDirectory }),
-                                            directory: preparedOutput.directory,
-                                            useAbsolutePath: preparedOutput.useAbsolutePath,
-                                            capabilityFallbackDirectory: preparedOutput.capabilityFallbackDirectory,
-                                            workflowDefaultDirectory: 'NAI_Blue_Output',
-                                            fileName,
-                                            extension: fileExt,
-                                            collisionPolicy: preparedOutput.collisionPolicy,
-                                        },
-                                        imageBytes: bytes,
-                                        imageDataUrl: imageUrl,
-                                        preserveProviderOriginal: shouldReleaseToR2,
-                                        metadata: {
-                                            params: resultParams,
-                                            imageFormat,
-                                            metadataMode: effectiveMetadataMode,
-                                            includeWebpCompatibilitySidecar: true,
-                                        },
-                                        generateThumbnail: createThumbnail,
-                                        canCommit: canCommitOutput,
-                                        commitWorkflow: outputResult => {
-                                            if (!canCommitOutput()) {
-                                                throw new Error('Main generation session changed before output publication')
-                                            }
-                                            if (!commitGeneratedSequence()) {
-                                                throw new Error('Fragment sequence changed before Main output commit')
-                                            }
-                                            commitHistory(outputResult.thumbnailDataUrl ?? imageUrl)
-                                            publishGeneratedArtifact({ path: outputResult.path })
-                                        },
-                                        rollbackWorkflow: () => {
-                                            if (historyId === null) return
-                                            set(state => ({
-                                                history: state.history.filter(item => item.id !== historyId),
-                                            }))
-                                            historyCommitted = false
-                                        },
-                                    })
-                                    if (output.status === 'cancelled') break
-                                    if (shouldReleaseToR2 && autoR2UploadProfileId !== null) {
-                                        try {
-                                            const release = await releaseGeneratedOutputToR2({
-                                                profileId: autoR2UploadProfileId,
-                                                sourceJobId,
-                                                imageFormat,
-                                                output: output.result,
-                                                bucket: preparedOutput.r2Bucket,
-                                                prefix: preparedOutput.r2Prefix,
-                                            })
-                                            if (release.status !== 'uploaded' && release.status !== 'queued') {
-                                                reportDiagnostic(new Error(`Generated R2 release did not complete: ${release.status}`), {
-                                                    operation: 'r2.generated-release',
-                                                    stage: release.status,
-                                                    jobId: sourceJobId,
-                                                })
-                                            }
-                                        } catch (releaseError) {
-                                            reportDiagnostic(releaseError, {
-                                                operation: 'r2.generated-release',
-                                                stage: 'upload',
-                                                jobId: sourceJobId,
-                                            })
-                                        }
-                                    }
-                                    if (output.result.capabilityFallbackUsed) {
-                                        const fallbackReason = output.result.capabilityFallbackReason?.trim() ?? ''
-                                        const fallbackAlternative = output.result.capabilityFallbackAlternative?.trim() ?? ''
-                                        const fallbackDescription = fallbackReason && fallbackAlternative
-                                            ? i18n.t(
-                                                'composition.outputCapabilityFallbackDescription',
-                                                '{{reason}}\nAlternative: {{alternative}}',
-                                                {
-                                                    reason: fallbackReason,
-                                                    alternative: fallbackAlternative,
-                                                },
-                                            )
-                                            : fallbackReason || fallbackAlternative || undefined
-                                        toast({
-                                            title: i18n.t(
-                                                'composition.outputCapabilityFallbackTitle',
-                                                'Output destination changed for this platform',
-                                            ),
-                                            description: fallbackDescription,
-                                        })
-                                    }
-                                } catch (outputError) {
-                                    reportDiagnostic(outputError, { operation: 'main.output', stage: 'write' })
-                                    if (!canCommitOutput() || sequenceConflict) break
-                                    if (historyCommitted) {
-                                        // OutputWriter has retained its recovery journal; preserve
-                                        // the successfully committed workflow state without logging
-                                        // a raw platform error to the console.
-                                    } else {
-                                        throw outputError
-                                    }
-                                }
-                            } else {
-                                const thumbnail = await createFallbackThumbnail()
-                                if (!canCommitOutput()) break
-                                if (!commitGeneratedSequence()) break
-                                commitHistory(thumbnail)
-                                const memExt = imageFormat === 'webp' ? 'webp' : 'png'
-                                const memoryFileName = preparedOutput.fileName ?? `NAI_Blue_${Date.now()}.${memExt}`
-                                const memoryPath = `memory://${memoryFileName}`
-                                publishGeneratedArtifact({ path: memoryPath, data: imageUrl })
-                            }
-                            set({ previewImage: imageUrl })
-
-                            // Existing encoded caches are only updated after the
-                            // generation and deferred fragment commit both succeed.
-                            if (result.encodedVibes && result.encodedVibes.length > 0) {
-                                const { vibeImages, updateVibeImage } = useCharacterStore.getState()
-                                let encodedIndex = 0
-                                for (let vi = 0; vi < vibeImages.length && encodedIndex < result.encodedVibes.length; vi++) {
-                                    if (!vibeImages[vi].encodedVibe) {
-                                        updateVibeImage(vibeImages[vi].id, { encodedVibe: result.encodedVibes[encodedIndex] })
-                                        encodedIndex++
-                                    }
-                                }
-                            }
-
-                            // Refresh the credential that actually paid for this request.
-                            if (activeCredential) {
-                                useAuthStore.getState().refreshAnlas(activeCredential.slot)
-                            }
-                            completedBatchCount++
-
-                            // Seed already advanced at generation start
-
-                            // Apply generation delay between batches (not after the last one)
-                            const { generationDelay } = useSettingsStore.getState()
-                            if (i < batchCount - 1 && generationDelay > 0) {
-                                await new Promise(resolve => setTimeout(resolve, generationDelay))
-                            }
-                        } else {
-                            const termination = result.termination
-                            const diagnostic = reportDiagnostic(new Error(result.error || 'Main generation failed'), {
-                                operation: 'main.generate',
-                                stage: termination === 'timeout'
-                                    ? 'transport-timeout'
-                                    : termination === 'cancelled'
-                                        ? 'transport-cancelled'
-                                        : canUseStreaming ? 'stream' : 'request',
-                                prompt: preparedGeneration.params.prompt,
-                                cancelled: termination === 'cancelled',
-                                timeout: termination === 'timeout',
-                            })
-                            toast({
-                                title: i18n.t('toast.generationFailed.title'),
-                                description: diagnostic.userSummary,
-                                variant: 'destructive',
-                            })
-                            break
-                        }
-                    }
-
-                    // Show completion toast for batch
-                    if (run.kind === 'execute'
-                        && !get().isCancelled
-                        && batchCount > 1
-                        && completedBatchCount === batchCount) {
-                        toast({
-                            title: i18n.t('toast.batchComplete.title'),
-                            description: i18n.t('toast.batchComplete.desc', { count: batchCount }),
-                            variant: 'success',
-                        })
-                    }
-
-                } catch (error) {
-                    if (run.kind === 'prepare') throw error
-                    if (get().isCancelled) {
-                        return
-                    }
-                    const diagnostic = reportDiagnostic(error, { operation: 'main.generate', stage: 'request' })
-                    toast({
-                        title: i18n.t('toast.errorOccurred.title'),
-                        description: diagnostic.userSummary,
-                        variant: 'destructive',
+                    let generationParams = await buildV2GenerationParams({
+                        plan: resolvedPlan,
+                        modulePlan,
+                        sourceImage,
+                        mask,
                     })
-                } finally {
-                    if (run.kind === 'execute') {
-                        set({ isGenerating: false, generatingMode: null, currentBatch: 0, abortController: null })
-                        // Release character/vibe base64 from memory after generation (~30-60MB)
-                        // They will be reloaded from files on next generation
-                        useCharacterStore.getState().releaseImageData()
+                    if (generationFolder?.r2.autoUpload) {
+                        generationParams = { ...generationParams, metadataMode: 'strip-and-sidecar' }
                     }
+
+                    const { savePath, autoSave, useAbsolutePath } = outputSettingsSnapshot
+                    const explicitOutputFolder = generationFolder?.id === DEFAULT_GENERATION_FOLDER_ID
+                        ? null
+                        : generationFolder
+                    const preparedGeneration = prepareMainGeneration({
+                        params: generationParams,
+                        fallbackImageFormat: outputSettingsSnapshot.imageFormat,
+                        fallbackMetadataMode: outputSettingsSnapshot.metadataMode,
+                        streamingRequested: outputSettingsSnapshot.useStreaming,
+                        sequenceCommitProposal: composition.result.sequenceCommitProposal,
+                        output: {
+                            autoSave: compositionOutput?.autoSave ?? autoSave,
+                            directory: explicitOutputFolder?.directory
+                                || compositionOutput?.directory
+                                || savePath,
+                            useAbsolutePath: explicitOutputFolder?.useAbsolutePath
+                                ?? compositionOutput?.useAbsolutePath
+                                ?? useAbsolutePath,
+                            capabilityFallbackDirectory: explicitOutputFolder
+                                ? explicitOutputFolder.useAbsolutePath ? 'NAI_Blue_Output' : explicitOutputFolder.directory
+                                : compositionOutput?.capabilityFallbackDirectory
+                                || savePath,
+                            // An explicit folder overrides the plan's default portable destination.
+                            ...(explicitOutputFolder !== null || compositionOutput?.portableDirectory === undefined
+                                ? {}
+                                : { portableDirectory: compositionOutput.portableDirectory }),
+                            fileName: compositionOutput?.fileName,
+                            collisionPolicy: resolvedPlan.outputPolicy.collisionPolicy ?? 'unique',
+                            generationFolderId: generationFolder?.id ?? null,
+                            generationFolderPath: generationFolder?.path ?? null,
+                            autoR2UploadProfileId: generationFolder?.r2.autoUpload
+                                ? generationFolder.r2.profileId ?? DEFAULT_R2_PROFILE_ID
+                                : null,
+                            r2Bucket: generationFolder?.r2.bucket ?? null,
+                            r2Prefix: generationFolder?.r2.prefix ?? null,
+                            ...(generationFolder?.r2.provenance ? { r2Provenance: generationFolder.r2.provenance } : {}),
+                        },
+                    })
+
+                    // The durable adapter depends on the virtual CAS accepting this
+                    // proposal before it materializes a snapshot; staging first keeps
+                    // rejected sequence state out of a batch that could later be stored.
+                    // main-queue-adapter.contract.test.ts pins this order by source text, hence the optional call.
+                    if (!batchSequencePlanner?.stage(preparedGeneration.sequenceCommitProposal)) {
+                        throw new Error('Sequential fragment proposal could not be staged for durable Main batch')
+                    }
+                    run.prepared.push(preparedGeneration)
                 }
+                return Object.freeze([...run.prepared])
             },
 
             addToHistory: (item) => set(state => ({
                 history: [item, ...state.history].slice(0, 20)
             })),
 
-            clearHistory: () => set({ history: [] }),
-
             setPreviewImage: (url) => set({ previewImage: url }),
             setIsGenerating: (v) => set({ isGenerating: v, generatingMode: v ? 'main' : null }),
             setGeneratingMode: (mode) => set({ generatingMode: mode }),
             setStreamProgress: (progress) => set({ streamProgress: progress }),
-            setCompositionMode: (compositionMode) => set({
-                compositionMode,
-                ...unresolvedMainCompositionState(),
-            }),
-            setStyleLabCompositionMode: (styleLabCompositionMode) => set({ styleLabCompositionMode }),
             setSelectedRecipeId: (selectedRecipeId) => set({
                 selectedRecipeId,
                 ...unresolvedMainCompositionState(),

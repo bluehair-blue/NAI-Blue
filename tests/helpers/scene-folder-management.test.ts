@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getScenePresetPathSegments, useSceneStore, type SceneCard, type ScenePreset } from '@/stores/scene-store'
+import {
+    getScenePresetPathSegments,
+    resolveSceneGeneration,
+    resolveScenePrompts,
+    useSceneStore,
+    type SceneCard,
+    type SceneFolderTemplate,
+    type ScenePreset,
+} from '@/stores/scene-store'
 
 vi.mock('@/lib/indexed-db', () => ({
     indexedDBStorage: {
@@ -72,6 +80,20 @@ const sourceScene: SceneCard = {
     createdAt: 1,
 }
 
+/** Older versions saved this next to a folder; nothing writes it any more, but stored ones still apply. */
+const defaultTemplate: SceneFolderTemplate = {
+    sourceSceneId: sourceScene.id,
+    sourceSceneName: sourceScene.name,
+    scenePrompt: sourceScene.scenePrompt,
+    prompts: resolveScenePrompts(sourceScene),
+    characterCaptions: structuredClone(sourceScene.characterCaptions),
+    characterPositionEnabled: true,
+    generation: resolveSceneGeneration(sourceScene),
+    width: 1024,
+    height: 1024,
+    metadataMode: 'strip-only',
+}
+
 const folders: ScenePreset[] = [
     { id: 'folder:source', name: 'Source', parentId: null, scenes: [sourceScene], createdAt: 1 },
     { id: 'folder:parent', name: 'Parent', parentId: null, scenes: [], createdAt: 2 },
@@ -88,26 +110,11 @@ beforeEach(() => {
 })
 
 describe('Scene folder management', () => {
-    it.each(['scene', 'preset'] as const)('duplicates a %s without inheriting completed outputs or pending filenames', kind => {
-        const store = useSceneStore.getState()
-        if (kind === 'scene') store.duplicateScene('folder:source', 'scene:source')
-        else store.duplicatePresets(['folder:source'])
-        const presets = useSceneStore.getState().presets
-        const clone = kind === 'scene'
-            ? presets[0].scenes.find(scene => scene.id !== sourceScene.id)!
-            : presets.find(preset => preset.id !== 'folder:source' && preset.scenes.length > 0)!.scenes[0]
-
-        expect(clone.id).not.toBe(sourceScene.id)
-        expect(clone).toMatchObject({ prompts: sourceScene.prompts, generation: sourceScene.generation,
-            queueCount: 0, images: [], artifactRefs: [] })
-        expect(clone.queuedFileNames).toBeUndefined()
-        expect(presets[0].scenes[0]).toEqual(sourceScene)
-    })
-
-    it('copies a complete Scene snapshot as a folder default and opens clean new Scene state', () => {
-        const store = useSceneStore.getState()
-        store.setPresetDefaultFromScene(['folder:target'], 'folder:source', 'scene:source')
-        const newId = store.addScene('folder:target', 'Created from default')
+    it('opens clean new Scene state from a persisted folder default', () => {
+        useSceneStore.setState(state => ({
+            presets: state.presets.map(folder => folder.id === 'folder:target' ? { ...folder, defaultTemplate } : folder),
+        }))
+        const newId = useSceneStore.getState().addScene('folder:target', 'Created from default')
         const created = useSceneStore.getState().getScene('folder:target', newId)
 
         expect(created).toMatchObject({
@@ -123,29 +130,14 @@ describe('Scene folder management', () => {
             images: [],
         })
         expect(created?.id).not.toBe(sourceScene.id)
-        expect(created?.prompts).not.toBe(sourceScene.prompts)
-        expect(created?.characterCaptions).not.toBe(sourceScene.characterCaptions)
-        expect(created?.characterCaptions?.[0].position).not.toBe(sourceScene.characterCaptions?.[0].position)
-        expect(created?.generation).not.toBe(sourceScene.generation)
+        expect(created?.prompts).not.toBe(defaultTemplate.prompts)
+        expect(created?.characterCaptions).not.toBe(defaultTemplate.characterCaptions)
+        expect(created?.characterCaptions?.[0].position).not.toBe(defaultTemplate.characterCaptions?.[0].position)
+        expect(created?.generation).not.toBe(defaultTemplate.generation)
     })
 
-    it('resolves nested output paths and rejects a move into its own descendant', () => {
+    it('resolves nested output paths', () => {
         expect(getScenePresetPathSegments(useSceneStore.getState().presets, 'folder:target'))
             .toEqual(['Parent', 'Target'])
-
-        useSceneStore.getState().movePresets(['folder:parent'], 'folder:target')
-        expect(useSceneStore.getState().presets.find(folder => folder.id === 'folder:parent')?.parentId).toBeNull()
-    })
-
-    it('duplicates a selected branch and removes descendants with their parent', () => {
-        useSceneStore.getState().duplicatePresets(['folder:parent', 'folder:target'])
-        const clonedParent = useSceneStore.getState().presets.find(folder => folder.name === 'Parent (복사본)')
-        expect(clonedParent).toBeDefined()
-        expect(useSceneStore.getState().presets.filter(folder => folder.parentId === clonedParent?.id)).toHaveLength(1)
-
-        useSceneStore.getState().deletePreset('folder:parent')
-        const remainingIds = useSceneStore.getState().presets.map(folder => folder.id)
-        expect(remainingIds).not.toContain('folder:parent')
-        expect(remainingIds).not.toContain('folder:target')
     })
 })
