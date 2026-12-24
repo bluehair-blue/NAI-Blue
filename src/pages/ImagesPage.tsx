@@ -241,7 +241,7 @@ export function ImagesPage() {
                     workbenchFocusRegistry.goToZone('editor', false)
                     if (action.openSettings) {
                         requestAnimationFrame(() => {
-                            gridRef.current?.querySelector<HTMLElement>('[data-settings-box] button, [data-settings-box] input')?.focus()
+                            workbenchFocusRegistry.executeAction('editor.enterSettings')
                         })
                     }
                 })
@@ -1123,7 +1123,7 @@ export function ImagesPage() {
                 sheetKind={rt.sheetKind}
                 desktop={!compact}
                 mobileOpen={rt.mobileDockOpen}
-                mobileCloseLabel={matrixShown ? '매트릭스로' : '갤러리로'}
+                mobileCloseLabel={matrixShown ? '매트릭스로' : wikiShown ? '위키로' : '갤러리로'}
                 title={
                     editedCharacterId
                         ? (rt.characters.find(c => c.id === editedCharacterId)?.name ?? '캐릭터 편집')

@@ -356,7 +356,7 @@ export const LAUNCH_WIKI_PLAYBOOKS: readonly WikiPlaybook[] = Object.freeze<Wiki
                 id: 'batch-production-files',
                 number: 5,
                 title: '저장된 폴더에서 결과 고르기',
-                summary: '결과는 <선택 폴더>/<씬 이름>/<읽기 쉬운 파일명>.png로 저장돼요.',
+                summary: '결과는 <선택 폴더>/<씬 이름>/<읽기 쉬운 파일명>(PNG 또는 WebP)으로 저장돼요.',
                 details: [
                     '폴더는 그 씬의 첫 이미지가 저장될 때 만들어져요.',
                     '앱에서 씬 이름을 바꾸면 저장 폴더도 함께 옮겨져요.',
@@ -433,7 +433,7 @@ export const LAUNCH_WIKI_PLAYBOOKS: readonly WikiPlaybook[] = Object.freeze<Wiki
                 id: 'smart-tools-transform',
                 number: 4,
                 title: '선화·색칠·표정으로 바꾸기',
-                summary: '바꾸기 묶음에서 라인아트 추출, 스케치 변환, 색칠하기, 표정 변경, 이미지 정리를 골라요.',
+                summary: '왼쪽 도구 목록에서 라인아트 추출, 스케치 변환, 색칠하기, 표정 변경, 이미지 정리를 골라요.',
                 details: [
                     '표정 변경은 24종 표정과 6단계 강도를 지원하고, 무표정 그림에서 시작할 때 가장 자연스러워요.',
                     '이 다섯 가지는 Opus 구독에서 1,048,576픽셀 이하 이미지면 0 Anlas예요.',
@@ -656,7 +656,7 @@ export const LAUNCH_WIKI_GLOSSARY: readonly WikiGlossaryItem[] = Object.freeze<W
         term: '씬(Scene) vs 단일 바로 생성',
         category: '작업 단위',
         summary: '씬은 설정과 결과를 함께 간직하는 작업 단위이고, 단일 바로 생성은 씬 없이 한 장씩 뽑는 방식이에요.',
-        detail: '다시 뽑거나 캐릭터를 바꿔 가며 쓸 구성은 씬으로 만들고, 화풍이나 태그를 시험할 때는 단일 바로 생성을 써요. 씬 결과는 <선택 폴더>/<씬 이름>/<읽기 쉬운 파일명>.png에, 단일 결과는 <선택 폴더>/<읽기 쉬운 파일명>.png에 저장돼요.',
+        detail: '다시 뽑거나 캐릭터를 바꿔 가며 쓸 구성은 씬으로 만들고, 화풍이나 태그를 시험할 때는 단일 바로 생성을 써요. 씬 결과는 <선택 폴더>/<씬 이름>/<읽기 쉬운 파일명>에, 단일 결과는 <선택 폴더>/<읽기 쉬운 파일명>(PNG 또는 WebP)에 저장돼요.',
         shortcutActionId: 'images.single',
         keywords: ['씬', 'scene', '단일', '저장 경로', '폴더', '파일명'],
     },

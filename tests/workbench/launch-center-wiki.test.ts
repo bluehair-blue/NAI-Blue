@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getNaiModelCapabilityEntry } from '@/domain/generation/model-capability-table'
 import { V5_PRECISE_REFERENCE_RULES } from '@/domain/generation/precise-reference'
 import { ACTION_BY_ID } from '@/domain/shortcuts/keymap'
@@ -8,6 +8,7 @@ import {
     searchLaunchWiki,
     type WikiBridgeAction,
 } from '@/domain/workbench/launch-wiki'
+import { workbenchFocusRegistry } from '@/lib/workbench/focus-registry'
 import { useWorkbenchShellStore } from '@/stores/workbench-shell-store'
 
 const shell = () => useWorkbenchShellStore.getState()
@@ -16,13 +17,69 @@ const initial = shell()
 describe('Launch Center Wiki domain & boot contract', () => {
     beforeEach(() => useWorkbenchShellStore.setState(initial, true))
 
-    it('boots with centerStageTab set to wiki regardless of stored dockMode and never persists centerStageTab', () => {
-        expect(initial.centerStageTab).toBe('wiki')
-        shell().setCenterStageTab('gallery')
-        expect(shell().centerStageTab).toBe('gallery')
-        shell().openWiki()
-        expect(shell()).toMatchObject({ centerStageTab: 'wiki', historyOpen: false, mobileDockOpen: false })
-        expect(shell().wikiFocusNonce).toBeGreaterThan(initial.wikiFocusNonce)
+    it('boots with centerStageTab set to wiki even when localStorage has dockMode=multi and never persists centerStageTab', async () => {
+        const storage = new Map<string, string>([['nai-blue-dock-mode-v1', 'multi']])
+        const prevWindow = globalThis.window
+        Object.defineProperty(globalThis, 'window', {
+            configurable: true,
+            value: {
+                localStorage: {
+                    getItem: (key: string) => storage.get(key) ?? null,
+                    setItem: (key: string, val: string) => storage.set(key, val),
+                },
+            },
+        })
+        try {
+            vi.resetModules()
+            const fresh = await import('@/stores/workbench-shell-store')
+            expect(fresh.useWorkbenchShellStore.getState().dockMode).toBe('multi')
+            expect(fresh.useWorkbenchShellStore.getState().centerStageTab).toBe('wiki')
+
+            fresh.useWorkbenchShellStore.getState().setCenterStageTab('gallery')
+            expect(fresh.useWorkbenchShellStore.getState().centerStageTab).toBe('gallery')
+            expect([...storage.keys()].some(k => k.includes('center') || k.includes('wiki'))).toBe(false)
+
+            fresh.useWorkbenchShellStore.getState().openWiki()
+            expect(fresh.useWorkbenchShellStore.getState()).toMatchObject({
+                centerStageTab: 'wiki',
+                historyOpen: false,
+                mobileDockOpen: false,
+            })
+            expect(fresh.useWorkbenchShellStore.getState().wikiFocusNonce).toBe(1)
+        } finally {
+            Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWindow })
+        }
+    })
+
+    it('keeps wiki as the home zone so Escape never opens the combination board', () => {
+        const boardFocus = vi.fn()
+        const wikiFocus = vi.fn()
+        const unregisterBoard = workbenchFocusRegistry.registerZone({
+            id: 'board',
+            title: '조합',
+            slot: 'board',
+            page: 'images',
+            focus: boardFocus,
+        })
+        const unregisterWiki = workbenchFocusRegistry.registerZone({
+            id: 'wiki',
+            title: '사용 설명서',
+            slot: 'main',
+            page: 'images',
+            home: true,
+            focus: wikiFocus,
+            canLeave: () => false,
+            leave: () => false,
+        })
+        try {
+            workbenchFocusRegistry.setActiveZone('wiki')
+            workbenchFocusRegistry.executeEscape()
+            expect(boardFocus).not.toHaveBeenCalled()
+            expect(workbenchFocusRegistry.getActiveZoneId()).toBe('wiki')
+        } finally {
+            unregisterWiki()
+            unregisterBoard()
+        }
     })
 
     it('keeps wiki open when switching dock to single mode with keepCenterTab', () => {
@@ -62,13 +119,16 @@ describe('Launch Center Wiki domain & boot contract', () => {
         }
     })
 
-    it('stays aligned with V5/V4.5 model capability table and uses strictly non-destructive bridge actions', () => {
+    it('reflects V5/V4.5 model capability table values in wiki prose and uses strictly non-destructive bridge actions', () => {
         const v5 = getNaiModelCapabilityEntry('nai-diffusion-5-full')
         const v45 = getNaiModelCapabilityEntry('nai-diffusion-4-5-full')
-        expect(v5?.capabilities.maxCharacters).toBe(32)
-        expect(v5?.capabilities.vibeTransfer).toBe(false)
-        expect(v45?.capabilities.vibeTransfer).toBe(true)
-        expect(V5_PRECISE_REFERENCE_RULES.strengthMax).toBe(5)
+        const allProse = [
+            ...LAUNCH_WIKI_PLAYBOOKS.flatMap(p => [p.title, p.subtitle, ...p.steps.flatMap(s => [s.summary, ...s.details, s.tip ?? ''])]),
+            ...LAUNCH_WIKI_GLOSSARY.flatMap(g => [g.summary, g.detail]),
+        ].join('\n')
+        expect(allProse).toContain(`${v5!.capabilities.maxCharacters}명`)
+        expect(allProse).toContain(`${v45!.capabilities.maxCharacters}명`)
+        expect(allProse).toContain(`0~${V5_PRECISE_REFERENCE_RULES.strengthMax}`)
 
         const allowedKinds = new Set<WikiBridgeAction['kind']>([
             'dock-single-step',

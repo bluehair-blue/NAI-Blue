@@ -445,8 +445,8 @@
   }
 
   .nb-wiki-view-switch .nb-switch-opt {
-    min-width: 40px;
-    min-height: 38px;
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
   }
 }
 

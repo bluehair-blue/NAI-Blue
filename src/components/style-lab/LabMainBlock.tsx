@@ -392,10 +392,10 @@ export function LabMainBlock({
         [guiding],
     )
 
-    // Register global F1 guide toggle
+    // Register global F1 guide toggle across the entire Style Lab page
     useWorkbenchAction({
         actionId: 'global.help',
-        blockId: 'lab-main',
+        blockId: '*',
         page: 'stylelab',
         label: '진행 순서 안내',
         when: () => !workbenchFocusRegistry.hasOpenOverlay(),

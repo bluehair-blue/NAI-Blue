@@ -110,6 +110,7 @@ export function LaunchCenterWiki({
         title: '사용 설명서',
         slot: 'main',
         page: 'images',
+        home: true,
         ref: rootRef,
         onFocus: () => rootRef.current?.focus(),
         canLeave: canEscapeLayer,
