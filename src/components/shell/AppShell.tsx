@@ -407,6 +407,8 @@ export function BottomQueueBar() {
     const backend = useWorkbenchBackend()
     const { scheduler, snapshot: prod } = useProductionRuntime()
     const openDock = useWorkbenchShellStore(state => state.openDock)
+    const dockMode = useWorkbenchShellStore(state => state.dockMode)
+    const dockDrilldown = useWorkbenchShellStore(state => state.dockDrilldown)
     const requestOpenHistory = useWorkbenchShellStore(state => state.requestOpenHistory)
     const shortcutsEnabled = useShortcutStore(state => state.enabled)
     const agentPendingCount = useAgentTelemetryStore(state => state.pendingApprovals.length)
@@ -438,6 +440,8 @@ export function BottomQueueBar() {
 
     const onImages = pathname === '/'
     const imagesUrl = search ? `/${search}` : '/'
+    // On Images multi listing, the left dock's floating action layer is the sole primary run CTA.
+    const dockOwnsRunCta = onImages && dockMode === 'multi' && dockDrilldown === null
 
     // Dev-only tray demo seeding; the whole effect body is a dead branch in production builds.
     useEffect(() => {
@@ -588,16 +592,13 @@ export function BottomQueueBar() {
                     className="nb-tray-sum"
                     onClick={handleOpenProduction}
                 >
-                    {activeText}
-                    {' · 전체 '}
-                    {stats.done.toLocaleString('ko-KR')} / {stats.total.toLocaleString('ko-KR')}
-                    {' · 남은 '}
-                    {formatTrayDuration(stats.leftMs)}
+                    <span className="nb-tray-sum-main">{activeText}</span>
+                    <span className="nb-tray-sum-slot">
+                        {stats.done.toLocaleString('ko-KR')}/{stats.total.toLocaleString('ko-KR')}
+                    </span>
+                    <span className="nb-tray-sum-slot">{formatTrayDuration(stats.leftMs)}</span>
                     {stats.errors > 0 && (
-                        <>
-                            {' · '}
-                            <em className="nb-tray-err">오류 {stats.errors.toLocaleString('ko-KR')}</em>
-                        </>
+                        <em className="nb-tray-err">오류 {stats.errors.toLocaleString('ko-KR')}</em>
                     )}
                 </button>
                 <span className="nb-tray-bar" aria-hidden="true">
@@ -605,7 +606,7 @@ export function BottomQueueBar() {
                 </span>
             </>
         )
-        centerNode = stopping ? (
+        centerNode = dockOwnsRunCta ? null : stopping ? (
             <button
                 type="button"
                 tabIndex={shortcutsEnabled ? -1 : 0}
@@ -636,41 +637,40 @@ export function BottomQueueBar() {
                 className="nb-tray-sum"
                 onClick={handleOpenProduction}
             >
-                {activeKindLabel && (
-                    <>
-                        <b className="text-primary">{activeKindLabel} 진행 중</b>
-                        {waiterSuffix}
-                        {' · '}
-                    </>
-                )}
-                {redoOnly ? (
-                    <>
-                        완료 {stats.done.toLocaleString('ko-KR')}장 ·{' '}
-                        <b>제외 {stats.redoCount.toLocaleString('ko-KR')}장은 다시 생성 대기</b>
-                    </>
-                ) : stats.hasPartialProgress ? (
-                    <>
-                        <b>일시정지</b> · {stats.done.toLocaleString('ko-KR')} / {stats.total.toLocaleString('ko-KR')} · 남은{' '}
-                        {stats.runnableLeft.toLocaleString('ko-KR')}장
-                    </>
-                ) : (
-                    <>
-                        씬 <b>{stats.scenes.toLocaleString('ko-KR')}</b>개 ·{' '}
-                        {stats.characters > 0 && <>캐릭터 <b>{stats.characters.toLocaleString('ko-KR')}</b>명 · </>}
-                        <b>{stats.runnableLeft.toLocaleString('ko-KR')}장</b> · 예상{' '}
-                        <b>{stats.totalCostAnlas.toLocaleString('ko-KR')} Anlas</b>
-                    </>
-                )}
+                <span className="nb-tray-sum-main">
+                    {activeKindLabel && (
+                        <>
+                            <b className="text-primary">{activeKindLabel} 진행 중</b>
+                            {waiterSuffix}
+                            {' · '}
+                        </>
+                    )}
+                    {redoOnly ? (
+                        <>
+                            완료 {stats.done.toLocaleString('ko-KR')}장 ·{' '}
+                            <b>제외 {stats.redoCount.toLocaleString('ko-KR')}장 대기</b>
+                        </>
+                    ) : stats.hasPartialProgress ? (
+                        <>
+                            <b>일시정지</b> · {stats.done.toLocaleString('ko-KR')}/{stats.total.toLocaleString('ko-KR')} · 남은{' '}
+                            {stats.runnableLeft.toLocaleString('ko-KR')}장
+                        </>
+                    ) : (
+                        <>
+                            씬 <b>{stats.scenes.toLocaleString('ko-KR')}</b>개 ·{' '}
+                            {stats.characters > 0 && <>캐릭터 <b>{stats.characters.toLocaleString('ko-KR')}</b>명 · </>}
+                            <b>{stats.runnableLeft.toLocaleString('ko-KR')}장</b> ·{' '}
+                            <b>{stats.totalCostAnlas.toLocaleString('ko-KR')} Anlas</b>
+                        </>
+                    )}
+                    {!activeKindLabel && cooldownSeconds > 0 && ` · 관문 대기 ${cooldownSeconds}초`}
+                </span>
                 {stats.errors > 0 && (
-                    <>
-                        {' · '}
-                        <em className="nb-tray-err">오류 {stats.errors.toLocaleString('ko-KR')}</em>
-                    </>
+                    <em className="nb-tray-err">오류 {stats.errors.toLocaleString('ko-KR')}</em>
                 )}
-                {!activeKindLabel && cooldownSeconds > 0 && ` · 관문 대기 ${cooldownSeconds}초`}
             </button>
         )
-        centerNode = (
+        centerNode = dockOwnsRunCta ? null : (
             <button
                 type="button"
                 tabIndex={shortcutsEnabled ? -1 : 0}

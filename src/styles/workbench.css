@@ -89,8 +89,8 @@
 
 .nb-nav-pages-wrap[data-scroll-right="true"] .nb-nav-pages {
   padding-right: 46px;
-  -webkit-mask-image: linear-gradient(to right, black 78%, transparent 98%);
-  mask-image: linear-gradient(to right, black 78%, transparent 98%);
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 52px), transparent calc(100% - 34px));
+  mask-image: linear-gradient(to right, black calc(100% - 52px), transparent calc(100% - 34px));
 }
 
 .nb-nav-scroll-next {
@@ -461,7 +461,7 @@
   position: relative;
   z-index: 11;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(auto, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0;
   height: var(--bar);
@@ -478,6 +478,12 @@
 @container (max-width: 620px) {
   .nb-tray-acts .nb-kbd,
   .nb-tray-center .nb-kbd {
+    display: none;
+  }
+}
+
+@container (max-width: 520px) {
+  .nb-tray-title {
     display: none;
   }
 }
@@ -509,6 +515,9 @@
 }
 
 .nb-tray-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -523,6 +532,18 @@
   background: transparent;
   border: 0;
   cursor: pointer;
+}
+
+.nb-tray-sum-main {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nb-tray-sum-slot {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--muted-foreground));
 }
 
 .nb-tray-sum:hover {
@@ -1444,10 +1465,17 @@
   color: oklch(var(--muted-foreground));
 }
 
+.nb-stratum-note {
+  margin: 0 0 var(--gap-pair);
+  font-size: var(--text-meta);
+  line-height: 1.45;
+  color: oklch(var(--muted-foreground));
+}
+
 .nb-stack-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--gap-pair);
   min-width: 0;
 }
 
@@ -1462,6 +1490,12 @@
   border-radius: var(--radius-control);
   background: oklch(var(--background));
   box-shadow: none;
+}
+
+.nb-stack-row[aria-disabled="true"],
+.nb-stack-row-fixed {
+  background: oklch(var(--canvas));
+  color: oklch(var(--muted-foreground));
 }
 
 .nb-stack-row:hover,
